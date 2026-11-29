@@ -125,6 +125,26 @@ test('local pipe rejects wrong credentials, cross-origin requests, and non-allow
   assert.ok(!fs.existsSync(file));
 });
 
+test('Unix MCP binds a short private socket even when the configured temp directory is long',
+  { skip: process.platform === 'win32' }, async t => {
+    const profile = temp(t);
+    const longRoot = path.join(profile, 'long-temporary-profile-'.repeat(7));
+    fs.mkdirSync(longRoot);
+    const previous = process.env.TMPDIR;
+    let service;
+    try {
+      process.env.TMPDIR = longRoot;
+      service = await startBridge({ userData: profile, call: () => ({ ok: true, data: { running: true } }) });
+      const descriptor = JSON.parse(fs.readFileSync(path.join(profile, RUNTIME), 'utf8'));
+      assert.ok(Buffer.byteLength(descriptor.address) <= 100);
+      assert.equal(fs.statSync(path.dirname(descriptor.address)).mode & 0o077, 0);
+      assert.equal((await callBridge(profile, 'coldcoffee_status', {})).data.running, true);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous;
+      service?.close();
+    }
+  });
+
 test('desktop MCP lifecycle exports a stable quoted command only on request', async t => {
   const profile = path.join(temp(t), "O'Brien space");
   const file = path.join(profile, RUNTIME);

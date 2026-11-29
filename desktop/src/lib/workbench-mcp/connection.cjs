@@ -62,7 +62,11 @@ async function readJson(stream, maxBytes) {
 
 async function startBridge({ userData, call }) {
   const token = crypto.randomBytes(32).toString('hex');
-  const dir = isWindows ? null : fs.mkdtempSync(path.join(os.tmpdir(), PIPE_DIR));
+  // Unix domain sockets have a short byte-length limit (104 on macOS).
+  // A portable/profile-specific temp directory can exceed it before bind().
+  const proposed = path.join(os.tmpdir(), PIPE_DIR + '123456', 'mcp.sock');
+  const socketRoot = !isWindows && Buffer.byteLength(proposed) > 100 ? '/tmp' : os.tmpdir();
+  const dir = isWindows ? null : fs.mkdtempSync(path.join(socketRoot, PIPE_DIR));
   const address = isWindows ? PIPE_PREFIX + crypto.randomBytes(16).toString('hex') : path.join(dir, 'mcp.sock');
   const auth = Buffer.from('Bearer ' + token);
   const file = path.join(userData, RUNTIME);
