@@ -1,7 +1,7 @@
 {
   "name": "coldbrew-zero-desktop",
   "productName": "冷咖啡破甲工作台",
-  "version": "3.3.0-preview.5",
+  "version": "3.3.0-preview.6",
   "private": true,
   "description": "冷咖啡 · GPT-6.2 Astra / Sol · 官方付费中转与闭源定制 · 同步 GLM-5.4 / Claude Fable 5.2 / Gemini 4 / DeepSeek v4.1 Flash 10.17版本",
   "main": "src/main.js",
@@ -37,6 +37,7 @@
     "gateway:prepare": "node scripts/prepare-magpie.cjs",
     "test:gateway": "node scripts/test-visual-gateway.cjs",
     "test:gateway:ui": "node scripts/test-visual-gateway-ui.cjs",
+    "test:mcp:desktop": "node scripts/test-workbench-mcp.cjs",
     "test:display:ui": "node scripts/test-display-ui.cjs",
     "test:brand:ui": "node scripts/test-brand-ui.cjs",
     "test:routing:ui": "node scripts/test-routing-ui.cjs",
@@ -84,6 +85,11 @@
       "!**/*.dmp"
     ],
     "extraResources": [
+      {
+        "from": "work/generated-workbench-mcp",
+        "to": "workbench-mcp",
+        "filter": ["cli.cjs", "connection.cjs", "protocol.cjs"]
+      },
       {
         "from": "resources/legal",
         "to": "legal",

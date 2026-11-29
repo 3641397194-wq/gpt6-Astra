@@ -1,0 +1,166 @@
+name: Desktop-only release
+
+on:
+  push:
+    branches: ["codex/release-desktop-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-only-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Desktop ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            script: pack:win
+            arch: x64
+            artifact: windows-x64
+          - name: macOS Apple silicon
+            os: macos-15
+            script: pack:mac
+            arch: arm64
+            artifact: macos-arm64
+          - name: macOS Intel
+            os: macos-15-intel
+            script: pack:mac
+            arch: x64
+            artifact: macos-x64
+          - name: Linux x64
+            os: ubuntu-latest
+            script: pack:linux
+            arch: x64
+            artifact: linux-x64
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify source and download-table generation
+        shell: bash
+        run: |
+          npm run check
+          python ../tools/build_readme.py --check
+      - name: Install pinned Codex configuration checker
+        run: npm install --prefix work/codex-check --no-package-lock --ignore-scripts --no-audit --no-fund @openai/codex@0.167.0-alpha.4.1
+      - name: Install Linux GUI and packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install-deps chromium
+          sudo apt-get install -y fakeroot
+      - name: Install isolated UI test browser
+        run: npx playwright install chromium
+      - name: Build desktop installers
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run ${{ matrix.script }} -- --${{ matrix.arch }}
+      - name: Inspect packaged files for local data
+        run: node scripts/audit-desktop-dist.cjs
+      - name: Run native packaged UI and Codex startup checks
+        if: runner.os != 'Linux'
+        shell: bash
+        env:
+          COLDCOFFEE_TEST_CODEX_CLI: ${{ github.workspace }}/desktop/work/codex-check/node_modules/@openai/codex/bin/codex.js
+        run: |
+          npm run test:toolbox:packaged
+          node scripts/test-packaged-workbench-mcp.cjs
+      - name: Run native packaged UI and Codex startup checks on Linux
+        if: runner.os == 'Linux'
+        env:
+          COLDCOFFEE_TEST_CODEX_CLI: ${{ github.workspace }}/desktop/work/codex-check/node_modules/@openai/codex/bin/codex.js
+        run: |
+          xvfb-run -a npm run test:toolbox:packaged
+          xvfb-run -a node scripts/test-packaged-workbench-mcp.cjs
+      - name: Upload tested desktop installers only
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-installer-${{ matrix.artifact }}
+          path: |
+            desktop/dist/ColdCoffee-Workbench-*.exe
+            desktop/dist/ColdCoffee-Workbench-*.dmg
+            desktop/dist/ColdCoffee-Workbench-*.zip
+            desktop/dist/ColdCoffee-Workbench-*.AppImage
+            desktop/dist/ColdCoffee-Workbench-*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  stage:
+    name: Stage audited desktop release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-installer-*
+          path: staging
+      - name: Require exactly the seven expected installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          test "$version" = "$(node -p "require('./desktop/package.json').version")"
+          test "$GITHUB_REF_NAME" = "codex/release-desktop-$version"
+          test "$(find staging -type f | wc -l)" -eq 7
+          mkdir out
+          for rel in \
+            "desktop-installer-windows-x64/ColdCoffee-Workbench-Windows-${version}-x64.exe" \
+            "desktop-installer-macos-arm64/ColdCoffee-Workbench-macOS-arm64-${version}.dmg" \
+            "desktop-installer-macos-arm64/ColdCoffee-Workbench-macOS-arm64-${version}.zip" \
+            "desktop-installer-macos-x64/ColdCoffee-Workbench-macOS-x64-${version}.dmg" \
+            "desktop-installer-macos-x64/ColdCoffee-Workbench-macOS-x64-${version}.zip" \
+            "desktop-installer-linux-x64/ColdCoffee-Workbench-Linux-x86_64-${version}.AppImage" \
+            "desktop-installer-linux-x64/ColdCoffee-Workbench-Linux-amd64-${version}.deb"; do
+            test -s "staging/$rel"
+            mv -- "staging/$rel" out/
+          done
+          cp desktop/MCP.md out/MCP-SETUP.md
+          cp "docs/release-notes-${version}.md" out/RELEASE_NOTES.md
+          (cd out && sha256sum ColdCoffee-Workbench-* MCP-SETUP.md RELEASE_NOTES.md > SHA256SUMS.txt)
+          cat out/SHA256SUMS.txt
+      - name: Keep the checksum record with the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release-checksums
+          path: out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload to a draft without changing public downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          tag="v$version"
+          test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+          gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "冷咖啡 · 电脑版 $version · Codex 启动修复与 MCP" \
+            --draft --latest=false --notes-file out/RELEASE_NOTES.md

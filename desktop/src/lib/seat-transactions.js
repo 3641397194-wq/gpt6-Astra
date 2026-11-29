@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { TextDecoder } = require('node:util');
 const runtime = require('./seat-runtime');
+const { parseConfig, formatFor } = require('./client-config-safety');
 const hash = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
 const MAX_FILE = 64 * 1024 * 1024;
 const FILE_READ_ERRORS = new Set(['ENOENT', 'ENOTDIR', 'EPERM', 'EACCES', 'EBUSY', 'EIO', 'EMFILE', 'ENFILE', 'ETXTBSY', 'EAGAIN']);
@@ -261,6 +262,12 @@ class SeatTransactions {
       ...file, beforeHash: file.before !== null ? hash(file.before) : null, afterHash: file.readError ? null : hash(file.after),
       changed: Boolean(file.readError) || file.before === null || !file.before.equals(file.after) || (process.platform !== 'win32' && file.beforeMode !== file.afterMode),
     }));
+    for (const file of files) {
+      const format = formatFor(file.path);
+      if (!file.readError && format && file.kinds.some(kind => ['toml', 'settings', 'upstream-mcp', 'ida-mcp', 'harness-plugin'].includes(kind))) {
+        parseConfig(file.after, format, path.basename(file.path));
+      }
+    }
     const id = crypto.randomUUID();
     return { id, seat, root, created: this.now(), files, pack: spec.pack, upstream: spec.upstream };
   }

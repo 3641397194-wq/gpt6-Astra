@@ -53,9 +53,10 @@ test('generated previews preserve the canonical DeepSeek row and platform paths'
     assert.equal(path.dirname(fixture), temp);
     fs.rmSync(fixture, { recursive: true, force: true });
   });
-  fs.mkdirSync(path.join(fixture, 'desktop'));
-  for (const file of ['VERSION', 'README.md', 'desktop/package.json']) {
-    fs.copyFileSync(path.join(root, file), path.join(fixture, file));
+  for (const file of ['VERSION', 'README.md', 'desktop/package.json', 'mobile/package.json', 'mobile-ios/VERSION']) {
+    const target = path.join(fixture, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(root, file), target);
   }
   const original = fs.readFileSync(path.join(fixture, 'README.md'));
   const python = (process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python'])

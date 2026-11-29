@@ -28,7 +28,7 @@ test('remembering requires native encryption; session keys never create plaintex
 });
 
 test('restore validates every backup before changing any client file', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'coldcoffee-restore-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'coldcoffee-restore-'));
   const home = path.join(root, 'customer'), dir = path.join(root, 'backups'), id = crypto.randomUUID();
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true }); fs.mkdirSync(path.join(dir, id), { recursive: true });
   const file = path.join(home, '.codex/config.toml'); fs.writeFileSync(file, 'current');

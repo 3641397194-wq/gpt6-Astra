@@ -1,0 +1,66 @@
+name: Desktop client compatibility
+
+on:
+  push:
+    branches: [codex/desktop-client-mcp-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-client-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+          - name: macOS arm64
+            os: macos-15
+          - name: macOS x64
+            os: macos-15-intel
+          - name: Linux x64
+            os: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check isolated client targets and read-only MCP
+        run: node --test tests/client-compatibility.test.js tests/visual-gateway.test.js tests/visual-gateway-reliability.test.js tests/opencode-config.test.js tests/workbench-mcp*.test.js
+      - name: Prepare pinned native configuration adapters
+        run: npm run gateway:prepare
+      - name: Install pinned official Codex configuration checker
+        run: npm install --prefix work/codex-check --no-package-lock --ignore-scripts --no-audit --no-fund @openai/codex@0.167.0-alpha.4.1
+      - name: Load the generated and repaired config with Codex
+        env:
+          COLDCOFFEE_TEST_CODEX_CLI: ${{ github.workspace }}/desktop/work/codex-check/node_modules/@openai/codex/bin/codex.js
+        run: node scripts/test-visual-gateway.cjs
+      - name: Install Linux native GUI test dependencies
+        if: runner.os == 'Linux'
+        run: npx playwright install-deps chromium
+      - name: Verify the MCP panel and real calls
+        if: runner.os != 'Linux'
+        run: node scripts/test-workbench-mcp.cjs
+      - name: Verify the MCP panel and real calls under the virtual display
+        if: runner.os == 'Linux'
+        env:
+          COLDCOFFEE_UI_NO_SANDBOX: "1"
+        run: xvfb-run -a node scripts/test-workbench-mcp.cjs
