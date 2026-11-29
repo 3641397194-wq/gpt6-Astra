@@ -245,6 +245,9 @@ public struct ChatAttachment: Equatable, Sendable {
             }
             data.append(chunk)
         }
+        guard Int64(data.count) == stamp.bytes else {
+            throw ColdCoffeeError.provider("文件读取期间大小发生变化，请重新选取原件")
+        }
         return .inline(try ChatAttachment(name: originalURL.lastPathComponent, mime: mimeType(for: originalURL), data: data))
     }
 
@@ -292,7 +295,11 @@ public struct LargeChatAttachment: Sendable {
     let modifiedAt: Date?
 
     static func stamp(_ url: URL) throws -> (bytes: Int64, modified: Date?) {
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
+        // A picker or file coordinator can reuse a URL across reads. Ask for
+        // fresh metadata so a replaced file cannot reuse its old size or mtime.
+        var freshURL = url
+        freshURL.removeAllCachedResourceValues()
+        let values = try freshURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
             throw ColdCoffeeError.provider("请选择单个文件，文件夹请先压缩")
         }

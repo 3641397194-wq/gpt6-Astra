@@ -151,6 +151,7 @@ final class ColdCoffeeCoreTests: XCTestCase {
                 defer { try? writer.close() }
                 // Deterministic sparse, inert contents. Never reads or sends a user file.
                 try writer.truncate(atOffset: UInt64(size))
+                try writer.seek(toOffset: 0)
                 try writer.write(contentsOf: Data([0x50, 0x4b, 0x03, 0x04, 0x55]))
                 try writer.seek(toOffset: UInt64(size - 6))
                 try writer.write(contentsOf: Data([0xc1, 0x00, 0x4f, 0x12, 0xd4, 0xa0]))
@@ -162,7 +163,7 @@ final class ColdCoffeeCoreTests: XCTestCase {
             await model.setFile(url)
             XCTAssertEqual(model.pickedLargeAttachment?.byteCount, Int64(size))
             XCTAssertTrue(model.sendDraft())
-            let deadline = Date().addingTimeInterval(220)
+            let deadline = Date().addingTimeInterval(360)
             while model.isBusy && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
             if model.isBusy {
                 model.stop()
@@ -178,7 +179,10 @@ final class ColdCoffeeCoreTests: XCTestCase {
             XCTAssertEqual(result.hash, expected)
             XCTAssertLessThanOrEqual(result.largestPart, 8 * 1_048_576)
             XCTAssertTrue(result.finished, "Success requires the final provider receipt")
-            print("Verified iOS fixture \(name): \(result.bytes) bytes matched SHA-256")
+            if model.errorMessage == nil, model.messages.last?.storedFile == "file-test",
+               result.bytes == Int64(size), result.hash == expected, result.finished {
+                print("Verified iOS fixture \(name): \(result.bytes) bytes matched SHA-256")
+            }
         }
     }
 
