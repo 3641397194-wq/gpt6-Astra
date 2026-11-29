@@ -43,18 +43,22 @@ class ClientConnector {
   list() { return this.clients.map(({ id, name, root, restart, pathError, supportsSkills = true }) => {
     if (pathError) return { id, name, detected: false, connected: false, restart, supportsSkills, error: pathError };
     const latest = this.latest(id);
-    let connected = latest?.status === 'applied', error = '';
+    let connected = latest?.status === 'applied', canRestore = false, error = '';
     if (connected) {
       try {
-        for (const w of latest.writes) {
+        const states = latest.writes.map(w => {
           const file = this.managedFile(this.client(id), w);
           const bytes = this.checkedRead(file);
           if (digest(bytes) !== w.after) throw new Error('接入配置已变更或丢失，请重新预览连接');
-          this.validate(id, w.relative, bytes);
-        }
+          return { w, bytes };
+        });
+        // A legacy config can be byte-intact even though a separate catalogue
+        // is missing. It is then disconnected but its good backup can recover it.
+        canRestore = states.length > 0;
+        for (const { w, bytes } of states) this.validate(id, w.relative, bytes);
       } catch (failure) { connected = false; error = failure.message; }
     }
-    return { id, name, detected: fs.existsSync(root), restart, supportsSkills, connected, model: connected ? latest.model : '', needsReconnect: latest?.status === 'applied' && (!connected || latest.port !== this.engine.port), ...(error ? { error } : {}) };
+    return { id, name, detected: fs.existsSync(root), restart, supportsSkills, connected, canRestore, model: connected ? latest.model : '', needsReconnect: latest?.status === 'applied' && (!connected || latest.port !== this.engine.port), ...(error ? { error } : {}) };
   }); }
   managedFile(client, row) {
     if (typeof row?.relative !== 'string' || typeof row.file !== 'string') throw new Error('备份记录的目标路径有误');

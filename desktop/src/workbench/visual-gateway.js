@@ -270,7 +270,7 @@
     $('vg-client-status').textContent = route?.demo ? '来自软件内体验请求' : route ? '网关实际观测到的来源' : client?.connected ? '接入配置已写入' : '点击选择软件';
     if (client?.needsReconnect) $('vg-client-status').textContent = '端口已调整，请重新接入';
     $('vg-endpoint').textContent = engine.running ? `API 地址：${engine.url}/v1 · 本机凭据：coldcoffee-local · 所选模型：${state.selected || '先验证中转'}` : '网关尚未启动，点击连接图里的网关节点重新启动。';
-    $('vg-restore').disabled = !client?.connected;
+    $('vg-restore').disabled = !(client?.canRestore ?? client?.connected);
     $('vg-restore-note').textContent = `当前选择：${client?.name || 'Codex'}。恢复前核对配置与备份，保留接入后的其他修改。`;
     const completed = routes.filter(r => r.done), successful = completed.filter(r => r.status >= 200 && r.status < 300 && !r.error);
     $('vg-count').textContent = number(routes.length); $('vg-success').textContent = completed.length ? `${Math.round(successful.length / completed.length * 100)}%` : '—';

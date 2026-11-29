@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
 const TOML = require('smol-toml');
 const { ClientConnector } = require('../src/lib/visual-gateway/clients');
 const { parseConfig, configRoot, localizeCodexCatalogue } = require('../src/lib/client-config-safety');
@@ -114,6 +115,20 @@ test('Codex regenerated model catalogue is deployed before its reference, and is
   f.connector.deploy(plan.id);
   assert.equal(f.connector.list().find(item => item.id === 'codex').connected, true);
   assert.throws(() => f.connector.restore('codex'), /关联文件缺失/, 'never restore the broken before state');
+});
+test('a legacy disconnected Codex remains recoverable when its managed config has not been edited', t => {
+  const f = fixture(t), original = 'model = "original"\n';
+  const broken = 'model = "legacy-model"\nmodel_catalog_json = "magpie-models.json"\n';
+  const file = f.put('.codex/config.toml', broken);
+  const id = randomUUID(), dir = path.join(f.connector.directory, id);
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '0.backup'), original);
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, time: new Date().toISOString(), client: 'codex', status: 'applied',
+    writes: [{ relative: 'config.toml', file, before: hash(original), after: hash(broken), backup: '0.backup' }] }));
+  const status = f.connector.list().find(c => c.id === 'codex');
+  assert.equal(status.connected, false); assert.equal(status.canRestore, true);
+  f.connector.restore('codex'); assert.equal(fs.readFileSync(file, 'utf8'), original);
 });
 test('native absolute catalogue paths are rebased to the customer directory without changing other paths', async t => {
   const f = fixture(t), client = f.connector.client('codex');
