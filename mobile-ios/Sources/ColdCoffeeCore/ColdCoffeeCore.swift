@@ -254,6 +254,7 @@ public struct ChatAttachment: Equatable, Sendable {
     static func mimeType(for url: URL) -> String {
         let ext = url.pathExtension.lowercased()
         let explicit = ["apk": "application/vnd.android.package-archive", "zip": "application/zip",
+                        "bin": "application/octet-stream",
                         "pdf": "application/pdf", "log": "text/plain", "yaml": "text/yaml", "yml": "text/yaml",
                         "txt": "text/plain", "md": "text/markdown", "csv": "text/csv", "tsv": "text/tab-separated-values",
                         "json": "application/json", "xml": "application/xml", "webp": "image/webp"]

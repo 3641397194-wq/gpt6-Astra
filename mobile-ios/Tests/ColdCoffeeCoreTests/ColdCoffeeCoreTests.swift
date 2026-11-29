@@ -450,6 +450,10 @@ private final class UploadFixtureState: @unchecked Sendable {
             let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any]
             guard fields?["bytes"] as? Int64 == size, fields?["filename"] as? String == name,
                   fields?["mime_type"] as? String == mime, fields?["purpose"] as? String == "user_data" else {
+                // Only this isolated test receives these values; never log production requests.
+                print("iOS upload fixture rejected create: expected \(name) \(size) \(mime); got "
+                      + "\(String(describing: fields?["filename"])) \(String(describing: fields?["bytes"])) "
+                      + "\(String(describing: fields?["mime_type"])) \(String(describing: fields?["purpose"]))")
                 throw UploadFixtureError.unexpectedRequest
             }
             reply["status"] = "pending"
