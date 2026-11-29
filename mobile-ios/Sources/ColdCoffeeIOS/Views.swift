@@ -89,6 +89,8 @@ struct HomeView: View {
 struct ChatView: View {
     @EnvironmentObject private var model: AppModel
     @State private var photosItem: PhotosPickerItem?
+    @State private var showingPhotoPicker = false
+    @State private var showingFileImporter = false
     @State private var showingManualModel = false
     @State private var manualModelId = ""
 
@@ -168,12 +170,34 @@ struct ChatView: View {
                     }
                 }
 
-                if let image = model.pickedImage {
+                if model.isReadingAttachment || model.pickedAttachment != nil || model.pickedLargeAttachment != nil {
                     HStack {
-                        Image(systemName: "photo.fill")
-                        Text(image.name)
+                        if model.isReadingAttachment {
+                            ProgressView()
+                            Text("正在读取附件…")
+                        } else if let attachment = model.pickedAttachment {
+                            Image(systemName: attachment.isImage ? "photo.fill" : "paperclip")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(attachment.name)
+                                    .lineLimit(1)
+                                    .accessibilityIdentifier("chat-attachment-name")
+                                Text("发送时上传至所选服务商")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if let file = model.pickedLargeAttachment {
+                            Image(systemName: "paperclip")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(file.name).lineLimit(1).accessibilityIdentifier("chat-attachment-name")
+                                Text(ByteCountFormatter.string(fromByteCount: file.byteCount, countStyle: .binary) + " · 上传原件，不发送给模型")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if model.isUploadingFile { ProgressView(value: model.uploadProgress) }
+                            }
+                        }
                         Spacer()
-                        Button("移除") { model.pickedImage = nil }
+                        Button("移除") { model.clearAttachment() }
+                            .disabled(model.isUploadingFile)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -181,16 +205,30 @@ struct ChatView: View {
                 }
 
                 HStack(alignment: .bottom, spacing: 10) {
-                    PhotosPicker(selection: $photosItem, matching: .images) {
+                    Menu {
+                        Button {
+                            showingFileImporter = true
+                        } label: {
+                            Label("从文件选择", systemImage: "doc")
+                        }
+                        .accessibilityIdentifier("chat-choose-file")
+                        Button {
+                            showingPhotoPicker = true
+                        } label: {
+                            Label("从照片选择", systemImage: "photo")
+                        }
+                        .accessibilityIdentifier("chat-choose-photo")
+                    } label: {
                         Image(systemName: "paperclip")
                             .font(.title3)
                             .frame(width: 38, height: 38)
                             .background(ColdCoffeePalette.blush)
                             .clipShape(Circle())
                     }
-                    .onChange(of: photosItem) { item in
-                        Task { await model.setImage(item) }
-                    }
+                    .accessibilityLabel("添加附件")
+                    .accessibilityHint("大文件请从文件选择，使用服务商现有的文件接口")
+                    .accessibilityIdentifier("chat-attachment")
+                    .disabled(model.isUploadingFile)
                     TextField("输入消息…", text: $model.chatDraft, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...5)
@@ -202,13 +240,30 @@ struct ChatView: View {
                             .frame(width: 38, height: 38)
                     }
                     .buttonStyle(PrimaryIconButtonStyle())
-                    .accessibilityLabel(model.isBusy ? "停止生成" : "发送消息")
+                    .accessibilityLabel(model.isUploadingFile ? "暂停上传" : (model.isBusy ? "停止生成" : "发送消息"))
                     .accessibilityIdentifier("chat-send")
                 }
                 .padding(14)
                 .background(.thinMaterial)
             }
             .background(ColdCoffeePalette.cream)
+            .photosPicker(isPresented: $showingPhotoPicker, selection: $photosItem, matching: .images,
+                          preferredItemEncoding: .compatible)
+            .onChange(of: photosItem) { item in
+                guard let item else { return }
+                photosItem = nil
+                Task { await model.setImage(item) }
+            }
+            .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.item]) { result in
+                switch result {
+                case .success(let url):
+                    Task { await model.setFile(url) }
+                case .failure(let error):
+                    if (error as? CocoaError)?.code != .userCancelled {
+                        model.errorMessage = "暂时无法打开文件，请重新选择"
+                    }
+                }
+            }
         }
     }
 }
@@ -475,6 +530,14 @@ struct ProviderSheet: View {
                         }
                     }
                 }
+                Section {
+                    Picker("接口协议", selection: Binding(get: { model.provider.apiProtocol }, set: { model.setChatProtocol($0) })) {
+                        Text("Chat Completions").tag(APIProtocol.chat)
+                        Text("Responses").tag(APIProtocol.responses)
+                    }
+                } footer: {
+                    Text("只选择当前中转和模型支持的协议。附件类型限制由服务商决定。")
+                }
             }
             .navigationTitle("接入设置")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
@@ -584,9 +647,18 @@ private struct MessageBubble: View {
                         .font(.caption.bold())
                         .foregroundStyle(message.role == "assistant" ? .white.opacity(0.75) : ColdCoffeePalette.crimson)
                 }
-                Text(message.content.isEmpty ? "…" : message.content)
-                    .font(.body)
-                    .foregroundStyle(message.role == "assistant" ? .white : ColdCoffeePalette.ink)
+                if !message.content.isEmpty || message.attachmentName == nil {
+                    Text(message.content.isEmpty ? "…" : message.content)
+                        .font(.body)
+                        .foregroundStyle(message.role == "assistant" ? .white : ColdCoffeePalette.ink)
+                }
+                if let name = message.attachmentName {
+                    Label(message.storedFile.map { "已存储：\(name) · 编号 \($0)" } ?? name, systemImage: "paperclip")
+                        .lineLimit(2)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("chat-sent-file")
+                }
                 if message.imageDataBase64 != nil {
                     Label("已附加图片", systemImage: "photo")
                         .font(.caption)

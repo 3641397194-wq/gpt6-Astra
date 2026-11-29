@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Shared, deterministic validation for customer-selected HTTPS providers. */
 final class EndpointPolicy {
@@ -17,6 +18,7 @@ final class EndpointPolicy {
             new HashSet<>(Arrays.asList("/models", "/chat/completions", "/responses"));
     private static final String[] ENDPOINT_SUFFIXES =
             {"/chat/completions", "/responses", "/models"};
+    private static final Pattern UPLOAD_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
 
     private EndpointPolicy() {}
 
@@ -64,6 +66,23 @@ final class EndpointPolicy {
         if (!REQUEST_PATHS.contains(path)) {
             throw new IllegalArgumentException("接口路径不在允许的聊天接口列表中");
         }
+        return normalizeBaseUrl(baseUrl, allowDebugLoopback) + path;
+    }
+
+    static boolean validFileID(String id) {
+        return id != null && UPLOAD_ID.matcher(id).matches();
+    }
+
+    static String uploadEndpoint(String baseUrl, String phase, String id, boolean allowDebugLoopback) {
+        String path = switch (phase) {
+            case "single" -> "/files";
+            case "create" -> "/uploads";
+            case "part", "complete" -> {
+                if (!validFileID(id)) throw new IllegalArgumentException("上传会话编号不正确");
+                yield "/uploads/" + id + (phase.equals("part") ? "/parts" : "/complete");
+            }
+            default -> throw new IllegalArgumentException("不支持的文件上传操作");
+        };
         return normalizeBaseUrl(baseUrl, allowDebugLoopback) + path;
     }
 

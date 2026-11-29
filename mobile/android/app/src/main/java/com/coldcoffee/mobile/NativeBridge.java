@@ -9,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 
@@ -17,6 +18,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -36,6 +38,9 @@ import java.util.regex.Pattern;
 final class NativeBridge {
     private static final int MAX_PROVIDERS = 32;
     private static final int MAX_REQUEST_BYTES = 12 * 1024 * 1024;
+    private static final int UPLOAD_PART_BYTES = 8 * 1024 * 1024;
+    private static final int FILE_REPLY_BYTES = 128 * 1024;
+    private static final Pattern MEDIA_TYPE = Pattern.compile("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+");
     private static final int MAX_RESPONSE_CHARS = 16 * 1024 * 1024;
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_-]{1,80}");
     private static final Pattern SECRET_FIELD = Pattern.compile(
@@ -252,11 +257,11 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public String startRequest(String input) {
+    public String startRequest(String input, String bodyJson) {
         String id = "r_" + UUID.randomUUID();
         try {
             if (closed) throw new IllegalArgumentException("窗口正在关闭，请重新打开软件");
-            JSONObject request = json(input, MAX_REQUEST_BYTES);
+            JSONObject request = json(input, 8 * 1024);
             id = request.optString("id", id);
             if (!IDENTIFIER.matcher(id).matches()) {
                 throw new IllegalArgumentException("请求标识格式不正确");
@@ -264,7 +269,7 @@ final class NativeBridge {
             if (requests.size() >= 4) throw new IllegalArgumentException("同时最多运行 4 个请求，请稍后再试");
             String providerId = request.optString("providerId", "");
             String path = request.optString("path", "");
-            String method = EndpointPolicy.requestMethod(path, request.optString("method", "GET"));
+            JSONObject upload = request.optJSONObject("upload");
             JSONObject provider = null;
             synchronized (providerLock) {
                 JSONArray providers = providersDocument().getJSONArray("providers");
@@ -279,13 +284,13 @@ final class NativeBridge {
             if (provider == null) throw new IllegalArgumentException("请先保存并选择服务商");
             String secret = provider.optString("apiKey", "");
             if (secret.isEmpty()) throw new IllegalArgumentException("请先填写该服务商的 API Key");
-            String endpoint = EndpointPolicy.endpoint(provider.getString("baseUrl"), path, BuildConfig.DEBUG);
-            JSONObject body = request.optJSONObject("body");
-            byte[] data = body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8);
-            if (data != null && data.length > MAX_REQUEST_BYTES) {
-                throw new IllegalArgumentException("发送内容过大，请减少图片或上下文后重试");
+            String base = provider.getString("baseUrl");
+            if (upload != null && !base.equals(request.optString("expectedBase", ""))) {
+                throw new IllegalArgumentException("中转地址已改动。为避免传错，请重新选文件");
             }
-            RequestJob job = new RequestJob(id, providerId, endpoint, method, secret, data);
+            RequestJob job = upload == null
+                    ? chatJob(id, providerId, base, path, request.optString("method", "GET"), secret, bodyJson)
+                    : uploadJob(id, providerId, base, secret, upload, bodyJson);
             if (requests.putIfAbsent(id, job) != null) {
                 throw new IllegalArgumentException("请求已在运行，请使用新的请求标识");
             }
@@ -295,6 +300,79 @@ final class NativeBridge {
                     : "本机配置读取失败，请检查服务商设置后重试", 0);
         }
         return id;
+    }
+
+    private RequestJob chatJob(String id, String providerId, String base, String path,
+                               String verb, String secret, String bodyJson) {
+            String method = EndpointPolicy.requestMethod(path, verb);
+            String endpoint = EndpointPolicy.endpoint(base, path, BuildConfig.DEBUG);
+            boolean hasBody = bodyJson != null && !bodyJson.isEmpty();
+            if ("POST".equals(method) != hasBody || hasBody && (!bodyJson.startsWith("{") || !bodyJson.endsWith("}"))) {
+                throw new IllegalArgumentException("请求内容格式不正确");
+            }
+            // Forward the packaged app's JSON as UTF-8 without expanding '/' in base64.
+            if (hasBody && bodyJson.length() > MAX_REQUEST_BYTES) {
+                throw new IllegalArgumentException("发送内容过大，请减少附件或新建会话后重试");
+            }
+            byte[] data = hasBody ? bodyJson.getBytes(StandardCharsets.UTF_8) : null;
+            if (data != null && data.length > MAX_REQUEST_BYTES) {
+                throw new IllegalArgumentException("发送内容过大，请减少附件或新建会话后重试");
+            }
+            return new RequestJob(id, providerId, endpoint, method, secret, data, null);
+    }
+
+    private RequestJob uploadJob(String id, String providerId, String base, String secret,
+                                 JSONObject operation, String payload) throws JSONException {
+        String phase = operation.optString("phase", "");
+        String endpoint = EndpointPolicy.uploadEndpoint(base, phase, operation.optString("id", ""), BuildConfig.DEBUG);
+        FilePost body;
+        if ("create".equals(phase) || "single".equals(phase)) {
+            long length = operation.optLong("size", -1);
+            String name = operation.optString("name", "").replace('\r', '_').replace('\n', '_')
+                    .replace('\0', '_').replace('"', '_').replace('\\', '_').replace('/', '_');
+            String mime = operation.optString("mime", "");
+            if (!MEDIA_TYPE.matcher(mime).matches()) mime = "application/octet-stream";
+            if (length <= 0 || name.isEmpty() || name.length() > 400) throw new IllegalArgumentException("上传文件信息不正确");
+            if ("create".equals(phase)) {
+                body = FilePost.json(new JSONObject().put("purpose", "user_data").put("bytes", length)
+                        .put("filename", name).put("mime_type", mime));
+            } else {
+                MainActivity.SelectedDocument document = activity.chatDocument();
+                if (document == null || !document.id.equals(operation.optString("documentId", ""))) {
+                    throw new IllegalArgumentException("请重新从系统文件选择器选择原件");
+                }
+                body = FilePost.multipart("file", name, mime, document.uri, length, null);
+            }
+        } else if ("part".equals(phase)) {
+            if (payload == null || payload.isEmpty() || payload.length() > ((UPLOAD_PART_BYTES + 2) / 3) * 4) {
+                throw new IllegalArgumentException("上传分片信息不正确");
+            }
+            byte[] data;
+            try {
+                data = Base64.decode(payload, Base64.NO_WRAP);
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException("上传分片无法读取");
+            }
+            if (data.length == 0 || data.length > UPLOAD_PART_BYTES) throw new IllegalArgumentException("上传分片大小不正确");
+            body = FilePost.multipart("data", "part.bin", "application/octet-stream", null, data.length, data);
+        } else {
+            JSONArray source = json(payload, MAX_REQUEST_BYTES).optJSONArray("part_ids");
+            if (source == null || source.length() == 0) throw new IllegalArgumentException("分片确认列表为空");
+            JSONArray validated = new JSONArray();
+            for (int i = 0; i < source.length(); i++) {
+                String partId = source.getString(i);
+                if (!EndpointPolicy.validFileID(partId)) throw new IllegalArgumentException("分片编号不正确");
+                validated.put(partId);
+            }
+            body = FilePost.json(new JSONObject().put("part_ids", validated));
+        }
+        return new RequestJob(id, providerId, endpoint, "POST", secret, null, body);
+    }
+
+    @JavascriptInterface
+    public String getSelectedDocumentId() {
+        MainActivity.SelectedDocument document = activity.chatDocument();
+        return document == null ? "" : document.id;
     }
 
     @JavascriptInterface
@@ -384,6 +462,43 @@ final class NativeBridge {
         executor.shutdownNow();
     }
 
+    private static final class FilePost {
+        final String type;
+        final byte[] prefix;
+        final byte[] data;
+        final byte[] suffix;
+        final Uri source;
+        final long size;
+        final long contentLength;
+
+        FilePost(String type, byte[] prefix, byte[] data, byte[] suffix, Uri source, long size) {
+            this.type = type;
+            this.prefix = prefix;
+            this.data = data;
+            this.suffix = suffix;
+            this.source = source;
+            this.size = size;
+            this.contentLength = Math.addExact(size, (long) prefix.length + suffix.length);
+        }
+
+        static FilePost json(JSONObject object) {
+            byte[] bytes = object.toString().getBytes(StandardCharsets.UTF_8);
+            return new FilePost("application/json", new byte[0], bytes, new byte[0], null, bytes.length);
+        }
+
+        static FilePost multipart(String field, String name, String mime, Uri source, long size, byte[] data) {
+            String boundary = "ColdCoffee-" + UUID.randomUUID();
+            String prefix = "--" + boundary + "\r\n";
+            if ("file".equals(field)) {
+                prefix += "Content-Disposition: form-data; name=\"purpose\"\r\n\r\nuser_data\r\n--" + boundary + "\r\n";
+            }
+            prefix += "Content-Disposition: form-data; name=\"" + field + "\"; filename=\"" + name
+                    + "\"\r\nContent-Type: " + mime + "\r\n\r\n";
+            return new FilePost("multipart/form-data; boundary=" + boundary, prefix.getBytes(StandardCharsets.UTF_8), data,
+                    ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.US_ASCII), source, size);
+        }
+    }
+
     private final class RequestJob implements Runnable {
         final String id;
         final String providerId;
@@ -391,25 +506,30 @@ final class NativeBridge {
         final String method;
         final String secret;
         final byte[] data;
+        final FilePost uploadBody;
         final AtomicBoolean terminal = new AtomicBoolean(false);
         volatile boolean cancelled;
         volatile HttpURLConnection connection;
+        volatile InputStream sourceInput;
         volatile Future<?> future;
 
         RequestJob(String id, String providerId, String endpoint, String method,
-                   String secret, byte[] data) {
+                   String secret, byte[] data, FilePost uploadBody) {
             this.id = id;
             this.providerId = providerId;
             this.endpoint = endpoint;
             this.method = method;
             this.secret = secret;
             this.data = data;
+            this.uploadBody = uploadBody;
         }
 
         void cancel() {
             cancelled = true;
             HttpURLConnection active = connection;
             if (active != null) active.disconnect();
+            InputStream source = sourceInput;
+            if (source != null) try { source.close(); } catch (IOException ignored) {}
             Future<?> running = future;
             if (running != null) running.cancel(true);
             finish("cancelled");
@@ -434,6 +554,33 @@ final class NativeBridge {
             }
         }
 
+        private void writeFile(OutputStream output) throws IOException, JSONException {
+            output.write(uploadBody.prefix);
+            if (uploadBody.data != null) {
+                output.write(uploadBody.data);
+            } else {
+                try (InputStream input = activity.getContentResolver().openInputStream(uploadBody.source)) {
+                    sourceInput = input;
+                    if (input == null) throw new IOException("unreadable document");
+                    byte[] buffer = new byte[64 * 1024];
+                    long written = 0, last = 0;
+                    while (written < uploadBody.size && !cancelled) {
+                        int count = input.read(buffer, 0, (int) Math.min(buffer.length, uploadBody.size - written));
+                        if (count <= 0) throw new IOException("document shortened");
+                        output.write(buffer, 0, count);
+                        written += count;
+                        if (written - last >= 2 * 1024 * 1024 || written == uploadBody.size) {
+                            last = written;
+                            emit(new JSONObject().put("id", id).put("type", "progress").put("bytes", written));
+                        }
+                    }
+                    if (cancelled) return;
+                    if (input.read() != -1) throw new IOException("document grew");
+                } finally { sourceInput = null; }
+            }
+            if (!cancelled) output.write(uploadBody.suffix);
+        }
+
         @Override
         public void run() {
             try {
@@ -448,19 +595,39 @@ final class NativeBridge {
                 connection.setRequestProperty("Accept", "text/event-stream, application/json");
                 connection.setRequestProperty("Accept-Encoding", "identity");
                 connection.setRequestProperty("User-Agent", "ColdCoffee-Mobile/" + BuildConfig.VERSION_NAME);
-                if (data != null && method.equals("POST")) {
-                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                if ((data != null || uploadBody != null) && method.equals("POST")) {
+                    connection.setRequestProperty("Content-Type", uploadBody == null ? "application/json; charset=utf-8" : uploadBody.type);
                     connection.setDoOutput(true);
-                    connection.setFixedLengthStreamingMode(data.length);
+                    connection.setFixedLengthStreamingMode(uploadBody == null ? data.length : uploadBody.contentLength);
                     try (OutputStream output = connection.getOutputStream()) {
                         if (cancelled) return;
-                        output.write(data);
+                        if (uploadBody == null) output.write(data);
+                        else writeFile(output);
                     }
                 }
                 int status = connection.getResponseCode();
                 if (cancelled) return;
                 if (status >= 300 && status < 400) {
                     fail("接口发生跳转，请填写最终的 HTTPS API 地址后重试", status);
+                    return;
+                }
+                if (uploadBody != null) {
+                    emit(new JSONObject().put("id", id).put("type", "headers").put("status", status));
+                    if (status >= 200 && status < 300) {
+                        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream result = new ByteArrayOutputStream()) {
+                            byte[] buffer = new byte[4096];
+                            int count;
+                            while (!cancelled && (count = input.read(buffer)) != -1) {
+                                if (result.size() + count > FILE_REPLY_BYTES) {
+                                    fail("服务商的文件回复过大，未标记上传成功", status);
+                                    return;
+                                }
+                                result.write(buffer, 0, count);
+                            }
+                            chunk(redact(new String(result.toByteArray(), StandardCharsets.UTF_8)));
+                        }
+                    }
+                    finish(cancelled ? "cancelled" : "done");
                     return;
                 }
                 String contentType = connection.getContentType();

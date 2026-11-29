@@ -61,6 +61,47 @@ export function readModels(payload) {
     .filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))]);
 }
 
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+export const MAX_CHAT_REQUEST_BYTES = 12 * 1024 * 1024;
+const TEXT_ATTACHMENT_BYTES = 64 * 1024;
+const mimeByExtension = {
+  apk: 'application/vnd.android.package-archive', zip: 'application/zip', pdf: 'application/pdf',
+  txt: 'text/plain', log: 'text/plain', md: 'text/markdown', csv: 'text/csv', tsv: 'text/tab-separated-values',
+  json: 'application/json', xml: 'application/xml', yml: 'text/yaml', yaml: 'text/yaml',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  jpeg: 'image/jpeg', jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  mp3: 'audio/mpeg', mp4: 'video/mp4', wav: 'audio/wav',
+};
+const fileExtension = value => /\.([a-z0-9]{1,16})$/i.exec(value)?.[1].toLowerCase() || '';
+export function attachmentName(value) {
+  const name = String(value || '').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  const points = Array.from(name);
+  if (points.length <= 180) return name || '附件';
+  const suffix = /\.([a-z0-9]{1,16})$/i.exec(name)?.[0] || '';
+  return points.slice(0, 180 - suffix.length).join('') + suffix;
+}
+export function attachmentMime(name, type) {
+  const mime = String(type || '').trim().toLowerCase();
+  const extension = fileExtension(name);
+  return (Object.hasOwn(mimeByExtension, extension) ? mimeByExtension[extension] : '') ||
+    (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) ? mime : 'application/octet-stream');
+}
+export function fileContentPart(file, protocol) {
+  const { name, mime, dataUrl, size } = file;
+  // Chat Completions implementations often accept PDF only. Short, valid UTF-8
+  // documents still work as user text; never decode or transform opaque files.
+  if (protocol !== 'responses' && size <= TEXT_ATTACHMENT_BYTES && /^(?:text\/(?:plain|markdown|csv|tab-separated-values|yaml|xml)|application\/(?:json|xml|yaml))$/.test(mime)) {
+    try {
+      const raw = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(raw, ch => ch.charCodeAt(0)));
+      if (decoded.trim() && !decoded.includes('\0')) return { type: 'text', text: '文本附件（' + name + '）：\n' + decoded };
+    } catch { /* Preserve the original bytes if the selected file is not UTF-8. */ }
+  }
+  return { type: 'file', file: { filename: name, file_data: dataUrl } };
+}
+
 export function requestBody({ protocol, model, messages, system = '' }) {
   if (!String(model || '').trim()) throw new Error('请选择或填写模型 ID');
   const clean = messages.filter(item => ['user', 'assistant'].includes(item.role))
@@ -69,6 +110,7 @@ export function requestBody({ protocol, model, messages, system = '' }) {
     const input = clean.map(({ role, content }) => ({
       role, content: Array.isArray(content) ? content.map(part => {
         if (part.type === 'image_url') return { type: 'input_image', image_url: part.image_url.url };
+        if (part.type === 'file') return { type: 'input_file', ...part.file };
         return { type: role === 'assistant' ? 'output_text' : 'input_text', text: part.text || '' };
       }) : content,
     }));

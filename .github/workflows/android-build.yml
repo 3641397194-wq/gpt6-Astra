@@ -50,6 +50,7 @@ jobs:
           npm run audit:source
           npx playwright install --with-deps chromium
           npm run test:ui
+          COLDCOFFEE_LARGE_PROBE=1 node --test --test-name-pattern='streams 3 GiB' tests/large-upload.test.mjs
       - name: Prepare existing Android release signing
         env:
           COLDCOFFEE_ANDROID_KEYSTORE_B64: ${{ secrets.COLDCOFFEE_ANDROID_KEYSTORE_B64 }}
@@ -86,7 +87,7 @@ jobs:
           analyzer="$(command -v apkanalyzer)"
           test "$("$analyzer" manifest application-id "$apk")" = "com.coldcoffee.mobile"
           test "$("$analyzer" manifest version-name "$apk")" = "$version"
-          test "$("$analyzer" manifest version-code "$apk")" = "330006"
+          test "$("$analyzer" manifest version-code "$apk")" = "330007"
           test "$("$analyzer" manifest debuggable "$apk")" = "false"
           npm --prefix mobile run audit:apk -- "$apk"
           npm --prefix mobile run source:archive
@@ -111,3 +112,80 @@ jobs:
           target = Path(os.environ["RUNNER_TEMP"]) / "coldcoffee-android-signing" / "release.p12"
           target.unlink(missing_ok=True)
           PY
+  android-native:
+    name: Verify mobile uploads and signed upgrade on emulator
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: 12266719
+          log-accepted-android-sdk-licenses: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-independent-signed
+          path: android-signed
+      - name: Verify fixed Gradle wrapper
+        run: |
+          printf '%s  %s\n' \
+            '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17' \
+            'mobile/android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --status
+          grep -Fqx 'distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' \
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+      - name: Prepare emulator and Android SDK
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build debug instrumentation
+        run: |
+          npm --prefix mobile ci
+          npm --prefix mobile run build
+          bash mobile/android/gradlew -p mobile/android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Fetch the previous published APK for the upgrade test
+        run: |
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors \
+            --output "$RUNNER_TEMP/old-mobile.apk" \
+            "https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.6/ColdCoffee-Mobile-Android-3.3.0-preview.6.apk"
+      - name: Upload synthetic fixtures from the Android app and verify signed upgrade
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          enable-hw-keyboard: false
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: >-
+            bash mobile/android/run-instrumentation.sh
+            && adb install "$RUNNER_TEMP/old-mobile.apk"
+            && adb install -r android-signed/ColdCoffee-Mobile-Android-3.3.0-preview.7.apk
+            && adb shell dumpsys package com.coldcoffee.mobile | grep -F 'versionCode=330007'
+      - name: Save native test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-mobile-native-report
+          path: |
+            mobile/android/app/build/outputs/androidTest-results/connected/
+            ${{ runner.temp }}/android-log-attempt-*.txt
+          if-no-files-found: warn
+          retention-days: 14

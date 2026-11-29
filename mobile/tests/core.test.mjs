@@ -166,6 +166,39 @@ test('chat and Responses requests preserve images with their own protocol types'
   assert.throws(() => core.requestBody({ model: '', messages: [] }), /模型 ID/);
 });
 
+test('opaque chat attachments keep their filenames, MIME types and exact bytes in both protocols', () => {
+  for (const [name, mime] of Object.entries({
+    '样例.APK': 'application/vnd.android.package-archive',
+    '压缩包.zip': 'application/zip',
+    '报告.pdf': 'application/pdf',
+    '表格.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'file.unknown': 'application/octet-stream',
+  })) {
+    const bytes = Buffer.from([255, 255, 255, 0, 1, 2, 128]);
+    assert.equal(core.attachmentMime(name, ''), mime);
+    const file = { name, mime, size: bytes.length, dataUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') };
+    const messages = [{ role: 'user', content: [{ type: 'text', text: '发送文件' }, core.fileContentPart(file, 'chat')] }];
+    const chat = core.requestBody({ model: 'test-model', protocol: 'chat', messages });
+    assert.deepEqual(chat.messages[0].content[1], { type: 'file', file: { filename: name, file_data: file.dataUrl } });
+    const responses = core.requestBody({ model: 'test-model', protocol: 'responses', messages });
+    assert.deepEqual(responses.input[0].content[1], { type: 'input_file', filename: name, file_data: file.dataUrl });
+    assert.deepEqual(Buffer.from(responses.input[0].content[1].file_data.split(',')[1], 'base64'), bytes);
+  }
+  assert.equal(core.attachmentName('C:\\example\\folder\\\u202esample.APK'), 'sample.APK');
+  assert.equal(core.attachmentName('☕'.repeat(300) + '.APK'), '☕'.repeat(176) + '.APK');
+  assert.equal(core.attachmentMime('note.unknown', 'text/plain; injection'), 'application/octet-stream');
+});
+
+test('only short valid UTF-8 falls back to plain text in Chat Completions', () => {
+  const name = '记录.txt', mime = 'text/plain';
+  const file = bytes => ({ name, mime, size: bytes.length, dataUrl: 'data:text/plain;base64,' + bytes.toString('base64') });
+  const valid = file(Buffer.from('你好，冷咖啡'));
+  assert.deepEqual(core.fileContentPart(valid, 'chat'), { type: 'text', text: '文本附件（记录.txt）：\n你好，冷咖啡' });
+  assert.equal(core.fileContentPart(valid, 'responses').type, 'file');
+  assert.equal(core.fileContentPart(file(Buffer.from([0xff, 0xfe, 0x80])), 'chat').type, 'file');
+  assert.equal(core.fileContentPart(file(Buffer.alloc(65 * 1024, 65)), 'chat').type, 'file');
+});
+
 test('non-streaming JSON supports both protocols and API error bodies', () => {
   assert.equal(core.extractResponse({ choices: [{ message: { content: '聊天回复' } }] }), '聊天回复');
   assert.equal(core.extractResponse({ output: [{ content: [{ type: 'output_text', text: '响应回复' }] }] }, 'responses'), '响应回复');

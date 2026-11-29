@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
+import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -24,6 +25,7 @@ import android.webkit.WebViewClient;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 public final class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
@@ -43,6 +46,16 @@ public final class MainActivity extends Activity {
     private WebView webView;
     private NativeBridge bridge;
     private ValueCallback<Uri[]> filePickerCallback;
+    private boolean filePickerIsChat;
+    private volatile SelectedDocument selectedDocument;
+
+    static final class SelectedDocument {
+        final String id = UUID.randomUUID().toString();
+        final Uri uri;
+        SelectedDocument(Uri uri) { this.uri = uri; }
+    }
+
+    SelectedDocument chatDocument() { return selectedDocument; }
     private boolean destroyed;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -125,14 +138,35 @@ public final class MainActivity extends Activity {
                 filePickerCallback = callback;
                 Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("image/*")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        // Ask for a user-selected document, not access to the whole device.
+                        .setType("*/*")
                         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
                                 params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                // The chat input has no filter; keep MIME hints from any other input.
+                ArrayList<String> acceptedTypes = new ArrayList<>();
+                for (String spec : params.getAcceptTypes()) {
+                    if (spec == null) continue;
+                    for (String part : spec.split(",")) {
+                        String mime = part.trim().toLowerCase(Locale.ROOT);
+                        if (mime.startsWith(".")) mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(mime.substring(1));
+                        if (mime != null && mime.contains("/") && !acceptedTypes.contains(mime)) acceptedTypes.add(mime);
+                    }
+                }
+                if (acceptedTypes.size() == 1) picker.setType(acceptedTypes.get(0));
+                else if (!acceptedTypes.isEmpty()) picker.putExtra(Intent.EXTRA_MIME_TYPES, acceptedTypes.toArray(new String[0]));
+                // Only the unfiltered composer input may hand a document to the file-upload bridge.
+                filePickerIsChat = acceptedTypes.isEmpty() || (acceptedTypes.size() == 1 && acceptedTypes.contains("*/*"));
                 try {
                     startActivityForResult(picker, FILE_PICKER_REQUEST);
                 } catch (Exception error) {
-                    filePickerCallback.onReceiveValue(null);
-                    filePickerCallback = null;
+                    try {
+                        startActivityForResult(picker.setAction(Intent.ACTION_GET_CONTENT), FILE_PICKER_REQUEST);
+                    } catch (Exception unavailable) {
+                        filePickerCallback.onReceiveValue(null);
+                        filePickerCallback = null;
+                        Toast.makeText(MainActivity.this, "未找到可用的系统文件选择器", Toast.LENGTH_SHORT).show();
+                    }
                 }
                 return true;
             }
@@ -225,12 +259,16 @@ public final class MainActivity extends Activity {
             if (clips != null) {
                 for (int index = 0; index < Math.min(4, clips.getItemCount()); index++) {
                     Uri uri = clips.getItemAt(index).getUri();
-                    if ("content".equals(uri.getScheme())) selected.add(uri);
+                    if (uri != null && "content".equals(uri.getScheme())) selected.add(uri);
                 }
             } else if (data.getData() != null && "content".equals(data.getData().getScheme())) {
                 selected.add(data.getData());
             }
         }
+        if (filePickerIsChat && !selected.isEmpty()) {
+            selectedDocument = selected.size() == 1 ? new SelectedDocument(selected.get(0)) : null;
+        }
+        filePickerIsChat = false;
         filePickerCallback.onReceiveValue(selected.isEmpty() ? null : selected.toArray(new Uri[0]));
         filePickerCallback = null;
     }
@@ -244,6 +282,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        selectedDocument = null;
         if (filePickerCallback != null) {
             filePickerCallback.onReceiveValue(null);
             filePickerCallback = null;

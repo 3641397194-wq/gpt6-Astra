@@ -12,6 +12,7 @@ const paths = {
   arrowUp: '<path d="M12 20V4m-7 7 7-7 7 7"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m21 16-6-6L3 21"/>',
+  paperclip: '<path d="m21 11-8.9 8.9a5 5 0 0 1-7.1-7.1l9.4-9.4a3.1 3.1 0 0 1 4.4 4.4l-9.4 9.4a1.2 1.2 0 0 1-1.7-1.7l8.8-8.8"/>',
   history: '<path d="M3 11a9 9 0 1 1 3 8M3 4v7h7m2-4v5l3 2"/>',
   sliders: '<path d="M4 21v-7m0-5V3m8 18v-4m0-6V3m8 18V9m0-5V3M1 12h6m2 2h6m2-7h6"/>',
   refresh: '<path d="M20 7a9 9 0 0 0-15-2L2 8m0-6v6h6M4 17a9 9 0 0 0 15 2l3-3m0 6v-6h-6"/>',

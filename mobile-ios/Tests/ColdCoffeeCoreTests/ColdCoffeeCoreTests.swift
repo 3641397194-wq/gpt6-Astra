@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import XCTest
+import CryptoKit
 @testable import ColdCoffeeIOS
 
 final class ColdCoffeeCoreTests: XCTestCase {
@@ -46,6 +47,186 @@ final class ColdCoffeeCoreTests: XCTestCase {
         let content = try XCTUnwrap(messages.first?["content"] as? [[String: Any]])
         XCTAssertEqual(content.first?["type"] as? String, "text")
         XCTAssertEqual(content.last?["type"] as? String, "image_url")
+        let responseData = try OpenAIClient.requestBody(protocol: .responses, model: "fixture", messages: [message])
+        let response = try XCTUnwrap(JSONSerialization.jsonObject(with: responseData) as? [String: Any])
+        let input = try XCTUnwrap(response["input"] as? [[String: Any]])
+        let responseParts = try XCTUnwrap(input.first?["content"] as? [[String: Any]])
+        XCTAssertEqual(responseParts.last?["type"] as? String, "input_image")
+        XCTAssertEqual(responseParts.last?["image_url"] as? String, "data:image/png;base64,AA==")
+    }
+
+    func testFileAttachmentPreservesBytesAndIsNeverEncodedInHistory() throws {
+        let bytes = Data([255, 255, 255, 0, 17, 42, 128])
+        let attachment = try ChatAttachment(name: "private/path/样例.APK", mime: "application/vnd.android.package-archive", data: bytes)
+        let encoded = "data:application/vnd.android.package-archive;base64," + bytes.base64EncodedString()
+        var message = ChatMessage(role: "user", content: "测试附件")
+        message.attachmentName = attachment.name
+        message.attachment = attachment
+        for apiProtocol in APIProtocol.allCases {
+            let body = try OpenAIClient.requestBody(protocol: apiProtocol, model: "relay/test", messages: [message])
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let input = try XCTUnwrap(payload[apiProtocol == .responses ? "input" : "messages"] as? [[String: Any]])
+            let parts = try XCTUnwrap(input.first?["content"] as? [[String: Any]])
+            let file = try XCTUnwrap(parts.last)
+            XCTAssertEqual(file["type"] as? String, apiProtocol == .responses ? "input_file" : "file")
+            let fields: [String: Any]
+            if apiProtocol == .responses { fields = file }
+            else { fields = try XCTUnwrap(file["file"] as? [String: Any]) }
+            XCTAssertEqual(fields["filename"] as? String, "样例.APK")
+            XCTAssertEqual(fields["file_data"] as? String, encoded)
+            XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("////"))
+        }
+        let history = try JSONEncoder().encode(message)
+        XCTAssertFalse(String(decoding: history, as: UTF8.self).contains("base64"))
+        let restored = try JSONDecoder().decode(ChatMessage.self, from: history)
+        XCTAssertEqual(restored.attachmentName, "样例.APK")
+        XCTAssertNil(restored.attachment)
+        let next = try OpenAIClient.requestBody(protocol: .chat, model: "relay/test", messages: [restored])
+        XCTAssertFalse(String(decoding: next, as: UTF8.self).contains("file_data"))
+    }
+
+    func testReadsAnAPKFromDiskWithoutDecodingAndRejectsInvalidSizes() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).apk")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes = Data([0x00, 0x1f, 0xff, 0x00])
+        try bytes.write(to: url)
+        let file = try ChatAttachment.readFile(url)
+        XCTAssertEqual(file.name, url.lastPathComponent)
+        XCTAssertEqual(file.mime, "application/vnd.android.package-archive")
+        XCTAssertFalse(file.isImage)
+        XCTAssertEqual(file.data, bytes)
+        try Data().write(to: url)
+        XCTAssertThrowsError(try ChatAttachment.readFile(url))
+        try Data(repeating: 0, count: ChatAttachment.maxBytes + 1).write(to: url)
+        XCTAssertThrowsError(try ChatAttachment.readFile(url)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("8 MiB"))
+        }
+        guard case .large(let large) = try ChatAttachment.selectFile(url) else {
+            return XCTFail("Large originals must be kept as file references")
+        }
+        XCTAssertEqual(large.byteCount, Int64(ChatAttachment.maxBytes + 1))
+        XCTAssertEqual(large.name, url.lastPathComponent)
+    }
+
+    func testFileStorageLocationAndReceiptAreNotModelInput() throws {
+        let provider = Provider(name: "Fixture", baseURL: "https://relay.example/p/v1")
+        XCTAssertEqual(try LargeFileUploader.endpoint(provider, phase: "single").absoluteString, "https://relay.example/p/v1/files")
+        XCTAssertEqual(try LargeFileUploader.endpoint(provider, phase: "create").absoluteString, "https://relay.example/p/v1/uploads")
+        XCTAssertEqual(try LargeFileUploader.endpoint(provider, phase: "part", uploadID: "ref_a-42").absoluteString,
+                       "https://relay.example/p/v1/uploads/ref_a-42/parts")
+        for badID in ["https://elsewhere.example/ref", "../models", "ref?token=fixture", "%2e%2e"] {
+            XCTAssertThrowsError(try LargeFileUploader.endpoint(provider, phase: "complete", uploadID: badID))
+        }
+        var receipt = ChatMessage(role: "user", content: "")
+        receipt.attachmentName = "large-original.apk"
+        receipt.storedFile = "ref_a-42"
+        let wire = try OpenAIClient.requestBody(protocol: .responses, model: "fixture", messages: [receipt, ChatMessage(role: "user", content: "hi")])
+        let serialized = String(decoding: wire, as: UTF8.self)
+        XCTAssertFalse(serialized.contains("large-original.apk"))
+        XCTAssertFalse(serialized.contains("ref_a-42"))
+    }
+
+    @MainActor
+    func testAppSendsAPKAndThreeGiBThroughNativeUploadClient() async throws {
+        let suite = "ColdCoffee.FileUpload.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UploadFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = AppModel(client: ChatTestClient(), defaults: defaults, keychain: KeychainStore(service: suite),
+                             fileUploader: LargeFileUploader(session: session))
+        XCTAssertTrue(model.addProvider(name: "Local upload fixture", baseURL: "https://upload-fixture.example/v1"))
+        model.apiKey = "fixture"
+        for (name, size, mime) in [("synthetic.apk", 9 * 1_048_576 + 7, "application/vnd.android.package-archive"),
+                                   ("synthetic.bin", 3 * 1_073_741_824 + 257, "application/octet-stream")] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let url = folder.appendingPathComponent(name, isDirectory: false)
+            XCTAssertTrue(FileManager.default.createFile(atPath: url.path, contents: nil))
+            do {
+                let writer = try FileHandle(forWritingTo: url)
+                defer { try? writer.close() }
+                // Deterministic sparse, inert contents. Never reads or sends a user file.
+                try writer.truncate(atOffset: UInt64(size))
+                try writer.write(contentsOf: Data([0x50, 0x4b, 0x03, 0x04, 0x55]))
+                try writer.seek(toOffset: UInt64(size - 6))
+                try writer.write(contentsOf: Data([0xc1, 0x00, 0x4f, 0x12, 0xd4, 0xa0]))
+            }
+            let fixture = UploadFixtureState(name: name, size: Int64(size), mime: mime)
+            UploadFixtureProtocol.use(fixture)
+            let expected = try UploadFixtureState.digest(url)
+            model.chatDraft = "Keep the draft"
+            await model.setFile(url)
+            XCTAssertEqual(model.pickedLargeAttachment?.byteCount, Int64(size))
+            XCTAssertTrue(model.sendDraft())
+            let deadline = Date().addingTimeInterval(220)
+            while model.isBusy && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+            if model.isBusy {
+                model.stop()
+                XCTFail("Native upload did not finish within the test deadline")
+                return
+            }
+            XCTAssertNil(model.errorMessage)
+            XCTAssertEqual(model.messages.last?.storedFile, "file-test")
+            XCTAssertEqual(model.messages.last?.attachmentName, name)
+            XCTAssertEqual(model.chatDraft, "Keep the draft")
+            let result = fixture.result()
+            XCTAssertEqual(result.bytes, Int64(size))
+            XCTAssertEqual(result.hash, expected)
+            XCTAssertLessThanOrEqual(result.largestPart, 8 * 1_048_576)
+            XCTAssertTrue(result.finished, "Success requires the final provider receipt")
+            print("Verified iOS fixture \(name): \(result.bytes) bytes matched SHA-256")
+        }
+    }
+
+    func testChatUsesShortUTF8TextForTextOnlyProviders() throws {
+        var message = ChatMessage(role: "user", content: "请查看记录")
+        message.attachment = try ChatAttachment(name: "记录.txt", mime: "text/plain", data: Data("你好冷咖啡".utf8))
+        let data = try OpenAIClient.requestBody(protocol: .chat, model: "fixture", messages: [message])
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let input = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+        XCTAssertEqual(input.first?["content"] as? String, "请查看记录\n\n文本附件（记录.txt）：\n你好冷咖啡")
+    }
+
+    @MainActor
+    func testRejectedAttachmentCanBeRemovedWithoutLosingDraft() async throws {
+        let suite = "ColdCoffeeIOS.Test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).apk")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let testBytes = Data([0x00, 0x1e, 0xef, 0xff])
+        try testBytes.write(to: url)
+        let sent = expectation(description: "Sent only when requested")
+        let client = ChatTestClient(stream: { messages in
+            AsyncThrowingStream { continuation in
+                XCTAssertEqual(messages.last?.attachment?.data, testBytes)
+                sent.fulfill()
+                continuation.finish(throwing: ColdCoffeeError.provider("服务商未接受带附件的请求"))
+            }
+        })
+        let model = AppModel(client: client, defaults: defaults, keychain: KeychainStore(service: suite))
+        model.apiKey = "fixture"
+        model.selectModel("relay/default", manuallyEntered: true)
+        model.chatDraft = "附件提问"
+        await model.setFile(url)
+        XCTAssertTrue(model.messages.isEmpty)
+        XCTAssertEqual(model.pickedAttachment?.data, testBytes)
+        XCTAssertTrue(model.sendDraft())
+        await fulfillment(of: [sent], timeout: 3)
+        for _ in 0..<300 where model.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(model.isBusy)
+        XCTAssertEqual(model.status, "请求失败")
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(model.chatDraft, "附件提问")
+        XCTAssertEqual(model.pickedAttachment?.data, testBytes)
+        XCTAssertTrue(model.messages.isEmpty)
+        model.clearAttachment()
+        XCTAssertNil(model.pickedAttachment)
+        XCTAssertEqual(model.chatDraft, "附件提问")
     }
 
     @MainActor
@@ -224,6 +405,120 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertEqual(model.messages.map(\.content), ["First", "Second", "Reply"])
         XCTAssertNil(model.errorMessage)
     }
+}
+
+private enum UploadFixtureError: Error { case unexpectedRequest }
+
+private final class UploadFixtureState: @unchecked Sendable {
+    let name: String
+    let size: Int64
+    let mime: String
+    private let lock = NSLock()
+    private var bytes: Int64 = 0
+    private var biggest = 0
+    private var parts: [String] = []
+    private var sha = SHA256()
+    private var finished = false
+
+    init(name: String, size: Int64, mime: String) { self.name = name; self.size = size; self.mime = mime }
+
+    static func digest(_ url: URL) throws -> SHA256.Digest {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var sha = SHA256()
+        while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty { sha.update(data: chunk) }
+        return sha.finalize()
+    }
+
+    func result() -> (bytes: Int64, hash: SHA256.Digest, largestPart: Int, finished: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        return (bytes, sha.finalize(), biggest, finished)
+    }
+
+    func reply(to request: URLRequest, body: Data) throws -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        guard request.httpMethod == "POST", request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
+              let path = request.url?.path else { throw UploadFixtureError.unexpectedRequest }
+        let base: [String: Any] = ["object": "upload", "id": "upload_test", "bytes": size]
+        var reply = base
+        switch path {
+        case "/v1/uploads":
+            let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+            guard fields?["bytes"] as? Int64 == size, fields?["filename"] as? String == name,
+                  fields?["mime_type"] as? String == mime, fields?["purpose"] as? String == "user_data" else {
+                throw UploadFixtureError.unexpectedRequest
+            }
+            reply["status"] = "pending"
+        case "/v1/uploads/upload_test/parts":
+            let type = request.value(forHTTPHeaderField: "Content-Type") ?? ""
+            let contentPrefix = "multipart/form-data; boundary="
+            guard type.hasPrefix(contentPrefix), !finished else { throw UploadFixtureError.unexpectedRequest }
+            let boundary = type.dropFirst(contentPrefix.count)
+            let header = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"data\"; filename=\"part.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8)
+            let footer = Data("\r\n--\(boundary)--\r\n".utf8)
+            guard body.starts(with: header), body.suffix(footer.count) == footer,
+                  body.count > header.count + footer.count else { throw UploadFixtureError.unexpectedRequest }
+            let chunk = body.dropFirst(header.count).dropLast(footer.count)
+            guard chunk.count <= 8 * 1_048_576, bytes + Int64(chunk.count) <= size else { throw UploadFixtureError.unexpectedRequest }
+            bytes += Int64(chunk.count)
+            sha.update(data: chunk)
+            biggest = max(biggest, chunk.count)
+            let id = "part_" + String(parts.count)
+            parts.append(id)
+            return ["object": "upload.part", "upload_id": "upload_test", "id": id]
+        case "/v1/uploads/upload_test/complete":
+            let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+            guard bytes == size, fields?["part_ids"] as? [String] == parts else { throw UploadFixtureError.unexpectedRequest }
+            finished = true
+            reply["status"] = "completed"
+            reply["file"] = ["object": "file", "id": "file-test", "bytes": size]
+        default: throw UploadFixtureError.unexpectedRequest
+        }
+        return reply
+    }
+}
+
+private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var state: UploadFixtureState?
+    static func use(_ fixture: UploadFixtureState) {
+        lock.lock(); defer { lock.unlock() }
+        state = fixture
+    }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "upload-fixture.example" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        do {
+            Self.lock.lock()
+            let fixture = Self.state
+            Self.lock.unlock()
+            guard let fixture, let url = request.url else { throw UploadFixtureError.unexpectedRequest }
+            let body = try Self.readBody(request)
+            let response = try JSONSerialization.data(withJSONObject: fixture.reply(to: request, body: body))
+            guard let http = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                            headerFields: ["Content-Type": "application/json"]) else { throw UploadFixtureError.unexpectedRequest }
+            client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: response)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+
+    private static func readBody(_ request: URLRequest) throws -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { throw UploadFixtureError.unexpectedRequest }
+        stream.open()
+        defer { stream.close() }
+        var result = Data(), buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        let cap = buffer.count
+        while true {
+            let count = stream.read(&buffer, maxLength: cap)
+            guard count >= 0, result.count + count <= 9 * 1_048_576 else { throw UploadFixtureError.unexpectedRequest }
+            if count == 0 { return result }
+            result.append(contentsOf: buffer.prefix(count))
+        }
+    }
+    override func stopLoading() {}
 }
 
 private struct ChatTestClient: ChatServing {

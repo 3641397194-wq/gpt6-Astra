@@ -17,12 +17,38 @@ import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 
-/** Non-exported debug fixture; absent from release APKs. Uses no user images. */
+/** Non-exported debug fixtures; absent from release APKs. */
 public final class ImageFixtureProvider extends ContentProvider {
+    static final long LARGE_BYTES = 3L * 1024 * 1024 * 1024 + 257;
     @Override public boolean onCreate() { return true; }
 
     private synchronized File fixture(Uri uri) throws FileNotFoundException {
+        if ("/large.bin".equals(uri.getPath())) {
+            File file = new File(getContext().getCacheDir(), "native-large-fixture.bin");
+            if (file.length() != LARGE_BYTES) {
+                try (RandomAccessFile target = new RandomAccessFile(file, "rw")) {
+                    target.setLength(LARGE_BYTES);
+                    target.seek(0);
+                    target.write(0x43);
+                    target.seek(LARGE_BYTES - 1);
+                    target.write(0x79);
+                } catch (Exception error) {
+                    throw new FileNotFoundException("Synthetic sparse file creation failed");
+                }
+            }
+            return file;
+        }
+        if ("/sample.apk".equals(uri.getPath())) {
+            File file = new File(getContext().getCacheDir(), "native-file-fixture.apk");
+            try (FileOutputStream output = new FileOutputStream(file)) {
+                output.write(new byte[]{(byte) 255, (byte) 255, (byte) 255, 0, 17, 42});
+            } catch (Exception error) {
+                throw new FileNotFoundException("Synthetic file creation failed");
+            }
+            return file;
+        }
         if (!"/sample.png".equals(uri.getPath())) throw new FileNotFoundException("Unknown fixture");
         File image = new File(getContext().getCacheDir(), "native-image-fixture.png");
         if (!image.isFile()) {
@@ -41,15 +67,18 @@ public final class ImageFixtureProvider extends ContentProvider {
         return image;
     }
 
-    @Override public String getType(Uri uri) { return "image/png"; }
+    @Override public String getType(Uri uri) {
+        if ("/large.bin".equals(uri.getPath())) return "application/octet-stream";
+        return "/sample.apk".equals(uri.getPath()) ? "application/vnd.android.package-archive" : "image/png";
+    }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection,
                                   String[] selectionArgs, String sortOrder) {
         try {
-            File image = fixture(uri);
+            File file = fixture(uri);
             MatrixCursor result = new MatrixCursor(
                     new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
-            result.addRow(new Object[]{"native-image-fixture.png", image.length()});
+            result.addRow(new Object[]{file.getName(), file.length()});
             return result;
         } catch (FileNotFoundException error) {
             return new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});

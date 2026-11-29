@@ -12,7 +12,7 @@ import pathlib, zipfile, sys, re, hashlib, json
 root=pathlib.Path(sys.argv[1]).resolve()
 version=sys.argv[2]
 output=root/'dist'/('ColdCoffee-Mobile-Source-'+version+'.zip')
-include=['src','assets','legal','vendor','scripts','tests','android','LICENSE','README.md','THIRD_PARTY_NOTICES.md','package.json','package-lock.json']
+include=['src','assets','legal','vendor','scripts','tests','android','LICENSE','README.md','LARGE-FILES.md','THIRD_PARTY_NOTICES.md','package.json','package-lock.json']
 skip_dirs={'node_modules','www','work','dist','.git','.gradle','.idea','build','__pycache__'}
 forbidden_suffixes={'.jks','.keystore','.p12','.pfx','.pem','.key','.dpapi','.log','.dmp','.pyc','.tmp'}
 files=[]

@@ -44,6 +44,22 @@ public class EndpointPolicyTest {
         assertFalse(EndpointPolicy.isPublicExternalUrl("file:///sdcard/key.txt"));
         assertFalse(EndpointPolicy.isPublicExternalUrl("javascript:alert(1)"));
     }
+    @Test public void largeFileRequestsStayUnderSelectedProvider() {
+        assertEquals("https://example.com/custom/v1/files",
+                EndpointPolicy.uploadEndpoint("https://example.com/custom/v1", "single", "", false));
+        assertEquals("https://example.com/v1/uploads",
+                EndpointPolicy.uploadEndpoint("https://example.com/v1", "create", "", false));
+        assertEquals("https://example.com/v1/uploads/fixture_ab-1/parts",
+                EndpointPolicy.uploadEndpoint("https://example.com/v1", "part", "fixture_ab-1", false));
+        assertEquals("https://example.com/v1/uploads/fixture_ab-1/complete",
+                EndpointPolicy.uploadEndpoint("https://example.com/v1", "complete", "fixture_ab-1", false));
+        for (String id : new String[]{"../models", "%2f", "https://other.example/file", "id?key=x", "abc/def", ".."}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> EndpointPolicy.uploadEndpoint("https://example.com/v1", "part", id, false));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> EndpointPolicy.uploadEndpoint("https://example.com/v1", "/files", "", false));
+    }
     @Test public void debugHttpIsLimitedToLoopbackAndDefaultAlwaysRejectsIt() {
         assertEquals("http://127.0.0.1:9001/v1", EndpointPolicy.normalizeBaseUrl("http://127.0.0.1:9001", true));
         assertEquals("http://localhost:9001/v1/models",

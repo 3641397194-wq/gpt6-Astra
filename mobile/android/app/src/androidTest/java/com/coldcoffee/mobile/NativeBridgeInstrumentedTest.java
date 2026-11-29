@@ -34,6 +34,8 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -120,7 +122,11 @@ public class NativeBridgeInstrumentedTest {
     }
 
     private void waitForWebState(String expression) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        waitForWebState(expression, 5);
+    }
+
+    private void waitForWebState(String expression, int seconds) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         while (System.nanoTime() < deadline) {
             if ("true".equals(evaluate(expression))) return;
             Thread.sleep(50);
@@ -171,7 +177,7 @@ public class NativeBridgeInstrumentedTest {
                     .put("protocol", "chat").put("apiKey", secret).toString())).getBoolean("ok"));
             String modelsId = "models_" + UUID.randomUUID();
             bridge.startRequest(new JSONObject().put("id", modelsId).put("providerId", "provider_network")
-                    .put("path", "/models").put("method", "GET").toString());
+                    .put("path", "/models").put("method", "GET").toString(), "");
             JSONArray modelsEvents = waitFor(modelsId, "done", 10);
             assertTrue(joinChunks(modelsEvents).contains("fixture-model"));
             assertEquals(200, findType(modelsEvents, "headers").getInt("status"));
@@ -179,11 +185,11 @@ public class NativeBridgeInstrumentedTest {
                     .getString("content-type").contains("application/json"));
 
             String chatId = "chat_" + UUID.randomUUID();
+            String body = "{\"model\":\"fixture-model\",\"stream\":true,\"messages\":["
+                    + "{\"role\":\"user\",\"content\":[{\"type\":\"file\",\"file\":"
+                    + "{\"filename\":\"fixture.apk\",\"file_data\":\"data:application/vnd.android.package-archive;base64,////ABEq\"}}]}]}";
             bridge.startRequest(new JSONObject().put("id", chatId).put("providerId", "provider_network")
-                    .put("path", "/chat/completions").put("method", "POST")
-                    .put("body", new JSONObject().put("model", "fixture-model").put("stream", true)
-                            .put("messages", new JSONArray().put(new JSONObject().put("role", "user")
-                                    .put("content", "Synthetic test")))).toString());
+                    .put("path", "/chat/completions").put("method", "POST").toString(), body);
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             JSONArray chatEvents;
             do {
@@ -192,6 +198,7 @@ public class NativeBridgeInstrumentedTest {
                 Thread.sleep(50);
             } while (System.nanoTime() < deadline);
             assertTrue("UTF-8 stream text must arrive intact", joinChunks(chatEvents).contains("你好🐈"));
+            assertEquals("The native bridge must send raw JSON without re-escaping base64", body, server.chatRequest.get());
             bridge.cancelRequest(chatId);
             waitFor(chatId, "cancelled", 5);
             assertTrue("Native cancellation must close the upstream connection", server.streamClosed.await(5, TimeUnit.SECONDS));
@@ -236,7 +243,7 @@ public class NativeBridgeInstrumentedTest {
         Intent reply = new Intent().setData(image).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
         filter.addCategory(Intent.CATEGORY_OPENABLE);
-        filter.addDataType("image/*");
+        filter.addDataType("*/*");
         Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
         try {
@@ -300,6 +307,99 @@ public class NativeBridgeInstrumentedTest {
         }
     }
 
+    @Test public void arbitraryDocumentCanBeChosenAndRemovedThroughPackagedChat() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/sample.apk");
+        Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
+        try {
+            tapWebControl("[data-page='chat']");
+            waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
+            assertEquals("The packaged input must not filter out document types", "\"\"",
+                    evaluate("document.querySelector('#attachment-input').accept"));
+            tapWebControl("#attach-open");
+            waitForWebState("!document.querySelector('#attachment-preview').hidden "
+                    + "&& document.querySelector('#attachment-preview').textContent.includes('native-file-fixture.apk')");
+            assertTrue("The real document chooser must be invoked", monitor.getHits() > 0);
+            assertFalse("The picked document has an opaque native handle", bridge.getSelectedDocumentId().isEmpty());
+            String key = "fixture_" + UUID.randomUUID();
+            try (FixtureServer server = new FixtureServer(key)) {
+                String base = "http://127.0.0.1:" + server.port() + "/v1";
+                assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
+                        .put("id", "provider_native_file").put("name", "Loopback file")
+                        .put("baseUrl", base).put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
+                String requestId = "file_" + UUID.randomUUID();
+                bridge.startRequest(new JSONObject().put("id", requestId).put("providerId", "provider_native_file")
+                        .put("expectedBase", base).put("upload", new JSONObject().put("phase", "single")
+                                .put("documentId", bridge.getSelectedDocumentId()).put("name", "native-file-fixture.apk")
+                                .put("mime", "application/vnd.android.package-archive").put("size", 6)).toString(), "");
+                JSONArray events = waitFor(requestId, "done", 10);
+                assertEquals(200, findType(events, "headers").getInt("status"));
+                assertEquals("file-fixture", new JSONObject(joinChunks(events)).getString("id"));
+                String bytes = new String(server.fileRequest.get(), StandardCharsets.ISO_8859_1);
+                assertTrue(bytes.contains("name=\"purpose\"\r\n\r\nuser_data"));
+                assertTrue(bytes.contains("filename=\"native-file-fixture.apk\""));
+                assertTrue(bytes.contains("\r\n\r\n\u00ff\u00ff\u00ff\0\u0011*\r\n"));
+                assertNull(server.failure.get());
+            }
+            tapWebControl("#attachment-preview button");
+            waitForWebState("document.querySelector('#attachment-preview').hidden");
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+    }
+
+    @Test public void packagedComposerStreamsThreeGiBThroughExistingFilesEndpoint() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/large.bin");
+        Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
+        String key = "fixture_" + UUID.randomUUID();
+        long required = ImageFixtureProvider.LARGE_BYTES;
+        try (FixtureServer server = new FixtureServer(key, required)) {
+            String base = "http://127.0.0.1:" + server.port() + "/v1";
+            assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
+                    .put("id", "provider_large").put("name", "Loopback upload")
+                    .put("baseUrl", base).put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
+            assertTrue(new JSONObject(bridge.saveState(new JSONObject().put("providerId", "provider_large").toString())).getBoolean("ok"));
+            scenario.onActivity(value -> webView.loadUrl("https://appassets.androidplatform.net/assets/index.html"));
+            // Ensure the new document, not the previous UI, loaded the saved fixture.
+            waitForWebState("document.readyState==='complete' && document.querySelector('#selected-provider').textContent==='Loopback upload'", 20);
+            tapWebControl("[data-page='chat']");
+            waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
+            tapWebControl("#attach-open");
+            waitForWebState("document.querySelector('#attachment-preview').textContent.includes('3.00 GiB')", 20);
+            assertTrue(monitor.getHits() > 0);
+            assertNull("Choosing cannot upload", server.largeDigest.get());
+            tapWebControl("#send-message");
+            waitForWebState("document.querySelector('#messages').textContent.includes('file-large-fixture')", 240);
+            assertEquals(required, server.largeReceived.get().longValue());
+            MessageDigest expected = MessageDigest.getInstance("SHA-256");
+            byte[] zeros = new byte[256 * 1024];
+            expected.update((byte) 0x43);
+            long remaining = required - 2;
+            while (remaining > 0) {
+                int count = (int) Math.min(remaining, zeros.length);
+                expected.update(zeros, 0, count);
+                remaining -= count;
+            }
+            expected.update((byte) 0x79);
+            assertArrayEquals("All original bytes must arrive intact", expected.digest(), server.largeDigest.get());
+            assertNull(server.failure.get());
+            android.util.Log.i("ColdCoffeeUploadTest", "Verified native chooser and upload: " + required + " bytes matched SHA-256");
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+    }
+
     private static JSONObject decodedObject(String value) throws Exception {
         return new JSONObject((String) new JSONArray("[" + value + "]").get(0));
     }
@@ -358,10 +458,20 @@ public class NativeBridgeInstrumentedTest {
         private final String secret;
         final CountDownLatch streamClosed = new CountDownLatch(1);
         final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final AtomicReference<String> chatRequest = new AtomicReference<>();
+        final AtomicReference<byte[]> fileRequest = new AtomicReference<>();
+        final AtomicReference<Long> largeReceived = new AtomicReference<>();
+        final AtomicReference<byte[]> largeDigest = new AtomicReference<>();
+        private final long largeExpected;
         private volatile boolean closed;
 
         FixtureServer(String secret) throws Exception {
+            this(secret, 0);
+        }
+
+        FixtureServer(String secret, long largeExpected) throws Exception {
             this.secret = secret;
+            this.largeExpected = largeExpected;
             server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
             thread = new Thread(() -> {
                 try {
@@ -389,20 +499,43 @@ public class NativeBridgeInstrumentedTest {
             }
             String headerText = headers.toString(StandardCharsets.UTF_8.name());
             if (!headerText.contains("Bearer " + secret)) throw new AssertionError("Fixture credential missing");
-            int length = 0;
+            long length = 0;
             for (String line : headerText.split("\r\n")) {
                 if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) {
-                    length = Integer.parseInt(line.substring(line.indexOf(':') + 1).trim());
+                    length = Long.parseLong(line.substring(line.indexOf(':') + 1).trim());
                 }
             }
-            for (int index = 0; index < length; index++) if (input.read() == -1) break;
+            if (largeExpected > 0 && headerText.startsWith("POST /v1/files ")) {
+                receiveLarge(input, socket.getOutputStream(), headerText, length);
+                return;
+            }
+            if (length > 256 * 1024) throw new AssertionError("Unexpected non-streamed test request");
+            ByteArrayOutputStream bodyBytes = new ByteArrayOutputStream();
+            for (int index = 0; index < length; index++) {
+                int value = input.read();
+                if (value == -1) throw new AssertionError("Fixture body is shorter than Content-Length");
+                bodyBytes.write(value);
+            }
             OutputStream output = socket.getOutputStream();
             if (headerText.startsWith("GET /v1/models ")) {
                 byte[] body = "{\"data\":[{\"id\":\"fixture-model\"}]}".getBytes(StandardCharsets.UTF_8);
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                         + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 output.write(body); output.flush();
+            } else if (headerText.startsWith("POST /v1/uploads ")) {
+                // This existing provider implements Files only. No production server is needed.
+                writeJSON(output, 404, "{\"error\":{\"message\":\"Fixture has no Uploads endpoint\"}}");
+            } else if (headerText.startsWith("POST /v1/files ")) {
+                if (!headerText.toLowerCase(java.util.Locale.ROOT).contains("multipart/form-data; boundary=")) {
+                    throw new AssertionError("Fixture expected the standard multipart Files API");
+                }
+                fileRequest.set(bodyBytes.toByteArray());
+                byte[] body = "{\"object\":\"file\",\"id\":\"file-fixture\",\"bytes\":6}".getBytes(StandardCharsets.UTF_8);
+                output.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                        + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                output.write(body); output.flush();
             } else {
+                chatRequest.set(bodyBytes.toString(StandardCharsets.UTF_8.name()));
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                         + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 byte[] text = "data: {\"choices\":[{\"delta\":{\"content\":\"你好🐈\"}}]}\n\n"
@@ -411,6 +544,53 @@ public class NativeBridgeInstrumentedTest {
                 // Leave the stream open until the native cancellation closes the real socket.
                 if (input.read() == -1) streamClosed.countDown();
             }
+        }
+
+        private void receiveLarge(InputStream input, OutputStream output, String headers, long length) throws Exception {
+            String marker = "multipart/form-data; boundary=";
+            int start = headers.indexOf(marker);
+            if (start < 0) throw new AssertionError("Missing multipart boundary");
+            start += marker.length();
+            String boundary = headers.substring(start, headers.indexOf("\r\n", start));
+            byte[] prefix = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nuser_data\r\n--"
+                    + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"native-large-fixture.bin\"\r\n"
+                    + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+            byte[] suffix = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+            if (length != largeExpected + prefix.length + suffix.length
+                    || !Arrays.equals(prefix, readExact(input, prefix.length))) {
+                throw new AssertionError("Wrong multipart length or prefix");
+            }
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[256 * 1024];
+            long received = 0;
+            while (received < largeExpected) {
+                int count = input.read(buffer, 0, (int) Math.min(buffer.length, largeExpected - received));
+                if (count < 0) throw new AssertionError("Raw file was truncated");
+                sha.update(buffer, 0, count);
+                received += count;
+            }
+            if (!Arrays.equals(suffix, readExact(input, suffix.length))) throw new AssertionError("Wrong multipart suffix");
+            largeReceived.set(received);
+            largeDigest.set(sha.digest());
+            writeJSON(output, 200, "{\"object\":\"file\",\"id\":\"file-large-fixture\",\"bytes\":" + received + "}");
+        }
+
+        private static byte[] readExact(InputStream input, int length) throws Exception {
+            byte[] values = new byte[length];
+            for (int from = 0; from < length;) {
+                int count = input.read(values, from, length - from);
+                if (count < 0) throw new AssertionError("Multipart boundary was truncated");
+                from += count;
+            }
+            return values;
+        }
+
+        private static void writeJSON(OutputStream output, int status, String json) throws Exception {
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            output.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\nContent-Type: application/json\r\n"
+                    + "Content-Length: " + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            output.write(body);
+            output.flush();
         }
         @Override public void close() throws Exception {
             closed = true;

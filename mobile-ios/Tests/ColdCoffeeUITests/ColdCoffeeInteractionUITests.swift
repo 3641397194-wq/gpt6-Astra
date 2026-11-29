@@ -82,6 +82,18 @@ final class ColdCoffeeInteractionUITests: XCTestCase {
     }
 
     @MainActor
+    func testChatAttachmentMenuExposesFilesAndPhotos() async throws {
+        let app = launchApp()
+        defer { app.terminate() }
+        tap(app.tabBars.buttons["对话"], in: app)
+        tap(app.buttons["chat-attachment"], in: app)
+        for label in ["从文件选择", "从照片选择"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+                .firstMatch.waitForExistence(timeout: 5))
+        }
+    }
+
+    @MainActor
     func testRejectedSendPreservesDraftAcrossTabs() async throws {
         let app = launchApp()
         defer { app.terminate() }

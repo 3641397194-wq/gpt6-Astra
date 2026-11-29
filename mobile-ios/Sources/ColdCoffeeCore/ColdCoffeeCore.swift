@@ -7,6 +7,9 @@ import FoundationNetworking
 #if canImport(Security)
 import Security
 #endif
+#if canImport(UniformTypeIdentifiers)
+import UniformTypeIdentifiers
+#endif
 
 public enum APIProtocol: String, Codable, CaseIterable, Sendable {
     case chat = "chat"
@@ -172,13 +175,402 @@ public final class KeychainStore: @unchecked Sendable {
     }
 }
 
+/// Attachment bytes stay in memory only for the current send, not in chat history.
+public struct ChatAttachment: Equatable, Sendable {
+    public static let maxBytes = 8 * 1024 * 1024
+    public let name: String
+    public let mime: String
+    public let data: Data
+
+    public init(name: String, mime: String, data: Data) throws {
+        guard !data.isEmpty else { throw ColdCoffeeError.provider("不能发送空文件") }
+        guard data.count <= Self.maxBytes else { throw ColdCoffeeError.provider("超过 8 MiB 请从「文件」选择原件，使用服务商的文件接口") }
+        self.name = Self.displayName(name)
+        let type = mime.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        self.mime = type.range(of: "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+\\z", options: .regularExpression) != nil
+            ? type : "application/octet-stream"
+        self.data = data
+    }
+
+    public var isImage: Bool { ["image/png", "image/jpeg", "image/webp"].contains(mime) }
+
+    static func displayName(_ value: String) -> String {
+        let leaf = value.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last.map(String.init) ?? ""
+        let disallowed = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}"))
+        let clean = leaf.components(separatedBy: disallowed).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return "附件" }
+        guard clean.count > 180 else { return clean }
+        let suffix = (clean as NSString).pathExtension
+        if !suffix.isEmpty && suffix.count <= 16 { return String(clean.prefix(179 - suffix.count)) + "." + suffix }
+        return String(clean.prefix(180))
+    }
+
+    public static func readFile(_ url: URL) throws -> ChatAttachment {
+        switch try selectFile(url) {
+        case .inline(let attachment): return attachment
+        case .large: throw ColdCoffeeError.provider("超过 8 MiB 的附件需使用文件接口")
+        }
+    }
+
+    public static func selectFile(_ url: URL) throws -> ChatFileSelection {
+        guard url.isFileURL else { throw ColdCoffeeError.provider("请选择系统「文件」里可读取的文件") }
+        #if os(iOS) || os(macOS)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<ChatFileSelection, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
+            result = Result { try Self.selectContents(readableURL, originalURL: url) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw ColdCoffeeError.provider("文件暂时不可读取，请重新选择") }
+        return try result.get()
+        #else
+        return try selectContents(url, originalURL: url)
+        #endif
+    }
+
+    private static func selectContents(_ url: URL, originalURL: URL) throws -> ChatFileSelection {
+        let stamp = try LargeChatAttachment.stamp(url)
+        if stamp.bytes > Int64(maxBytes) {
+            return .large(LargeChatAttachment(url: originalURL, name: displayName(originalURL.lastPathComponent),
+                                              byteCount: stamp.bytes, modifiedAt: stamp.modified))
+        }
+        let reader = try FileHandle(forReadingFrom: url)
+        defer { try? reader.close() }
+        var data = Data()
+        while let chunk = try reader.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            guard chunk.count <= maxBytes - data.count else {
+                throw ColdCoffeeError.provider("文件读取期间大小发生变化，请重新选取原件")
+            }
+            data.append(chunk)
+        }
+        return .inline(try ChatAttachment(name: originalURL.lastPathComponent, mime: mimeType(for: originalURL), data: data))
+    }
+
+    static func mimeType(for url: URL) -> String {
+        let ext = url.pathExtension.lowercased()
+        let explicit = ["apk": "application/vnd.android.package-archive", "zip": "application/zip",
+                        "pdf": "application/pdf", "log": "text/plain", "yaml": "text/yaml", "yml": "text/yaml",
+                        "txt": "text/plain", "md": "text/markdown", "csv": "text/csv", "tsv": "text/tab-separated-values",
+                        "json": "application/json", "xml": "application/xml", "webp": "image/webp"]
+        #if canImport(UniformTypeIdentifiers)
+        let inferred = UTType(filenameExtension: ext)?.preferredMIMEType
+        #else
+        let inferred: String? = nil
+        #endif
+        let value = explicit[ext] ?? inferred ?? "application/octet-stream"
+        return value.range(of: "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+\\z", options: .regularExpression) != nil
+            ? value : "application/octet-stream"
+    }
+
+    fileprivate func contentPart(for apiProtocol: APIProtocol) -> [String: Any] {
+        if apiProtocol == .chat, data.count <= 64 * 1024,
+           ["text/plain", "text/markdown", "text/csv", "text/tab-separated-values", "text/yaml",
+            "text/xml", "application/json", "application/xml", "application/yaml"].contains(mime),
+           let text = String(data: data, encoding: .utf8), !text.contains("\0"),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return ["type": "text", "text": "文本附件（\(name)）：\n\(text)"]
+        }
+        let encoded = "data:\(mime);base64,\(data.base64EncodedString())"
+        if apiProtocol == .responses {
+            return ["type": "input_file", "filename": name, "file_data": encoded]
+        }
+        return ["type": "file", "file": ["filename": name, "file_data": encoded]]
+    }
+}
+
+public enum ChatFileSelection: Sendable {
+    case inline(ChatAttachment)
+    case large(LargeChatAttachment)
+}
+
+public struct LargeChatAttachment: Sendable {
+    let url: URL
+    public let name: String
+    public let byteCount: Int64
+    let modifiedAt: Date?
+
+    static func stamp(_ url: URL) throws -> (bytes: Int64, modified: Date?) {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw ColdCoffeeError.provider("请选择单个文件，文件夹请先压缩")
+        }
+        if let size = values.fileSize {
+            guard size > 0 else { throw ColdCoffeeError.provider("不能发送空文件") }
+            return (Int64(size), values.contentModificationDate)
+        }
+        let reader = try FileHandle(forReadingFrom: url)
+        defer { try? reader.close() }
+        let size = try reader.seekToEnd()
+        guard size > 0, let count = Int64(exactly: size) else {
+            throw ColdCoffeeError.provider("无法确定文件大小，请将原件下载到本机后重选")
+        }
+        return (count, values.contentModificationDate)
+    }
+
+    func openUnchanged() throws -> FileHandle {
+        let current = try Self.stamp(url)
+        guard current.bytes == byteCount, current.modified == modifiedAt else {
+            throw ColdCoffeeError.provider("原件已变化，请移除后重新选择")
+        }
+        return try FileHandle(forReadingFrom: url)
+    }
+}
+
+public final class LargeFileUploader: Sendable {
+    public struct Checkpoint: Sendable {
+        let id: String
+        var parts: [String]
+        var offset: Int64
+        let expiresAt: Int64?
+    }
+
+    static let partBytes = 8 * 1024 * 1024
+    private static let unsupported = [404, 405, 501]
+    private static let replyLimit = 128 * 1024
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) { self.session = session }
+
+    static func validID(_ id: String) -> Bool {
+        id.range(of: "^[A-Za-z0-9_-]{1,128}\\z", options: .regularExpression) != nil
+    }
+
+    static func endpoint(_ provider: Provider, phase: String, uploadID: String = "") throws -> URL {
+        let base = try EndpointNormalizer.normalize(provider.baseURL)
+        let path: String
+        switch phase {
+        case "single": path = "/files"
+        case "create": path = "/uploads"
+        case "part", "complete":
+            guard validID(uploadID) else { throw ColdCoffeeError.invalidEndpoint }
+            path = "/uploads/" + uploadID + (phase == "part" ? "/parts" : "/complete")
+        default: throw ColdCoffeeError.invalidEndpoint
+        }
+        guard let url = URL(string: base.absoluteString + path) else { throw ColdCoffeeError.invalidEndpoint }
+        return url
+    }
+
+    private static func json(_ fields: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes])
+    }
+
+    private static func check(_ status: Int) throws {
+        switch status {
+        case 200..<300: return
+        case 401, 403: throw ColdCoffeeError.provider("当前账号未获文件上传权限（HTTP \(status)）")
+        case 413: throw ColdCoffeeError.provider("超过服务商的文件大小限制（HTTP 413）")
+        case 400, 415, 422: throw ColdCoffeeError.provider("服务商未接受该文件类型、大小或上传参数（HTTP \(status)）")
+        case 429: throw ColdCoffeeError.provider("服务商的上传频率或额度受限（HTTP 429）")
+        case 507: throw ColdCoffeeError.provider("服务商存储空间不足（HTTP 507）")
+        default: throw ColdCoffeeError.provider("服务商没有确认，请稍后重试（HTTP \(status)）")
+        }
+    }
+
+    private static func fileID(_ value: [String: Any]?, size: Int64) throws -> String {
+        guard let value, value["object"] as? String == "file",
+              let id = value["id"] as? String, validID(id), value["status"] as? String != "error",
+              value["bytes"] == nil || value["bytes"] is NSNull || value["bytes"] as? Int64 == size else {
+            throw ColdCoffeeError.provider("服务商未返回可核对的文件凭证，未标记上传成功")
+        }
+        return id
+    }
+
+    public func upload(file: LargeChatAttachment, provider: Provider, key: String, checkpoint: Checkpoint?,
+                       onCheckpoint: @Sendable (Checkpoint) async -> Void,
+                       onProgress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> String {
+        guard !key.isEmpty else { throw ColdCoffeeError.missingKey }
+        #if os(iOS) || os(macOS)
+        let scoped = file.url.startAccessingSecurityScopedResource()
+        defer { if scoped { file.url.stopAccessingSecurityScopedResource() } }
+        #endif
+        let reader = try file.openUnchanged()
+        defer { try? reader.close() }
+        let mime = ChatAttachment.mimeType(for: file.url)
+        var resume = checkpoint
+        if let expires = resume?.expiresAt, Double(expires) <= Date().timeIntervalSince1970 { resume = nil }
+        if resume == nil {
+            let created = try await send(try Self.endpoint(provider, phase: "create"), key: key,
+                type: "application/json", body: try Self.json([
+                    "purpose": "user_data", "filename": file.name, "bytes": file.byteCount, "mime_type": mime
+                ]))
+            if Self.unsupported.contains(created.status) {
+                // No part was sent. The existing single-file endpoint is the only fallback.
+                return try await uploadSingle(file, provider: provider, key: key, reader: reader, mime: mime, progress: onProgress)
+            }
+            try Self.check(created.status)
+            guard created.json["object"] as? String == "upload", created.json["status"] as? String == "pending",
+                  let id = created.json["id"] as? String, Self.validID(id),
+                  created.json["bytes"] as? Int64 == file.byteCount else {
+                throw ColdCoffeeError.provider("服务商没有返回有效的分片会话，原件未发送")
+            }
+            let new = Checkpoint(id: id, parts: [], offset: 0, expiresAt: created.json["expires_at"] as? Int64)
+            resume = new
+            await onCheckpoint(new)
+        }
+        guard var progress = resume, progress.offset >= 0, progress.offset <= file.byteCount else {
+            throw ColdCoffeeError.invalidResponse
+        }
+        try reader.seek(toOffset: UInt64(progress.offset))
+        await onProgress(progress.offset, file.byteCount)
+        while progress.offset < file.byteCount {
+            try Task.checkCancellation()
+            let count = Int(min(Int64(Self.partBytes), file.byteCount - progress.offset))
+            let part = try Self.read(reader, count: count)
+            let wrapper = FileMultipart(field: "data", name: "part.bin", mime: "application/octet-stream")
+            var body = wrapper.prefix
+            body.append(part)
+            body.append(wrapper.suffix)
+            let reply = try await send(try Self.endpoint(provider, phase: "part", uploadID: progress.id), key: key,
+                                       type: wrapper.type, body: body)
+            try Self.check(reply.status)
+            guard reply.json["object"] as? String == "upload.part",
+                  reply.json["upload_id"] as? String == progress.id,
+                  let id = reply.json["id"] as? String, Self.validID(id), !progress.parts.contains(id) else {
+                throw ColdCoffeeError.provider("服务商没有确认这一分片，未标记上传成功")
+            }
+            progress.parts.append(id)
+            progress.offset += Int64(count)
+            await onCheckpoint(progress)
+            await onProgress(progress.offset, file.byteCount)
+        }
+        guard (try reader.read(upToCount: 1))?.isEmpty != false else {
+            throw ColdCoffeeError.provider("原件在上传期间发生变化，请重新选择")
+        }
+        let completed = try await send(try Self.endpoint(provider, phase: "complete", uploadID: progress.id), key: key,
+                                       type: "application/json", body: try Self.json(["part_ids": progress.parts]))
+        try Self.check(completed.status)
+        guard completed.json["object"] as? String == "upload", completed.json["id"] as? String == progress.id,
+              completed.json["status"] as? String == "completed", completed.json["bytes"] as? Int64 == file.byteCount else {
+            throw ColdCoffeeError.provider("服务商尚未确认文件完整保存")
+        }
+        return try Self.fileID(completed.json["file"] as? [String: Any], size: file.byteCount)
+    }
+
+    private static func read(_ reader: FileHandle, count: Int) throws -> Data {
+        var buffer = Data()
+        while buffer.count < count {
+            guard let piece = try reader.read(upToCount: count - buffer.count), !piece.isEmpty else {
+                throw ColdCoffeeError.provider("原件不可读取或已变化，请重新选择")
+            }
+            buffer.append(piece)
+        }
+        return buffer
+    }
+
+    private struct FileMultipart {
+        let type: String
+        let prefix: Data
+        let suffix: Data
+
+        init(field: String, name: String, mime: String) {
+            let boundary = "ColdCoffee-" + UUID().uuidString
+            type = "multipart/form-data; boundary=" + boundary
+            let safeName = name.replacingOccurrences(of: "\"", with: "_").replacingOccurrences(of: "\\", with: "_")
+            var head = "--\(boundary)\r\n"
+            if field == "file" { head += "Content-Disposition: form-data; name=\"purpose\"\r\n\r\nuser_data\r\n--\(boundary)\r\n" }
+            head += "Content-Disposition: form-data; name=\"\(field)\"; filename=\"\(safeName)\"\r\nContent-Type: \(mime)\r\n\r\n"
+            prefix = Data(head.utf8)
+            suffix = Data("\r\n--\(boundary)--\r\n".utf8)
+        }
+    }
+
+    private func uploadSingle(_ file: LargeChatAttachment, provider: Provider, key: String, reader: FileHandle, mime: String,
+                              progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> String {
+        let form = FileMultipart(field: "file", name: file.name, mime: mime)
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("coldcoffee-upload-" + UUID().uuidString)
+        guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
+            throw ColdCoffeeError.provider("无法准备上传文件，请检查手机可用空间")
+        }
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        do {
+            let staged = try FileHandle(forWritingTo: temporary)
+            defer { try? staged.close() }
+            try staged.write(contentsOf: form.prefix)
+            var remaining = file.byteCount
+            while remaining > 0 {
+                try Task.checkCancellation()
+                let size = Int(min(1_048_576, remaining))
+                try staged.write(contentsOf: Self.read(reader, count: size))
+                remaining -= Int64(size)
+            }
+            guard (try reader.read(upToCount: 1))?.isEmpty != false else {
+                throw ColdCoffeeError.provider("原件在上传期间发生变化，请重新选择")
+            }
+            try staged.write(contentsOf: form.suffix)
+        } catch let error as ColdCoffeeError { throw error }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw ColdCoffeeError.provider("无法准备上传文件，请检查手机可用空间和原件") }
+
+        await progress(0, file.byteCount)
+        let request = makeRequest(try Self.endpoint(provider, phase: "single"), key: key, type: form.type)
+        let (data, response) = try await session.upload(for: request, fromFile: temporary,
+            delegate: AttachmentRedirectPolicy(onSent: { sent in
+                let bytes = min(file.byteCount, max(0, sent - Int64(form.prefix.count)))
+                Task { await progress(bytes, file.byteCount) }
+            }))
+        let status = try Self.status(response)
+        if Self.unsupported.contains(status) { throw ColdCoffeeError.provider("该服务商没有可用的文件上传接口，原件未保存") }
+        try Self.check(status)
+        return try Self.fileID(Self.parse(data), size: file.byteCount)
+    }
+
+    private func makeRequest(_ url: URL, key: String, type: String) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
+    private static func status(_ response: URLResponse) throws -> Int {
+        guard let http = response as? HTTPURLResponse else { throw ColdCoffeeError.invalidResponse }
+        if (300..<400).contains(http.statusCode) {
+            throw ColdCoffeeError.provider("文件接口发生跳转，未转发文件或 Key")
+        }
+        return http.statusCode
+    }
+
+    private static func parse(_ data: Data) throws -> [String: Any] {
+        guard data.count <= replyLimit,
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              object["error"] == nil else {
+            throw ColdCoffeeError.provider("服务商未返回文件接口结果，未标记上传成功")
+        }
+        return object
+    }
+
+    private func send(_ url: URL, key: String, type: String, body: Data) async throws -> (status: Int, json: [String: Any]) {
+        try Task.checkCancellation()
+        var request = makeRequest(url, key: key, type: type)
+        request.httpBody = body
+        let (bytes, response) = try await session.bytes(for: request, delegate: AttachmentRedirectPolicy())
+        defer { bytes.task.cancel() }
+        let status = try Self.status(response)
+        guard (200..<300).contains(status) else { return (status, [:]) }
+        var result = Data()
+        for try await byte in bytes {
+            guard result.count < Self.replyLimit else { throw ColdCoffeeError.invalidResponse }
+            result.append(byte)
+        }
+        return (status, try Self.parse(result))
+    }
+}
+
 public struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let role: String
     public var content: String
     public var imageDataBase64: String?
     public var imageMimeType: String?
+    public var attachmentName: String?
+    public var storedFile: String?
+    public var attachment: ChatAttachment? = nil
     public let createdAt: Date
+    enum CodingKeys: String, CodingKey { case id, role, content, imageDataBase64, imageMimeType, attachmentName, storedFile, createdAt }
     public init(id: UUID = UUID(), role: String, content: String, imageDataBase64: String? = nil, imageMimeType: String? = nil, createdAt: Date = Date()) {
         self.id = id
         self.role = role
@@ -209,9 +601,21 @@ public final class OpenAIClient: Sendable {
                 do {
                     let body = try Self.requestBody(protocol: provider.apiProtocol, model: model, messages: messages, system: system)
                     let request = try makeRequest(provider: provider, key: key, path: provider.apiProtocol == .chat ? "/chat/completions" : "/responses", method: "POST", body: body)
-                    let (bytes, response) = try await session.bytes(for: request)
+                    let hasFile = messages.contains { $0.attachment != nil }
+                    let (bytes, response) = try await session.bytes(for: request, delegate: hasFile ? AttachmentRedirectPolicy() : nil)
                     guard let http = response as? HTTPURLResponse else { throw ColdCoffeeError.invalidResponse }
-                    guard (200..<300).contains(http.statusCode) else { throw ColdCoffeeError.provider("模型请求失败（\(http.statusCode)）") }
+                    guard (200..<300).contains(http.statusCode) else {
+                        if hasFile && (300..<400).contains(http.statusCode) {
+                            throw ColdCoffeeError.provider("附件接口发生跳转，请填写最终的 HTTPS API 地址后重试")
+                        }
+                        if http.statusCode == 413 {
+                            throw ColdCoffeeError.provider("服务商限制了请求大小（HTTP 413），请减小附件或新建会话后再试")
+                        }
+                        if hasFile && [400, 415, 422].contains(http.statusCode) {
+                            throw ColdCoffeeError.provider("服务商未接受带附件的请求（HTTP \(http.statusCode)），请核对模型、协议和文件格式")
+                        }
+                        throw ColdCoffeeError.provider("模型请求失败（\(http.statusCode)）")
+                    }
                     var buffer = ""
                     for try await line in bytes.lines {
                         if line.hasPrefix("data:") { buffer += String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -233,15 +637,38 @@ public final class OpenAIClient: Sendable {
 
     public static func requestBody(protocol apiProtocol: APIProtocol, model: String, messages: [ChatMessage], system: String = "") throws -> Data {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ColdCoffeeError.provider("请选择模型") }
-        let clean: [[String: Any]] = messages.map { message in
-            if let image = message.imageDataBase64, let mime = message.imageMimeType {
+        let clean: [[String: Any]] = messages.filter { $0.storedFile == nil }.map { message in
+            let type = apiProtocol == .responses ? "input_text" : "text"
+            if message.role == "user", let file = message.attachment {
+                let text = message.content.isEmpty ? "请查看我附加的文件。" : message.content
+                let part = file.contentPart(for: apiProtocol)
+                if part["type"] as? String == "text", let fileText = part["text"] as? String {
+                    return ["role": message.role, "content": text + "\n\n" + fileText]
+                }
                 return [
                     "role": message.role,
                     "content": [
-                        ["type": "text", "text": message.content],
-                        ["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(image)"]]
+                        ["type": type, "text": text],
+                        part
                     ]
                 ]
+            }
+            if let image = message.imageDataBase64, let mime = message.imageMimeType {
+                let url = "data:\(mime);base64,\(image)"
+                let part: [String: Any] = apiProtocol == .responses
+                    ? ["type": "input_image", "image_url": url]
+                    : ["type": "image_url", "image_url": ["url": url]]
+                return [
+                    "role": message.role,
+                    "content": [
+                        ["type": type, "text": message.content.isEmpty ? "请描述这张图片。" : message.content],
+                        part
+                    ]
+                ]
+            }
+            if let name = message.attachmentName {
+                let label = "此前附件：\(ChatAttachment.displayName(name))（文件未随本次请求重传）"
+                return ["role": message.role, "content": message.content.isEmpty ? label : message.content + "\n" + label]
             }
             return ["role": message.role, "content": message.content]
         }
@@ -256,7 +683,11 @@ public final class OpenAIClient: Sendable {
             payload["input"] = clean
             if !system.isEmpty { payload["instructions"] = system }
         }
-        return try JSONSerialization.data(withJSONObject: payload)
+        let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
+        guard body.count <= 12 * 1024 * 1024 else {
+            throw ColdCoffeeError.provider("发送内容过大，请减小附件或清理会话后重试")
+        }
+        return body
     }
 
     private func makeRequest(provider: Provider, key: String, path: String, method: String, body: Data?) throws -> URLRequest {
@@ -274,5 +705,28 @@ public final class OpenAIClient: Sendable {
         if apiProtocol == .responses { return json["delta"] as? String }
         let choices = json["choices"] as? [[String: Any]]
         return (choices?.first?["delta"] as? [String: Any])?["content"] as? String
+    }
+}
+
+private final class AttachmentRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let onSent: (@Sendable (Int64) -> Void)?
+    private var lastSent: Int64 = 0
+
+    init(onSent: (@Sendable (Int64) -> Void)? = nil) {
+        self.onSent = onSent
+        super.init()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard let onSent, totalBytesSent - lastSent >= 2 * 1024 * 1024 || totalBytesSent == totalBytesExpectedToSend else { return }
+        lastSent = totalBytesSent
+        onSent(totalBytesSent)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        // The user chose this endpoint; do not forward their file to a redirect.
+        completionHandler(nil)
     }
 }

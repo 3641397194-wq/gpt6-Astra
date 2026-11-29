@@ -116,10 +116,15 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var colorScheme: ColorScheme?
     @Published var fontScale: CGFloat = 1.0
-    @Published var pickedImage: (data: Data, name: String, mime: String)?
+    @Published private(set) var pickedAttachment: ChatAttachment?
+    @Published private(set) var pickedLargeAttachment: LargeChatAttachment?
+    @Published private(set) var isReadingAttachment = false
+    @Published private(set) var isUploadingFile = false
+    @Published private(set) var uploadProgress = 0.0
 
     private let keychain: KeychainStore
     private let client: any ChatServing
+    private let fileUploader: LargeFileUploader
     private let defaults: UserDefaults
     private let historyKey = "coldcoffee.ios.history.v1"
     private let settingsKey = "coldcoffee.ios.settings.v1"
@@ -128,12 +133,22 @@ final class AppModel: ObservableObject {
     private var activeReplyID: UUID?
     private var modelLoadTask: Task<Void, Never>?
     private var modelLoadID: UUID?
+    private var attachmentReadID: UUID?
+    private var activeUpload: UUID?
+    private struct UploadResume {
+        let identity = UUID()
+        let baseURL: String
+        var checkpoint: LargeFileUploader.Checkpoint?
+    }
+    private var uploadResume: UploadResume?
     private var workTask: Task<Void, Never>?
 
-    init(client: any ChatServing = OpenAIClient(), defaults: UserDefaults = .standard, keychain: KeychainStore = KeychainStore()) {
+    init(client: any ChatServing = OpenAIClient(), defaults: UserDefaults = .standard, keychain: KeychainStore = KeychainStore(),
+         fileUploader: LargeFileUploader = LargeFileUploader()) {
         self.client = client
         self.defaults = defaults
         self.keychain = keychain
+        self.fileUploader = fileUploader
         provider = Provider(name: "冷咖啡付费中转", baseURL: PublicServices.api.absoluteString)
         loadSettings()
         do {
@@ -272,33 +287,51 @@ final class AppModel: ObservableObject {
         saveSettings()
     }
 
+    func setChatProtocol(_ apiProtocol: APIProtocol) {
+        guard provider.apiProtocol != apiProtocol else { return }
+        if isBusy { stop() }
+        provider.apiProtocol = apiProtocol
+        saveSettings()
+    }
+
     @discardableResult
     func sendDraft() -> Bool {
         let trimmed = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isBusy, !trimmed.isEmpty || pickedImage != nil else { return false }
+        guard !isBusy else { return false }
+        guard !isReadingAttachment else {
+            errorMessage = "正在读取附件，请稍候"
+            return false
+        }
+        guard !trimmed.isEmpty || pickedAttachment != nil || pickedLargeAttachment != nil else { return false }
         let requestKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !requestKey.isEmpty else {
             errorMessage = ColdCoffeeError.missingKey.localizedDescription
             tab = .home
             return false
         }
+        if let file = pickedLargeAttachment { return startFileUpload(file, key: requestKey) }
         let requestModel = selectedModel
         guard !requestModel.isEmpty else {
             errorMessage = "请先读取模型目录或手动填写模型 ID"
             return false
         }
         let requestProvider = provider
-        let attachment = pickedImage
+        let attachment = pickedAttachment
+        let rawFile = attachment?.isImage == false ? attachment : nil
         var message = ChatMessage(role: "user", content: trimmed)
-        if let attachment {
+        if let attachment, attachment.isImage {
             message.imageDataBase64 = attachment.data.base64EncodedString()
             message.imageMimeType = attachment.mime
         }
+        message.attachmentName = rawFile?.name
+        let sentID = message.id
         messages.append(message)
         chatDraft = ""
         saveHistory()
-        let requestMessages = messages
-        pickedImage = nil
+        var outgoing = messages.filter { $0.storedFile == nil }
+        outgoing[outgoing.count - 1].attachment = rawFile
+        let requestMessages = outgoing
+        clearAttachment()
         isBusy = true
         status = "流式输出中"
         errorMessage = nil
@@ -315,7 +348,11 @@ final class AppModel: ObservableObject {
                     messages[index] = assistant
                 }
                 guard !Task.isCancelled, activeReplyID == replyID else { return }
-                if assistant.content.isEmpty { throw ColdCoffeeError.provider("服务商已结束连接，没有返回文字；请检查模型和协议") }
+                if assistant.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    throw ColdCoffeeError.provider(rawFile == nil
+                        ? "服务商已结束连接，没有返回文字；请检查模型和协议"
+                        : "服务商没有返回文字，请核对模型是否支持该附件")
+                }
                 activeReplyID = nil
                 streamTask = nil
                 isBusy = false
@@ -329,20 +366,91 @@ final class AppModel: ObservableObject {
                 status = "请求失败"
                 errorMessage = error.localizedDescription
                 discardEmptyReply(replyID)
+                if let rawFile, assistant.content.isEmpty, chatDraft.isEmpty,
+                   pickedAttachment == nil, !isReadingAttachment, messages.last?.id == sentID,
+                   provider.id == requestProvider.id {
+                    // A rejected attachment can be sent again without reselecting it.
+                    messages.removeLast()
+                    chatDraft = trimmed
+                    pickedAttachment = rawFile
+                }
                 saveHistory()
             }
         }
         return true
     }
 
+    private func startFileUpload(_ file: LargeChatAttachment, key: String) -> Bool {
+        let selected = provider
+        if let previous = uploadResume, previous.checkpoint != nil, previous.baseURL != selected.baseURL {
+            errorMessage = "已开始上传的文件只能在原中转续传；请切回原中转，或移除后重新选择"
+            return false
+        }
+        let resume: UploadResume
+        if let previous = uploadResume, previous.baseURL == selected.baseURL { resume = previous }
+        else { resume = UploadResume(baseURL: selected.baseURL, checkpoint: nil) }
+        uploadResume = resume
+        let run = UUID()
+        activeUpload = run
+        isBusy = true
+        isUploadingFile = true
+        errorMessage = nil
+        status = "正在连接服务商的文件接口…"
+        streamTask = Task {
+            do {
+                let id = try await fileUploader.upload(file: file, provider: selected, key: key, checkpoint: resume.checkpoint,
+                    onCheckpoint: { [weak self] value in
+                        guard let self else { return }
+                        await self.recordUploadCheckpoint(value, for: resume.identity)
+                    },
+                    onProgress: { [weak self] confirmed, total in
+                        guard let self else { return }
+                        await self.reportUpload(confirmed, total: total, run: run)
+                    })
+                guard !Task.isCancelled, activeUpload == run else { return }
+                activeUpload = nil
+                isUploadingFile = false
+                isBusy = false
+                streamTask = nil
+                clearAttachment()
+                var receipt = ChatMessage(role: "user", content: "")
+                receipt.attachmentName = file.name
+                receipt.storedFile = id
+                messages.append(receipt)
+                status = "大文件已存储，对话只保留编号"
+                saveHistory()
+            } catch {
+                guard !Task.isCancelled, activeUpload == run else { return }
+                activeUpload = nil
+                isUploadingFile = false
+                isBusy = false
+                streamTask = nil
+                status = "上传未完成，未显示为已存储"
+                errorMessage = (error as? ColdCoffeeError)?.localizedDescription ?? "大文件上传未完成，请检查网络或确认原件仍可读取"
+            }
+        }
+        return true
+    }
+
+    private func recordUploadCheckpoint(_ value: LargeFileUploader.Checkpoint, for identity: UUID) {
+        if uploadResume?.identity == identity { uploadResume?.checkpoint = value }
+    }
+
+    private func reportUpload(_ confirmed: Int64, total: Int64, run: UUID) {
+        if activeUpload == run, total > 0 { uploadProgress = Double(confirmed) / Double(total) }
+    }
+
     func stop() {
+        let uploading = isUploadingFile
+        activeUpload = nil
+        isUploadingFile = false
         let replyID = activeReplyID
         activeReplyID = nil
         streamTask?.cancel()
         streamTask = nil
         if let replyID { discardEmptyReply(replyID) }
         isBusy = false
-        status = "已停止"
+        status = uploading ? "已停止。已确认的分片可续传，单次上传需重试" : "已停止"
         saveHistory()
     }
 
@@ -508,16 +616,75 @@ final class AppModel: ObservableObject {
     func clearHistory() {
         stop()
         messages.removeAll()
+        clearAttachment()
         saveHistory()
     }
 
-    func setImage(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
+    func clearAttachment() {
+        if isUploadingFile { return }
+        attachmentReadID = nil
+        isReadingAttachment = false
+        pickedAttachment = nil
+        pickedLargeAttachment = nil
+        uploadProgress = 0
+        uploadResume = nil
+    }
+
+    private func beginAttachmentRead() -> UUID {
+        clearAttachment()
+        let id = UUID()
+        attachmentReadID = id
+        pickedAttachment = nil
+        isReadingAttachment = true
+        return id
+    }
+
+    private func finishAttachmentRead(_ id: UUID) {
+        if attachmentReadID == id {
+            attachmentReadID = nil
+            isReadingAttachment = false
+        }
+    }
+
+    func setFile(_ url: URL) async {
+        guard !isUploadingFile else { return }
+        let id = beginAttachmentRead()
+        defer { finishAttachmentRead(id) }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return }
-            pickedImage = (data: data, name: "图片", mime: item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg")
+            let file = try await Task.detached(priority: .userInitiated) { try ChatAttachment.selectFile(url) }.value
+            guard attachmentReadID == id else { return }
+            switch file {
+            case .inline(let attachment): pickedAttachment = attachment
+            case .large(let attachment): pickedLargeAttachment = attachment
+            }
         } catch {
-            errorMessage = "读取图片失败：\(error.localizedDescription)"
+            if attachmentReadID == id {
+                errorMessage = (error as? ColdCoffeeError)?.localizedDescription ?? "文件无法读取，请确认已下载到本机后重新选择"
+            }
+        }
+    }
+
+    func setImage(_ item: PhotosPickerItem?) async {
+        guard !isUploadingFile, let item else { return }
+        let id = beginAttachmentRead()
+        defer { finishAttachmentRead(id) }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                throw ColdCoffeeError.provider("图片无法读取，请重新选择")
+            }
+            guard attachmentReadID == id else { return }
+            var file = try ChatAttachment(name: "图片", mime: item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg", data: data)
+            #if canImport(UIKit)
+            if !file.isImage {
+                guard let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.84) else {
+                    throw ColdCoffeeError.provider("照片格式无法转换，请从「文件」选取原件")
+                }
+                file = try ChatAttachment(name: "图片.jpg", mime: "image/jpeg", data: jpeg)
+            }
+            #endif
+            pickedAttachment = file
+        } catch {
+            if attachmentReadID == id { errorMessage = (error as? ColdCoffeeError)?.localizedDescription ?? "图片无法读取，请重新选择" }
         }
     }
 

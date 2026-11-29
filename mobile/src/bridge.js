@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { MAX_CHAT_REQUEST_BYTES } from './core.js';
 const active = new Map();
 let installed = false;
 const native = () => window.ColdCoffeeNative;
@@ -38,7 +39,46 @@ export function shareText(text) {
   else return copyText(text);
 }
 export function nativeRequest({ providerId, path, method = 'GET', body }) {
-  if (!native()) throw new Error('请在安卓版中接入服务商；浏览器展示不发送模型请求');
+  const wireBody = body ? JSON.stringify(body) : '';
+  if (wireBody.length > MAX_CHAT_REQUEST_BYTES || new TextEncoder().encode(wireBody).length > MAX_CHAT_REQUEST_BYTES) {
+    throw new Error('发送内容过大，请减小附件或新建会话后重试');
+  }
+  return transport({ providerId, path, method }, wireBody);
+}
+
+export function selectedDocumentId() { return native()?.getSelectedDocumentId?.() || ''; }
+
+export async function nativeUploadRequest(providerId, expectedBase, upload, payload, signal, onProgress) {
+  const wire = upload.phase === 'complete' ? JSON.stringify({ part_ids: payload }) : payload ? await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    const abort = () => reader.abort();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '');
+    reader.onerror = () => reject(new Error('文件分片读取失败，请确认原件仍可读取'));
+    reader.onabort = () => reject(new DOMException('上传已暂停', 'AbortError'));
+    reader.onloadend = () => signal?.removeEventListener('abort', abort);
+    if (signal?.aborted) { reject(new DOMException('上传已暂停', 'AbortError')); return; }
+    signal?.addEventListener('abort', abort, { once: true });
+    reader.readAsDataURL(payload);
+  }) : '';
+  if (signal?.aborted) throw new DOMException('上传已暂停', 'AbortError');
+  const job = transport({ providerId, expectedBase, upload }, wire, onProgress);
+  const abort = () => job.cancel();
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const { status } = await job.ready;
+    if (status < 200 || status >= 300) return { status };
+    const text = await job.text();
+    let data;
+    try { data = JSON.parse(text); }
+    catch { throw new Error('服务商未返回文件接口结果，未标记上传成功'); }
+    return { status, data };
+  }
+  finally { signal?.removeEventListener('abort', abort); job.cancel(); }
+}
+
+function transport(metadata, wireBody, onProgress) {
+  if (!native()) throw new Error('请在安卓版中接入服务商；浏览器预览不发送请求');
+  const encoder = new TextEncoder();
   if (!installed) {
     window.addEventListener('coldcoffee:native', ({ detail }) => active.get(detail.id)?.event(detail));
     installed = true;
@@ -47,7 +87,6 @@ export function nativeRequest({ providerId, path, method = 'GET', body }) {
   let controller, status = 0, headers = {}, closed = false, cancelSent = false;
   let resolveHeaders, rejectHeaders;
   const ready = new Promise((resolve, reject) => { resolveHeaders = resolve; rejectHeaders = reject; });
-  const encoder = new TextEncoder();
   const stream = new ReadableStream({
     start(value) { controller = value; },
     cancel() { cancel(false); },
@@ -68,6 +107,8 @@ export function nativeRequest({ providerId, path, method = 'GET', body }) {
         status = event.status;
         headers = event.headers || {};
         resolveHeaders({ status, headers });
+      } else if (event.type === 'progress') {
+        onProgress?.(event.bytes);
       } else if (event.type === 'chunk') {
         controller.enqueue(encoder.encode(event.text || ''));
       } else if (event.type === 'done') {
@@ -82,7 +123,7 @@ export function nativeRequest({ providerId, path, method = 'GET', body }) {
       }
     },
   });
-  try { native().startRequest(JSON.stringify({ id, providerId, path, method, ...(body ? { body } : {}) })); }
+  try { native().startRequest(JSON.stringify({ id, ...metadata }), wireBody); }
   catch (error) { active.delete(id); closed = true; controller.error(error); rejectHeaders(error); }
   return {
     id, stream, ready, cancel,

@@ -1,6 +1,14 @@
 # 冷咖啡 · 随行（Android）
 
-原创冷咖啡界面、公开 Chatbox 兼容模块与原生 Android 集成。支持 HTTPS OpenAI 兼容中转，提供 Chat Completions / Responses 两种协议、模型读取与手动选择、流式聊天、停止、重新生成、图片提问、本机会话、移动研究工作台、字号和主题。
+原创冷咖啡界面、公开 Chatbox 兼容模块与原生 Android 集成。支持 HTTPS OpenAI 兼容中转，提供 Chat Completions / Responses 两种协议、模型读取与手动选择、流式聊天、停止、重新生成、文件与图片附件、本机会话、移动研究工作台、字号和主题。
+
+## 发文件
+
+打开「对话」，点输入框旁的回形针，选择 APK、ZIP、PDF、Office 文档或其他文件。点「发送」后再上传。每次一份：**8 MiB 以内**沿用聊天附件（含上下文的请求最多 **12 MiB**）；**超过 8 MiB** 自动使用同一服务商的 [现有文件接口](LARGE-FILES.md)，不把原件塞进模型请求。
+
+已有 `/uploads` 的服务商可分片上传，断网后保持原件选中可从已确认的分片继续；只有 `/files` 的服务商会直接流式上传，停止后从头重试。两种接口都不支持时保留待发送附件并提示，不转存到其他服务。上传成功后聊天显示文件名和凭证，尚未提交的提问仍在输入框。文件大小以所选服务商为准。
+
+小附件能否被模型读取取决于模型和接口。APK、ZIP 等不在客户端解包或运行。Chat Completions 下的小型 UTF-8 文本可作为普通提问文本提交。
 
 ## 移动研究工作台
 
@@ -19,7 +27,7 @@
 
 ## 安装和接入
 
-从本仓库对应 Release 下载签名的 `ColdCoffee-Mobile-Android-3.3.0-preview.6.apk`；Android 8.0 及以上并保持 Android System WebView 为近期版本。在“接入”页选择冷咖啡或其他服务商，填写自己的 Key，读取模型列表后开始聊天或打开工作台提交任务。模型选择器优先显示 GPT-6.2 Astra / Sol；只有服务商模型目录返回的对应 ID 才能直接选择，未列出时仍可手动填写实际模型 ID，原有选择不会被自动覆盖。
+从本仓库对应 Release 下载签名的 `ColdCoffee-Mobile-Android-3.3.0-preview.7.apk`；Android 8.0 及以上并保持 Android System WebView 为近期版本。在“接入”页选择冷咖啡或其他服务商，填写自己的 Key，读取模型列表后开始聊天或打开工作台提交任务。模型选择器优先显示 GPT-6.2 Astra / Sol；只有服务商模型目录返回的对应 ID 才能直接选择，未列出时仍可手动填写实际模型 ID，原有选择不会被自动覆盖。
 
 ## 从源码构建
 
@@ -51,6 +59,6 @@ Windows 使用 `gradlew.bat`。构建会在当前移动端源码目录生成 `ww
 
 ## 隐私和许可
 
-服务商 Key 与会话由 Android Keystore 支持的 AES-GCM 本机存储保存，网页层不读回原始 Key；系统备份和设备迁移关闭。聊天、工作台文本和主动选择的图片发送给当前服务商。配置分享不带 Key、工作台记录或聊天记录，应用不内置统计追踪。
+服务商 Key 与会话由 Android Keystore 支持的 AES-GCM 本机存储保存，网页层不读回原始 Key；系统备份和设备迁移关闭。聊天、工作台文本和主动发送的附件只传给所选服务商。普通文件历史仅保留文件名；后续消息不会自动重传原文件。配置分享不带 Key、工作台记录或聊天记录，应用不内置统计追踪。
 
 **GPL-3.0-only**。本目录的许可独立于桌面程序的 MIT 许可。详见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `vendor/chatbox/SOURCE.json`。不是 Chatbox 官方 Android 客户端；每次发布同时提供对应修改源码 ZIP。

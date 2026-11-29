@@ -35,6 +35,9 @@ function installFixture(seed = {}) {
   const providers = structuredClone(seed.providers || []);
   for (const provider of providers) if (provider.hasKey) keys.set(provider.id, 'fixture-key-not-a-real-credential');
   const active = new Map(), requests = [], external = [], copied = [], shared = [];
+  let rejectFile = seed.rejectFile;
+  let uploadOffset = 0, uploadSize = 0, uploadFailOnce = seed.uploadFailOnce;
+  const receivedParts = [];
   const emit = (id, value) => window.dispatchEvent(new CustomEvent('coldcoffee:native', { detail: { id, ...value } }));
   const publicProvider = provider => ({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, hasKey: keys.has(provider.id) });
   window.__fixture = {
@@ -64,8 +67,50 @@ function installFixture(seed = {}) {
     copyText(text) { copied.push(text); },
     shareText(text) { shared.push(text); },
     openExternal(url) { external.push(url); },
-    startRequest(text) {
-      const req = JSON.parse(text); requests.push(structuredClone(req));
+    getSelectedDocumentId() { return 'fixture_document'; },
+    startRequest(text, wireBody) {
+      const req = JSON.parse(text);
+      if (req.upload) {
+        const op = req.upload, id = 'fixture_upload_01';
+        let status = 200, data = {};
+        const count = op.phase === 'part' ? atob(wireBody).length : 0;
+        requests.push({ ...req, count });
+        const file = { id: 'fixture_object_01', object: 'file', status: 'uploaded' };
+        if (op.phase === 'single') {
+          if (!seed.single || op.documentId !== 'fixture_document' || wireBody) status = 404;
+          else data = { ...file, bytes: op.size };
+        } else if (!seed.storage) status = 404;
+        else if (op.phase === 'create') {
+          uploadSize = op.size;
+          data = { object: 'upload', id, status: 'pending', bytes: uploadSize, expires_at: Math.floor(Date.now() / 1000) + 3600 };
+        } else if (op.id !== id) status = 404;
+        else if (op.phase === 'part') {
+          if (count === 0 || count > 8 * 1024 * 1024) status = 409;
+          else if (uploadFailOnce && receivedParts.length > 0) {
+            uploadFailOnce = false;
+            queueMicrotask(() => emit(req.id, { type: 'error', message: '模拟网络中断' }));
+            return req.id;
+          } else {
+            const partId = 'fixture_part_' + receivedParts.length;
+            receivedParts.push(partId);
+            uploadOffset += count;
+            data = { object: 'upload.part', upload_id: id, id: partId };
+          }
+        } else if (op.phase === 'complete') {
+          const parts = JSON.parse(wireBody).part_ids;
+          requests.at(-1).parts = parts;
+          if (uploadSize !== uploadOffset || JSON.stringify(parts) !== JSON.stringify(receivedParts)) status = 409;
+          else data = { object: 'upload', id, status: 'completed', bytes: uploadSize, file: { ...file, bytes: uploadSize } };
+        }
+        queueMicrotask(() => {
+          emit(req.id, { type: 'headers', status, headers: { 'content-type': 'application/json' } });
+          if (status === 200) emit(req.id, { type: 'chunk', text: JSON.stringify(data) });
+          emit(req.id, { type: 'done' });
+        });
+        return req.id;
+      }
+      if (wireBody) req.body = JSON.parse(wireBody);
+      requests.push(structuredClone(req));
       const timers = new Set();
       function later(ms, callback) {
         const timer = setTimeout(() => { timers.delete(timer); if (active.has(req.id)) callback(); }, ms);
@@ -82,7 +127,15 @@ function installFixture(seed = {}) {
       }
       const userMessages = (req.body.messages || req.body.input || []).filter(item => item.role === 'user');
       const last = userMessages[userMessages.length - 1];
-      const prompt = typeof last?.content === 'string' ? last.content : '图片提问';
+      const content = last?.content;
+      const prompt = typeof content === 'string' ? content : (content?.[0]?.text || '');
+      if (rejectFile && Array.isArray(content) && content.some(part => ['file', 'input_file'].includes(part.type))) {
+        rejectFile = false;
+        later(10, () => emit(req.id, { type: 'headers', status: 415, headers: { 'content-type': 'application/json' } }));
+        later(15, () => emit(req.id, { type: 'chunk', text: '{"error":"fixture unsupported media"}' }));
+        later(20, () => { emit(req.id, { type: 'done' }); active.delete(req.id); });
+        return req.id;
+      }
       if (prompt.includes('HTTP错误')) {
         later(10, () => emit(req.id, { type: 'headers', status: 429, headers: { 'content-type': 'application/json' } }));
         later(15, () => emit(req.id, { type: 'chunk', text: JSON.stringify({ error: { message: 'fixture limit' } }) }));
@@ -345,6 +398,106 @@ try {
       await page.waitForFunction(() => [...document.querySelectorAll('.message-error')].some(node => node.textContent.includes('429')));
       assert.match(await page.locator('.message-meta').last().textContent(), /失败/);
       assert.equal(await page.locator('#send-message').isVisible(), true);
+    } finally { await context.close(); }
+  });
+  await check('file chooser attaches APK through native Chat Completions, retries explicitly and keeps only its name', async () => {
+    const { page, context } = await pageFor({ ...seeded(), rejectFile: true }, { legacyWebView: true });
+    const buffer = Buffer.from([255, 255, 255, 0, 0x31, 0x32, 0x33, 0xff]);
+    const name = '演示.APK', encoded = buffer.toString('base64');
+    const wire = 'data:application/vnd.android.package-archive;base64,' + encoded;
+    try {
+      await page.locator('[data-page="chat"]').tap();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#attach-open').tap()]);
+      await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer });
+      await page.locator('#attachment-preview').getByText('演示.APK', { exact: false }).waitFor();
+      assert.match(await page.locator('#attachment-preview').innerText(), /演示\.APK/);
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0, 'choosing a file must not upload it');
+      await page.locator('#send-message').tap();
+      await page.locator('.message-error').waitFor();
+      assert.match(await page.locator('.message-error').innerText(), /415.*模型、协议和文件格式/);
+      const first = await page.evaluate(() => window.__fixture.requests[0]);
+      assert.equal(first.path, '/chat/completions');
+      assert.deepEqual(first.body.messages.at(-1).content[1], { type: 'file', file: { filename: name, file_data: wire } });
+      await page.locator('[data-retry]').click();
+      await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
+      const retry = await page.evaluate(() => window.__fixture.requests[1]);
+      assert.deepEqual(retry.body, first.body);
+      await send(page, '跟进问题');
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('.message.assistant .message-meta')).at(-1)?.textContent === '生成完成');
+      const followup = await page.evaluate(() => JSON.stringify(window.__fixture.requests[2]));
+      assert.ok(followup.includes(name) && !followup.includes(encoded), 'follow-up must not resend raw bytes');
+      const saved = await page.evaluate(() => JSON.stringify(window.__fixture.state()));
+      assert.ok(saved.includes(name) && !saved.includes(wire), 'history must not contain raw attachment data');
+    } finally { await context.close(); }
+  });
+  await check('Responses accepts unknown extensions and an old relay never receives a large original', async () => {
+    const seed = seeded(); seed.providers[0].protocol = 'responses';
+    const { page, context } = await pageFor(seed);
+    const input = page.locator('#attachment-input');
+    const buffer = Buffer.from([0x00, 0x1f, 0x80, 0xff, 0x03]);
+    try {
+      await page.locator('[data-page="chat"]').click();
+      await input.setInputFiles({ name: 'empty.zip', mimeType: 'application/zip', buffer: Buffer.alloc(0) });
+      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('空文件'));
+      await input.setInputFiles({ name: 'too-big.apk', mimeType: 'application/octet-stream', buffer: Buffer.alloc(8 * 1024 * 1024 + 1) });
+      await page.locator('#attachment-preview').getByText('上传原件', { exact: false }).waitFor();
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
+      await page.locator('#send-message').click();
+      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('没有可用的文件上传接口'));
+      assert.deepEqual(await page.evaluate(() => window.__fixture.requests.map(item => [item.upload.phase, item.count])), [['create', 0], ['single', 0]]);
+      assert.doesNotMatch(await page.locator('#messages').innerText(), /已存储/);
+      await input.setInputFiles({ name: 'report.unknown', mimeType: '', buffer });
+      await page.locator('#attachment-preview').getByText('report.unknown', { exact: false }).waitFor();
+      await page.locator('[aria-label="移除附件"]').click();
+      assert.equal(await page.locator('#attachment-preview').isVisible(), false);
+      await input.setInputFiles({ name: 'report.unknown', mimeType: 'application/octet-stream', buffer });
+      await page.locator('#attachment-preview').getByText('report.unknown', { exact: false }).waitFor();
+      await page.locator('#send-message').click();
+      await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
+      const request = await page.evaluate(() => window.__fixture.requests.at(-1));
+      assert.equal(request.path, '/responses');
+      assert.deepEqual(request.body.input[0].content[1], {
+        type: 'input_file', filename: 'report.unknown', file_data: 'data:application/octet-stream;base64,' + buffer.toString('base64'),
+      });
+    } finally { await context.close(); }
+  });
+  await check('large attachment streams parts, resumes after a disconnect and logs a storage receipt only', async () => {
+    const { page, context } = await pageFor({ ...seeded(), storage: true, uploadFailOnce: true }, { legacyWebView: true });
+    const buffer = Buffer.alloc(8 * 1024 * 1024 + 56, 0xaa);
+    try {
+      await page.locator('[data-page="chat"]').tap();
+      await page.locator('#message-input').fill('这一条提问留在草稿');
+      await page.locator('#attachment-input').setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer });
+      await page.locator('#attachment-preview').getByText('上传原件', { exact: false }).waitFor();
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
+      await page.locator('#send-message').tap();
+      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('模拟网络中断'));
+      await page.locator('#send-message').tap();
+      await page.locator('#messages').getByText('编号 fixture_object_01', { exact: false }).waitFor();
+      const calls = await page.evaluate(() => window.__fixture.requests);
+      assert.deepEqual(calls.map(item => item.upload.phase), ['create', 'part', 'part', 'part', 'complete']);
+      assert.deepEqual(calls.filter(item => item.upload.phase === 'part').map(item => item.count), [8 * 1024 * 1024, 56, 56]);
+      assert.deepEqual(calls.at(-1).parts, ['fixture_part_0', 'fixture_part_1']);
+      assert.ok(calls.every(item => item.count <= 8 * 1024 * 1024 && !item.body));
+      assert.equal(await page.locator('#message-input').inputValue(), '这一条提问留在草稿');
+      await page.locator('#send-message').tap();
+      await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
+      assert.ok(!(await page.evaluate(() => JSON.stringify(window.__fixture.requests.at(-1)))).includes('fixture_object_01'));
+    } finally { await context.close(); }
+  });
+  await check('an existing Files endpoint can upload without a custom route or whole-file WebView body', async () => {
+    const { page, context } = await pageFor({ ...seeded(), single: true });
+    try {
+      await page.locator('[data-page="chat"]').click();
+      await page.locator('#attachment-input').setInputFiles({ name: 'opaque.foo', mimeType: 'application/octet-stream',
+        buffer: Buffer.alloc(8 * 1024 * 1024 + 13) });
+      await page.locator('#attachment-preview').getByText('上传原件', { exact: false }).waitFor();
+      await page.locator('#send-message').click();
+      await page.locator('#messages').getByText('已存储：opaque.foo', { exact: false }).waitFor();
+      const calls = await page.evaluate(() => window.__fixture.requests);
+      assert.deepEqual(calls.map(item => item.upload.phase), ['create', 'single']);
+      assert.equal(calls[1].upload.documentId, 'fixture_document');
+      assert.equal(calls[1].count, 0, 'native streams the selected document, not a full WebView blob');
     } finally { await context.close(); }
   });
   await check('streaming keeps updating after leaving and returning to the chat tab', async () => {
