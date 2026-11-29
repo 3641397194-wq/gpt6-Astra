@@ -1,0 +1,217 @@
+name: Desktop MCP release
+
+on:
+  push:
+    branches: [codex/desktop-workbench-mcp]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish only the seven desktop installers after all native MCP tests pass.
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-mcp-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check desktop source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked desktop dependencies
+        run: npm ci
+        working-directory: desktop
+      - name: Run complete desktop source tests
+        run: npm run check
+        working-directory: desktop
+      - name: Check generated home pages
+        run: python tools/build_readme.py --check
+
+  package:
+    name: Desktop ${{ matrix.name }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            script: pack:win
+            arch: x64
+            artifact: mcp-windows-x64
+          - name: macOS arm64
+            os: macos-15
+            script: pack:mac
+            arch: arm64
+            artifact: mcp-macos-arm64
+          - name: macOS x64
+            os: macos-15-intel
+            script: pack:mac
+            arch: x64
+            artifact: mcp-macos-x64
+          - name: Linux x64
+            os: ubuntu-latest
+            script: pack:linux
+            arch: x64
+            artifact: mcp-linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked desktop dependencies
+        run: npm ci
+        working-directory: desktop
+      - name: Install Linux native GUI and package dependencies
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          npx playwright install-deps chromium
+          sudo apt-get install -y fakeroot
+      - name: Install isolated UI browser
+        working-directory: desktop
+        run: npx playwright install chromium
+      - name: Check existing UI behavior
+        working-directory: desktop
+        run: |
+          npm run test:gateway:usability
+          npm run test:deepseek:ui
+          npm run test:grok:ui
+      - name: Build desktop packages
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run ${{ matrix.script }} -- --${{ matrix.arch }}
+      - name: Verify packaged MCP on Windows and macOS
+        if: runner.os != 'Linux'
+        working-directory: desktop
+        run: node scripts/test-packaged-workbench-mcp.cjs
+      - name: Verify packaged MCP on Linux
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: xvfb-run -a node scripts/test-packaged-workbench-mcp.cjs
+      - name: Verify existing packaged desktop on Windows and macOS
+        if: runner.os != 'Linux'
+        working-directory: desktop
+        run: npm run test:toolbox:packaged
+      - name: Verify existing packaged desktop on Linux
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: xvfb-run -a npm run test:toolbox:packaged
+      - name: Upload tested desktop installers only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            desktop/dist/ColdCoffee-Workbench-*.exe
+            desktop/dist/ColdCoffee-Workbench-*.dmg
+            desktop/dist/ColdCoffee-Workbench-*.zip
+            desktop/dist/ColdCoffee-Workbench-*.AppImage
+            desktop/dist/ColdCoffee-Workbench-*.deb
+          if-no-files-found: error
+          retention-days: 14
+      - name: Save isolated MCP test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-report
+          path: |
+            desktop/work/workbench-mcp/demo.json
+            desktop/work/workbench-mcp/mcp-panel-preview.png
+            desktop/work/workbench-mcp/mcp-entry-preview.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    name: Publish desktop only
+    needs: package
+    if: (github.event_name == 'push' || inputs.publish_release == true) && github.ref == 'refs/heads/codex/desktop-workbench-mcp'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mcp-*
+          path: release-assets
+      - name: Assemble exact desktop asset set
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          test "$version" = "$(node -p "require('./desktop/package.json').version")"
+          mkdir out
+          for name in \
+            "ColdCoffee-Workbench-Windows-${version}-x64.exe" \
+            "ColdCoffee-Workbench-macOS-arm64-${version}.dmg" \
+            "ColdCoffee-Workbench-macOS-arm64-${version}.zip" \
+            "ColdCoffee-Workbench-macOS-x64-${version}.dmg" \
+            "ColdCoffee-Workbench-macOS-x64-${version}.zip" \
+            "ColdCoffee-Workbench-Linux-x86_64-${version}.AppImage" \
+            "ColdCoffee-Workbench-Linux-amd64-${version}.deb"; do
+            mapfile -t matches < <(find release-assets -type f -name "$name")
+            test "${#matches[@]}" -eq 1
+            test -s "${matches[0]}"
+            cp "${matches[0]}" out/
+          done
+          cp desktop/MCP.md out/MCP-SETUP.md
+          cp "docs/release-notes-${version}.md" out/RELEASE_NOTES.md
+          (cd out && sha256sum ColdCoffee-Workbench-* MCP-SETUP.md RELEASE_NOTES.md > SHA256SUMS.txt)
+      - name: Publish verified desktop release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          tag="v${version}"
+          existing="$(git ls-remote --tags origin "refs/tags/$tag")"
+          test -z "$existing" || test "$(awk '{print $1}' <<< "$existing")" = "$GITHUB_SHA"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -qx true
+            gh release upload "$tag" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "冷咖啡 · 电脑版 $version · MCP 接入" --draft --notes-file out/RELEASE_NOTES.md
+          fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
+      - name: Verify public desktop downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          mkdir anonymous
+          for file in out/*; do
+            name="${file##*/}"
+            curl --disable --fail --silent --show-error --location --retry 4 --retry-all-errors \
+              --max-time 240 --output "anonymous/$name" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/v${version}/$name"
+            cmp "$file" "anonymous/$name"
+            echo "Anonymous SHA-256 matches: $name"
+          done
+          (cd anonymous && sha256sum --check SHA256SUMS.txt)
+          gh release edit "v${version}" --repo "$GITHUB_REPOSITORY" --latest

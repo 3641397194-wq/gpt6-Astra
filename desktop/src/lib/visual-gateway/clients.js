@@ -43,20 +43,30 @@ class ClientConnector {
       try { return JSON.parse(fs.readFileSync(path.join(this.directory, n, 'manifest.json'), 'utf8')); } catch { return null; }
     }).filter(m => m?.client === id).sort((a, b) => b.time.localeCompare(a.time))[0] || null;
   }
+  proposedOpenCodeChanges(client, model, context) {
+    const relative = client.filename();
+    const files = client.candidates.map(relative => {
+      const file = path.join(client.root, relative);
+      ensureFile(file);
+      return { relative, file, before: read(file) };
+    });
+    const { file, before } = files.find(candidate => candidate.relative === relative);
+    const after = openCodeConfig(relative, files, model, this.engine.url + '/v1', context);
+    const writes = digest(before) === digest(after) ? [] : [{ relative, file, before, after }];
+    return { writes, target: { relative, port: this.engine.port, files } };
+  }
+  previewOpenCode(model, context) {
+    // Keep the working UI's pending plan intact, and expose no config bytes or paths.
+    const { writes, target } = this.proposedOpenCodeChanges(this.client('opencode'), model, context);
+    const file = ['opencode.json', 'opencode.jsonc'].includes(target.relative) ? target.relative : '自定义 OpenCode 配置文件';
+    return { file, change: !writes.length ? 'unchanged' : writes[0].before === null ? 'create' : 'backup-and-update' };
+  }
   async plan(id, model, context) {
     const client = this.client(id);
     if (!/^[a-z][a-z0-9-]*\/.+/.test(model) || model.startsWith('local-demo/')) throw new Error('请选择已验证中转的真实模型');
     if (id === 'opencode') {
-      const relative = client.filename();
-      const files = client.candidates.map(relative => {
-        const file = path.join(client.root, relative);
-        ensureFile(file);
-        return { relative, file, before: read(file) };
-      });
-      const { file, before } = files.find(candidate => candidate.relative === relative);
-      const after = openCodeConfig(relative, files, model, `${this.engine.url}/v1`, context);
-      const writes = digest(before) === digest(after) ? [] : [{ relative, file, before, after }];
-      return this.recordPlan(client, model, writes, { relative, port: this.engine.port, files });
+      const { writes, target } = this.proposedOpenCodeChanges(client, model, context);
+      return this.recordPlan(client, model, writes, target);
     }
     // Reuse the complete upstream native configuration adapter in its isolated
     // home. Only a reviewed, hash-checked transaction reaches the real client.

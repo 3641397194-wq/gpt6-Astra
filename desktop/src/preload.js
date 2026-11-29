@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("coldbrew", {
     prepare: (seat, confirm) => ipcRenderer.invoke("coldbrew:beginner", "upstream-prepare", { seat, confirm: confirm === true }),
   }),
   relay: (action, payload) => ipcRenderer.invoke("coldbrew:relay", action, payload),
+  workbenchMcp: action => ipcRenderer.invoke('coldbrew:workbench-mcp', action),
   gateway: (action, payload) => ipcRenderer.invoke('coldbrew:gateway', action, payload),
   onGateway: (fn) => {
     const listener = (_event, entry) => fn(entry);
