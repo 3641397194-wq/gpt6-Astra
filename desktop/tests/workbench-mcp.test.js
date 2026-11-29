@@ -21,7 +21,9 @@ const initialized = { jsonrpc: '2.0', method: 'notifications/initialized' };
 const model = 'fixture/relay/vendor/gpt-test';
 
 function temp(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coldcoffee-mcp-test-'));
+  // macOS may report /var/... through an OS alias. Test real directories
+  // without weakening the application's protection against user links.
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'coldcoffee-mcp-test-'));
   const resolved = fs.realpathSync(dir);
   t.after(() => {
     if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && fs.realpathSync(dir) === resolved) {
