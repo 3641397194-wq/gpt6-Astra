@@ -37,6 +37,7 @@ const html = asar.extractFile(archive, path.normalize('src/workbench/index.html'
 assert.match(html, /id="mcp-open"/);
 assert.match(html, /id="mcp-toggle"/);
 const env = { ...process.env, COLDCOFFEE_APP_EXECUTABLE: executable };
+if (process.env.CI) env.DEBUG = 'pw:browser';
 delete env.ELECTRON_RUN_AS_NODE;
 if (process.platform === 'linux') env.COLDCOFFEE_UI_NO_SANDBOX = '1';
 const result = spawnSync(process.execPath, [path.join(__dirname, 'test-workbench-mcp.cjs')],

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { applyEdits, modify, parse } = require('jsonc-parser');
+const { parseConfig, configRoot } = require('../client-config-safety');
 
 const PROVIDER = 'coldcoffee-workbench';
 const MODEL = `${PROVIDER}/gateway`;
@@ -13,6 +14,9 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const absolute = value => typeof value === 'string' && path.isAbsolute(value);
 
 function openCodeTarget(home, env) {
+  for (const key of ['XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG']) {
+    if (typeof env[key] === 'string' && env[key].trim()) env = { ...env, [key]: configRoot(env[key], '', home, key) };
+  }
   const globalRoot = path.join(absolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, '.config'), 'opencode');
   const customDir = absolute(env.OPENCODE_CONFIG_DIR);
   const customFile = !customDir && absolute(env.OPENCODE_CONFIG);
@@ -28,6 +32,7 @@ function openCodeTarget(home, env) {
 }
 
 function readDocument(before) {
+  if (before !== null) parseConfig(before, 'json', 'OpenCode 配置');
   const original = before === null ? '{}\n' : before.toString('utf8');
   const bom = original.startsWith('\uFEFF') ? '\uFEFF' : '';
   const text = original.slice(bom.length);

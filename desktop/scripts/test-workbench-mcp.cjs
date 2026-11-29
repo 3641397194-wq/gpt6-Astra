@@ -29,11 +29,11 @@ Object.assign(env, { HOME: profile, USERPROFILE: profile, APPDATA: path.join(pro
 fs.mkdirSync(env.TEMP, { recursive: true });
 
 function launch(userData, mcp) {
-  const executablePath = process.env.COLDCOFFEE_APP_EXECUTABLE || process.env.COLDCOFFEE_TEST_ELECTRON;
+  const executablePath = process.env.COLDCOFFEE_APP_EXECUTABLE || process.env.COLDCOFFEE_TEST_ELECTRON || require('electron');
   const packaged = !!process.env.COLDCOFFEE_APP_EXECUTABLE;
   const loader = path.join(path.dirname(require.resolve('playwright-core/package.json')), 'lib/server/electron/loader.js');
   return _electron.launch({
-    args: [...(packaged ? ['-r', loader] : [root]), '--preview-passive', '--user-data-dir=' + userData,
+    args: ['-r', loader, '--enable-logging=stderr', ...(packaged ? [] : [root]), '--preview-passive', '--user-data-dir=' + userData,
       ...(mcp ? ['--enable-coldcoffee-mcp'] : []),
       ...(process.env.COLDCOFFEE_UI_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])],
     ...(executablePath ? { executablePath } : {}),

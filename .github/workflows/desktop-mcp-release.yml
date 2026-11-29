@@ -35,6 +35,9 @@ jobs:
       - name: Install locked desktop dependencies
         run: npm ci
         working-directory: desktop
+      - name: Install pinned official Codex configuration checker
+        run: npm install --prefix work/codex-check --no-package-lock --ignore-scripts --no-audit --no-fund @openai/codex@0.167.0-alpha.4.1
+        working-directory: desktop
       - name: Run complete desktop source tests
         run: npm run check
         working-directory: desktop
@@ -83,6 +86,9 @@ jobs:
       - name: Install locked desktop dependencies
         run: npm ci
         working-directory: desktop
+      - name: Install pinned official Codex configuration checker
+        run: npm install --prefix work/codex-check --no-package-lock --ignore-scripts --no-audit --no-fund @openai/codex@0.167.0-alpha.4.1
+        working-directory: desktop
       - name: Install Linux native GUI and package dependencies
         if: runner.os == 'Linux'
         working-directory: desktop
@@ -114,10 +120,14 @@ jobs:
       - name: Verify existing packaged desktop on Windows and macOS
         if: runner.os != 'Linux'
         working-directory: desktop
+        env:
+          COLDCOFFEE_TEST_CODEX_CLI: ${{ github.workspace }}/desktop/work/codex-check/node_modules/@openai/codex/bin/codex.js
         run: npm run test:toolbox:packaged
       - name: Verify existing packaged desktop on Linux
         if: runner.os == 'Linux'
         working-directory: desktop
+        env:
+          COLDCOFFEE_TEST_CODEX_CLI: ${{ github.workspace }}/desktop/work/codex-check/node_modules/@openai/codex/bin/codex.js
         run: xvfb-run -a npm run test:toolbox:packaged
       - name: Upload tested desktop installers only
         uses: actions/upload-artifact@v4

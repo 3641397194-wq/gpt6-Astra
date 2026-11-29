@@ -6,8 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
+const { ClientConnector } = require('../src/lib/visual-gateway/clients');
 const { KeyVault } = require('../src/lib/visual-gateway/vault');
 const { baseUrl } = require('../src/lib/visual-gateway/bridge');
 
@@ -41,6 +43,7 @@ const { baseUrl } = require('../src/lib/visual-gateway/bridge');
   const g = new VisualGateway({ directory: path.join(root, 'gateway'), resources: process.env.COLDCOFFEE_GATEWAY_RESOURCES || path.resolve('resources/magpie'), home, env: {}, port: 0, emit: e => events.push(e) });
   try {
     await g.start(); assert.equal(g.status().engine.running, true);
+    assert.ok(!g.engine.logs.some(line => /\b[1-9]\d* paginated thread/.test(line)), 'isolated gateway must not migrate host Codex threads');
     report.checks.push('pinned shipped binary starts isolated, without account discovery');
     const providerCatalog = await g.engine.api('providers');
     assert.ok(Array.isArray(providerCatalog.presets));
@@ -83,6 +86,29 @@ const { baseUrl } = require('../src/lib/visual-gateway/bridge');
     assert.ok(plan.files.some(f => f.name === 'config.toml'));
     g.clients.deploy(plan.id);
     const installed = fs.readFileSync(config, 'utf8'); assert.match(installed, /coldcoffee\/gpt-fixture/); assert.match(installed, /customer comment/); assert.match(installed, /customer-tool/); assert.ok(!installed.includes(key));
+    const catalogue = path.join(home, '.codex', 'magpie-models.json');
+    assert.ok(fs.existsSync(catalogue), 'referenced native model catalogue must be deployed beside config.toml');
+    const codexCli = process.env.COLDCOFFEE_TEST_CODEX_CLI;
+    if (codexCli) {
+      const cliEnv = {};
+      for (const name of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT']) if (process.env[name]) cliEnv[name] = process.env[name];
+      Object.assign(cliEnv, { HOME: home, USERPROFILE: home, CODEX_HOME: path.dirname(config), CODEX_SQLITE_HOME: path.join(root, 'codex-state'),
+        APPDATA: path.join(root, 'roaming'), LOCALAPPDATA: path.join(root, 'local'), TMP: path.join(root, 'tmp'), TEMP: path.join(root, 'tmp') });
+      fs.mkdirSync(cliEnv.TEMP, { recursive: true });
+      const check = (configHome = path.dirname(config)) => spawnSync(codexCli.endsWith('.js') ? process.execPath : codexCli,
+        [...(codexCli.endsWith('.js') ? [codexCli] : []), 'mcp', 'list', '--json'], { encoding: 'utf8', windowsHide: true, env: { ...cliEnv, CODEX_HOME: configHome }, cwd: root, timeout: 20000 });
+      const good = check(); assert.equal(good.status, 0, (good.stderr || '').slice(0, 1500));
+      const repairHome = path.join(root, 'repair-customer'), repairConfig = path.join(repairHome, '.codex');
+      fs.mkdirSync(repairConfig, { recursive: true }); fs.writeFileSync(path.join(repairConfig, 'config.toml'), installed);
+      const broken = check(repairConfig); assert.notEqual(broken.status, 0); assert.match(broken.stderr, /os error 2|No such file|找不到/i);
+      const repairClients = new ClientConnector({ directory: path.join(root, 'repair-history'), engine: g.engine, home: repairHome, env: {} });
+      const repair = await repairClients.plan('codex', 'coldcoffee/gpt-fixture');
+      assert.ok(repair.files.some(item => item.name === 'magpie-models.json'), 'repair plans the missing generated dependency');
+      repairClients.deploy(repair.id);
+      const repaired = check(repairConfig); assert.equal(repaired.status, 0, (repaired.stderr || '').slice(0, 1500));
+      assert.throws(() => repairClients.restore('codex'), /关联文件缺失/, 'repair restore must not recreate the broken pre-repair state');
+      report.checks.push('real Codex CLI reproduces missing-catalogue os error 2, then loads the repaired configuration successfully');
+    }
     g.clients.restore('codex'); assert.equal(fs.readFileSync(config, 'utf8'), original);
     report.checks.push('real upstream Codex adapter, preview, backup, atomic deployment and byte-identical restore');
     for (const id of ['claude', 'deepseek']) {
