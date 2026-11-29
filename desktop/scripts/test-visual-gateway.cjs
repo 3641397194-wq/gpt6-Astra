@@ -100,14 +100,20 @@ const { baseUrl } = require('../src/lib/visual-gateway/bridge');
       const good = check(); assert.equal(good.status, 0, (good.stderr || '').slice(0, 1500));
       const repairHome = path.join(root, 'repair-customer'), repairConfig = path.join(repairHome, '.codex');
       fs.mkdirSync(repairConfig, { recursive: true }); fs.writeFileSync(path.join(repairConfig, 'config.toml'), installed);
-      const broken = check(repairConfig); assert.notEqual(broken.status, 0); assert.match(broken.stderr, /os error 2|No such file|找不到/i);
       const repairClients = new ClientConnector({ directory: path.join(root, 'repair-history'), engine: g.engine, home: repairHome, env: {} });
+      const broken = check(repairConfig);
+      // Some CLI/platform builds defer loading model_catalog_json for `mcp
+      // list`; GUI startup loads it eagerly. The installer integrity contract
+      // must reject a missing dependency on every platform, even in that case.
+      assert.throws(() => repairClients.validate('codex', 'config.toml', Buffer.from(installed)), /model_catalog_json.*关联文件缺失/);
+      if (broken.status !== 0) assert.match(broken.stderr, /os error 2|No such file|找不到/i);
       const repair = await repairClients.plan('codex', 'coldcoffee/gpt-fixture');
       assert.ok(repair.files.some(item => item.name === 'magpie-models.json'), 'repair plans the missing generated dependency');
       repairClients.deploy(repair.id);
       const repaired = check(repairConfig); assert.equal(repaired.status, 0, (repaired.stderr || '').slice(0, 1500));
       assert.throws(() => repairClients.restore('codex'), /关联文件缺失/, 'repair restore must not recreate the broken pre-repair state');
-      report.checks.push('real Codex CLI reproduces missing-catalogue os error 2, then loads the repaired configuration successfully');
+      report.missingCatalogueCliExit = broken.status;
+      report.checks.push('missing catalogue is rejected by the integrity check; real Codex CLI loads the repaired configuration successfully');
     }
     g.clients.restore('codex'); assert.equal(fs.readFileSync(config, 'utf8'), original);
     report.checks.push('real upstream Codex adapter, preview, backup, atomic deployment and byte-identical restore');

@@ -18,7 +18,7 @@ const output = path.join(root, 'work', 'workbench-mcp');
 const profile = path.join(output, randomUUID());
 const cli = path.join(root, 'src', 'lib', 'workbench-mcp', 'cli.cjs');
 const env = {};
-for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'DISPLAY', 'XAUTHORITY']) {
+for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'DISPLAY', 'XAUTHORITY', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', '__CF_USER_TEXT_ENCODING']) {
   if (process.env[key]) env[key] = process.env[key];
 }
 Object.assign(env, { HOME: profile, USERPROFILE: profile, APPDATA: path.join(profile, 'Roaming'),
@@ -34,6 +34,7 @@ function launch(userData, mcp) {
   const loader = path.join(path.dirname(require.resolve('playwright-core/package.json')), 'lib/server/electron/loader.js');
   return _electron.launch({
     args: ['-r', loader, '--enable-logging=stderr', ...(packaged ? [] : [root]), '--preview-passive', '--user-data-dir=' + userData,
+      ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
       ...(mcp ? ['--enable-coldcoffee-mcp'] : []),
       ...(process.env.COLDCOFFEE_UI_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])],
     ...(executablePath ? { executablePath } : {}),
@@ -109,6 +110,16 @@ async function showOpenCodeConnection(userData) {
   });
   upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening');
   const progress = step => console.log('MCP native check: ' + step);
+  async function closeDesktop() {
+    const current = app;
+    if (!current) return;
+    let timer;
+    try {
+      await Promise.race([current.close(), new Promise((_, reject) => { timer = setTimeout(() => {
+        current.process()?.kill('SIGKILL'); reject(new Error('The isolated desktop did not finish closing within 8 seconds'));
+      }, 8000); })]);
+    } finally { clearTimeout(timer); app = null; }
+  }
   const testTimer = setTimeout(() => {
     console.error('MCP native check exceeded its isolated test deadline.');
     if (child) child.kill('SIGKILL');
@@ -119,8 +130,10 @@ async function showOpenCodeConnection(userData) {
     const defaultProfile = path.join(profile, 'default');
     progress('launch ordinary desktop');
     app = await launch(defaultProfile, false);
-    const initialPage = await app.firstWindow();
-    await initialPage.waitForLoadState('domcontentloaded');
+    progress('ordinary desktop process connected');
+    const initialPage = await app.firstWindow({ timeout: 15000 });
+    progress('ordinary desktop window found');
+    await initialPage.waitForLoadState('domcontentloaded', { timeout: 15000 });
     progress('open MCP panel');
     assert.ok(!fs.existsSync(path.join(defaultProfile, RUNTIME)), 'Plain launch must leave MCP disabled');
     await initialPage.locator('#mcp-open').click();
@@ -164,7 +177,7 @@ async function showOpenCodeConnection(userData) {
     await initialPage.locator('#mcp-panel[data-enabled="false"]').waitFor();
     assert.ok(!fs.existsSync(path.join(defaultProfile, RUNTIME)), 'The switch must stop the local MCP');
     progress('UI switch closed MCP; close ordinary desktop');
-    await app.close(); app = null;
+    await closeDesktop();
 
     const userData = path.join(profile, 'mcp-enabled');
     const file = path.join(env.COLDCOFFEE_GATEWAY_TEST_HOME, 'customer', '.config', 'opencode', 'opencode.json');
@@ -173,7 +186,8 @@ async function showOpenCodeConnection(userData) {
     fs.writeFileSync(file, original);
     progress('launch desktop for actual MCP tool calls');
     app = await launch(userData, true);
-    const page = await app.firstWindow();
+    progress('MCP desktop process connected');
+    const page = await app.firstWindow({ timeout: 15000 });
     await page.waitForFunction(() => document.querySelector('#vg-engine')?.dataset.ready === 'true', null, { timeout: 30000 });
     const configured = await page.evaluate(payload => window.coldbrew.gateway('configure', payload), {
       id, name: '本机 MCP 演示中转', baseUrl: 'http://127.0.0.1:' + upstream.address().port + '/v1',
@@ -224,7 +238,7 @@ async function showOpenCodeConnection(userData) {
     const openCode = await showOpenCodeConnection(userData);
 
     progress('close desktop and verify the disconnected client');
-    await app.close(); app = null;
+    await closeDesktop();
     assert.ok(!fs.existsSync(path.join(userData, RUNTIME)), 'MCP descriptor must be removed on quit');
     const offline = await call('tools/call', { name: 'coldcoffee_status', arguments: {} });
     assert.equal(offline.isError, true);
@@ -239,10 +253,13 @@ async function showOpenCodeConnection(userData) {
     assert.ok(!JSON.stringify(report).includes(key));
     fs.writeFileSync(path.join(output, 'demo.json'), JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report, null, 2));
+  } catch (error) {
+    console.error('MCP native failure:', error);
+    throw error;
   } finally {
-    clearTimeout(testTimer);
     if (child) child.kill();
-    if (app) await app.close().catch(() => {});
+    if (app) await closeDesktop().catch(() => {});
     upstream.close();
+    clearTimeout(testTimer);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
