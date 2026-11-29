@@ -86,7 +86,7 @@
     ],
     "extraResources": [
       {
-        "from": "src/lib/workbench-mcp",
+        "from": "work/generated-workbench-mcp",
         "to": "workbench-mcp",
         "filter": ["cli.cjs", "connection.cjs", "protocol.cjs"]
       },
