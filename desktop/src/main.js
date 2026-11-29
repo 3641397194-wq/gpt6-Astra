@@ -83,6 +83,20 @@ const COMMUNITY = {
 let splashWindow;
 let mainWindow;
 let windowView;
+let workbenchMcp;
+
+function getWorkbenchMcp() {
+  if (!workbenchMcp) {
+    const { createDesktopMcp } = require('./lib/workbench-mcp/desktop.cjs');
+    const { workbenchActions } = require('./lib/workbench-mcp/actions.cjs');
+    workbenchMcp = createDesktopMcp({
+      userData: app.getPath('userData'),
+      clientSource: app.isPackaged ? path.join(process.resourcesPath, 'workbench-mcp') : path.join(__dirname, 'lib', 'workbench-mcp'),
+      call: workbenchActions({ getGateway: () => visualGateway, version: app.getVersion() }),
+    });
+  }
+  return workbenchMcp;
+}
 
 function emitWorkflow(event) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -162,6 +176,15 @@ handleTrusted("coldbrew:activate", (_event, payload = {}) => activate({
 }));
 
 handleTrusted("coldbrew:grok-memory", (_event, action, payload) => getGrokMemory().execute(action, payload));
+
+handleTrusted('coldbrew:workbench-mcp', (_event, action) => {
+  const controller = getWorkbenchMcp();
+  if (action === 'status') return controller.status();
+  if (action === 'enable') return controller.enable();
+  if (action === 'disable') return controller.disable();
+  if (action === 'command') return controller.command();
+  throw new Error('未知 MCP 操作。');
+});
 
 handleTrusted('coldbrew:gateway', async (_event, action, payload = {}) => {
   const gateway = getVisualGateway();
@@ -478,6 +501,9 @@ handleTrusted("window:close", () => mainWindow?.close());
 app.whenReady().then(() => {
   if (!PASSIVE_PREVIEW) createSplash();
   createMain();
+  if (process.argv.includes('--enable-coldcoffee-mcp')) {
+    getWorkbenchMcp().enable().catch(() => console.warn('[冷咖啡 MCP] 本机接口启动失败，工作台可继续使用。'));
+  }
   setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -490,6 +516,7 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => app.quit());
 let gatewayQuitting = false;
 app.on("before-quit", event => {
+  workbenchMcp?.close();
   grokMemory?.disconnect();
   if (visualGateway && !gatewayQuitting) {
     event.preventDefault(); gatewayQuitting = true;

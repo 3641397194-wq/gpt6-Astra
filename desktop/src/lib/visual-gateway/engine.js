@@ -13,6 +13,15 @@ async function freePort(preferred = 0) {
   try { server.listen(preferred, '127.0.0.1'); await once(server, 'listening'); const port = server.address().port; await new Promise(resolve => server.close(resolve)); return port; }
   catch (error) { server.close(); if (preferred) return freePort(); throw error; }
 }
+function isolatedEnvironment({ directory, home, config, webKey, source = process.env }) {
+  const inherited = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|PROGRAMFILES(?:\(X86\))?|PROGRAMDATA|LANG|LC_[A-Z_]+|TZ|SSL_CERT_FILE|SSL_CERT_DIR|(?:HTTP|HTTPS|ALL|NO)_PROXY)$/i;
+  const env = Object.fromEntries(Object.entries(source).filter(([key]) => inherited.test(key)));
+  const tmp = path.join(directory, 'tmp');
+  return Object.assign(env, { HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), TMP: tmp, TEMP: tmp, TMPDIR: tmp,
+    XDG_CONFIG_HOME: config, XDG_CACHE_HOME: path.join(directory, 'cache'), XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    CODEX_HOME: path.join(home, '.codex'), CODEX_SQLITE_HOME: path.join(home, '.codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DSH_HOME: path.join(home, '.dsh'),
+    MAGPIE_NO_ACCOUNTS: '1', DO_NOT_TRACK: '1', MAGPIE_WEB_KEY: webKey, MAGPIE_THEME: 'dark', MAGPIE_PARTNERS: 'off' });
+}
 class MagpieEngine {
   constructor({ directory, resources, port = 3436 }) {
     this.directory = directory; this.resources = resources; this.preferredPort = port;
@@ -37,9 +46,8 @@ class MagpieEngine {
     for (const dir of [home, path.join(config, 'magpie'), path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     // Isolate every client path: Magpie's background catalog maintenance must
     // never rewrite real client configs. Explicit customer writes use clients.js.
-    const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), XDG_CONFIG_HOME: config, XDG_CACHE_HOME: path.join(this.directory, 'cache'), XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'), MAGPIE_NO_ACCOUNTS: '1', DO_NOT_TRACK: '1', MAGPIE_WEB_KEY: this.webKey, MAGPIE_THEME: 'dark' };
-    for (const key of Object.keys(env)) if (/^(CODEX_HOME|CLAUDE_CONFIG_DIR|DSH_HOME|GEMINI_CLI_HOME|KIMI_SHARE_DIR|QWEN_HOME|REASONIX_HOME|ANTE_HOME|OPENCODE_CONFIG|MAGPIE_)/.test(key) && !['MAGPIE_NO_ACCOUNTS', 'MAGPIE_WEB_KEY', 'MAGPIE_THEME'].includes(key)) delete env[key];
-    Object.assign(env, { CODEX_HOME: path.join(home, '.codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DSH_HOME: path.join(home, '.dsh'), MAGPIE_PARTNERS: 'off' });
+    const env = isolatedEnvironment({ directory: this.directory, home, config, webKey: this.webKey });
+    fs.mkdirSync(env.TMPDIR, { recursive: true, mode: 0o700 });
     const settings = path.join(config, 'magpie', 'settings.json');
     const saved = readConfig(settings, {});
     const previous = saved.value;
@@ -79,4 +87,4 @@ class MagpieEngine {
     if (child) { const ended = once(child, 'exit').catch(() => {}); child.kill(); await Promise.race([ended, new Promise(resolve => setTimeout(resolve, 2500))]); this.process = null; }
   }
 }
-module.exports = { MagpieEngine, freePort };
+module.exports = { MagpieEngine, freePort, isolatedEnvironment };

@@ -6,6 +6,7 @@ const { cursorConfigDir, assertCursorUserDir } = require("./cursor-home");
 const { mimoConfigDir, assertMimoUserDir } = require("./mimo-home");
 const { kimiCodeHome, assertKimiUserDir } = require("./kimi-home");
 const { deepseekHarnessHome } = require("./deepseek-home");
+const { clientHome } = require("./client-config-safety");
 
 function homeOf(envKeys, folder) {
   for (const key of envKeys) {
@@ -107,21 +108,21 @@ function backupDir(home) {
   return dir;
 }
 
-function seatHomes() {
-  return {
-    codex: homeOf(["CODEX_HOME", "CODEX_DIR"], ".codex"),
-    claude: homeOf(["CLAUDE_CONFIG_DIR", "CLAUDE_HOME"], ".claude"),
-    grok: homeOf(["GROK_HOME", "GROK_DIR"], ".grok"),
-    deepseek: deepseekHarnessHome(),
-    glm53: homeOf(["GLM_HOME", "ZCODE_HOME", "ZHIPU_HOME"], ".glm"),
-    gemini: homeOf(["GEMINI_HOME", "GEMINI_DIR"], ".gemini"),
-    doubao: doubaoSkillsHome(),
-    workbuddy: realpathOrSelf(homeOf(["WORKBUDDY_HOME"], ".workbuddy")),
-    cursor: cursorConfigDir(),
-    mimo: mimoConfigDir(),
-    kimi: kimiCodeHome(),
-  };
-}
+const seatHomeResolvers = {
+  codex: () => clientHome('codex', process.env, os.homedir()).root,
+  claude: () => clientHome('claude', process.env, os.homedir()).root,
+  grok: () => clientHome('grok', process.env, os.homedir()).root,
+  deepseek: () => deepseekHarnessHome(),
+  glm53: () => homeOf(["GLM_HOME", "ZCODE_HOME", "ZHIPU_HOME"], ".glm"),
+  gemini: () => homeOf(["GEMINI_HOME", "GEMINI_DIR"], ".gemini"),
+  doubao: () => doubaoSkillsHome(),
+  workbuddy: () => realpathOrSelf(homeOf(["WORKBUDDY_HOME"], ".workbuddy")),
+  cursor: () => cursorConfigDir(),
+  mimo: () => mimoConfigDir(),
+  kimi: () => kimiCodeHome(),
+};
+
+function seatHomes() { return Object.fromEntries(Object.entries(seatHomeResolvers).map(([id, resolve]) => [id, resolve()])); }
 
 function doubaoSkillsHome({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
   const configured = String(env.DOUBAO_USER_SKILLS || "").trim();
@@ -159,11 +160,10 @@ function extraHomes(overrideHome) {
 }
 
 function basePlan(seatId, overrideHome) {
-  const homes = seatHomes();
   const extra = extraHomes(overrideHome);
   const home = seatId === "deepseek"
     ? deepseekHarnessHome({ override: overrideHome == null ? undefined : String(overrideHome) })
-    : overrideHome ? path.resolve(String(overrideHome)) : homes[seatId];
+    : overrideHome ? path.resolve(String(overrideHome)) : seatHomeResolvers[seatId]();
   const { begin, end } = markers(seatId);
   const pack = renderPack(seatId);
   const meta = seatMeta(seatId);

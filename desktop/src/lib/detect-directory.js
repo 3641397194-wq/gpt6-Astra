@@ -5,6 +5,7 @@ const {cursorConfigDir,assertCursorUserDir}=require('./cursor-home');
 const {mimoConfigDir,assertMimoUserDir}=require('./mimo-home');
 const {kimiCodeHome,assertKimiUserDir}=require('./kimi-home');
 const {deepseekHarnessHome}=require('./deepseek-home');
+const {clientHome}=require('./client-config-safety');
 const definitions={codex:[['CODEX_HOME','CODEX_DIR'],'.codex'],claude:[['CLAUDE_CONFIG_DIR','CLAUDE_HOME'],'.claude'],grok:[['GROK_HOME','GROK_DIR'],'.grok'],deepseek:[['DSH_HOME'],'.dsh'],glm53:[['GLM_HOME','ZHIPU_HOME'],'.glm'],gemini:[['GEMINI_HOME','GEMINI_DIR'],'.gemini'],doubao:[['DOUBAO_USER_SKILLS'],'.doubao'],workbuddy:[['WORKBUDDY_HOME'],'.workbuddy'],cursor:[['CURSOR_HOME'],'.cursor'],mimo:[['MIMOCODE_HOME','XDG_CONFIG_HOME'],'.config/mimocode'],kimi:[['KIMI_CODE_HOME'],'.kimi-code']};
 function platformDataHome({env=process.env,home=os.homedir(),platform=process.platform}={}){
  if(platform==='win32')return String(env.LOCALAPPDATA||'').trim()||path.join(home,'AppData','Local');
@@ -14,6 +15,9 @@ function platformDataHome({env=process.env,home=os.homedir(),platform=process.pl
 function detectDirectory(seat,{env=process.env,home=os.homedir(),platform=process.platform}={}){
  const def=definitions[seat];if(!def)throw new Error('未知席位');const candidates=[];
  function add(value,source,layout='default'){if(!value)return;value=String(value);if(layout!=='deepseek-harness')value=value.trim();if(value.startsWith('~/')||value.startsWith('~\\'))value=path.join(home,value.slice(2));if(!path.isAbsolute(value))throw new Error(`${source} 必须为绝对路径`);const root=path.resolve(value);guardPath(root);if(fs.existsSync(root)&&!fs.statSync(root).isDirectory())throw new Error(`${source} 指向的不是目录`);candidates.push({root,source,layout,exists:fs.existsSync(root)});}
+ if(['codex','claude','grok'].includes(seat)){
+  const found=clientHome(seat,env,home);add(found.root,found.source);return candidates[0];
+ }
  if(seat==='cursor'){
   const configured=String(env.CURSOR_HOME||'').trim();
   const target=assertCursorUserDir(cursorConfigDir(env,home));
@@ -53,8 +57,8 @@ function detectDirectory(seat,{env=process.env,home=os.homedir(),platform=proces
   const target=deepseekHarnessHome({env,home});
   add(target,configured?'DSH_HOME':'DeepSeek 官方 Harness 配置目录','deepseek-harness');return candidates[0];
  }
- for(const key of def[0])if(env[key]){add(env[key],key);return candidates[0];}
- if(seat==='glm53'&&env.ZCODE_HOME){add(env.ZCODE_HOME,'ZCODE_HOME','zcode');return candidates[0];}
+ for(const key of def[0])if(typeof env[key]==='string'&&env[key].trim()){add(env[key],key);return candidates[0];}
+ if(seat==='glm53'&&typeof env.ZCODE_HOME==='string'&&env.ZCODE_HOME.trim()){add(env.ZCODE_HOME,'ZCODE_HOME','zcode');return candidates[0];}
  add(path.join(home,def[1]),'约定配置目录');
  if(seat==='glm53')add(path.join(home,'.zcode'),'ZCode 配置目录','zcode');
  return candidates.find(c=>c.exists)||candidates[0];

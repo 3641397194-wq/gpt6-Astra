@@ -6,6 +6,7 @@ const path = require('node:path');
 const { SeatTransactions } = require('./seat-transactions');
 const { LOCAL_AGENT_PROFILES } = require('../shared/workbench-core');
 const { activationReply } = require('./seat-packs');
+const { clientHome } = require('./client-config-safety');
 
 const profileById = (id) => {
   const profile = LOCAL_AGENT_PROFILES.find((item) => item.id === id);
@@ -29,13 +30,7 @@ function suggestedSkillsRoot(id, { env = process.env, home = os.homedir() } = {}
     if (xdgConfig) return path.join(xdgConfig, 'opencode', 'skills');
     return path.join(home, '.config', 'opencode', 'skills');
   }
-  const custom = profile.seat === 'codex' ? env.CODEX_HOME || env.CODEX_DIR
-    : profile.seat === 'claude' ? env.CLAUDE_CONFIG_DIR || env.CLAUDE_HOME
-      : env.GROK_HOME || env.GROK_DIR;
-  const configRoot = custom && path.isAbsolute(String(custom).trim())
-    ? path.resolve(String(custom).trim())
-    : path.join(home, profile.root.split('/')[0]);
-  return path.join(configRoot, 'skills');
+  return path.join(clientHome(profile.seat, env, home).root, 'skills');
 }
 
 function createState(id, skillsRoot) {
@@ -70,7 +65,12 @@ function list({ env, home } = {}) {
     const active = states.get(profile.id);
     // An automatically discovered root follows environment changes. A root
     // explicitly selected in the directory picker remains authoritative.
-    const discovered = suggestedSkillsRoot(profile.id, { env, home });
+    let discovered;
+    try { discovered = suggestedSkillsRoot(profile.id, { env, home }); }
+    catch (error) {
+      if (!active?.explicit) return { ...profile, suggestedSkillsRoot: '', skillsRoot: '', installFile: '', exists: false, installed: false, error: error.message };
+      discovered = '';
+    }
     const root = active?.explicit ? active.skillsRoot : discovered || active?.skillsRoot || '';
     if (!root) return { ...profile, suggestedSkillsRoot: '', skillsRoot: '', installFile: '', exists: false, installed: false };
     try {
@@ -79,14 +79,14 @@ function list({ env, home } = {}) {
       const verification = state.tx.verify(state.seat);
       return {
         ...profile,
-        suggestedSkillsRoot: suggestedSkillsRoot(profile.id, { env, home }),
+        suggestedSkillsRoot: discovered,
         skillsRoot: state.skillsRoot,
         installFile: path.join(state.root, 'SKILL.md'),
         exists: verification.checks.some((item) => item.exists),
         installed: verification.ok,
       };
     } catch (error) {
-      return { ...profile, suggestedSkillsRoot: suggestedSkillsRoot(profile.id, { env, home }), skillsRoot: root, installFile: path.join(root, profile.skill, 'SKILL.md'), exists: false, installed: false, error: error.message };
+      return { ...profile, suggestedSkillsRoot: discovered, skillsRoot: root, installFile: path.join(root, profile.skill, 'SKILL.md'), exists: false, installed: false, error: error.message };
     }
   });
 }
