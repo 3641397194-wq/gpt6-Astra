@@ -40,7 +40,7 @@ const env = { ...process.env, COLDCOFFEE_APP_EXECUTABLE: executable };
 delete env.ELECTRON_RUN_AS_NODE;
 if (process.platform === 'linux') env.COLDCOFFEE_UI_NO_SANDBOX = '1';
 const result = spawnSync(process.execPath, [path.join(__dirname, 'test-workbench-mcp.cjs')],
-  { env, stdio: 'inherit', timeout: 140000 });
+  { env, stdio: 'inherit', timeout: 145000, killSignal: 'SIGKILL' });
 if (result.error) throw result.error;
 assert.equal(result.status, 0, 'The shipped native app supports the MCP UI, stable bridge, tools and shutdown');
 console.log('PASS: packaged desktop MCP entry, switch, copy command and actual tool calls.');

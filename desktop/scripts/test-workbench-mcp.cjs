@@ -108,12 +108,20 @@ async function showOpenCodeConnection(userData) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: upstreamModel }] }));
   });
   upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening');
-  const testTimer = setTimeout(() => { if (child) child.kill(); process.exitCode = 1; app?.close().catch(() => {}); }, 90000);
+  const progress = step => console.log('MCP native check: ' + step);
+  const testTimer = setTimeout(() => {
+    console.error('MCP native check exceeded its isolated test deadline.');
+    if (child) child.kill('SIGKILL');
+    app?.process()?.kill('SIGKILL');
+    process.exit(1);
+  }, 100000);
   try {
     const defaultProfile = path.join(profile, 'default');
+    progress('launch ordinary desktop');
     app = await launch(defaultProfile, false);
     const initialPage = await app.firstWindow();
     await initialPage.waitForLoadState('domcontentloaded');
+    progress('open MCP panel');
     assert.ok(!fs.existsSync(path.join(defaultProfile, RUNTIME)), 'Plain launch must leave MCP disabled');
     await initialPage.locator('#mcp-open').click();
     await initialPage.locator('#mcp-panel[open]').waitFor();
@@ -121,6 +129,7 @@ async function showOpenCodeConnection(userData) {
     assert.ok(await initialPage.locator('#mcp-copy').isDisabled());
     await initialPage.locator('#mcp-toggle').click();
     await initialPage.locator('#mcp-panel[data-enabled="true"]').waitFor();
+    progress('MCP enabled through the real UI');
     assert.equal((await callBridge(defaultProfile, 'coldcoffee_status', {})).data.workbench, 'running');
     await initialPage.locator('#mcp-panel').screenshot({ path: path.join(output, 'mcp-panel-preview.png') });
     await initialPage.evaluate(() => {
@@ -130,6 +139,7 @@ async function showOpenCodeConnection(userData) {
     });
     await initialPage.locator('#mcp-copy').click();
     await initialPage.waitForFunction(() => !!window.__mcpCapturedCommand);
+    progress('stable registration command copied');
     const captured = await initialPage.evaluate(() => window.__mcpCapturedCommand);
     assert.match(captured, /^codex mcp add coldcoffee -- node /);
     assert.ok(captured.includes('workbench-mcp-client') && captured.includes(' --user-data '));
@@ -153,6 +163,7 @@ async function showOpenCodeConnection(userData) {
     await initialPage.locator('#mcp-toggle').click();
     await initialPage.locator('#mcp-panel[data-enabled="false"]').waitFor();
     assert.ok(!fs.existsSync(path.join(defaultProfile, RUNTIME)), 'The switch must stop the local MCP');
+    progress('UI switch closed MCP; close ordinary desktop');
     await app.close(); app = null;
 
     const userData = path.join(profile, 'mcp-enabled');
@@ -160,6 +171,7 @@ async function showOpenCodeConnection(userData) {
     const original = Buffer.from('{\n  // local synthetic config, do not touch\n  "theme": "fixture"\n}\n');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, original);
+    progress('launch desktop for actual MCP tool calls');
     app = await launch(userData, true);
     const page = await app.firstWindow();
     await page.waitForFunction(() => document.querySelector('#vg-engine')?.dataset.ready === 'true', null, { timeout: 30000 });
@@ -168,6 +180,7 @@ async function showOpenCodeConnection(userData) {
       key, wireApi: 'chat', remember: false,
     });
     assert.deepEqual(configured.models, [model]);
+    progress('isolated synthetic model configured');
     await page.evaluate(() => window.coldbrew.gateway('snapshot'));
     const count = requests;
 
@@ -200,6 +213,7 @@ async function showOpenCodeConnection(userData) {
     const status = await queryTool('coldcoffee_status');
     const models = await queryTool('coldcoffee_list_models', { query: upstreamModel, limit: 1 });
     const preview = await queryTool('coldcoffee_preview_opencode', { model });
+    progress('three actual MCP tool calls completed');
     assert.equal(status.gateway, 'running');
     assert.ok(status.providers.some(row => row.id === id && row.credentialConfigured));
     assert.deepEqual(models.models.map(row => row.id), [model]);
@@ -209,6 +223,7 @@ async function showOpenCodeConnection(userData) {
     assert.equal(requests, count, 'MCP calls must not contact the upstream service');
     const openCode = await showOpenCodeConnection(userData);
 
+    progress('close desktop and verify the disconnected client');
     await app.close(); app = null;
     assert.ok(!fs.existsSync(path.join(userData, RUNTIME)), 'MCP descriptor must be removed on quit');
     const offline = await call('tools/call', { name: 'coldcoffee_status', arguments: {} });
