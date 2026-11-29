@@ -25,7 +25,7 @@ public final class ImageFixtureProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     private synchronized File fixture(Uri uri) throws FileNotFoundException {
-        if ("/large.bin".equals(uri.getPath())) {
+        if ("/native-large-fixture.bin".equals(uri.getPath())) {
             File file = new File(getContext().getCacheDir(), "native-large-fixture.bin");
             if (file.length() != LARGE_BYTES) {
                 try (RandomAccessFile target = new RandomAccessFile(file, "rw")) {
@@ -40,12 +40,16 @@ public final class ImageFixtureProvider extends ContentProvider {
             }
             return file;
         }
-        if ("/sample.apk".equals(uri.getPath())) {
+        if ("/native-file-fixture.apk".equals(uri.getPath())) {
             File file = new File(getContext().getCacheDir(), "native-file-fixture.apk");
-            try (FileOutputStream output = new FileOutputStream(file)) {
-                output.write(new byte[]{(byte) 255, (byte) 255, (byte) 255, 0, 17, 42});
-            } catch (Exception error) {
-                throw new FileNotFoundException("Synthetic file creation failed");
+            // Opening the same picker URI must not rewrite a selected file:
+            // WebView reads metadata before opening the stream asynchronously.
+            if (file.length() != 6) {
+                try (FileOutputStream output = new FileOutputStream(file)) {
+                    output.write(new byte[]{(byte) 255, (byte) 255, (byte) 255, 0, 17, 42});
+                } catch (Exception error) {
+                    throw new FileNotFoundException("Synthetic file creation failed");
+                }
             }
             return file;
         }
@@ -68,8 +72,8 @@ public final class ImageFixtureProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
-        if ("/large.bin".equals(uri.getPath())) return "application/octet-stream";
-        return "/sample.apk".equals(uri.getPath()) ? "application/vnd.android.package-archive" : "image/png";
+        if ("/native-large-fixture.bin".equals(uri.getPath())) return "application/octet-stream";
+        return "/native-file-fixture.apk".equals(uri.getPath()) ? "application/vnd.android.package-archive" : "image/png";
     }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection,

@@ -54,6 +54,10 @@ public class NativeBridgeInstrumentedTest {
     @Before public void setUp() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertTrue(context.getSharedPreferences("encrypted_vault_v1", Context.MODE_PRIVATE).edit().clear().commit());
+        launchApp();
+    }
+
+    private void launchApp() throws Exception {
         scenario = ActivityScenario.launch(MainActivity.class);
         scenario.onActivity(value -> {
             activity = value;
@@ -87,6 +91,21 @@ public class NativeBridgeInstrumentedTest {
         if (scenario != null) scenario.close();
     }
 
+    private void restartWithFixture(FixtureServer server, String key, String name) throws Exception {
+        String id = "provider_upload_fixture";
+        String base = "http://127.0.0.1:" + server.port() + "/v1";
+        assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
+                .put("id", id).put("name", name).put("baseUrl", base)
+                .put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
+        // Save the test selection only after the previous page's visibility and
+        // unload handlers have saved their draft; the next page loads this state.
+        tearDown();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        new SecureStore(context).write("state", new JSONObject().put("providerId", id).put("model", "fixture-model"));
+        launchApp();
+        waitForWebState("document.querySelector('#selected-provider').textContent===" + JSONObject.quote(name), 10);
+    }
+
     @Test public void packagedInterfaceRespondsToTouchAfterLaunch() throws Exception {
         tapWebControl("#settings-open");
         waitForWebState("document.querySelector('#settings-dialog').open");
@@ -99,9 +118,12 @@ public class NativeBridgeInstrumentedTest {
     private void tapWebControl(String selector) throws Exception {
         JSONObject point = decodedObject(evaluate("(function(){"
                 + "var el=document.querySelector(" + JSONObject.quote(selector) + ");"
+                + "el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});"
                 + "var rect=el.getBoundingClientRect();var scale=window.devicePixelRatio;"
-                + "return JSON.stringify({x:(rect.left+rect.width/2)*scale,y:(rect.top+rect.height/2)*scale});"
+                + "var x=rect.left+rect.width/2,y=rect.top+rect.height/2;"
+                + "return JSON.stringify({x:x*scale,y:y*scale,hit:el.contains(document.elementFromPoint(x,y))});"
                 + "})()"));
+        assertTrue("Control is covered or offscreen: " + selector, point.getBoolean("hit"));
         Instrumentation runner = InstrumentationRegistry.getInstrumentation();
         float x = (float) point.getDouble("x");
         float y = (float) point.getDouble("y");
@@ -131,7 +153,11 @@ public class NativeBridgeInstrumentedTest {
             if ("true".equals(evaluate(expression))) return;
             Thread.sleep(50);
         }
-        fail("Packaged touch had no visible effect: " + expression);
+        fail("Packaged state not reached: " + expression + "; "
+                + evaluate("JSON.stringify({picker:!!window.ColdCoffeeNative.getSelectedDocumentId(),"
+                + "attachment:document.querySelector('#attachment-preview')?.textContent,"
+                + "toast:document.querySelector('#toast')?.textContent,"
+                + "provider:document.querySelector('#selected-provider')?.textContent})"));
     }
 
     @Test public void providerSecretsAreEncryptedAndNeverReturnedOrExportedIntoState() throws Exception {
@@ -309,7 +335,7 @@ public class NativeBridgeInstrumentedTest {
 
     @Test public void arbitraryDocumentCanBeChosenAndRemovedThroughPackagedChat() throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/sample.apk");
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-file-fixture.apk");
         Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
         filter.addCategory(Intent.CATEGORY_OPENABLE);
@@ -355,7 +381,7 @@ public class NativeBridgeInstrumentedTest {
 
     @Test public void packagedComposerStreamsThreeGiBThroughExistingFilesEndpoint() throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/large.bin");
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-large-fixture.bin");
         Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
         filter.addCategory(Intent.CATEGORY_OPENABLE);
@@ -365,14 +391,7 @@ public class NativeBridgeInstrumentedTest {
         String key = "fixture_" + UUID.randomUUID();
         long required = ImageFixtureProvider.LARGE_BYTES;
         try (FixtureServer server = new FixtureServer(key, required)) {
-            String base = "http://127.0.0.1:" + server.port() + "/v1";
-            assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
-                    .put("id", "provider_large").put("name", "Loopback upload")
-                    .put("baseUrl", base).put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
-            assertTrue(new JSONObject(bridge.saveState(new JSONObject().put("providerId", "provider_large").toString())).getBoolean("ok"));
-            scenario.onActivity(value -> webView.loadUrl("https://appassets.androidplatform.net/assets/index.html"));
-            // Ensure the new document, not the previous UI, loaded the saved fixture.
-            waitForWebState("document.readyState==='complete' && document.querySelector('#selected-provider').textContent==='Loopback upload'", 20);
+            restartWithFixture(server, key, "Loopback upload");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             tapWebControl("#attach-open");
