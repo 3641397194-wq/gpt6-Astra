@@ -92,6 +92,8 @@ final class ColdCoffeeInteractionUITests: XCTestCase {
         XCTAssertTrue(fileButton.isHittable)
         XCTAssertEqual(fileButton.label, "上传文件")
         XCTAssertTrue(photosButton.isHittable)
+        XCTAssertFalse(app.buttons["上传原件"].exists)
+        XCTAssertTrue(app.staticTexts["选中文件即上传；草稿不会发送。"].exists)
         keepScreenshot("chat-file-entry-visible", app: app)
     }
 

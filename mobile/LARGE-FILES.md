@@ -1,14 +1,11 @@
 # 手机 App 文件上传
 
-在手机 App 的 **对话 → 上传文件** 选文件（iOS 的照片有独立按钮）。选中后先显示文件名和大小，不会自动发送。
+打开手机 App 的 **对话 → 上传文件**。从系统文件选择器选好文件后，App 会立即上传，不用再点「发送」或选择上传方式。App 不按后缀筛选，也没有固定的单文件大小门槛。
 
-- **随消息发送**：小附件用输入框旁的发送按钮。模型能否读取某种文件取决于所选模型和协议；聊天接口不接受时可点 **上传原件**。
-- **上传原件**：使用所选服务商的文件接口，不要求先选聊天模型。上传成功以服务商回执为准；失败时可看到原因，文件仍在。大于 8 MiB 的文件不进入聊天 JSON，按钮会直接显示「上传原件」。
+- 确认上传成功后，对话显示文件名和编号。聊天草稿保持原样，不会自动发送。
+- 上传失败会显示原因，选中的文件会保留。点 **重试上传** 即可重试；上传中可点 **暂停上传**。
+- 照片提问仍是独立的聊天功能，不会自动存储文件。
 
-两种方式都需先接入服务商，不会新建上传服务或将文件发给其他服务商。
-
-1. 不超过 8 MiB 的原件优先使用 [Files](https://developers.openai.com/api/reference/resources/files/methods/create) 的 `POST /files`。更大的原件优先使用 [Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create)：创建会话后按最多 8 MiB 分片，最后提交有序分片编号。
-2. 只有服务商明确没有该端点（HTTP 404、405、501）才尝试另一个；权限、额度或尺寸错误会直接显示。安卓单次上传流式读取原件；iOS 大文件回退到单次上传时需要临时磁盘空间。单次上传停止后从头重试，分片可以从本次选择中已确认的位置继续。
-3. 服务商确认完整文件后，聊天中才显示附件名及编号。提问草稿会保留，原件和编号都不会自动转交给模型。
+实现沿用已选服务商的 [Files](https://developers.openai.com/api/reference/resources/files/methods/create) 和 [Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create) 接口。App 内部选择单次或分片传输，只在端点明确缺失时切换；不改中转，也不会把文件发送到其他服务商。
 
 开发验收只使用本机合成数据。`npm test` 验证协议；`npm run test:ui` 验证发送、失败、续传和留存状态。可单独启用 `COLDCOFFEE_LARGE_PROBE=1` 执行 3 GiB 本机回环传输测试，无需服务商 Key。

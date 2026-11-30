@@ -25,6 +25,17 @@ public final class ImageFixtureProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     private synchronized File fixture(Uri uri) throws FileNotFoundException {
+        if ("/native-empty-fixture".equals(uri.getPath())) {
+            File empty = new File(getContext().getCacheDir(), "native-empty-fixture");
+            if (!empty.isFile() || empty.length() != 0) {
+                try (RandomAccessFile target = new RandomAccessFile(empty, "rw")) {
+                    target.setLength(0);
+                } catch (Exception error) {
+                    throw new FileNotFoundException("Synthetic empty file creation failed");
+                }
+            }
+            return empty;
+        }
         if ("/native-large-fixture.bin".equals(uri.getPath())) {
             File file = new File(getContext().getCacheDir(), "native-large-fixture.bin");
             if (file.length() != LARGE_BYTES) {
@@ -72,7 +83,7 @@ public final class ImageFixtureProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
-        if ("/native-large-fixture.bin".equals(uri.getPath())) return "application/octet-stream";
+        if ("/native-large-fixture.bin".equals(uri.getPath()) || "/native-empty-fixture".equals(uri.getPath())) return "application/octet-stream";
         return "/native-file-fixture.apk".equals(uri.getPath()) ? "application/vnd.android.package-archive" : "image/png";
     }
 

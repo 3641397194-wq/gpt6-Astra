@@ -44,13 +44,14 @@
           <form id="composer" class="composer">
             <textarea id="message-input" rows="1" placeholder="给冷咖啡一个好问题…" aria-label="输入消息"></textarea>
             <div class="composer-actions">
-              <div><button class="attachment-trigger" id="attach-open" type="button" aria-describedby="attachment-help"><span data-icon="paperclip" aria-hidden="true"></span>上传文件</button><button class="icon-button" id="system-open" type="button" aria-label="会话设置" data-icon="sliders"></button><span id="generation-status" class="generation-status">内容仅发送至所选服务商</span></div>
-              <button id="send-message" class="send-button" type="submit" aria-label="发送消息"><span data-icon="arrowUp" aria-hidden="true"></span><span id="upload-send-label" hidden>上传原件</span></button>
+              <div><button class="attachment-trigger" id="attach-open" type="button" aria-describedby="attachment-help"><span data-icon="paperclip" aria-hidden="true"></span>上传文件</button><button class="icon-button" id="photo-open" type="button" aria-label="用照片提问" title="用照片提问" data-icon="image"></button><button class="icon-button" id="system-open" type="button" aria-label="会话设置" data-icon="sliders"></button><span id="generation-status" class="generation-status">内容仅发送至所选服务商</span></div>
+              <button id="send-message" class="send-button" type="submit" aria-label="发送消息" data-icon="arrowUp"></button>
               <button id="stop-message" class="send-button stop" type="button" aria-label="停止生成" data-icon="stop" hidden></button>
             </div>
           </form>
           <input id="attachment-input" type="file" hidden>
-          <p id="attachment-help" class="composer-note">先选文件，再随消息发送或点「上传原件」。</p>
+          <input id="photo-input" type="file" accept="image/*" hidden>
+          <p id="attachment-help" class="composer-note">选中文件即上传；草稿不会发送。</p>
         </div>
       </section>
       <section id="page-work" class="page work-page" aria-label="研究工作台">

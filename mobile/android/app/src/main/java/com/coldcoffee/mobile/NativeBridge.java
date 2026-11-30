@@ -332,7 +332,9 @@ final class NativeBridge {
                     .replace('\0', '_').replace('"', '_').replace('\\', '_').replace('/', '_');
             String mime = operation.optString("mime", "");
             if (!MEDIA_TYPE.matcher(mime).matches()) mime = "application/octet-stream";
-            if (length <= 0 || name.isEmpty() || name.length() > 400) throw new IllegalArgumentException("上传文件信息不正确");
+            if (length < 0 || ("create".equals(phase) && length == 0) || name.isEmpty() || name.length() > 400) {
+                throw new IllegalArgumentException("上传文件信息不正确");
+            }
             if ("create".equals(phase)) {
                 body = FilePost.json(new JSONObject().put("purpose", "user_data").put("bytes", length)
                         .put("filename", name).put("mime_type", mime));

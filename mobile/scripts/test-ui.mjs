@@ -35,7 +35,6 @@ function installFixture(seed = {}) {
   const providers = structuredClone(seed.providers || []);
   for (const provider of providers) if (provider.hasKey) keys.set(provider.id, 'fixture-key-not-a-real-credential');
   const active = new Map(), requests = [], external = [], copied = [], shared = [];
-  let rejectFile = seed.rejectFile;
   let uploadOffset = 0, uploadSize = 0, uploadFailOnce = seed.uploadFailOnce;
   const receivedParts = [];
   const emit = (id, value) => window.dispatchEvent(new CustomEvent('coldcoffee:native', { detail: { id, ...value } }));
@@ -130,13 +129,6 @@ function installFixture(seed = {}) {
       const last = userMessages[userMessages.length - 1];
       const content = last?.content;
       const prompt = typeof content === 'string' ? content : (content?.[0]?.text || '');
-      if (rejectFile && Array.isArray(content) && content.some(part => ['file', 'input_file'].includes(part.type))) {
-        rejectFile = false;
-        later(10, () => emit(req.id, { type: 'headers', status: 415, headers: { 'content-type': 'application/json' } }));
-        later(15, () => emit(req.id, { type: 'chunk', text: '{"error":"fixture unsupported media"}' }));
-        later(20, () => { emit(req.id, { type: 'done' }); active.delete(req.id); });
-        return req.id;
-      }
       if (prompt.includes('HTTP错误')) {
         later(10, () => emit(req.id, { type: 'headers', status: 429, headers: { 'content-type': 'application/json' } }));
         later(15, () => emit(req.id, { type: 'chunk', text: JSON.stringify({ error: { message: 'fixture limit' } }) }));
@@ -401,146 +393,101 @@ try {
       assert.equal(await page.locator('#send-message').isVisible(), true);
     } finally { await context.close(); }
   });
-  await check('file chooser attaches APK through native Chat Completions, retries explicitly and keeps only its name', async () => {
-    const { page, context } = await pageFor({ ...seeded(), rejectFile: true }, { legacyWebView: true });
-    const buffer = Buffer.from([255, 255, 255, 0, 0x31, 0x32, 0x33, 0xff]);
-    const name = '演示.APK', encoded = buffer.toString('base64');
-    const wire = 'data:application/vnd.android.package-archive;base64,' + encoded;
-    try {
-      await page.locator('[data-page="chat"]').tap();
-      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#attach-open').tap()]);
-      await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer });
-      await page.locator('#attachment-preview').getByText('演示.APK', { exact: false }).waitFor();
-      assert.match(await page.locator('#attachment-preview').innerText(), /演示\.APK/);
-      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0, 'choosing a file must not upload it');
-      await page.locator('#send-message').tap();
-      await page.locator('.message-error').waitFor();
-      assert.match(await page.locator('.message-error').innerText(), /415.*改用原件上传/);
-      const first = await page.evaluate(() => window.__fixture.requests[0]);
-      assert.equal(first.path, '/chat/completions');
-      assert.deepEqual(first.body.messages.at(-1).content[1], { type: 'file', file: { filename: name, file_data: wire } });
-      await page.locator('[data-retry]').click();
-      await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
-      const retry = await page.evaluate(() => window.__fixture.requests[1]);
-      assert.deepEqual(retry.body, first.body);
-      await send(page, '跟进问题');
-      await page.waitForFunction(() => Array.from(document.querySelectorAll('.message.assistant .message-meta')).at(-1)?.textContent === '生成完成');
-      const followup = await page.evaluate(() => JSON.stringify(window.__fixture.requests[2]));
-      assert.ok(followup.includes(name) && !followup.includes(encoded), 'follow-up must not resend raw bytes');
-      const saved = await page.evaluate(() => JSON.stringify(window.__fixture.state()));
-      assert.ok(saved.includes(name) && !saved.includes(wire), 'history must not contain raw attachment data');
-    } finally { await context.close(); }
-  });
-  await check('visible upload button opens the picker at 320 px and a rejected attachment can be stored directly', async () => {
-    const { page, context } = await pageFor({ ...seeded(), rejectFile: true, single: true }, { legacyWebView: true });
+  await check('a file without an extension uploads as soon as the 320 px composer picker returns', async () => {
+    const seed = seeded(); seed.state.model = '';
+    const { page, context } = await pageFor({ ...seed, single: true }, { legacyWebView: true });
     const buffer = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xc8]);
     try {
       await page.setViewportSize({ width: 320, height: 650 });
       await page.locator('[data-page="chat"]').tap();
+      await page.locator('#message-input').fill('这一条草稿不会发送');
       const upload = page.getByRole('button', { name: '上传文件' });
       assert.equal(await upload.innerText(), '上传文件');
       const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.tap()]);
-      await chooser.setFiles({ name: '测试稿.zip', mimeType: 'application/zip', buffer });
-      await page.locator('#attachment-preview').getByText('测试稿.zip', { exact: false }).waitFor();
-      await page.locator('#send-message').tap();
-      await page.getByRole('button', { name: '改用原件上传' }).tap();
-      await page.locator('#attachment-feedback').getByText('已找回附件', { exact: false }).waitFor();
-      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 1, 'changing the mode must not transfer any bytes');
-      await page.locator('#message-input').fill('仍要保留的草稿');
-      await page.locator('#attachment-preview').getByRole('button', { name: '上传原件' }).tap();
-      await page.locator('#messages').getByText('已存储：测试稿.zip', { exact: false }).waitFor();
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
+      await chooser.setFiles({ name: '没有后缀', mimeType: 'application/octet-stream', buffer });
+      await page.locator('#messages').getByText('已存储：没有后缀', { exact: false }).waitFor();
       const calls = await page.evaluate(() => window.__fixture.requests);
-      assert.equal(calls.length, 2);
-      assert.equal(calls[1].upload.phase, 'single');
-      assert.equal(calls[1].upload.size, buffer.length);
-      assert.equal(calls[1].upload.documentId, 'fixture_document');
-      assert.equal(await page.locator('#message-input').inputValue(), '仍要保留的草稿');
+      assert.deepEqual(calls.map(item => item.upload.phase), ['single']);
+      assert.equal(calls[0].upload.size, buffer.length);
+      assert.equal(calls[0].upload.mime, 'application/octet-stream');
+      assert.equal(calls[0].upload.documentId, 'fixture_document');
+      assert.equal(await page.locator('#message-input').inputValue(), '这一条草稿不会发送');
+      assert.doesNotMatch(await page.locator('#page-chat').innerText(), /8 MiB|上传原件/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     } finally { await context.close(); }
   });
-  await check('file upload needs no model and keeps the attachment and a visible error after a storage refusal', async () => {
-    const seed = seeded();
-    seed.state.model = '';
-    const { page, context } = await pageFor({ ...seed, storage: true, singleStatus: 403 });
+  await check('an empty file reaches the same upload path without getting filtered out', async () => {
+    const { page, context } = await pageFor({ ...seeded(), single: true });
+    try {
+      await page.locator('[data-page="chat"]').tap();
+      await page.locator('#attachment-input').setInputFiles({ name: 'empty', mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
+      await page.locator('#messages').getByText('已存储：empty', { exact: false }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.__fixture.requests.map(item => [item.upload.phase, item.upload.size])), [['single', 0]]);
+    } finally { await context.close(); }
+  });
+  await check('a rejected automatic upload can be retried without choosing the file again', async () => {
+    const { page, context } = await pageFor({ ...seeded(), storage: true, singleStatus: 403 });
     try {
       await page.locator('[data-page="chat"]').tap();
       await page.locator('#attachment-input').setInputFiles({ name: 'fixture.pdf', mimeType: 'application/pdf',
         buffer: Buffer.from('%PDF fixture') });
-      await page.locator('#attachment-preview').getByRole('button', { name: '上传原件' }).tap();
-      await page.locator('#attachment-feedback').getByText('HTTP 403', { exact: false }).waitFor();
-      assert.match(await page.locator('#attachment-preview').innerText(), /fixture\.pdf/);
+      await page.waitForFunction(() => document.querySelector('#attachment-feedback').textContent.includes('HTTP 403'));
+      assert.match(await page.locator('#attachment-preview').innerText(), /fixture[.]pdf/);
       assert.doesNotMatch(await page.locator('#messages').innerText(), /已存储/);
       assert.deepEqual(await page.evaluate(() => window.__fixture.requests.map(item => item.upload.phase)), ['single']);
+      await page.getByRole('button', { name: '重试上传' }).tap();
+      await page.waitForFunction(() => window.__fixture.requests.length === 2 && document.querySelector('#attachment-feedback').textContent.includes('HTTP 403'));
+      assert.deepEqual(await page.evaluate(() => window.__fixture.requests.map(item => item.upload.phase)), ['single', 'single']);
     } finally { await context.close(); }
   });
-  await check('Responses accepts unknown extensions and an old relay never receives a large original', async () => {
-    const seed = seeded(); seed.providers[0].protocol = 'responses';
-    const { page, context } = await pageFor(seed);
-    const input = page.locator('#attachment-input');
-    const buffer = Buffer.from([0x00, 0x1f, 0x80, 0xff, 0x03]);
-    try {
-      await page.locator('[data-page="chat"]').click();
-      await input.setInputFiles({ name: 'empty.zip', mimeType: 'application/zip', buffer: Buffer.alloc(0) });
-      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('空文件'));
-      await input.setInputFiles({ name: 'too-big.apk', mimeType: 'application/octet-stream', buffer: Buffer.alloc(8 * 1024 * 1024 + 1) });
-      await page.locator('#attachment-preview').getByText('上传原件', { exact: false }).waitFor();
-      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
-      await page.locator('#send-message').click();
-      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('没有可用的文件上传接口'));
-      assert.deepEqual(await page.evaluate(() => window.__fixture.requests.map(item => [item.upload.phase, item.count])), [['create', 0], ['single', 0]]);
-      assert.doesNotMatch(await page.locator('#messages').innerText(), /已存储/);
-      await input.setInputFiles({ name: 'report.unknown', mimeType: '', buffer });
-      await page.locator('#attachment-preview').getByText('report.unknown', { exact: false }).waitFor();
-      await page.locator('[aria-label="移除附件"]').click();
-      assert.equal(await page.locator('#attachment-preview').isVisible(), false);
-      await input.setInputFiles({ name: 'report.unknown', mimeType: 'application/octet-stream', buffer });
-      await page.locator('#attachment-preview').getByText('report.unknown', { exact: false }).waitFor();
-      await page.locator('#send-message').click();
-      await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
-      const request = await page.evaluate(() => window.__fixture.requests.at(-1));
-      assert.equal(request.path, '/responses');
-      assert.deepEqual(request.body.input[0].content[1], {
-        type: 'input_file', filename: 'report.unknown', file_data: 'data:application/octet-stream;base64,' + buffer.toString('base64'),
-      });
-    } finally { await context.close(); }
-  });
-  await check('large attachment streams parts, resumes after a disconnect and logs a storage receipt only', async () => {
+  await check('large file starts automatically and resumes at the last confirmed part without sending the draft', async () => {
     const { page, context } = await pageFor({ ...seeded(), storage: true, uploadFailOnce: true }, { legacyWebView: true });
     const buffer = Buffer.alloc(8 * 1024 * 1024 + 56, 0xaa);
     try {
       await page.locator('[data-page="chat"]').tap();
       await page.locator('#message-input').fill('这一条提问留在草稿');
       await page.locator('#attachment-input').setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer });
-      await page.locator('#attachment-preview').getByText('上传原件', { exact: false }).waitFor();
-      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
-      await page.locator('#send-message').tap();
-      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('模拟网络中断'));
-      await page.locator('#send-message').tap();
+      await page.waitForFunction(() => document.querySelector('#attachment-feedback')?.textContent.includes('模拟网络中断'));
+      await page.getByRole('button', { name: '重试上传' }).tap();
       await page.locator('#messages').getByText('编号 fixture_object_01', { exact: false }).waitFor();
       const calls = await page.evaluate(() => window.__fixture.requests);
       assert.deepEqual(calls.map(item => item.upload.phase), ['create', 'part', 'part', 'part', 'complete']);
       assert.deepEqual(calls.filter(item => item.upload.phase === 'part').map(item => item.count), [8 * 1024 * 1024, 56, 56]);
       assert.deepEqual(calls.at(-1).parts, ['fixture_part_0', 'fixture_part_1']);
-      assert.ok(calls.every(item => item.count <= 8 * 1024 * 1024 && !item.body));
       assert.equal(await page.locator('#message-input').inputValue(), '这一条提问留在草稿');
       await page.locator('#send-message').tap();
       await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
       assert.ok(!(await page.evaluate(() => JSON.stringify(window.__fixture.requests.at(-1)))).includes('fixture_object_01'));
     } finally { await context.close(); }
   });
-  await check('an existing Files endpoint can upload without a custom route or whole-file WebView body', async () => {
+  await check('the same file picker streams large unsupported extensions via the native Files fallback', async () => {
     const { page, context } = await pageFor({ ...seeded(), single: true });
     try {
       await page.locator('[data-page="chat"]').click();
       await page.locator('#attachment-input').setInputFiles({ name: 'opaque.foo', mimeType: 'application/octet-stream',
         buffer: Buffer.alloc(8 * 1024 * 1024 + 13) });
-      await page.locator('#attachment-preview').getByText('上传原件', { exact: false }).waitFor();
-      await page.locator('#send-message').click();
       await page.locator('#messages').getByText('已存储：opaque.foo', { exact: false }).waitFor();
       const calls = await page.evaluate(() => window.__fixture.requests);
       assert.deepEqual(calls.map(item => item.upload.phase), ['create', 'single']);
       assert.equal(calls[1].upload.documentId, 'fixture_document');
-      assert.equal(calls[1].count, 0, 'native streams the selected document, not a full WebView blob');
+      assert.equal(calls[1].count, 0);
+    } finally { await context.close(); }
+  });
+  await check('photo question stays a separate chat action and does not auto-upload a file', async () => {
+    const { page, context } = await pageFor(seeded());
+    try {
+      await page.locator('[data-page="chat"]').tap();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '用照片提问' }).tap()]);
+      const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+      await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer });
+      await page.locator('#attachment-preview img').waitFor();
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
+      await page.locator('#send-message').tap();
+      await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
+      const call = await page.evaluate(() => window.__fixture.requests.at(-1));
+      assert.equal(call.path, '/chat/completions');
+      assert.match(call.body.messages.at(-1).content[1].image_url.url, /^data:image\/jpeg;base64,/);
     } finally { await context.close(); }
   });
   await check('streaming keeps updating after leaving and returning to the chat tab', async () => {
