@@ -1,0 +1,169 @@
+name: Stage phone upload fix
+
+on:
+  push:
+    branches: ["codex/mobile-publish-staging-330009"]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  stage:
+    name: Stage audited phone packages
+    if: github.repository == '3641397194-wq/gpt6-Astra'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      VERIFIED_SHA: "8e1849a46c8587be87d3cf81cf7bf728c9ceb775"
+      ANDROID_RUN: "46476417612"
+      IOS_RUN: "46476423378"
+      VERSION: "3.3.0-preview.9"
+    steps:
+      - name: Require successful Android and iOS runs for this exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in "$ANDROID_RUN:android-build.yml" "$IOS_RUN:ios-build.yml"; do
+            id="${pair%%:*}"
+            file="${pair#*:}"
+            gh api "repos/$REPO/actions/runs/$id" |
+              jq -e --arg sha "$VERIFIED_SHA" --arg expected ".github/workflows/$file" \
+                '.head_sha == $sha and .head_branch == "codex/mobile-unified-upload" and .path == $expected and .conclusion == "success"' >/dev/null
+          done
+          gh api "repos/$REPO/actions/runs/$ANDROID_RUN/jobs" |
+            jq -e 'any(.jobs[]; .name == "Verify mobile uploads and signed upgrade on emulator" and .conclusion == "success")' >/dev/null
+          gh api "repos/$REPO/actions/runs/$IOS_RUN/jobs" |
+            jq -e 'any(.jobs[]; .name == "Build and test iOS" and .conclusion == "success")' >/dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-independent-signed
+          run-id: 46476417612
+          github-token: ${{ github.token }}
+          path: artifacts/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-build
+          run-id: 46476423378
+          github-token: ${{ github.token }}
+          path: artifacts/ios
+
+      - name: Verify audits, versions and exact release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json, os, plistlib, shutil, zipfile
+          version = os.environ["VERSION"]
+          def asset(platform, name):
+              entries = [p for p in (Path("artifacts") / platform).rglob(name) if p.is_file() and not p.is_symlink()]
+              assert len(entries) == 1 and entries[0].stat().st_size > 0, (platform, name, len(entries))
+              return entries[0]
+          def sha(p):
+              with p.open("rb") as file:
+                  return hashlib.file_digest(file, "sha256").hexdigest()
+          for platform, audit in (("android", "apk-audit.json"), ("ios", "privacy-audit.json")):
+              assert json.loads(asset(platform, audit).read_text())["ok"] is True, platform
+          cert = asset("android", "signature.txt").read_text()
+          assert "Signer #1 certificate SHA-256 digest: a5d756a285673e886f3f7e5f1a67d940ae32e9ba6b77cb8d11f9c185dc9ec21d" in cert.splitlines()
+          assert "CN=Android Debug" not in cert
+          grouped = {
+              "android": [f"ColdCoffee-Mobile-Android-{version}.apk", f"ColdCoffee-Mobile-Source-{version}.zip"],
+              "ios": [f"ColdCoffee-iOS-Source-{version}.zip", f"ColdCoffee-iOS-Unsigned-{version}.zip"],
+          }
+          for platform, names in grouped.items():
+              output = Path("out") / platform
+              output.mkdir(parents=True)
+              for name in names:
+                  source = asset(platform, name)
+                  assert zipfile.is_zipfile(source), name
+                  shutil.copyfile(source, output / name)
+              extension = "Android" if platform == "android" else "iOS"
+              checksum = "SHA256SUMS-" + extension + ".txt"
+              manifest = output / checksum
+              if platform == "android":
+                  shutil.copyfile(asset(platform, checksum), manifest)
+                  assert sorted(manifest.read_text().splitlines()) == sorted(f"{sha(output / n)}  {n}" for n in names)
+              else:
+                  manifest.write_text("".join(f"{sha(output / n)}  {n}\n" for n in names), encoding="ascii")
+                  with zipfile.ZipFile(output / names[1]) as app:
+                      plists = [n for n in app.namelist() if n == "ColdCoffeeIOS.app/Info.plist"]
+                      assert len(plists) == 1, "iOS app Info.plist not found"
+                      info = plistlib.loads(app.read(plists[0]))
+                      assert info["CFBundleIdentifier"] == "com.coldcoffee.mobile.ios" and info["CFBundleVersion"] == "9"
+              for name in names + [checksum]:
+                  print("RELEASE_ASSET", sha(output / name), name)
+          PY
+
+      - name: Create and verify both phone releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > android-notes.md <<'NOTES'
+          冷咖啡安卓版 · 统一文件上传
+
+          - **对话 → 上传文件 → 选好文件**，App 就会开始上传。不用点发送，也不用区分大文件和小文件。
+          - 客户端不按后缀筛选，也没有固定的单文件大小门槛。上传失败会保留文件，可点「重试上传」。聊天草稿不会自动发送。
+          - 签名和应用 ID 不变，已验证可从 preview.8 覆盖安装。安装包和对应源码的 SHA-256 见发布附件。
+          NOTES
+          cat > ios-notes.md <<'NOTES'
+          冷咖啡 iOS 开发版 · 统一文件上传
+
+          - **对话 → 上传文件 → 选好文件**，App 自动上传。文件失败可重试，不需要重新选，也不会发送聊天草稿。
+          - 这是开发版：包含对应源码和未签名设备构建，仍需 Xcode 和 Apple 签名，不是 App Store 或 TestFlight 安装包。
+          NOTES
+          release_record() {
+            gh api "repos/$REPO/releases?per_page=8" | jq -c --arg tag "$1" '.[] | select(.tag_name == $tag)'
+          }
+          for platform in android ios; do
+            tag="$platform-v$VERSION"
+            record="$(release_record "$tag")"
+            if [[ -z "$record" ]]; then
+              test -z "$(git ls-remote "https://github.com/$REPO.git" "refs/tags/$tag")"
+              flags=()
+              title="冷咖啡安卓版 $VERSION · 统一文件上传"
+              if [[ "$platform" == ios ]]; then
+                flags=(--prerelease)
+                title="冷咖啡 iOS 开发版 $VERSION · 统一文件上传"
+              fi
+              gh release create "$tag" "out/$platform/"* --repo "$REPO" --target "$VERIFIED_SHA" --draft \
+                --latest=false "${flags[@]}" --title "$title" --notes-file "$platform-notes.md"
+              record="$(release_record "$tag")"
+            fi
+            jq -e --arg sha "$VERIFIED_SHA" '.target_commitish == $sha and (.assets | length == 3)' <<< "$record" >/dev/null
+            for path in "out/$platform/"*; do
+              name="${path##*/}"
+              sha="sha256:$(sha256sum "$path" | cut -d' ' -f1)"
+              jq -e --arg n "$name" --arg h "$sha" '.assets | map(select(.name == $n and .state == "uploaded" and .digest == $h)) | length == 1' <<< "$record" >/dev/null
+            done
+            jq -r '[.id, .draft] | @tsv' <<< "$record" > "$platform-release.tsv"
+          done
+          for platform in android ios; do
+            read -r id draft < "$platform-release.tsv"
+            state=false
+            if [[ "$platform" == ios ]]; then state=true; fi
+            if [[ "$draft" == true ]]; then
+              gh api --method PATCH "repos/$REPO/releases/$id" -F draft=false -F "prerelease=$state" -f make_latest=false |
+                jq -e --argjson state "$state" '.draft == false and .prerelease == $state' >/dev/null
+            fi
+          done
+
+      - name: Download every published file without credentials and compare bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir anonymous
+          for platform in android ios; do
+            for path in "out/$platform/"*; do
+              name="${path##*/}"
+              url="https://github.com/$REPO/releases/download/$platform-v$VERSION/$name"
+              env -u GH_TOKEN -u GITHUB_TOKEN curl --disable --fail --silent --show-error --location --retry 4 --retry-all-errors \
+                --connect-timeout 12 --max-time 90 --output "anonymous/$name" "$url"
+              cmp -- "$path" "anonymous/$name"
+              printf 'PUBLIC_ASSET %s %s\n' "$(sha256sum "anonymous/$name" | cut -d' ' -f1)" "$name"
+            done
+          done
