@@ -613,8 +613,16 @@ private final class UploadFixtureState: @unchecked Sendable {
             prompts.append(text)
             answer = "本次未引用文件"
         } else { throw UploadFixtureError.unexpectedRequest }
-        let delta = try JSONSerialization.data(withJSONObject: ["type": "response.output_text.delta", "delta": answer])
-        return Data(("data: " + String(decoding: delta, as: UTF8.self) + "\n\ndata: [DONE]\n\n").utf8)
+        let head = answer.prefix(6)
+        let parts = [String(head), String(answer.dropFirst(head.count))]
+        var stream = ""
+        for (index, part) in parts.enumerated() {
+            let delta = try JSONSerialization.data(withJSONObject: ["type": "response.output_text.delta", "delta": part])
+            let delimiter = index == 0 ? "\r\n\r\n" : "\n\n"
+            stream += "data: " + String(decoding: delta, as: UTF8.self) + delimiter
+        }
+        stream += "data: {\"type\":\"response.completed\"}\n\n"
+        return Data(stream.utf8)
     }
 
     func reply(to request: URLRequest, body: Data) throws -> [String: Any] {

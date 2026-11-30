@@ -686,16 +686,22 @@ public final class OpenAIClient: Sendable {
                         }
                         throw ColdCoffeeError.provider("模型请求失败（\(http.statusCode)）")
                     }
-                    var buffer = ""
-                    for try await line in bytes.lines {
-                        if line.hasPrefix("data:") { buffer += String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
-                        if line.isEmpty {
-                            if buffer == "[DONE]" { break }
-                            if !buffer.isEmpty {
-                                if let text = Self.delta(from: buffer, protocol: provider.apiProtocol), !text.isEmpty { continuation.yield(text) }
-                                buffer = ""
-                            }
+                    // AsyncBytes.lines drops blank lines, but a blank line is
+                    // what commits an SSE frame. Keep the actual wire delimiters.
+                    defer { bytes.task.cancel() }
+                    var frames = EventStreamFrames()
+                    for try await byte in bytes {
+                        guard let data = try frames.consume(byte) else { continue }
+                        if data == Data("[DONE]".utf8) { break }
+                        guard let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                        let event = frame["type"] as? String
+                        if event == "response.completed" { break }
+                        if (frame["error"] != nil && !(frame["error"] is NSNull)) || event == "error" || event == "response.failed" {
+                            throw ColdCoffeeError.provider(hasReference
+                                ? "服务商未完成文件提问，请检查文件是否有效和模型是否支持文件引用"
+                                : "服务商返回生成错误，请重试")
                         }
+                        if let text = Self.delta(from: frame, protocol: provider.apiProtocol), !text.isEmpty { continuation.yield(text) }
                     }
                     continuation.finish()
                 } catch is CancellationError { continuation.finish() }
@@ -787,11 +793,45 @@ public final class OpenAIClient: Sendable {
         return request
     }
 
-    private static func delta(from raw: String, protocol apiProtocol: APIProtocol) -> String? {
-        guard let data = raw.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    private static func delta(from json: [String: Any], protocol apiProtocol: APIProtocol) -> String? {
         if apiProtocol == .responses { return json["delta"] as? String }
         let choices = json["choices"] as? [[String: Any]]
         return (choices?.first?["delta"] as? [String: Any])?["content"] as? String
+    }
+}
+
+private struct EventStreamFrames {
+    private static let dataPrefix = Data("data:".utf8)
+    private var line = Data()
+    private var event = Data()
+    private var followingCR = false
+
+    mutating func consume(_ byte: UInt8) throws -> Data? {
+        if followingCR {
+            followingCR = false
+            if byte == 10 { return nil }
+        }
+        guard byte == 10 || byte == 13 else {
+            guard line.count + event.count < 2 * 1024 * 1024 else {
+                throw ColdCoffeeError.provider("单条流式消息过大，请重试")
+            }
+            line.append(byte)
+            return nil
+        }
+        followingCR = byte == 13
+        if line.isEmpty {
+            guard !event.isEmpty else { return nil }
+            let result = event
+            event = Data()
+            return result
+        }
+        defer { line.removeAll(keepingCapacity: true) }
+        if line.starts(with: Self.dataPrefix) {
+            let value = line.dropFirst(Self.dataPrefix.count)
+            if !event.isEmpty { event.append(10) }
+            event.append(contentsOf: value.first == 32 ? value.dropFirst() : value)
+        }
+        return nil
     }
 }
 
