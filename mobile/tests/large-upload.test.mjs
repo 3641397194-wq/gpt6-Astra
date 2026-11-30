@@ -61,6 +61,32 @@ test('resumes at the last acknowledged, 64-bit offset and completes with ordered
   assert.equal(state.offset, size);
 });
 
+test('small originals use Files first and only try Uploads if Files is explicitly absent', async () => {
+  const file = new Blob([new Uint8Array(321)]);
+  const documentId = 'selected_document';
+  const input = { file, name, mime, documentId, preferSingle: true };
+  const calls = [];
+  assert.equal(await uploadLargeFile({ ...input, state: {}, send(op, data) {
+    calls.push(op.phase);
+    assert.equal(op.documentId, documentId);
+    assert.equal(data, null);
+    return ok(fileObject(file.size));
+  } }), 'file-fixture');
+  assert.deepEqual(calls, ['single']);
+  calls.length = 0;
+  assert.equal(await uploadLargeFile({ ...input, state: {}, send(op, data) {
+    calls.push(op.phase);
+    if (op.phase === 'single') return { status: 404 };
+    if (op.phase === 'create') return ok(upload(file.size));
+    if (op.phase === 'part') { assert.equal(data.size, file.size); return ok(part('part-first')); }
+    return ok(done(file.size));
+  } }), 'file-fixture');
+  assert.deepEqual(calls, ['single', 'create', 'part', 'complete']);
+  calls.length = 0;
+  await assert.rejects(uploadLargeFile({ ...input, state: {}, send(op) { calls.push(op.phase); return { status: 403 }; } }), /权限/);
+  assert.deepEqual(calls, ['single']);
+});
+
 test('neither a foreign part nor an unconfirmed file is presented as saved', async () => {
   const file = new Blob([new Uint8Array(321)]);
   const input = { file, name, mime, documentId: 'selected' };

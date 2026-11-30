@@ -118,6 +118,8 @@ final class AppModel: ObservableObject {
     @Published var fontScale: CGFloat = 1.0
     @Published private(set) var pickedAttachment: ChatAttachment?
     @Published private(set) var pickedLargeAttachment: LargeChatAttachment?
+    @Published private(set) var pickedFileOriginal: LargeChatAttachment?
+    @Published private(set) var attachmentFeedback: String?
     @Published private(set) var isReadingAttachment = false
     @Published private(set) var isUploadingFile = false
     @Published private(set) var uploadProgress = 0.0
@@ -137,6 +139,7 @@ final class AppModel: ObservableObject {
     private var activeUpload: UUID?
     private struct UploadResume {
         let identity = UUID()
+        let providerID: String
         let baseURL: String
         var checkpoint: LargeFileUploader.Checkpoint?
     }
@@ -303,13 +306,13 @@ final class AppModel: ObservableObject {
             return false
         }
         guard !trimmed.isEmpty || pickedAttachment != nil || pickedLargeAttachment != nil else { return false }
+        if pickedLargeAttachment != nil { return uploadPickedOriginal() }
         let requestKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !requestKey.isEmpty else {
             errorMessage = ColdCoffeeError.missingKey.localizedDescription
             tab = .home
             return false
         }
-        if let file = pickedLargeAttachment { return startFileUpload(file, key: requestKey) }
         let requestModel = selectedModel
         guard !requestModel.isEmpty else {
             errorMessage = "请先读取模型目录或手动填写模型 ID"
@@ -318,6 +321,7 @@ final class AppModel: ObservableObject {
         let requestProvider = provider
         let attachment = pickedAttachment
         let rawFile = attachment?.isImage == false ? attachment : nil
+        let original = pickedFileOriginal
         var message = ChatMessage(role: "user", content: trimmed)
         if let attachment, attachment.isImage {
             message.imageDataBase64 = attachment.data.base64EncodedString()
@@ -367,12 +371,17 @@ final class AppModel: ObservableObject {
                 errorMessage = error.localizedDescription
                 discardEmptyReply(replyID)
                 if let rawFile, assistant.content.isEmpty, chatDraft.isEmpty,
-                   pickedAttachment == nil, !isReadingAttachment, messages.last?.id == sentID,
-                   provider.id == requestProvider.id {
+                   pickedAttachment == nil, pickedFileOriginal == nil, !isReadingAttachment,
+                   messages.last?.id == sentID, provider.id == requestProvider.id,
+                   provider.baseURL == requestProvider.baseURL {
                     // A rejected attachment can be sent again without reselecting it.
                     messages.removeLast()
                     chatDraft = trimmed
                     pickedAttachment = rawFile
+                    pickedFileOriginal = original
+                    if original != nil {
+                        attachmentFeedback = "附件已保留；可点「上传原件」单独保存，不会发送给模型。"
+                    }
                 }
                 saveHistory()
             }
@@ -380,15 +389,28 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func uploadPickedOriginal() -> Bool {
+        guard !isBusy, !isReadingAttachment, let file = pickedFileOriginal else { return false }
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else {
+            attachmentFeedback = "请先在「首页」的接入设置保存服务商 Key，文件会保留。"
+            return false
+        }
+        return startFileUpload(file, key: key)
+    }
+
     private func startFileUpload(_ file: LargeChatAttachment, key: String) -> Bool {
         let selected = provider
-        if let previous = uploadResume, previous.checkpoint != nil, previous.baseURL != selected.baseURL {
-            errorMessage = "已开始上传的文件只能在原中转续传；请切回原中转，或移除后重新选择"
+        if let previous = uploadResume, previous.checkpoint != nil,
+           previous.providerID != selected.id || previous.baseURL != selected.baseURL {
+            attachmentFeedback = "已开始上传的文件只能在原服务商续传；请切回原服务商，或移除后重新选择。"
             return false
         }
         let resume: UploadResume
-        if let previous = uploadResume, previous.baseURL == selected.baseURL { resume = previous }
-        else { resume = UploadResume(baseURL: selected.baseURL, checkpoint: nil) }
+        if let previous = uploadResume, previous.providerID == selected.id,
+           previous.baseURL == selected.baseURL { resume = previous }
+        else { resume = UploadResume(providerID: selected.id, baseURL: selected.baseURL, checkpoint: nil) }
         uploadResume = resume
         let run = UUID()
         activeUpload = run
@@ -396,6 +418,7 @@ final class AppModel: ObservableObject {
         isUploadingFile = true
         errorMessage = nil
         status = "正在连接服务商的文件接口…"
+        attachmentFeedback = status
         streamTask = Task {
             do {
                 let id = try await fileUploader.upload(file: file, provider: selected, key: key, checkpoint: resume.checkpoint,
@@ -417,7 +440,7 @@ final class AppModel: ObservableObject {
                 receipt.attachmentName = file.name
                 receipt.storedFile = id
                 messages.append(receipt)
-                status = "大文件已存储，对话只保留编号"
+                status = "原件已存储，对话只保留编号"
                 saveHistory()
             } catch {
                 guard !Task.isCancelled, activeUpload == run else { return }
@@ -426,7 +449,9 @@ final class AppModel: ObservableObject {
                 isBusy = false
                 streamTask = nil
                 status = "上传未完成，未显示为已存储"
-                errorMessage = (error as? ColdCoffeeError)?.localizedDescription ?? "大文件上传未完成，请检查网络或确认原件仍可读取"
+                let message = (error as? ColdCoffeeError)?.localizedDescription ?? "原件上传未完成，请检查网络或确认原件仍可读取。"
+                attachmentFeedback = message
+                errorMessage = message
             }
         }
         return true
@@ -451,6 +476,7 @@ final class AppModel: ObservableObject {
         if let replyID { discardEmptyReply(replyID) }
         isBusy = false
         status = uploading ? "已停止。已确认的分片可续传，单次上传需重试" : "已停止"
+        if uploading { attachmentFeedback = status }
         saveHistory()
     }
 
@@ -626,6 +652,8 @@ final class AppModel: ObservableObject {
         isReadingAttachment = false
         pickedAttachment = nil
         pickedLargeAttachment = nil
+        pickedFileOriginal = nil
+        attachmentFeedback = nil
         uploadProgress = 0
         uploadResume = nil
     }
@@ -651,15 +679,16 @@ final class AppModel: ObservableObject {
         let id = beginAttachmentRead()
         defer { finishAttachmentRead(id) }
         do {
-            let file = try await Task.detached(priority: .userInitiated) { try ChatAttachment.selectFile(url) }.value
+            let file = try await Task.detached(priority: .userInitiated) { try ChatAttachment.selectDocument(url) }.value
             guard attachmentReadID == id else { return }
-            switch file {
-            case .inline(let attachment): pickedAttachment = attachment
-            case .large(let attachment): pickedLargeAttachment = attachment
-            }
+            pickedFileOriginal = file.original
+            if let attachment = file.inline { pickedAttachment = attachment }
+            else { pickedLargeAttachment = file.original }
         } catch {
             if attachmentReadID == id {
-                errorMessage = (error as? ColdCoffeeError)?.localizedDescription ?? "文件无法读取，请确认已下载到本机后重新选择"
+                let message = (error as? ColdCoffeeError)?.localizedDescription ?? "文件无法读取，请确认已下载到本机后重新选择"
+                attachmentFeedback = message
+                errorMessage = message
             }
         }
     }

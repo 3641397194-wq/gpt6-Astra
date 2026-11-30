@@ -127,6 +127,47 @@ final class ColdCoffeeCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testSmallOriginalUsesFilesWithoutAModelAndPreservesTheDraft() async throws {
+        let suite = "ColdCoffee.SmallUpload.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes = Data([0x55, 0x00, 0xab, 0x12, 0xff])
+        try bytes.write(to: url)
+        let fixture = UploadFixtureState(name: url.lastPathComponent, size: Int64(bytes.count),
+                                         mime: "application/octet-stream", singleOnly: true)
+        UploadFixtureProtocol.use(fixture)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UploadFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = AppModel(client: ChatTestClient(), defaults: defaults, keychain: KeychainStore(service: suite),
+                             fileUploader: LargeFileUploader(session: session))
+        XCTAssertTrue(model.addProvider(name: "Files fixture", baseURL: "https://upload-fixture.example/v1"))
+        model.chatDraft = "Keep this draft"
+        await model.setFile(url)
+        XCTAssertEqual(model.pickedAttachment?.data, bytes)
+        XCTAssertEqual(model.pickedFileOriginal?.byteCount, Int64(bytes.count))
+        XCTAssertFalse(model.uploadPickedOriginal(), "Needs a service-provider key")
+        XCTAssertNotNil(model.attachmentFeedback)
+        XCTAssertEqual(model.pickedAttachment?.data, bytes)
+        model.apiKey = "fixture"
+        model.selectedModel = ""
+        XCTAssertTrue(model.uploadPickedOriginal())
+        for _ in 0..<300 where model.isBusy { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(model.isBusy)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.messages.last?.storedFile, "file-test")
+        XCTAssertEqual(model.messages.last?.attachmentName, url.lastPathComponent)
+        XCTAssertEqual(model.chatDraft, "Keep this draft")
+        let result = fixture.result()
+        XCTAssertTrue(result.finished)
+        XCTAssertEqual(result.bytes, Int64(bytes.count))
+        XCTAssertEqual(result.hash, SHA256.hash(data: bytes))
+    }
+
+    @MainActor
     func testAppSendsAPKAndThreeGiBThroughNativeUploadClient() async throws {
         let suite = "ColdCoffee.FileUpload.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -228,9 +269,42 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertEqual(model.chatDraft, "附件提问")
         XCTAssertEqual(model.pickedAttachment?.data, testBytes)
         XCTAssertTrue(model.messages.isEmpty)
+        XCTAssertEqual(model.pickedFileOriginal?.name, url.lastPathComponent)
+        XCTAssertTrue(model.attachmentFeedback?.contains("上传原件") == true)
         model.clearAttachment()
         XCTAssertNil(model.pickedAttachment)
+        XCTAssertNil(model.pickedFileOriginal)
         XCTAssertEqual(model.chatDraft, "附件提问")
+    }
+
+    @MainActor
+    func testLateRejectionDoesNotReplaceANewerPickedOriginal() async throws {
+        let suite = "ColdCoffee.LateAttachment.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("first.zip")
+        let newer = directory.appendingPathComponent("replacement.bin")
+        try Data([0x50, 0x4b, 0x03, 0x04]).write(to: original)
+        try Data(repeating: 7, count: ChatAttachment.maxBytes + 1).write(to: newer)
+        let (stream, continuation) = AsyncThrowingStream<String, Error>.makeStream()
+        let started = expectation(description: "First attachment request started")
+        let model = AppModel(client: ChatTestClient(stream: { _ in started.fulfill(); return stream }),
+                             defaults: defaults, keychain: KeychainStore(service: suite))
+        model.selectModel("fixture-model", manuallyEntered: true)
+        model.apiKey = "fixture"
+        await model.setFile(original)
+        XCTAssertTrue(model.sendDraft())
+        await fulfillment(of: [started], timeout: 3)
+        await model.setFile(newer)
+        continuation.finish(throwing: ColdCoffeeError.provider("Fixture rejected the first attachment"))
+        for _ in 0..<300 where model.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(model.isBusy)
+        XCTAssertNil(model.pickedAttachment)
+        XCTAssertEqual(model.pickedFileOriginal?.name, "replacement.bin")
+        XCTAssertEqual(model.pickedLargeAttachment?.name, "replacement.bin")
     }
 
     @MainActor
@@ -417,6 +491,7 @@ private final class UploadFixtureState: @unchecked Sendable {
     let name: String
     let size: Int64
     let mime: String
+    let singleOnly: Bool
     private let lock = NSLock()
     private var bytes: Int64 = 0
     private var biggest = 0
@@ -424,7 +499,12 @@ private final class UploadFixtureState: @unchecked Sendable {
     private var sha = SHA256()
     private var finished = false
 
-    init(name: String, size: Int64, mime: String) { self.name = name; self.size = size; self.mime = mime }
+    init(name: String, size: Int64, mime: String, singleOnly: Bool = false) {
+        self.name = name
+        self.size = size
+        self.mime = mime
+        self.singleOnly = singleOnly
+    }
 
     static func digest(_ url: URL) throws -> SHA256.Digest {
         let handle = try FileHandle(forReadingFrom: url)
@@ -446,7 +526,22 @@ private final class UploadFixtureState: @unchecked Sendable {
         let base: [String: Any] = ["object": "upload", "id": "upload_test", "bytes": size]
         var reply = base
         switch path {
+        case "/v1/files":
+            let prefix = "multipart/form-data; boundary="
+            let type = request.value(forHTTPHeaderField: "Content-Type") ?? ""
+            guard singleOnly, !finished, type.hasPrefix(prefix) else { throw UploadFixtureError.unexpectedRequest }
+            let boundary = type.dropFirst(prefix.count)
+            let header = Data(("--\(boundary)\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nuser_data\r\n"
+                + "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\nContent-Type: \(mime)\r\n\r\n").utf8)
+            let footer = Data("\r\n--\(boundary)--\r\n".utf8)
+            guard body.starts(with: header), body.suffix(footer.count) == footer,
+                  Int64(body.count - header.count - footer.count) == size else { throw UploadFixtureError.unexpectedRequest }
+            sha.update(data: body.dropFirst(header.count).dropLast(footer.count))
+            bytes = size
+            finished = true
+            return ["object": "file", "id": "file-test", "bytes": size]
         case "/v1/uploads":
+            guard !singleOnly else { throw UploadFixtureError.unexpectedRequest }
             let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any]
             guard fields?["bytes"] as? Int64 == size, fields?["filename"] as? String == name,
                   fields?["mime_type"] as? String == mime, fields?["purpose"] as? String == "user_data" else {

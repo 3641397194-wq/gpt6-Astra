@@ -77,7 +77,8 @@ function installFixture(seed = {}) {
         requests.push({ ...req, count });
         const file = { id: 'fixture_object_01', object: 'file', status: 'uploaded' };
         if (op.phase === 'single') {
-          if (!seed.single || op.documentId !== 'fixture_document' || wireBody) status = 404;
+          if (seed.singleStatus) status = seed.singleStatus;
+          else if (!seed.single || op.documentId !== 'fixture_document' || wireBody) status = 404;
           else data = { ...file, bytes: op.size };
         } else if (!seed.storage) status = 404;
         else if (op.phase === 'create') {
@@ -414,7 +415,7 @@ try {
       assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0, 'choosing a file must not upload it');
       await page.locator('#send-message').tap();
       await page.locator('.message-error').waitFor();
-      assert.match(await page.locator('.message-error').innerText(), /415.*模型、协议和文件格式/);
+      assert.match(await page.locator('.message-error').innerText(), /415.*改用原件上传/);
       const first = await page.evaluate(() => window.__fixture.requests[0]);
       assert.equal(first.path, '/chat/completions');
       assert.deepEqual(first.body.messages.at(-1).content[1], { type: 'file', file: { filename: name, file_data: wire } });
@@ -428,6 +429,48 @@ try {
       assert.ok(followup.includes(name) && !followup.includes(encoded), 'follow-up must not resend raw bytes');
       const saved = await page.evaluate(() => JSON.stringify(window.__fixture.state()));
       assert.ok(saved.includes(name) && !saved.includes(wire), 'history must not contain raw attachment data');
+    } finally { await context.close(); }
+  });
+  await check('visible upload button opens the picker at 320 px and a rejected attachment can be stored directly', async () => {
+    const { page, context } = await pageFor({ ...seeded(), rejectFile: true, single: true }, { legacyWebView: true });
+    const buffer = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xc8]);
+    try {
+      await page.setViewportSize({ width: 320, height: 650 });
+      await page.locator('[data-page="chat"]').tap();
+      const upload = page.getByRole('button', { name: '上传文件' });
+      assert.equal(await upload.innerText(), '上传文件');
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.tap()]);
+      await chooser.setFiles({ name: '测试稿.zip', mimeType: 'application/zip', buffer });
+      await page.locator('#attachment-preview').getByText('测试稿.zip', { exact: false }).waitFor();
+      await page.locator('#send-message').tap();
+      await page.getByRole('button', { name: '改用原件上传' }).tap();
+      await page.locator('#attachment-feedback').getByText('已找回附件', { exact: false }).waitFor();
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 1, 'changing the mode must not transfer any bytes');
+      await page.locator('#message-input').fill('仍要保留的草稿');
+      await page.locator('#attachment-preview').getByRole('button', { name: '上传原件' }).tap();
+      await page.locator('#messages').getByText('已存储：测试稿.zip', { exact: false }).waitFor();
+      const calls = await page.evaluate(() => window.__fixture.requests);
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].upload.phase, 'single');
+      assert.equal(calls[1].upload.size, buffer.length);
+      assert.equal(calls[1].upload.documentId, 'fixture_document');
+      assert.equal(await page.locator('#message-input').inputValue(), '仍要保留的草稿');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    } finally { await context.close(); }
+  });
+  await check('file upload needs no model and keeps the attachment and a visible error after a storage refusal', async () => {
+    const seed = seeded();
+    seed.state.model = '';
+    const { page, context } = await pageFor({ ...seed, storage: true, singleStatus: 403 });
+    try {
+      await page.locator('[data-page="chat"]').tap();
+      await page.locator('#attachment-input').setInputFiles({ name: 'fixture.pdf', mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF fixture') });
+      await page.locator('#attachment-preview').getByRole('button', { name: '上传原件' }).tap();
+      await page.locator('#attachment-feedback').getByText('HTTP 403', { exact: false }).waitFor();
+      assert.match(await page.locator('#attachment-preview').innerText(), /fixture\.pdf/);
+      assert.doesNotMatch(await page.locator('#messages').innerText(), /已存储/);
+      assert.deepEqual(await page.evaluate(() => window.__fixture.requests.map(item => item.upload.phase)), ['single']);
     } finally { await context.close(); }
   });
   await check('Responses accepts unknown extensions and an old relay never receives a large original', async () => {
