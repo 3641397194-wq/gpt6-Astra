@@ -33,6 +33,7 @@ import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -53,16 +54,18 @@ public class NativeBridgeInstrumentedTest {
 
     @Before public void setUp() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         assertTrue(context.getSharedPreferences("encrypted_vault_v1", Context.MODE_PRIVATE).edit().clear().commit());
-        launchApp();
     }
 
     private void launchApp() throws Exception {
         scenario = ActivityScenario.launch(MainActivity.class);
         scenario.onActivity(value -> {
             activity = value;
-            bridge = new NativeBridge(value);
             try {
+                Field nativeBridge = MainActivity.class.getDeclaredField("bridge");
+                nativeBridge.setAccessible(true);
+                bridge = (NativeBridge) nativeBridge.get(value);
                 Field field = MainActivity.class.getDeclaredField("webView");
                 field.setAccessible(true);
                 webView = (WebView) field.get(value);
@@ -87,30 +90,30 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @After public void tearDown() {
-        if (bridge != null) bridge.close();
         if (scenario != null) scenario.close();
     }
 
-    private void restartWithFixture(FixtureServer server, String key, String name) throws Exception {
-        restartWithFixture(server, key, name, "chat");
+    private void launchWithFixture(FixtureServer server, String key, String name) throws Exception {
+        launchWithFixture(server, key, name, "chat");
     }
 
-    private void restartWithFixture(FixtureServer server, String key, String name, String protocol) throws Exception {
+    private void launchWithFixture(FixtureServer server, String key, String name, String protocol) throws Exception {
         String id = "provider_upload_fixture";
         String base = "http://127.0.0.1:" + server.port() + "/v1";
-        assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
-                .put("id", id).put("name", name).put("baseUrl", base)
-                .put("protocol", protocol).put("apiKey", key).toString())).getBoolean("ok"));
-        // Save the test selection only after the previous page's visibility and
-        // unload handlers have saved their draft; the next page loads this state.
-        tearDown();
+        // Seed both documents before there is a WebView. A restart with the
+        // old page's unload handlers racing this write could save a blank provider selection.
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        new SecureStore(context).write("state", new JSONObject().put("providerId", id).put("model", "fixture-model"));
+        SecureStore vault = new SecureStore(context);
+        JSONObject provider = new JSONObject().put("id", id).put("name", name).put("baseUrl", base)
+                .put("protocol", protocol).put("apiKey", key).put("fileScope", UUID.randomUUID().toString());
+        vault.write("providers", new JSONObject().put("providers", new JSONArray().put(provider)));
+        vault.write("state", new JSONObject().put("providerId", id).put("model", "fixture-model"));
         launchApp();
         waitForWebState("document.querySelector('#selected-provider').textContent===" + JSONObject.quote(name), 10);
     }
 
     @Test public void packagedInterfaceRespondsToTouchAfterLaunch() throws Exception {
+        launchApp();
         tapWebControl("#settings-open");
         waitForWebState("document.querySelector('#settings-dialog').open");
         tapWebControl("#settings-dialog [data-close]");
@@ -170,6 +173,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void providerSecretsAreEncryptedAndNeverReturnedOrExportedIntoState() throws Exception {
+        launchApp();
         String secret = "fixture_" + UUID.randomUUID();
         JSONObject saved = new JSONObject(bridge.saveProvider(new JSONObject()
                 .put("id", "provider_one").put("name", "Isolated fixture")
@@ -212,6 +216,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void realUrlConnectionReturnsModelsAndCancelsUtf8Stream() throws Exception {
+        launchApp();
         String secret = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(secret)) {
             assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
@@ -250,6 +255,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void packagedGplTextOpensAndRemoteFetchStaysBlocked() throws Exception {
+        launchApp();
         evaluate("document.querySelector('#licenses-open').click();'opened'");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         boolean opened = false;
@@ -279,6 +285,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void selectedContentUriDecodesAsBitmapWithoutGlobalContentAccess() throws Exception {
+        launchApp();
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         Uri image = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/sample.png");
@@ -361,7 +368,7 @@ public class NativeBridgeInstrumentedTest {
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
         String key = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(key)) {
-            restartWithFixture(server, key, "Loopback file");
+            launchWithFixture(server, key, "Loopback file");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             assertEquals("Upload must be explicitly labeled in the composer", "true",
@@ -396,7 +403,7 @@ public class NativeBridgeInstrumentedTest {
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
         String key = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(key)) {
-            restartWithFixture(server, key, "File summary fixture", "responses");
+            launchWithFixture(server, key, "File summary fixture", "responses");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             evaluate("document.querySelector('#message-input').value='帮我总结这个文件'");
@@ -427,7 +434,7 @@ public class NativeBridgeInstrumentedTest {
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
         String key = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(key)) {
-            restartWithFixture(server, key, "Empty file");
+            launchWithFixture(server, key, "Empty file");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             tapWebControl("#attach-open");
@@ -454,7 +461,7 @@ public class NativeBridgeInstrumentedTest {
         String key = "fixture_" + UUID.randomUUID();
         long required = ImageFixtureProvider.LARGE_BYTES;
         try (FixtureServer server = new FixtureServer(key, required)) {
-            restartWithFixture(server, key, "Loopback upload");
+            launchWithFixture(server, key, "Loopback upload");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             assertNull("No file transfer before the picker has a selection", server.largeDigest.get());
@@ -641,9 +648,14 @@ public class NativeBridgeInstrumentedTest {
                         + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 byte[] text = "data: {\"choices\":[{\"delta\":{\"content\":\"你好🐈\"}}]}\n\n"
                         .getBytes(StandardCharsets.UTF_8);
-                for (byte value : text) { output.write(value); output.flush(); Thread.sleep(2); }
-                // Leave the stream open until the native cancellation closes the real socket.
-                if (input.read() == -1) streamClosed.countDown();
+                // A peer can close with FIN or reset while the fixture is
+                // still writing. Both mean cancellation ended the actual socket.
+                try {
+                    for (byte value : text) { output.write(value); output.flush(); Thread.sleep(2); }
+                    if (input.read() == -1) streamClosed.countDown();
+                } catch (SocketException peerClosed) {
+                    streamClosed.countDown();
+                }
             }
         }
 
