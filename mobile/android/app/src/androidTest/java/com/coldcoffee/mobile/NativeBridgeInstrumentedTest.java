@@ -351,14 +351,11 @@ public class NativeBridgeInstrumentedTest {
                     evaluate("document.querySelector('#attach-open').textContent.trim()==='上传文件'"));
             assertEquals("The packaged input must not filter out document types", "\"\"",
                     evaluate("document.querySelector('#attachment-input').accept"));
+            assertNull("No file transfer before the picker has a selection", server.fileRequest.get());
             tapWebControl("#attach-open");
-            waitForWebState("!document.querySelector('#attachment-preview').hidden "
-                    + "&& document.querySelector('#attachment-preview').textContent.includes('native-file-fixture.apk')");
+            waitForWebState("document.querySelector('#messages').textContent.includes('file-fixture')", 15);
             assertTrue("The real document chooser must be invoked", monitor.getHits() > 0);
             assertFalse("The picked document has an opaque native handle", bridge.getSelectedDocumentId().isEmpty());
-            assertNull("Choosing does not send the selected bytes", server.fileRequest.get());
-            tapWebControl("#attachment-preview .attachment-original");
-            waitForWebState("document.querySelector('#messages').textContent.includes('file-fixture')", 15);
             String bytes = new String(server.fileRequest.get(), StandardCharsets.ISO_8859_1);
             assertTrue(bytes.contains("name=\"purpose\"\r\n\r\nuser_data"));
             assertTrue(bytes.contains("filename=\"native-file-fixture.apk\""));
@@ -366,11 +363,31 @@ public class NativeBridgeInstrumentedTest {
             assertNull("Raw storage must not send a chat completion", server.chatRequest.get());
             assertNull(server.failure.get());
             assertEquals("true", evaluate("document.querySelector('#attachment-preview').hidden"));
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+    }
+
+    @Test public void emptyExtensionlessDocumentUploadsDirectlyFromThePicker() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-empty-fixture");
+        Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
+        String key = "fixture_" + UUID.randomUUID();
+        try (FixtureServer server = new FixtureServer(key)) {
+            restartWithFixture(server, key, "Empty file");
+            tapWebControl("[data-page='chat']");
             tapWebControl("#attach-open");
-            waitForWebState("!document.querySelector('#attachment-preview').hidden "
-                    + "&& document.querySelector('#attachment-preview').textContent.includes('native-file-fixture.apk')");
-            tapWebControl("#attachment-preview button");
-            waitForWebState("document.querySelector('#attachment-preview').hidden");
+            waitForWebState("document.querySelector('#messages').textContent.includes('file-empty')", 15);
+            assertTrue(monitor.getHits() > 0);
+            String body = new String(server.fileRequest.get(), StandardCharsets.ISO_8859_1);
+            assertTrue(body.contains("filename=\"native-empty-fixture\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--"));
+            assertNull(server.chatRequest.get());
+            assertNull(server.failure.get());
         } finally {
             instrumentation.removeMonitor(monitor);
         }
@@ -391,11 +408,10 @@ public class NativeBridgeInstrumentedTest {
             restartWithFixture(server, key, "Loopback upload");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
+            assertNull("No file transfer before the picker has a selection", server.largeDigest.get());
             tapWebControl("#attach-open");
             waitForWebState("document.querySelector('#attachment-preview').textContent.includes('3.00 GiB')", 20);
             assertTrue(monitor.getHits() > 0);
-            assertNull("Choosing cannot upload", server.largeDigest.get());
-            tapWebControl("#send-message");
             waitForWebState("document.querySelector('#messages').textContent.includes('file-large-fixture')", 240);
             assertEquals(required, server.largeReceived.get().longValue());
             MessageDigest expected = MessageDigest.getInstance("SHA-256");
@@ -546,7 +562,9 @@ public class NativeBridgeInstrumentedTest {
                     throw new AssertionError("Fixture expected the standard multipart Files API");
                 }
                 fileRequest.set(bodyBytes.toByteArray());
-                byte[] body = "{\"object\":\"file\",\"id\":\"file-fixture\",\"bytes\":6}".getBytes(StandardCharsets.UTF_8);
+                boolean empty = new String(fileRequest.get(), StandardCharsets.ISO_8859_1).contains("filename=\"native-empty-fixture\"");
+                byte[] body = (empty ? "{\"object\":\"file\",\"id\":\"file-empty\",\"bytes\":0}"
+                        : "{\"object\":\"file\",\"id\":\"file-fixture\",\"bytes\":6}").getBytes(StandardCharsets.UTF_8);
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                         + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 output.write(body); output.flush();

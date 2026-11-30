@@ -170,7 +170,7 @@ struct ChatView: View {
                     }
                 }
 
-                if model.isReadingAttachment || model.pickedAttachment != nil || model.pickedLargeAttachment != nil {
+                if model.isReadingAttachment || model.pickedAttachment != nil || model.pickedFileOriginal != nil {
                     HStack {
                         if model.isReadingAttachment {
                             ProgressView()
@@ -181,28 +181,26 @@ struct ChatView: View {
                                 Text(attachment.name)
                                     .lineLimit(1)
                                     .accessibilityIdentifier("chat-attachment-name")
-                                Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.data.count), countStyle: .binary) + " · 待发送")
+                                Text("用于提问")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                if model.isUploadingFile { ProgressView(value: model.uploadProgress) }
                             }
-                        } else if let file = model.pickedLargeAttachment {
+                        } else if let file = model.pickedFileOriginal {
                             Image(systemName: "paperclip")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(file.name).lineLimit(1).accessibilityIdentifier("chat-attachment-name")
-                                Text(ByteCountFormatter.string(fromByteCount: file.byteCount, countStyle: .binary) + " · 上传原件，不发送给模型")
+                                Text(ByteCountFormatter.string(fromByteCount: file.byteCount, countStyle: .binary))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if model.isUploadingFile { ProgressView(value: model.uploadProgress) }
                             }
                         }
                         Spacer()
-                        if model.pickedAttachment != nil, model.pickedFileOriginal != nil {
-                            Button("上传原件") { model.uploadPickedOriginal() }
+                        if model.pickedFileOriginal != nil && !model.isUploadingFile && !model.isReadingAttachment {
+                            Button("重试上传") { model.uploadPickedFile() }
                                 .font(.footnote.weight(.semibold))
                                 .padding(.vertical, 8)
-                                .accessibilityHint("将原件保存到所选服务商，不发给模型")
-                                .accessibilityIdentifier("chat-upload-original")
+                                .accessibilityIdentifier("chat-upload-retry")
                                 .disabled(model.isBusy || model.isReadingAttachment)
                         }
                         Button("移除") { model.clearAttachment() }
@@ -232,12 +230,12 @@ struct ChatView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("上传文件")
-                        .accessibilityHint("打开系统文件选择器，选好后可随消息发送或上传原件")
+                        .accessibilityHint("打开系统文件选择器，选中文件后立即上传")
                         .accessibilityIdentifier("chat-choose-file")
                         Button {
                             showingPhotoPicker = true
                         } label: {
-                            Label("照片", systemImage: "photo")
+                            Label("照片提问", systemImage: "photo")
                                 .font(.subheadline)
                                 .padding(.horizontal, 10)
                                 .frame(minHeight: 44)
@@ -246,7 +244,10 @@ struct ChatView: View {
                         .accessibilityIdentifier("chat-choose-photo")
                         Spacer(minLength: 0)
                     }
-                    .disabled(model.isUploadingFile)
+                    .disabled(model.isBusy || model.isReadingAttachment)
+                    Text("选中文件即上传；草稿不会发送。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     HStack(alignment: .bottom, spacing: 10) {
                         TextField("输入消息…", text: $model.chatDraft, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
@@ -255,19 +256,11 @@ struct ChatView: View {
                         Button {
                             if model.isBusy { model.stop() } else { model.sendDraft() }
                         } label: {
-                            if model.pickedLargeAttachment != nil && !model.isBusy {
-                                Label("上传原件", systemImage: "arrow.up")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 9)
-                                    .frame(minHeight: 38)
-                            } else {
-                                Image(systemName: model.isBusy ? "stop.fill" : "arrow.up")
-                                    .frame(width: 38, height: 38)
-                            }
+                            Image(systemName: model.isBusy ? "stop.fill" : "arrow.up")
+                                .frame(width: 38, height: 38)
                         }
                         .buttonStyle(PrimaryIconButtonStyle())
-                        .accessibilityLabel(model.isUploadingFile ? "暂停上传" : (model.isBusy ? "停止生成" :
-                            (model.pickedLargeAttachment != nil ? "上传原件" : "发送消息")))
+                        .accessibilityLabel(model.isUploadingFile ? "暂停上传" : (model.isBusy ? "停止生成" : "发送消息"))
                         .accessibilityIdentifier("chat-send")
                     }
                 }

@@ -219,28 +219,42 @@ public struct ChatAttachment: Equatable, Sendable {
     }
 
     public static func selectDocument(_ url: URL) throws -> ChatDocumentSelection {
+        try withReadableURL(url) { try selectContents($0, originalURL: url) }
+    }
+
+    // Selection for upload only retains a coordinated file reference; it does
+    // not decode, preview or buffer the file as a chat attachment.
+    public static func selectUpload(_ url: URL) throws -> LargeChatAttachment {
+        try withReadableURL(url) { try reference($0, originalURL: url) }
+    }
+
+    private static func withReadableURL<T>(_ url: URL, read: (URL) throws -> T) throws -> T {
         guard url.isFileURL else { throw ColdCoffeeError.provider("请选择系统「文件」里可读取的文件") }
         #if os(iOS) || os(macOS)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var coordinationError: NSError?
-        var result: Result<ChatDocumentSelection, Error>?
+        var result: Result<T, Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
-            result = Result { try Self.selectContents(readableURL, originalURL: url) }
+            result = Result { try read(readableURL) }
         }
         if let coordinationError { throw coordinationError }
         guard let result else { throw ColdCoffeeError.provider("文件暂时不可读取，请重新选择") }
         return try result.get()
         #else
-        return try selectContents(url, originalURL: url)
+        return try read(url)
         #endif
     }
 
-    private static func selectContents(_ url: URL, originalURL: URL) throws -> ChatDocumentSelection {
+    private static func reference(_ url: URL, originalURL: URL) throws -> LargeChatAttachment {
         let stamp = try LargeChatAttachment.stamp(url)
-        let original = LargeChatAttachment(url: originalURL, name: displayName(originalURL.lastPathComponent),
-                                           byteCount: stamp.bytes, modifiedAt: stamp.modified)
-        if stamp.bytes > Int64(maxBytes) {
+        return LargeChatAttachment(url: originalURL, name: displayName(originalURL.lastPathComponent),
+                                   byteCount: stamp.bytes, modifiedAt: stamp.modified)
+    }
+
+    private static func selectContents(_ url: URL, originalURL: URL) throws -> ChatDocumentSelection {
+        let original = try reference(url, originalURL: originalURL)
+        if original.byteCount > Int64(maxBytes) {
             return ChatDocumentSelection(inline: nil, original: original)
         }
         let reader = try FileHandle(forReadingFrom: url)
@@ -252,7 +266,7 @@ public struct ChatAttachment: Equatable, Sendable {
             }
             data.append(chunk)
         }
-        guard Int64(data.count) == stamp.bytes else {
+        guard Int64(data.count) == original.byteCount else {
             throw ColdCoffeeError.provider("文件读取期间大小发生变化，请重新选取原件")
         }
         let inline = try ChatAttachment(name: original.name, mime: mimeType(for: originalURL), data: data)
@@ -318,13 +332,13 @@ public struct LargeChatAttachment: Sendable {
             throw ColdCoffeeError.provider("请选择单个文件，文件夹请先压缩")
         }
         if let size = values.fileSize {
-            guard size > 0 else { throw ColdCoffeeError.provider("不能发送空文件") }
+            guard size >= 0 else { throw ColdCoffeeError.provider("文件大小读取失败，请重新选择") }
             return (Int64(size), values.contentModificationDate)
         }
         let reader = try FileHandle(forReadingFrom: url)
         defer { try? reader.close() }
         let size = try reader.seekToEnd()
-        guard size > 0, let count = Int64(exactly: size) else {
+        guard let count = Int64(exactly: size) else {
             throw ColdCoffeeError.provider("无法确定文件大小，请将原件下载到本机后重选")
         }
         return (count, values.contentModificationDate)
@@ -416,6 +430,9 @@ public final class LargeFileUploader: Sendable {
             if preferSingle {
                 if let id = try await uploadSingle(file, provider: provider, key: key, reader: reader, mime: mime, progress: onProgress) {
                     return id
+                }
+                if file.byteCount == 0 {
+                    throw ColdCoffeeError.provider("该服务商没有可用的文件上传接口，文件未保存")
                 }
                 try reader.seek(toOffset: 0)
             }

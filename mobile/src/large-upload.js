@@ -31,10 +31,10 @@ function receipt(file, size) {
   return file.id;
 }
 
-/** Only buffers a single part. A whole-file fallback streams via the native document handle. */
-export async function uploadLargeFile({ file, name, mime, documentId, state, signal, send, onProgress, onMode, preferSingle = false }) {
+/** Only buffers a single part. A whole-file transfer uses the native document handle. */
+export async function uploadFile({ file, name, mime, documentId, state, signal, send, onProgress, onMode, preferSingle = false }) {
   const size = file.size;
-  if (!Number.isSafeInteger(size) || size <= 0) throw new Error('无法确定文件的实际大小');
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error('无法确定文件的实际大小');
   function live() {
     if (signal?.aborted) throw new DOMException('已停止上传', 'AbortError');
   }
@@ -58,12 +58,13 @@ export async function uploadLargeFile({ file, name, mime, documentId, state, sig
   const noEndpoint = '该服务商没有可用的文件上传接口，原件未保存';
   // Small originals work with Files-only providers without negotiating Uploads.
   // Switch paths only when an endpoint explicitly does not exist.
-  if (preferSingle && !state.id && !state.singleUnavailable) {
+  if ((preferSingle || size === 0) && !state.id && !state.singleUnavailable) {
     const id = await single();
     if (id) return id;
     state.singleUnavailable = true;
     state.mode = '';
   }
+  if (size === 0) throw new Error(noEndpoint);
   if (!state.id && state.mode !== 'single') {
     const reply = await call({ phase: 'create', name, mime, size });
     if (unsupported.has(reply.status)) {

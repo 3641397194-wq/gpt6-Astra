@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
-import { uploadLargeFile, UPLOAD_PART_BYTES } from '../src/large-upload.js';
+import { uploadFile, UPLOAD_PART_BYTES } from '../src/large-upload.js';
 
 const ok = data => ({ status: 200, data });
 const upload = (bytes, id = 'upload_fixture') => ({ object: 'upload', id, status: 'pending', bytes });
@@ -21,14 +21,14 @@ test('uses the same provider’s existing Files capability only when Uploads is 
     assert.equal(body ?? null, null);
     return op.phase === 'create' ? { status: 404 } : ok(fileObject(file.size));
   } };
-  assert.equal(await uploadLargeFile(input), 'file-fixture');
+  assert.equal(await uploadFile(input), 'file-fixture');
   assert.deepEqual(seen, [
     { phase: 'create', name, mime, size: file.size },
     { phase: 'single', name, mime, size: file.size, documentId: 'selected_document' },
   ]);
   assert.equal(state.mode, 'single');
   for (const status of [401, 403, 413]) {
-    await assert.rejects(uploadLargeFile({ ...input, state: {}, send: op => {
+    await assert.rejects(uploadFile({ ...input, state: {}, send: op => {
       assert.equal(op.phase, 'create', 'no fallback around provider policy');
       return { status };
     } }), /权限|大小限制/);
@@ -53,9 +53,9 @@ test('resumes at the last acknowledged, 64-bit offset and completes with ordered
     return ok(done(size));
   };
   const input = { file, name, mime, state, send };
-  await assert.rejects(uploadLargeFile(input), /network lost/);
+  await assert.rejects(uploadFile(input), /network lost/);
   assert.equal(state.offset, start);
-  assert.equal(await uploadLargeFile(input), 'file-fixture');
+  assert.equal(await uploadFile(input), 'file-fixture');
   assert.deepEqual(offsets, [start, start]);
   assert.deepEqual(calls, ['part', 'part', 'complete']);
   assert.equal(state.offset, size);
@@ -66,7 +66,7 @@ test('small originals use Files first and only try Uploads if Files is explicitl
   const documentId = 'selected_document';
   const input = { file, name, mime, documentId, preferSingle: true };
   const calls = [];
-  assert.equal(await uploadLargeFile({ ...input, state: {}, send(op, data) {
+  assert.equal(await uploadFile({ ...input, state: {}, send(op, data) {
     calls.push(op.phase);
     assert.equal(op.documentId, documentId);
     assert.equal(data, null);
@@ -74,7 +74,7 @@ test('small originals use Files first and only try Uploads if Files is explicitl
   } }), 'file-fixture');
   assert.deepEqual(calls, ['single']);
   calls.length = 0;
-  assert.equal(await uploadLargeFile({ ...input, state: {}, send(op, data) {
+  assert.equal(await uploadFile({ ...input, state: {}, send(op, data) {
     calls.push(op.phase);
     if (op.phase === 'single') return { status: 404 };
     if (op.phase === 'create') return ok(upload(file.size));
@@ -83,7 +83,7 @@ test('small originals use Files first and only try Uploads if Files is explicitl
   } }), 'file-fixture');
   assert.deepEqual(calls, ['single', 'create', 'part', 'complete']);
   calls.length = 0;
-  await assert.rejects(uploadLargeFile({ ...input, state: {}, send(op) { calls.push(op.phase); return { status: 403 }; } }), /权限/);
+  await assert.rejects(uploadFile({ ...input, state: {}, send(op) { calls.push(op.phase); return { status: 403 }; } }), /权限/);
   assert.deepEqual(calls, ['single']);
 });
 
@@ -92,7 +92,7 @@ test('neither a foreign part nor an unconfirmed file is presented as saved', asy
   const input = { file, name, mime, documentId: 'selected' };
   const expectRejection = async (values, pattern) => {
     let calls = 0;
-    await assert.rejects(uploadLargeFile({ ...input, state: {}, send() { return values[calls++]; } }), pattern);
+    await assert.rejects(uploadFile({ ...input, state: {}, send() { return values[calls++]; } }), pattern);
     assert.equal(calls, values.length);
   };
   await expectRejection([ok(upload(file.size, '../not-an-id'))], /有效的分片会话/);
@@ -102,7 +102,7 @@ test('neither a foreign part nor an unconfirmed file is presented as saved', asy
   await expectRejection([{ status: 404 }, { status: 404 }], /没有可用/);
   const controller = new AbortController();
   controller.abort();
-  await assert.rejects(uploadLargeFile({ ...input, state: {}, signal: controller.signal,
+  await assert.rejects(uploadFile({ ...input, state: {}, signal: controller.signal,
     send: () => assert.fail('paused tasks do not send') }), { name: 'AbortError' });
 });
 
@@ -172,7 +172,7 @@ for (const [label, length, skip] of [
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = 'http://127.0.0.1:' + server.address().port + '/v1';
     try {
-      const id = await uploadLargeFile({ file: source, name, mime, state: {}, async send(op, body, signal) {
+      const id = await uploadFile({ file: source, name, mime, state: {}, async send(op, body, signal) {
         const headers = { authorization: 'Bearer upload-fixture', 'content-type': 'application/json' };
         let path = '/uploads', chunks;
         if (op.phase === 'part') {
