@@ -181,9 +181,10 @@ struct ChatView: View {
                                 Text(attachment.name)
                                     .lineLimit(1)
                                     .accessibilityIdentifier("chat-attachment-name")
-                                Text("发送时上传至所选服务商")
+                                Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.data.count), countStyle: .binary) + " · 待发送")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                if model.isUploadingFile { ProgressView(value: model.uploadProgress) }
                             }
                         } else if let file = model.pickedLargeAttachment {
                             Image(systemName: "paperclip")
@@ -196,6 +197,14 @@ struct ChatView: View {
                             }
                         }
                         Spacer()
+                        if model.pickedAttachment != nil, model.pickedFileOriginal != nil {
+                            Button("上传原件") { model.uploadPickedOriginal() }
+                                .font(.footnote.weight(.semibold))
+                                .padding(.vertical, 8)
+                                .accessibilityHint("将原件保存到所选服务商，不发给模型")
+                                .accessibilityIdentifier("chat-upload-original")
+                                .disabled(model.isBusy || model.isReadingAttachment)
+                        }
                         Button("移除") { model.clearAttachment() }
                             .disabled(model.isUploadingFile)
                     }
@@ -204,44 +213,63 @@ struct ChatView: View {
                     .background(ColdCoffeePalette.blush)
                 }
 
-                HStack(alignment: .bottom, spacing: 10) {
-                    Menu {
+                VStack(alignment: .leading, spacing: 7) {
+                    if let feedback = model.attachmentFeedback {
+                        Text(feedback)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("chat-attachment-feedback")
+                    }
+                    HStack(spacing: 9) {
                         Button {
                             showingFileImporter = true
                         } label: {
-                            Label("从文件选择", systemImage: "doc")
+                            Label("上传文件", systemImage: "paperclip")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(ColdCoffeePalette.blush, in: RoundedRectangle(cornerRadius: 10))
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("上传文件")
+                        .accessibilityHint("打开系统文件选择器，选好后可随消息发送或上传原件")
                         .accessibilityIdentifier("chat-choose-file")
                         Button {
                             showingPhotoPicker = true
                         } label: {
-                            Label("从照片选择", systemImage: "photo")
+                            Label("照片", systemImage: "photo")
+                                .font(.subheadline)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 44)
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("chat-choose-photo")
-                    } label: {
-                        Image(systemName: "paperclip")
-                            .font(.title3)
-                            .frame(width: 38, height: 38)
-                            .background(ColdCoffeePalette.blush)
-                            .clipShape(Circle())
+                        Spacer(minLength: 0)
                     }
-                    .accessibilityLabel("添加附件")
-                    .accessibilityHint("大文件请从文件选择，使用服务商现有的文件接口")
-                    .accessibilityIdentifier("chat-attachment")
                     .disabled(model.isUploadingFile)
-                    TextField("输入消息…", text: $model.chatDraft, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                        .lineLimit(1...5)
-                        .accessibilityIdentifier("chat-draft")
-                    Button {
-                        if model.isBusy { model.stop() } else { model.sendDraft() }
-                    } label: {
-                        Image(systemName: model.isBusy ? "stop.fill" : "arrow.up")
-                            .frame(width: 38, height: 38)
+                    HStack(alignment: .bottom, spacing: 10) {
+                        TextField("输入消息…", text: $model.chatDraft, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(1...5)
+                            .accessibilityIdentifier("chat-draft")
+                        Button {
+                            if model.isBusy { model.stop() } else { model.sendDraft() }
+                        } label: {
+                            if model.pickedLargeAttachment != nil && !model.isBusy {
+                                Label("上传原件", systemImage: "arrow.up")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 9)
+                                    .frame(minHeight: 38)
+                            } else {
+                                Image(systemName: model.isBusy ? "stop.fill" : "arrow.up")
+                                    .frame(width: 38, height: 38)
+                            }
+                        }
+                        .buttonStyle(PrimaryIconButtonStyle())
+                        .accessibilityLabel(model.isUploadingFile ? "暂停上传" : (model.isBusy ? "停止生成" :
+                            (model.pickedLargeAttachment != nil ? "上传原件" : "发送消息")))
+                        .accessibilityIdentifier("chat-send")
                     }
-                    .buttonStyle(PrimaryIconButtonStyle())
-                    .accessibilityLabel(model.isUploadingFile ? "暂停上传" : (model.isBusy ? "停止生成" : "发送消息"))
-                    .accessibilityIdentifier("chat-send")
                 }
                 .padding(14)
                 .background(.thinMaterial)

@@ -213,12 +213,18 @@ public struct ChatAttachment: Equatable, Sendable {
     }
 
     public static func selectFile(_ url: URL) throws -> ChatFileSelection {
+        let selection = try selectDocument(url)
+        if let inline = selection.inline { return .inline(inline) }
+        return .large(selection.original)
+    }
+
+    public static func selectDocument(_ url: URL) throws -> ChatDocumentSelection {
         guard url.isFileURL else { throw ColdCoffeeError.provider("请选择系统「文件」里可读取的文件") }
         #if os(iOS) || os(macOS)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var coordinationError: NSError?
-        var result: Result<ChatFileSelection, Error>?
+        var result: Result<ChatDocumentSelection, Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
             result = Result { try Self.selectContents(readableURL, originalURL: url) }
         }
@@ -230,11 +236,12 @@ public struct ChatAttachment: Equatable, Sendable {
         #endif
     }
 
-    private static func selectContents(_ url: URL, originalURL: URL) throws -> ChatFileSelection {
+    private static func selectContents(_ url: URL, originalURL: URL) throws -> ChatDocumentSelection {
         let stamp = try LargeChatAttachment.stamp(url)
+        let original = LargeChatAttachment(url: originalURL, name: displayName(originalURL.lastPathComponent),
+                                           byteCount: stamp.bytes, modifiedAt: stamp.modified)
         if stamp.bytes > Int64(maxBytes) {
-            return .large(LargeChatAttachment(url: originalURL, name: displayName(originalURL.lastPathComponent),
-                                              byteCount: stamp.bytes, modifiedAt: stamp.modified))
+            return ChatDocumentSelection(inline: nil, original: original)
         }
         let reader = try FileHandle(forReadingFrom: url)
         defer { try? reader.close() }
@@ -248,7 +255,8 @@ public struct ChatAttachment: Equatable, Sendable {
         guard Int64(data.count) == stamp.bytes else {
             throw ColdCoffeeError.provider("文件读取期间大小发生变化，请重新选取原件")
         }
-        return .inline(try ChatAttachment(name: originalURL.lastPathComponent, mime: mimeType(for: originalURL), data: data))
+        let inline = try ChatAttachment(name: original.name, mime: mimeType(for: originalURL), data: data)
+        return ChatDocumentSelection(inline: inline, original: original)
     }
 
     static func mimeType(for url: URL) -> String {
@@ -287,6 +295,11 @@ public struct ChatAttachment: Equatable, Sendable {
 public enum ChatFileSelection: Sendable {
     case inline(ChatAttachment)
     case large(LargeChatAttachment)
+}
+
+public struct ChatDocumentSelection: Sendable {
+    public let inline: ChatAttachment?
+    public let original: LargeChatAttachment
 }
 
 public struct LargeChatAttachment: Sendable {
@@ -398,14 +411,24 @@ public final class LargeFileUploader: Sendable {
         let mime = ChatAttachment.mimeType(for: file.url)
         var resume = checkpoint
         if let expires = resume?.expiresAt, Double(expires) <= Date().timeIntervalSince1970 { resume = nil }
+        let preferSingle = file.byteCount <= Int64(ChatAttachment.maxBytes)
         if resume == nil {
+            if preferSingle {
+                if let id = try await uploadSingle(file, provider: provider, key: key, reader: reader, mime: mime, progress: onProgress) {
+                    return id
+                }
+                try reader.seek(toOffset: 0)
+            }
             let created = try await send(try Self.endpoint(provider, phase: "create"), key: key,
                 type: "application/json", body: try Self.json([
                     "purpose": "user_data", "filename": file.name, "bytes": file.byteCount, "mime_type": mime
                 ]))
             if Self.unsupported.contains(created.status) {
-                // No part was sent. The existing single-file endpoint is the only fallback.
-                return try await uploadSingle(file, provider: provider, key: key, reader: reader, mime: mime, progress: onProgress)
+                guard !preferSingle, let id = try await uploadSingle(file, provider: provider, key: key, reader: reader,
+                                                                     mime: mime, progress: onProgress) else {
+                    throw ColdCoffeeError.provider("该服务商没有可用的文件上传接口，原件未保存")
+                }
+                return id
             }
             try Self.check(created.status)
             guard created.json["object"] as? String == "upload", created.json["status"] as? String == "pending",
@@ -485,8 +508,24 @@ public final class LargeFileUploader: Sendable {
     }
 
     private func uploadSingle(_ file: LargeChatAttachment, provider: Provider, key: String, reader: FileHandle, mime: String,
-                              progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> String {
+                              progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> String? {
         let form = FileMultipart(field: "file", name: file.name, mime: mime)
+        if file.byteCount <= Int64(ChatAttachment.maxBytes) {
+            try Task.checkCancellation()
+            var body = form.prefix
+            body.append(try Self.read(reader, count: Int(file.byteCount)))
+            guard (try reader.read(upToCount: 1))?.isEmpty != false else {
+                throw ColdCoffeeError.provider("原件在上传期间发生变化，请重新选择")
+            }
+            body.append(form.suffix)
+            await progress(0, file.byteCount)
+            let reply = try await send(try Self.endpoint(provider, phase: "single"), key: key, type: form.type, body: body)
+            if Self.unsupported.contains(reply.status) { return nil }
+            try Self.check(reply.status)
+            let id = try Self.fileID(reply.json, size: file.byteCount)
+            await progress(file.byteCount, file.byteCount)
+            return id
+        }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("coldcoffee-upload-" + UUID().uuidString)
         guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
             throw ColdCoffeeError.provider("无法准备上传文件，请检查手机可用空间")
@@ -519,7 +558,7 @@ public final class LargeFileUploader: Sendable {
                 Task { await progress(bytes, file.byteCount) }
             }))
         let status = try Self.status(response)
-        if Self.unsupported.contains(status) { throw ColdCoffeeError.provider("该服务商没有可用的文件上传接口，原件未保存") }
+        if Self.unsupported.contains(status) { return nil }
         try Self.check(status)
         return try Self.fileID(Self.parse(data), size: file.byteCount)
     }

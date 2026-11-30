@@ -333,7 +333,7 @@ public class NativeBridgeInstrumentedTest {
         }
     }
 
-    @Test public void arbitraryDocumentCanBeChosenAndRemovedThroughPackagedChat() throws Exception {
+    @Test public void visibleChatEntryChoosesAndUploadsSmallOriginalThroughNativeBridge() throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-file-fixture.apk");
         Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -342,9 +342,13 @@ public class NativeBridgeInstrumentedTest {
         filter.addDataType("*/*");
         Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
-        try {
+        String key = "fixture_" + UUID.randomUUID();
+        try (FixtureServer server = new FixtureServer(key)) {
+            restartWithFixture(server, key, "Loopback file");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
+            assertEquals("Upload must be explicitly labeled in the composer", "true",
+                    evaluate("document.querySelector('#attach-open').textContent.trim()==='上传文件'"));
             assertEquals("The packaged input must not filter out document types", "\"\"",
                     evaluate("document.querySelector('#attachment-input').accept"));
             tapWebControl("#attach-open");
@@ -352,26 +356,19 @@ public class NativeBridgeInstrumentedTest {
                     + "&& document.querySelector('#attachment-preview').textContent.includes('native-file-fixture.apk')");
             assertTrue("The real document chooser must be invoked", monitor.getHits() > 0);
             assertFalse("The picked document has an opaque native handle", bridge.getSelectedDocumentId().isEmpty());
-            String key = "fixture_" + UUID.randomUUID();
-            try (FixtureServer server = new FixtureServer(key)) {
-                String base = "http://127.0.0.1:" + server.port() + "/v1";
-                assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
-                        .put("id", "provider_native_file").put("name", "Loopback file")
-                        .put("baseUrl", base).put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
-                String requestId = "file_" + UUID.randomUUID();
-                bridge.startRequest(new JSONObject().put("id", requestId).put("providerId", "provider_native_file")
-                        .put("expectedBase", base).put("upload", new JSONObject().put("phase", "single")
-                                .put("documentId", bridge.getSelectedDocumentId()).put("name", "native-file-fixture.apk")
-                                .put("mime", "application/vnd.android.package-archive").put("size", 6)).toString(), "");
-                JSONArray events = waitFor(requestId, "done", 10);
-                assertEquals(200, findType(events, "headers").getInt("status"));
-                assertEquals("file-fixture", new JSONObject(joinChunks(events)).getString("id"));
-                String bytes = new String(server.fileRequest.get(), StandardCharsets.ISO_8859_1);
-                assertTrue(bytes.contains("name=\"purpose\"\r\n\r\nuser_data"));
-                assertTrue(bytes.contains("filename=\"native-file-fixture.apk\""));
-                assertTrue(bytes.contains("\r\n\r\n\u00ff\u00ff\u00ff\0\u0011*\r\n"));
-                assertNull(server.failure.get());
-            }
+            assertNull("Choosing does not send the selected bytes", server.fileRequest.get());
+            tapWebControl("#attachment-preview .attachment-original");
+            waitForWebState("document.querySelector('#messages').textContent.includes('file-fixture')", 15);
+            String bytes = new String(server.fileRequest.get(), StandardCharsets.ISO_8859_1);
+            assertTrue(bytes.contains("name=\"purpose\"\r\n\r\nuser_data"));
+            assertTrue(bytes.contains("filename=\"native-file-fixture.apk\""));
+            assertTrue(bytes.contains("\r\n\r\n\u00ff\u00ff\u00ff\0\u0011*\r\n"));
+            assertNull("Raw storage must not send a chat completion", server.chatRequest.get());
+            assertNull(server.failure.get());
+            assertEquals("true", evaluate("document.querySelector('#attachment-preview').hidden"));
+            tapWebControl("#attach-open");
+            waitForWebState("!document.querySelector('#attachment-preview').hidden "
+                    + "&& document.querySelector('#attachment-preview').textContent.includes('native-file-fixture.apk')");
             tapWebControl("#attachment-preview button");
             waitForWebState("document.querySelector('#attachment-preview').hidden");
         } finally {

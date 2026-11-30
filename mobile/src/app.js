@@ -362,7 +362,7 @@ function httpError(status, text, hasFile = false) {
   if (status >= 500) return `HTTP ${status}：服务商暂时异常，请稍后重试`;
   if (status === 413) return 'HTTP 413：服务商限制了请求大小，请减小附件或新建会话后再试';
   if (hasFile && status >= 300 && status < 400) return '附件接口发生跳转，请填写最终的 HTTPS API 地址后重试';
-  if (hasFile && [400, 415, 422].includes(status)) return `HTTP ${status}：服务商未接受带附件的请求，请核对模型、协议和文件格式`;
+  if (hasFile && [400, 415, 422].includes(status)) return `HTTP ${status}：此模型或接口未接受随消息发送的附件。可以点「改用原件上传」单独保存。`;
   if (hasFile) return `HTTP ${status}：服务商未接受带附件的请求`;
   try { const parsed = JSON.parse(text); return `HTTP ${status}：${redactError(parsed.error?.message || parsed.message || '请求未成功')}`; }
   catch { return `HTTP ${status}：服务商未接受请求，请核对配置`; }
@@ -460,11 +460,12 @@ function createMessage(message) {
     const text = document.createElement('div'); text.textContent = message.text; node.append(text);
     return node;
   }
-  node.innerHTML = '<div class="message-author"><img src="assets/avatar.png" alt=""><span></span></div><details class="reasoning" hidden><summary>思考过程</summary><div></div></details><div class="message-body"></div><div class="message-error" hidden></div><div class="message-meta"></div><div class="message-controls"><button data-copy>复制回复</button><button data-retry>重新生成</button></div>';
+  node.innerHTML = '<div class="message-author"><img src="assets/avatar.png" alt=""><span></span></div><details class="reasoning" hidden><summary>思考过程</summary><div></div></details><div class="message-body"></div><div class="message-error" hidden></div><div class="message-meta"></div><div class="message-controls"><button data-copy>复制回复</button><button data-retry>重新生成</button><button data-use-original hidden>改用原件上传</button></div>';
   node.querySelector('.message-author span').textContent = message.model || '冷咖啡';
   updateMessage(node, message);
   node.querySelector('[data-copy]').onclick = () => { bridge.copyText(message.text); toast('回复已复制'); };
   node.querySelector('[data-retry]').onclick = () => retryMessage(message);
+  node.querySelector('[data-use-original]').onclick = () => recoverOriginal(message);
   return node;
 }
 function updateMessage(node, message) {
@@ -477,6 +478,25 @@ function updateMessage(node, message) {
   const label = { generating: '正在生成', complete: '生成完成', stopped: '已停止 · 保留部分回复', interrupted: '上次连接已中断 · 可重新生成', error: '生成失败 · 可重试' };
   node.querySelector('.message-meta').textContent = label[message.status] || '';
   node.querySelector('[data-retry]').hidden = message.status === 'generating';
+  node.querySelector('[data-use-original]').hidden = message.status !== 'error' || !canRecoverOriginal(message);
+}
+function canRecoverOriginal(message) {
+  return lastRawFile?.replyId === message.id && Boolean(lastRawFile.file.documentId);
+}
+function recoverOriginal(message) {
+  if (request || uploadController || attachmentReading || pendingAttachment) {
+    toast('请先处理输入框里当前的附件或请求'); return;
+  }
+  if (!canRecoverOriginal(message) || lastRawFile.file.documentId !== bridge.selectedDocumentId()) {
+    toast('请点「上传文件」重新选取原件'); return;
+  }
+  const provider = selectedProvider();
+  if (provider?.id !== lastRawFile.providerId || provider.baseUrl !== lastRawFile.baseUrl) {
+    toast('服务商已切换，请重新选取原件后再上传'); return;
+  }
+  pendingAttachment = lastRawFile.file;
+  renderAttachment();
+  attachmentFeedback('已找回附件。点「上传原件」单独保存，不会交给模型。');
 }
 function scheduleMessageUpdate(node, message) {
   if (renderFrame) return;
@@ -548,15 +568,21 @@ async function sendMessage(event) {
   if (chat.title === '新会话') chat.title = text.slice(0, 28) || message.fileName.slice(0, 28) || '图片提问';
   const context = chat.messages.filter(message => !message.storedFile && (message.role === 'user' || (message.role === 'assistant' && message.status === 'complete' && message.text)));
   const response = { id: crypto.randomUUID(), role: 'assistant', text: '', reasoning: '', model: state.model, status: 'generating', error: '' };
+  if (lastRawFile) lastRawFile.replyId = response.id;
   chat.messages.push(response); $('#message-input').value = ''; $('#message-input').style.height = 'auto'; clearAttachment();
   renderMessages(); $('#messages').lastElementChild?.remove(); updateSelection(); saveNow();
   await generate(chat, response, context, lastRawFile);
 }
 
 async function storeLargeAttachment(attachment, provider) {
-  if (!provider?.hasKey) { toast('请先在接入页保存中转 Key，再上传原件'); return; }
+  if (request || uploadController || attachmentReading) return;
+  if (!provider?.hasKey) {
+    const notice = '请先在「接入」页保存服务商 Key，选中的文件会保留';
+    attachmentFeedback(notice, true); toast(notice); return;
+  }
   if (attachment.session && (attachment.session.providerId !== provider.id || attachment.session.base !== provider.baseUrl)) {
-    toast('已开始上传的文件只能在原中转续传；请切回原中转，或移除后重新选择'); return;
+    const notice = '已开始上传的文件只能在原服务商续传；请切回原服务商，或移除后重新选择';
+    attachmentFeedback(notice, true); toast(notice); return;
   }
   const chat = conversation();
   if (chat.messages.length > 96) { toast('当前会话较长，请新建会话继续'); return; }
@@ -567,14 +593,17 @@ async function storeLargeAttachment(attachment, provider) {
   $('#stop-message').hidden = false;
   $('#stop-message').setAttribute('aria-label', '暂停上传');
   $('#generation-status').textContent = '正在连接服务商的文件接口…';
+  attachmentFeedback('正在连接服务商的文件接口…');
   renderAttachment();
   try {
     const id = await uploadLargeFile({
       file: attachment.file, name: attachment.name, mime: attachment.mime, documentId: attachment.documentId,
-      state: session, signal: controller.signal,
+      state: session, signal: controller.signal, preferSingle: attachment.kind !== 'large',
       send: (op, body, signal, progress) => bridge.nativeUploadRequest(session.providerId, session.base, op, body, signal, progress),
       onProgress(offset, total) {
-        $('#generation-status').textContent = `已${session.mode === 'single' ? '发送' : '确认'} ${byteLabel(offset)} / ${byteLabel(total)}`;
+        const progress = `已${session.mode === 'single' ? '发送' : '确认'} ${byteLabel(offset)} / ${byteLabel(total)}`;
+        $('#generation-status').textContent = progress;
+        attachmentFeedback(progress);
       },
     });
     chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: '', status: 'complete',
@@ -583,9 +612,13 @@ async function storeLargeAttachment(attachment, provider) {
     chat.updated = Date.now();
     clearAttachment();
     renderMessages(); renderHistory(); saveNow();
-    toast('大文件已存储。对话只保留编号，原件没有发给模型');
+    toast('原件已存储。对话只保留编号，原件没有发给模型');
   } catch (error) {
-    toast(error.name === 'AbortError' ? (session.mode === 'parts' ? '已暂停。再点发送可从已确认分片继续' : '已停止。单次上传重试会从头发送') : redactError(error.message));
+    const notice = error.name === 'AbortError'
+      ? (session.mode === 'parts' ? '已暂停。再点「上传原件」可从已确认分片继续' : '已停止。单次上传重试会从头发送')
+      : redactError(error.message) || '上传未完成，请重试';
+    attachmentFeedback(notice, error.name !== 'AbortError');
+    toast(notice);
     if (!session.id && !session.mode) attachment.session = null;
   } finally {
     uploadController = null;
@@ -610,6 +643,7 @@ async function retryMessage(message) {
   if (index !== chat.messages.length - 1 && !window.confirm('重新生成会移除这条回复之后的对话，继续？')) return;
   chat.messages.splice(index);
   const response = { id: crypto.randomUUID(), role: 'assistant', text: '', reasoning: '', model: state.model, status: 'generating', error: '' };
+  if (rawFile) rawFile.replyId = response.id;
   const context = chat.messages.filter(item => !item.storedFile && (item.role === 'user' || item.status === 'complete'));
   chat.messages.push(response); renderMessages(); $('#messages').lastElementChild?.remove();
   await generate(chat, response, context, rawFile);
@@ -626,28 +660,49 @@ function clearAttachment() {
   attachmentRevision++;
   attachmentReading = false;
   pendingAttachment = null;
+  attachmentFeedback('');
   renderAttachment();
 }
+function attachmentFeedback(message, failed = false) {
+  const note = $('#attachment-feedback');
+  if (note.textContent !== message) note.textContent = message;
+  note.hidden = !message;
+  note.dataset.failed = String(failed);
+}
 function renderAttachment() {
+  const large = pendingAttachment?.kind === 'large';
+  $('#attach-open').disabled = Boolean(uploadController);
+  $('#upload-send-label').hidden = !large;
+  $('#send-message').classList.toggle('upload-action', large);
+  $('#send-message').setAttribute('aria-label', large ? '上传原件' : '发送消息');
   const target = $('#attachment-preview'); target.replaceChildren(); target.hidden = !pendingAttachment && !attachmentReading;
   if (target.hidden) return;
   if (pendingAttachment?.kind === 'image') {
     const image = document.createElement('img'); image.src = pendingAttachment.dataUrl; image.alt = '待发送图片'; target.append(image);
   }
   const text = document.createElement('span'); text.style.wordBreak = 'break-word';
+  text.className = 'attachment-description';
   text.textContent = attachmentReading ? '正在读取附件…' : pendingAttachment.kind === 'large'
     ? `${pendingAttachment.name} · ${byteLabel(pendingAttachment.file.size)} · 上传原件，不发送给模型`
-    : `${pendingAttachment.name} · 发送时上传至所选服务商`;
+    : `${pendingAttachment.name} · ${byteLabel(pendingAttachment.file.size)} · 待发送`;
   const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'icon-button'; remove.innerHTML = icon('close');
   remove.setAttribute('aria-label', attachmentReading ? '取消读取附件' : '移除附件');
   remove.disabled = Boolean(uploadController);
   remove.onclick = clearAttachment;
   target.append(text, remove);
+  if (!large && !attachmentReading && pendingAttachment.documentId) {
+    const upload = document.createElement('button');
+    upload.type = 'button'; upload.className = 'attachment-original';
+    upload.textContent = '上传原件';
+    upload.disabled = Boolean(uploadController);
+    upload.onclick = () => storeLargeAttachment(pendingAttachment, selectedProvider());
+    target.append(upload);
+  }
 }
-async function readAttachment(file) {
+async function readAttachment(file, documentId) {
   if (file.size === 0) throw new Error('不能发送空文件');
   const name = attachmentName(file.name), mime = attachmentMime(name, file.type);
-  if (file.size > MAX_ATTACHMENT_BYTES) return { kind: 'large', name, file, mime, documentId: bridge.selectedDocumentId(), session: null };
+  if (file.size > MAX_ATTACHMENT_BYTES) return { kind: 'large', name, file, mime, documentId, session: null };
   if (['image/png', 'image/jpeg', 'image/webp'].includes(mime)) {
     const image = await createImageBitmap(file).catch(() => null);
     if (image) try {
@@ -656,7 +711,7 @@ async function readAttachment(file) {
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', .85);
       if (dataUrl.length > 3 * 1024 * 1024) throw new Error('图片处理后仍较大，请换一张较小的图片');
-      return { kind: 'image', name, mime: 'image/jpeg', dataUrl };
+      return { kind: 'image', name, mime, file, documentId, dataUrl };
     } finally { image.close(); }
   }
   const result = await new Promise((resolve, reject) => {
@@ -667,7 +722,7 @@ async function readAttachment(file) {
   });
   const encoded = String(result).split(',', 2)[1];
   if (!encoded || encoded.length > 4 * Math.ceil(MAX_ATTACHMENT_BYTES / 3)) throw new Error('文件为空或超过 8 MiB');
-  return { kind: 'file', name, mime, size: file.size, dataUrl: `data:${mime};base64,${encoded}` };
+  return { kind: 'file', name, mime, size: file.size, dataUrl: `data:${mime};base64,${encoded}`, file, documentId };
 }
 function renderHistory() {
   const list = $('#history-list'); list.replaceChildren();
@@ -798,15 +853,20 @@ $('#message-input').oninput = event => { event.target.style.height = 'auto'; eve
 $('#message-input').onkeydown = event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); sendMessage(); } };
 $('#attach-open').onclick = () => uploadController ? toast('请先暂停当前上传') : $('#attachment-input').click();
 $('#attachment-input').onchange = async event => {
-  const file = event.target.files[0]; event.target.value = '';
+  const file = event.target.files[0], documentId = bridge.selectedDocumentId();
+  event.target.value = '';
   if (!file || uploadController) return;
   const revision = ++attachmentRevision;
+  attachmentFeedback('');
   attachmentReading = true; pendingAttachment = null; renderAttachment();
   try {
-    const next = await readAttachment(file);
+    const next = await readAttachment(file, documentId);
     if (revision === attachmentRevision) pendingAttachment = next;
   } catch (error) {
-    if (revision === attachmentRevision) toast(redactError(error.message) || '附件读取失败，请重新选择');
+    if (revision === attachmentRevision) {
+      const notice = redactError(error.message) || '附件读取失败，请重新选择';
+      attachmentFeedback(notice, true); toast(notice);
+    }
   } finally {
     if (revision === attachmentRevision) { attachmentReading = false; renderAttachment(); }
   }

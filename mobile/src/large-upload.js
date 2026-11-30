@@ -5,6 +5,8 @@ export const isFileID = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,
 const unsupported = new Set([404, 405, 501]);
 
 export function byteLabel(value) {
+  if (value < 1024) return value + ' B';
+  if (value < 1024 ** 2) return (value / 1024).toFixed(1) + ' KiB';
   return value >= 1024 ** 3
     ? (value / 1024 ** 3).toFixed(2) + ' GiB'
     : (value / 1024 ** 2).toFixed(1) + ' MiB';
@@ -30,7 +32,7 @@ function receipt(file, size) {
 }
 
 /** Only buffers a single part. A whole-file fallback streams via the native document handle. */
-export async function uploadLargeFile({ file, name, mime, documentId, state, signal, send, onProgress, onMode }) {
+export async function uploadLargeFile({ file, name, mime, documentId, state, signal, send, onProgress, onMode, preferSingle = false }) {
   const size = file.size;
   if (!Number.isSafeInteger(size) || size <= 0) throw new Error('无法确定文件的实际大小');
   function live() {
@@ -46,9 +48,26 @@ export async function uploadLargeFile({ file, name, mime, documentId, state, sig
     state.offset = 0;
     state.expiresAt = 0;
   }
+  async function single() {
+    if (!documentId) throw new Error('请点「上传文件」，从系统文件选择器重新选取原件');
+    state.mode = 'single';
+    onMode?.(state.mode);
+    const reply = await call({ phase: 'single', name, mime, size, documentId }, null, offset => onProgress?.(offset, size));
+    return unsupported.has(reply.status) ? null : receipt(checked(reply), size);
+  }
+  const noEndpoint = '该服务商没有可用的文件上传接口，原件未保存';
+  // Small originals work with Files-only providers without negotiating Uploads.
+  // Switch paths only when an endpoint explicitly does not exist.
+  if (preferSingle && !state.id && !state.singleUnavailable) {
+    const id = await single();
+    if (id) return id;
+    state.singleUnavailable = true;
+    state.mode = '';
+  }
   if (!state.id && state.mode !== 'single') {
     const reply = await call({ phase: 'create', name, mime, size });
     if (unsupported.has(reply.status)) {
+      if (state.singleUnavailable) throw new Error(noEndpoint);
       state.mode = 'single';
     } else {
       const upload = checked(reply);
@@ -63,13 +82,12 @@ export async function uploadLargeFile({ file, name, mime, documentId, state, sig
       state.mode = 'parts';
     }
   }
-  onMode?.(state.mode);
   if (state.mode === 'single') {
-    if (!documentId) throw new Error('请用回形针重新从系统文件选择器选取原件');
-    const reply = await call({ phase: 'single', name, mime, size, documentId }, null, offset => onProgress?.(offset, size));
-    if (unsupported.has(reply.status)) throw new Error('该服务商没有可用的文件上传接口，原件未保存');
-    return receipt(checked(reply), size);
+    const id = await single();
+    if (!id) throw new Error(noEndpoint);
+    return id;
   }
+  onMode?.(state.mode);
   let offset = state.offset || 0;
   if (!isFileID(state.id) || !Number.isSafeInteger(offset) || offset < 0 || offset > size || !Array.isArray(state.parts)) {
     throw new Error('上传进度无效，请重新选取文件');

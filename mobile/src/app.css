@@ -20,3 +20,14 @@ html[data-theme="dark"]{--paper:#1d1a20;--surface:#27232b;--ink:#f1ebed;--muted:
 .hero{background:#111114}.hero-art{object-position:100% center}.hero:after{background:linear-gradient(90deg,#09090bf5 0%,#09090bd6 36%,#09090b4d 68%,#09090b0d 100%)}.hero h1{color:#fff}.hero h1 span{color:#f26679}.hero p{color:#e2dce0}.hero .eyebrow{color:#f5a7b2}.hero .text-button{color:#f7e8eb}.hero-edition{background:#09090b99}
 @media(min-width:600px){.hero-art{object-position:100% center}.hero:after{background:linear-gradient(90deg,#09090bf0 0%,#09090bc4 28%,#09090b33 62%,transparent 100%)}}
 @media(max-width:599px){.hero-art{width:118%;object-position:100% center}}
+/* Keep the file picker and upload status readable in a narrow phone composer. */
+.attachment-trigger,.attachment-original{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:11px;background:var(--paper);color:var(--red);font-size:.76rem;font-weight:720;white-space:nowrap;flex-shrink:0}
+.attachment-trigger svg{width:18px;height:18px}
+.composer-actions>div{min-width:0;flex:1}
+.composer-actions .generation-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#send-message.upload-action{display:inline-flex;justify-content:center;align-items:center;width:auto;min-height:44px;padding:0 10px;gap:4px;font-size:.75rem;white-space:nowrap}
+.attachment-preview{flex-wrap:wrap}
+.attachment-preview .attachment-description{flex:1 1 100px;min-width:0;overflow-wrap:anywhere}
+.attachment-feedback{margin:0 7px 6px;font-size:.76rem;color:var(--muted);overflow-wrap:anywhere}
+.attachment-feedback[data-failed="true"]{color:var(--red);font-weight:650}
+@media(max-width:440px){.composer-actions .generation-status{display:none}}
