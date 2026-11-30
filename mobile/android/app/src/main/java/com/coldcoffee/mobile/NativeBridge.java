@@ -73,12 +73,19 @@ final class NativeBridge {
         return document;
     }
 
+    // Old provider records have no separately stored revision; their existing ID
+    // is stable until the Key or destination changes. No Key is exposed to the UI.
+    private static String fileScope(JSONObject item) {
+        return item.optString("fileScope", "legacy_" + item.optString("id"));
+    }
+
     private static JSONObject publicProvider(JSONObject item) throws JSONException {
         return new JSONObject()
                 .put("id", item.getString("id"))
                 .put("name", item.optString("name"))
                 .put("baseUrl", item.optString("baseUrl"))
                 .put("protocol", item.optString("protocol", "chat"))
+                .put("fileScope", fileScope(item))
                 .put("hasKey", !item.optString("apiKey", "").isEmpty());
     }
 
@@ -136,9 +143,11 @@ final class NativeBridge {
                 if (secret.length() > 4096 || secret.indexOf('\r') >= 0 || secret.indexOf('\n') >= 0) {
                     throw new IllegalArgumentException("API Key 格式不正确");
                 }
+                String scope = previous != null && baseUrl.equals(previous.optString("baseUrl"))
+                        && secret.equals(previous.optString("apiKey")) ? fileScope(previous) : UUID.randomUUID().toString();
                 JSONObject item = new JSONObject()
                         .put("id", id).put("name", name).put("baseUrl", baseUrl)
-                        .put("protocol", protocol).put("apiKey", secret);
+                        .put("protocol", protocol).put("apiKey", secret).put("fileScope", scope);
                 updated.put(item);
                 document.put("providers", updated);
                 vault.write("providers", document);
@@ -287,6 +296,10 @@ final class NativeBridge {
             String base = provider.getString("baseUrl");
             if (upload != null && !base.equals(request.optString("expectedBase", ""))) {
                 throw new IllegalArgumentException("中转地址已改动。为避免传错，请重新选文件");
+            }
+            if ((upload != null || request.has("expectedFileScope"))
+                    && !fileScope(provider).equals(request.optString("expectedFileScope", ""))) {
+                throw new IllegalArgumentException("服务商或 Key 已改动，请用原配置上传或引用该文件");
             }
             RequestJob job = upload == null
                     ? chatJob(id, providerId, base, path, request.optString("method", "GET"), secret, bodyJson)

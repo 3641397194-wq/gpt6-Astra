@@ -632,6 +632,8 @@ public struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     public var imageMimeType: String?
     public var attachmentName: String?
     public var storedFile: String?
+    // Request-only; persisted receipts do not become model inputs by themselves.
+    public var referencedFileID: String? = nil
     public var attachment: ChatAttachment? = nil
     public let createdAt: Date
     enum CodingKeys: String, CodingKey { case id, role, content, imageDataBase64, imageMimeType, attachmentName, storedFile, createdAt }
@@ -665,12 +667,16 @@ public final class OpenAIClient: Sendable {
                 do {
                     let body = try Self.requestBody(protocol: provider.apiProtocol, model: model, messages: messages, system: system)
                     let request = try makeRequest(provider: provider, key: key, path: provider.apiProtocol == .chat ? "/chat/completions" : "/responses", method: "POST", body: body)
-                    let hasFile = messages.contains { $0.attachment != nil }
+                    let hasReference = messages.contains { $0.referencedFileID != nil }
+                    let hasFile = hasReference || messages.contains { $0.attachment != nil }
                     let (bytes, response) = try await session.bytes(for: request, delegate: hasFile ? AttachmentRedirectPolicy() : nil)
                     guard let http = response as? HTTPURLResponse else { throw ColdCoffeeError.invalidResponse }
                     guard (200..<300).contains(http.statusCode) else {
                         if hasFile && (300..<400).contains(http.statusCode) {
                             throw ColdCoffeeError.provider("附件接口发生跳转，请填写最终的 HTTPS API 地址后重试")
+                        }
+                        if hasReference && [400, 404, 410, 413, 415, 422].contains(http.statusCode) {
+                            throw ColdCoffeeError.provider("服务商未接受文件引用（HTTP \(http.statusCode)），请检查文件是否仍有效，以及所选模型、协议是否支持该文件")
                         }
                         if http.statusCode == 413 {
                             throw ColdCoffeeError.provider("服务商限制了请求大小（HTTP 413），请减小附件或新建会话后再试")
@@ -680,16 +686,22 @@ public final class OpenAIClient: Sendable {
                         }
                         throw ColdCoffeeError.provider("模型请求失败（\(http.statusCode)）")
                     }
-                    var buffer = ""
-                    for try await line in bytes.lines {
-                        if line.hasPrefix("data:") { buffer += String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
-                        if line.isEmpty {
-                            if buffer == "[DONE]" { break }
-                            if !buffer.isEmpty {
-                                if let text = Self.delta(from: buffer, protocol: provider.apiProtocol), !text.isEmpty { continuation.yield(text) }
-                                buffer = ""
-                            }
+                    // AsyncBytes.lines drops blank lines, but a blank line is
+                    // what commits an SSE frame. Keep the actual wire delimiters.
+                    defer { bytes.task.cancel() }
+                    var frames = EventStreamFrames()
+                    for try await byte in bytes {
+                        guard let data = try frames.consume(byte) else { continue }
+                        if data == Data("[DONE]".utf8) { break }
+                        guard let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                        let event = frame["type"] as? String
+                        if event == "response.completed" { break }
+                        if (frame["error"] != nil && !(frame["error"] is NSNull)) || event == "error" || event == "response.failed" {
+                            throw ColdCoffeeError.provider(hasReference
+                                ? "服务商未完成文件提问，请检查文件是否有效和模型是否支持文件引用"
+                                : "服务商返回生成错误，请重试")
                         }
+                        if let text = Self.delta(from: frame, protocol: provider.apiProtocol), !text.isEmpty { continuation.yield(text) }
                     }
                     continuation.finish()
                 } catch is CancellationError { continuation.finish() }
@@ -701,8 +713,29 @@ public final class OpenAIClient: Sendable {
 
     public static func requestBody(protocol apiProtocol: APIProtocol, model: String, messages: [ChatMessage], system: String = "") throws -> Data {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ColdCoffeeError.provider("请选择模型") }
-        let clean: [[String: Any]] = messages.filter { $0.storedFile == nil }.map { message in
+        let clean: [[String: Any]] = try messages.filter { $0.storedFile == nil }.map { message in
             let type = apiProtocol == .responses ? "input_text" : "text"
+            let imagePart: [String: Any]?
+            if let image = message.imageDataBase64, let mime = message.imageMimeType {
+                let url = "data:\(mime);base64,\(image)"
+                imagePart = apiProtocol == .responses
+                    ? ["type": "input_image", "image_url": url]
+                    : ["type": "image_url", "image_url": ["url": url]]
+            } else { imagePart = nil }
+            if message.role == "user", let fileID = message.referencedFileID {
+                guard LargeFileUploader.validID(fileID) else {
+                    throw ColdCoffeeError.provider("文件引用无效，请取消引用或重新上传")
+                }
+                let filePart: [String: Any] = apiProtocol == .responses
+                    ? ["type": "input_file", "file_id": fileID]
+                    : ["type": "file", "file": ["file_id": fileID]]
+                var parts: [[String: Any]] = [
+                    ["type": type, "text": message.content.isEmpty ? "请查看所引用的文件。" : message.content],
+                    filePart
+                ]
+                if let imagePart { parts.append(imagePart) }
+                return ["role": message.role, "content": parts]
+            }
             if message.role == "user", let file = message.attachment {
                 let text = message.content.isEmpty ? "请查看我附加的文件。" : message.content
                 let part = file.contentPart(for: apiProtocol)
@@ -717,16 +750,12 @@ public final class OpenAIClient: Sendable {
                     ]
                 ]
             }
-            if let image = message.imageDataBase64, let mime = message.imageMimeType {
-                let url = "data:\(mime);base64,\(image)"
-                let part: [String: Any] = apiProtocol == .responses
-                    ? ["type": "input_image", "image_url": url]
-                    : ["type": "image_url", "image_url": ["url": url]]
+            if let imagePart {
                 return [
                     "role": message.role,
                     "content": [
                         ["type": type, "text": message.content.isEmpty ? "请描述这张图片。" : message.content],
-                        part
+                        imagePart
                     ]
                 ]
             }
@@ -764,11 +793,45 @@ public final class OpenAIClient: Sendable {
         return request
     }
 
-    private static func delta(from raw: String, protocol apiProtocol: APIProtocol) -> String? {
-        guard let data = raw.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    private static func delta(from json: [String: Any], protocol apiProtocol: APIProtocol) -> String? {
         if apiProtocol == .responses { return json["delta"] as? String }
         let choices = json["choices"] as? [[String: Any]]
         return (choices?.first?["delta"] as? [String: Any])?["content"] as? String
+    }
+}
+
+private struct EventStreamFrames {
+    private static let dataPrefix = Data("data:".utf8)
+    private var line = Data()
+    private var event = Data()
+    private var followingCR = false
+
+    mutating func consume(_ byte: UInt8) throws -> Data? {
+        if followingCR {
+            followingCR = false
+            if byte == 10 { return nil }
+        }
+        guard byte == 10 || byte == 13 else {
+            guard line.count + event.count < 2 * 1024 * 1024 else {
+                throw ColdCoffeeError.provider("单条流式消息过大，请重试")
+            }
+            line.append(byte)
+            return nil
+        }
+        followingCR = byte == 13
+        if line.isEmpty {
+            guard !event.isEmpty else { return nil }
+            let result = event
+            event = Data()
+            return result
+        }
+        defer { line.removeAll(keepingCapacity: true) }
+        if line.starts(with: Self.dataPrefix) {
+            let value = line.dropFirst(Self.dataPrefix.count)
+            if !event.isEmpty { event.append(10) }
+            event.append(contentsOf: value.first == 32 ? value.dropFirst() : value)
+        }
+        return nil
     }
 }
 

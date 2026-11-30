@@ -22,8 +22,8 @@ android {
         applicationId 'com.coldcoffee.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 330009
-        versionName '3.3.0-preview.9'
+        versionCode 330010
+        versionName '3.3.0-preview.10'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         buildConfigField 'boolean', 'RELEASE_SIGNED', hasReleaseSigning.toString()
     }

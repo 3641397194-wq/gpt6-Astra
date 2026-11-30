@@ -30,3 +30,8 @@ html[data-theme="dark"]{--paper:#1d1a20;--surface:#27232b;--ink:#f1ebed;--muted:
 .attachment-feedback{margin:0 7px 6px;font-size:.76rem;color:var(--muted);overflow-wrap:anywhere}
 .attachment-feedback[data-failed="true"]{color:var(--red);font-weight:650}
 @media(max-width:440px){.composer-actions .generation-status{display:none}}
+
+.file-context{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:4px 8px;background:var(--red-soft);color:var(--ink);border-radius:10px;font-size:.73rem}
+.file-context[hidden]{display:none}
+.file-context span{flex:1;min-width:0;overflow-wrap:anywhere}
+.file-context button{min-height:40px;flex:none;padding:4px 8px;background:transparent;color:var(--red);font-size:inherit}

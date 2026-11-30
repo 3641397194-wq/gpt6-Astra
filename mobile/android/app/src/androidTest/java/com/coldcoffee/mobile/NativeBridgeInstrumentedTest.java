@@ -33,6 +33,7 @@ import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -53,16 +54,18 @@ public class NativeBridgeInstrumentedTest {
 
     @Before public void setUp() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         assertTrue(context.getSharedPreferences("encrypted_vault_v1", Context.MODE_PRIVATE).edit().clear().commit());
-        launchApp();
     }
 
     private void launchApp() throws Exception {
         scenario = ActivityScenario.launch(MainActivity.class);
         scenario.onActivity(value -> {
             activity = value;
-            bridge = new NativeBridge(value);
             try {
+                Field nativeBridge = MainActivity.class.getDeclaredField("bridge");
+                nativeBridge.setAccessible(true);
+                bridge = (NativeBridge) nativeBridge.get(value);
                 Field field = MainActivity.class.getDeclaredField("webView");
                 field.setAccessible(true);
                 webView = (WebView) field.get(value);
@@ -87,26 +90,30 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @After public void tearDown() {
-        if (bridge != null) bridge.close();
         if (scenario != null) scenario.close();
     }
 
-    private void restartWithFixture(FixtureServer server, String key, String name) throws Exception {
+    private void launchWithFixture(FixtureServer server, String key, String name) throws Exception {
+        launchWithFixture(server, key, name, "chat");
+    }
+
+    private void launchWithFixture(FixtureServer server, String key, String name, String protocol) throws Exception {
         String id = "provider_upload_fixture";
         String base = "http://127.0.0.1:" + server.port() + "/v1";
-        assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
-                .put("id", id).put("name", name).put("baseUrl", base)
-                .put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
-        // Save the test selection only after the previous page's visibility and
-        // unload handlers have saved their draft; the next page loads this state.
-        tearDown();
+        // Seed both documents before there is a WebView. A restart with the
+        // old page's unload handlers racing this write could save a blank provider selection.
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        new SecureStore(context).write("state", new JSONObject().put("providerId", id).put("model", "fixture-model"));
+        SecureStore vault = new SecureStore(context);
+        JSONObject provider = new JSONObject().put("id", id).put("name", name).put("baseUrl", base)
+                .put("protocol", protocol).put("apiKey", key).put("fileScope", UUID.randomUUID().toString());
+        vault.write("providers", new JSONObject().put("providers", new JSONArray().put(provider)));
+        vault.write("state", new JSONObject().put("providerId", id).put("model", "fixture-model"));
         launchApp();
         waitForWebState("document.querySelector('#selected-provider').textContent===" + JSONObject.quote(name), 10);
     }
 
     @Test public void packagedInterfaceRespondsToTouchAfterLaunch() throws Exception {
+        launchApp();
         tapWebControl("#settings-open");
         waitForWebState("document.querySelector('#settings-dialog').open");
         tapWebControl("#settings-dialog [data-close]");
@@ -166,6 +173,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void providerSecretsAreEncryptedAndNeverReturnedOrExportedIntoState() throws Exception {
+        launchApp();
         String secret = "fixture_" + UUID.randomUUID();
         JSONObject saved = new JSONObject(bridge.saveProvider(new JSONObject()
                 .put("id", "provider_one").put("name", "Isolated fixture")
@@ -173,6 +181,7 @@ public class NativeBridgeInstrumentedTest {
                 .put("apiKey", secret).toString()));
         assertTrue(saved.getBoolean("ok"));
         assertTrue(saved.getJSONObject("provider").getBoolean("hasKey"));
+        String fileScope = saved.getJSONObject("provider").getString("fileScope");
         assertFalse(saved.toString().contains(secret));
         String providers = bridge.getProviders();
         assertFalse(providers.contains(secret));
@@ -194,12 +203,20 @@ public class NativeBridgeInstrumentedTest {
                 .put("id", "provider_one").put("name", "Renamed fixture")
                 .put("baseUrl", "https://example.com/v1").put("protocol", "responses")
                 .put("apiKey", "").toString())).getBoolean("ok"));
-        assertTrue(new JSONArray(bridge.getProviders()).getJSONObject(0).getBoolean("hasKey"));
+        JSONObject renamed = new JSONArray(bridge.getProviders()).getJSONObject(0);
+        assertTrue(renamed.getBoolean("hasKey"));
+        assertEquals("Protocol and display name do not change the file account", fileScope, renamed.getString("fileScope"));
+        assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
+                .put("id", "provider_one").put("name", "Changed fixture")
+                .put("baseUrl", "https://example.com/v1").put("protocol", "responses")
+                .put("apiKey", secret + "_new").toString())).getBoolean("ok"));
+        assertNotEquals(fileScope, new JSONArray(bridge.getProviders()).getJSONObject(0).getString("fileScope"));
         assertTrue(new JSONObject(bridge.deleteProvider("provider_one")).getBoolean("ok"));
         assertEquals(0, new JSONArray(bridge.getProviders()).length());
     }
 
     @Test public void realUrlConnectionReturnsModelsAndCancelsUtf8Stream() throws Exception {
+        launchApp();
         String secret = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(secret)) {
             assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
@@ -238,6 +255,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void packagedGplTextOpensAndRemoteFetchStaysBlocked() throws Exception {
+        launchApp();
         evaluate("document.querySelector('#licenses-open').click();'opened'");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         boolean opened = false;
@@ -267,6 +285,7 @@ public class NativeBridgeInstrumentedTest {
     }
 
     @Test public void selectedContentUriDecodesAsBitmapWithoutGlobalContentAccess() throws Exception {
+        launchApp();
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         Uri image = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/sample.png");
@@ -349,7 +368,7 @@ public class NativeBridgeInstrumentedTest {
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
         String key = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(key)) {
-            restartWithFixture(server, key, "Loopback file");
+            launchWithFixture(server, key, "Loopback file");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             assertEquals("Upload must be explicitly labeled in the composer", "true",
@@ -373,6 +392,37 @@ public class NativeBridgeInstrumentedTest {
         }
     }
 
+    @Test public void uploadedNoteCanBeReadFromTheSameChatWithoutSelectingItAgain() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-summary-note.txt");
+        Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
+        String key = "fixture_" + UUID.randomUUID();
+        try (FixtureServer server = new FixtureServer(key)) {
+            launchWithFixture(server, key, "File summary fixture", "responses");
+            tapWebControl("[data-page='chat']");
+            waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
+            evaluate("document.querySelector('#message-input').value='帮我总结这个文件'");
+            tapWebControl("#attach-open");
+            waitForWebState("document.querySelector('#chat-file-context').textContent.includes('正在引用：native-summary-note.txt')", 20);
+            assertEquals("Upload must not send the typed draft", "\"帮我总结这个文件\"",
+                    evaluate("document.querySelector('#message-input').value"));
+            assertNull(server.chatRequest.get());
+            tapWebControl("#send-message");
+            waitForWebState("document.querySelector('.message.assistant .message-body')?.textContent.includes("
+                    + JSONObject.quote(ImageFixtureProvider.SUMMARY_NOTE) + ")", 20);
+            assertEquals("Only one picker invocation was needed", 1, monitor.getHits());
+            assertNull(server.failure.get());
+            assertFalse("The question must not include uploaded raw bytes", server.chatRequest.get().contains(ImageFixtureProvider.SUMMARY_NOTE));
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+    }
+
     @Test public void emptyExtensionlessDocumentUploadsDirectlyFromThePicker() throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-empty-fixture");
@@ -384,7 +434,7 @@ public class NativeBridgeInstrumentedTest {
                 filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
         String key = "fixture_" + UUID.randomUUID();
         try (FixtureServer server = new FixtureServer(key)) {
-            restartWithFixture(server, key, "Empty file");
+            launchWithFixture(server, key, "Empty file");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             tapWebControl("#attach-open");
@@ -411,7 +461,7 @@ public class NativeBridgeInstrumentedTest {
         String key = "fixture_" + UUID.randomUUID();
         long required = ImageFixtureProvider.LARGE_BYTES;
         try (FixtureServer server = new FixtureServer(key, required)) {
-            restartWithFixture(server, key, "Loopback upload");
+            launchWithFixture(server, key, "Loopback upload");
             tapWebControl("[data-page='chat']");
             waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             assertNull("No file transfer before the picker has a selection", server.largeDigest.get());
@@ -568,22 +618,53 @@ public class NativeBridgeInstrumentedTest {
                     throw new AssertionError("Fixture expected the standard multipart Files API");
                 }
                 fileRequest.set(bodyBytes.toByteArray());
-                boolean empty = new String(fileRequest.get(), StandardCharsets.ISO_8859_1).contains("filename=\"native-empty-fixture\"");
+                String fileBody = new String(fileRequest.get(), StandardCharsets.UTF_8);
+                if (fileBody.contains("filename=\"native-summary-note.txt\"")) {
+                    String contents = readNote(fileBody);
+                    writeJSON(output, 200, new JSONObject().put("object", "file").put("id", "file-summary-note")
+                            .put("bytes", contents.getBytes(StandardCharsets.UTF_8).length).toString());
+                    return;
+                }
+                boolean empty = fileBody.contains("filename=\"native-empty-fixture\"");
                 byte[] body = (empty ? "{\"object\":\"file\",\"id\":\"file-empty\",\"bytes\":0}"
                         : "{\"object\":\"file\",\"id\":\"file-fixture\",\"bytes\":6}").getBytes(StandardCharsets.UTF_8);
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                         + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 output.write(body); output.flush();
+            } else if (headerText.startsWith("POST /v1/responses ") && fileRequest.get() != null) {
+                String body = bodyBytes.toString(StandardCharsets.UTF_8.name());
+                chatRequest.set(body);
+                JSONArray turns = new JSONObject(body).getJSONArray("input");
+                JSONArray parts = turns.getJSONObject(turns.length() - 1).getJSONArray("content");
+                JSONObject file = parts.getJSONObject(1);
+                if (parts.length() != 2 || !"帮我总结这个文件".equals(parts.getJSONObject(0).getString("text"))
+                        || !"input_file".equals(file.getString("type")) || !"file-summary-note".equals(file.getString("file_id"))
+                        || file.has("file_data")) throw new AssertionError("Missing scoped upload reference on question");
+                String contents = readNote(new String(fileRequest.get(), StandardCharsets.UTF_8));
+                writeJSON(output, 200, new JSONObject().put("output_text", "从已上传文档读到：" + contents).toString());
             } else {
                 chatRequest.set(bodyBytes.toString(StandardCharsets.UTF_8.name()));
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                         + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 byte[] text = "data: {\"choices\":[{\"delta\":{\"content\":\"你好🐈\"}}]}\n\n"
                         .getBytes(StandardCharsets.UTF_8);
-                for (byte value : text) { output.write(value); output.flush(); Thread.sleep(2); }
-                // Leave the stream open until the native cancellation closes the real socket.
-                if (input.read() == -1) streamClosed.countDown();
+                // A peer can close with FIN or reset while the fixture is
+                // still writing. Both mean cancellation ended the actual socket.
+                try {
+                    for (byte value : text) { output.write(value); output.flush(); Thread.sleep(2); }
+                    if (input.read() == -1) streamClosed.countDown();
+                } catch (SocketException peerClosed) {
+                    streamClosed.countDown();
+                }
             }
+        }
+
+        private static String readNote(String multipart) {
+            String marker = "Content-Type: text/plain\r\n\r\n";
+            int position = multipart.indexOf(marker);
+            int end = multipart.lastIndexOf("\r\n--");
+            if (position < 0 || end < position + marker.length()) throw new AssertionError("Synthetic note missing");
+            return multipart.substring(position + marker.length(), end);
         }
 
         private void receiveLarge(InputStream input, OutputStream output, String headers, long length) throws Exception {

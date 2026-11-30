@@ -38,17 +38,17 @@ export function shareText(text) {
   if (native()?.shareText) native().shareText(String(text));
   else return copyText(text);
 }
-export function nativeRequest({ providerId, path, method = 'GET', body }) {
+export function nativeRequest({ providerId, path, method = 'GET', body, expectedFileScope }) {
   const wireBody = body ? JSON.stringify(body) : '';
   if (wireBody.length > MAX_CHAT_REQUEST_BYTES || new TextEncoder().encode(wireBody).length > MAX_CHAT_REQUEST_BYTES) {
     throw new Error('发送内容过大，请减小附件或新建会话后重试');
   }
-  return transport({ providerId, path, method }, wireBody);
+  return transport({ providerId, path, method, expectedFileScope }, wireBody);
 }
 
 export function selectedDocumentId() { return native()?.getSelectedDocumentId?.() || ''; }
 
-export async function nativeUploadRequest(providerId, expectedBase, upload, payload, signal, onProgress) {
+export async function nativeUploadRequest(providerId, expectedBase, expectedFileScope, upload, payload, signal, onProgress) {
   const wire = upload.phase === 'complete' ? JSON.stringify({ part_ids: payload }) : payload ? await new Promise((resolve, reject) => {
     const reader = new FileReader();
     const abort = () => reader.abort();
@@ -61,7 +61,7 @@ export async function nativeUploadRequest(providerId, expectedBase, upload, payl
     reader.readAsDataURL(payload);
   }) : '';
   if (signal?.aborted) throw new DOMException('上传已暂停', 'AbortError');
-  const job = transport({ providerId, expectedBase, upload }, wire, onProgress);
+  const job = transport({ providerId, expectedBase, expectedFileScope, upload }, wire, onProgress);
   const abort = () => job.cancel();
   signal?.addEventListener('abort', abort, { once: true });
   try {
