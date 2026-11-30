@@ -1,0 +1,33 @@
+name: Verify anonymous mobile downloads
+on:
+  push:
+    branches: ["codex/mobile-public-download-330008"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Download and hash all six public phone assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download published files without account credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir android ios
+          cat > expected.txt <<'DIGESTS'
+          e28a50b3dcd92108fee3d420d7244fdb53368896533ce53e4198377f8cb08dc2  android/ColdCoffee-Mobile-Android-3.3.0-preview.8.apk
+          bdb6a90dee88c8192c029a7c160c7dca1dd6ca0d79e5a5bd9742ebbace7ddd76  android/ColdCoffee-Mobile-Source-3.3.0-preview.8.zip
+          28e259060365a98dbf3eb7db1d9a6130ca3def43357fa75c7161359f3d28a243  android/SHA256SUMS-Android.txt
+          bf7a17835d863c912f28680286f1cc08249cb470e156dcf8a1fb7c2a58e4b2d4  ios/ColdCoffee-iOS-Source-3.3.0-preview.8.zip
+          a35e03b41d56153b630c07f69c5aacad2ce7173e10cceff341f5ad73aea1dada  ios/ColdCoffee-iOS-Unsigned-3.3.0-preview.8.zip
+          64c2a5808228d7c4ef17e410be38f1cd17d872c2275dcc6bd03cccadd4d407c8  ios/SHA256SUMS-iOS.txt
+          DIGESTS
+          while read -r digest file; do
+            platform="${file%%/*}"
+            name="${file##*/}"
+            url="https://github.com/3641397194-wq/gpt6-Astra/releases/download/${platform}-v3.3.0-preview.8/$name"
+            curl --disable --fail --silent --show-error --location --retry 4 --retry-all-errors               --connect-timeout 12 --max-time 90 --output "$file" "$url"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --check
+            printf 'PUBLIC_ASSET %s %s\n' "$digest" "$name"
+          done < expected.txt
