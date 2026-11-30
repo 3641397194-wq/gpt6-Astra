@@ -116,13 +116,18 @@ public class NativeBridgeInstrumentedTest {
     }
 
     private void tapWebControl(String selector) throws Exception {
-        JSONObject point = decodedObject(evaluate("(function(){"
-                + "var el=document.querySelector(" + JSONObject.quote(selector) + ");"
+        String geometry = "(function(){"
+                + "var el=document.querySelector(" + JSONObject.quote(selector) + ");if(!el)return JSON.stringify({hit:false});"
                 + "el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});"
                 + "var rect=el.getBoundingClientRect();var scale=window.devicePixelRatio;"
                 + "var x=rect.left+rect.width/2,y=rect.top+rect.height/2;"
                 + "return JSON.stringify({x:x*scale,y:y*scale,hit:el.contains(document.elementFromPoint(x,y))});"
-                + "})()"));
+                + "})()";
+        JSONObject point = decodedObject(evaluate(geometry));
+        for (int index = 0; index < 40 && !point.getBoolean("hit"); index++) {
+            SystemClock.sleep(50);
+            point = decodedObject(evaluate(geometry));
+        }
         assertTrue("Control is covered or offscreen: " + selector, point.getBoolean("hit"));
         Instrumentation runner = InstrumentationRegistry.getInstrumentation();
         float x = (float) point.getDouble("x");
@@ -381,6 +386,7 @@ public class NativeBridgeInstrumentedTest {
         try (FixtureServer server = new FixtureServer(key)) {
             restartWithFixture(server, key, "Empty file");
             tapWebControl("[data-page='chat']");
+            waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
             tapWebControl("#attach-open");
             waitForWebState("document.querySelector('#messages').textContent.includes('file-empty')", 15);
             assertTrue(monitor.getHits() > 0);
