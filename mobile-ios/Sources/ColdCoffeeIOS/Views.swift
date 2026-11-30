@@ -212,6 +212,21 @@ struct ChatView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 7) {
+                    if let label = model.fileContextLabel {
+                        HStack {
+                            Label(label, systemImage: "paperclip")
+                                .font(.footnote)
+                                .lineLimit(2)
+                                .accessibilityIdentifier("chat-file-context")
+                            Spacer(minLength: 4)
+                            Button("取消引用") { model.cancelFileReference() }
+                                .font(.footnote)
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("chat-cancel-file-reference")
+                        }
+                        .padding(.horizontal, 10)
+                        .background(ColdCoffeePalette.blush, in: RoundedRectangle(cornerRadius: 10))
+                    }
                     if let feedback = model.attachmentFeedback {
                         Text(feedback)
                             .font(.footnote)
@@ -245,7 +260,7 @@ struct ChatView: View {
                         Spacer(minLength: 0)
                     }
                     .disabled(model.isBusy || model.isReadingAttachment)
-                    Text("选中文件即上传；草稿不会发送。")
+                    Text("选中文件即上传；成功后可直接提问，草稿不会自动发送。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     HStack(alignment: .bottom, spacing: 10) {

@@ -632,6 +632,8 @@ public struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     public var imageMimeType: String?
     public var attachmentName: String?
     public var storedFile: String?
+    // Request-only; persisted receipts do not become model inputs by themselves.
+    public var referencedFileID: String? = nil
     public var attachment: ChatAttachment? = nil
     public let createdAt: Date
     enum CodingKeys: String, CodingKey { case id, role, content, imageDataBase64, imageMimeType, attachmentName, storedFile, createdAt }
@@ -665,12 +667,16 @@ public final class OpenAIClient: Sendable {
                 do {
                     let body = try Self.requestBody(protocol: provider.apiProtocol, model: model, messages: messages, system: system)
                     let request = try makeRequest(provider: provider, key: key, path: provider.apiProtocol == .chat ? "/chat/completions" : "/responses", method: "POST", body: body)
-                    let hasFile = messages.contains { $0.attachment != nil }
+                    let hasReference = messages.contains { $0.referencedFileID != nil }
+                    let hasFile = hasReference || messages.contains { $0.attachment != nil }
                     let (bytes, response) = try await session.bytes(for: request, delegate: hasFile ? AttachmentRedirectPolicy() : nil)
                     guard let http = response as? HTTPURLResponse else { throw ColdCoffeeError.invalidResponse }
                     guard (200..<300).contains(http.statusCode) else {
                         if hasFile && (300..<400).contains(http.statusCode) {
                             throw ColdCoffeeError.provider("附件接口发生跳转，请填写最终的 HTTPS API 地址后重试")
+                        }
+                        if hasReference && [400, 404, 410, 413, 415, 422].contains(http.statusCode) {
+                            throw ColdCoffeeError.provider("服务商未接受文件引用（HTTP \(http.statusCode)），请检查文件是否仍有效，以及所选模型、协议是否支持该文件")
                         }
                         if http.statusCode == 413 {
                             throw ColdCoffeeError.provider("服务商限制了请求大小（HTTP 413），请减小附件或新建会话后再试")
@@ -701,8 +707,29 @@ public final class OpenAIClient: Sendable {
 
     public static func requestBody(protocol apiProtocol: APIProtocol, model: String, messages: [ChatMessage], system: String = "") throws -> Data {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ColdCoffeeError.provider("请选择模型") }
-        let clean: [[String: Any]] = messages.filter { $0.storedFile == nil }.map { message in
+        let clean: [[String: Any]] = try messages.filter { $0.storedFile == nil }.map { message in
             let type = apiProtocol == .responses ? "input_text" : "text"
+            let imagePart: [String: Any]?
+            if let image = message.imageDataBase64, let mime = message.imageMimeType {
+                let url = "data:\(mime);base64,\(image)"
+                imagePart = apiProtocol == .responses
+                    ? ["type": "input_image", "image_url": url]
+                    : ["type": "image_url", "image_url": ["url": url]]
+            } else { imagePart = nil }
+            if message.role == "user", let fileID = message.referencedFileID {
+                guard LargeFileUploader.validID(fileID) else {
+                    throw ColdCoffeeError.provider("文件引用无效，请取消引用或重新上传")
+                }
+                let filePart: [String: Any] = apiProtocol == .responses
+                    ? ["type": "input_file", "file_id": fileID]
+                    : ["type": "file", "file": ["file_id": fileID]]
+                var parts: [[String: Any]] = [
+                    ["type": type, "text": message.content.isEmpty ? "请查看所引用的文件。" : message.content],
+                    filePart
+                ]
+                if let imagePart { parts.append(imagePart) }
+                return ["role": message.role, "content": parts]
+            }
             if message.role == "user", let file = message.attachment {
                 let text = message.content.isEmpty ? "请查看我附加的文件。" : message.content
                 let part = file.contentPart(for: apiProtocol)
@@ -717,16 +744,12 @@ public final class OpenAIClient: Sendable {
                     ]
                 ]
             }
-            if let image = message.imageDataBase64, let mime = message.imageMimeType {
-                let url = "data:\(mime);base64,\(image)"
-                let part: [String: Any] = apiProtocol == .responses
-                    ? ["type": "input_image", "image_url": url]
-                    : ["type": "image_url", "image_url": ["url": url]]
+            if let imagePart {
                 return [
                     "role": message.role,
                     "content": [
                         ["type": type, "text": message.content.isEmpty ? "请描述这张图片。" : message.content],
-                        part
+                        imagePart
                     ]
                 ]
             }

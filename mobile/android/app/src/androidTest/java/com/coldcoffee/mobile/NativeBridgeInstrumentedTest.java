@@ -92,11 +92,15 @@ public class NativeBridgeInstrumentedTest {
     }
 
     private void restartWithFixture(FixtureServer server, String key, String name) throws Exception {
+        restartWithFixture(server, key, name, "chat");
+    }
+
+    private void restartWithFixture(FixtureServer server, String key, String name, String protocol) throws Exception {
         String id = "provider_upload_fixture";
         String base = "http://127.0.0.1:" + server.port() + "/v1";
         assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
                 .put("id", id).put("name", name).put("baseUrl", base)
-                .put("protocol", "chat").put("apiKey", key).toString())).getBoolean("ok"));
+                .put("protocol", protocol).put("apiKey", key).toString())).getBoolean("ok"));
         // Save the test selection only after the previous page's visibility and
         // unload handlers have saved their draft; the next page loads this state.
         tearDown();
@@ -173,6 +177,7 @@ public class NativeBridgeInstrumentedTest {
                 .put("apiKey", secret).toString()));
         assertTrue(saved.getBoolean("ok"));
         assertTrue(saved.getJSONObject("provider").getBoolean("hasKey"));
+        String fileScope = saved.getJSONObject("provider").getString("fileScope");
         assertFalse(saved.toString().contains(secret));
         String providers = bridge.getProviders();
         assertFalse(providers.contains(secret));
@@ -194,7 +199,14 @@ public class NativeBridgeInstrumentedTest {
                 .put("id", "provider_one").put("name", "Renamed fixture")
                 .put("baseUrl", "https://example.com/v1").put("protocol", "responses")
                 .put("apiKey", "").toString())).getBoolean("ok"));
-        assertTrue(new JSONArray(bridge.getProviders()).getJSONObject(0).getBoolean("hasKey"));
+        JSONObject renamed = new JSONArray(bridge.getProviders()).getJSONObject(0);
+        assertTrue(renamed.getBoolean("hasKey"));
+        assertEquals("Protocol and display name do not change the file account", fileScope, renamed.getString("fileScope"));
+        assertTrue(new JSONObject(bridge.saveProvider(new JSONObject()
+                .put("id", "provider_one").put("name", "Changed fixture")
+                .put("baseUrl", "https://example.com/v1").put("protocol", "responses")
+                .put("apiKey", secret + "_new").toString())).getBoolean("ok"));
+        assertNotEquals(fileScope, new JSONArray(bridge.getProviders()).getJSONObject(0).getString("fileScope"));
         assertTrue(new JSONObject(bridge.deleteProvider("provider_one")).getBoolean("ok"));
         assertEquals(0, new JSONArray(bridge.getProviders()).length());
     }
@@ -368,6 +380,37 @@ public class NativeBridgeInstrumentedTest {
             assertNull("Raw storage must not send a chat completion", server.chatRequest.get());
             assertNull(server.failure.get());
             assertEquals("true", evaluate("document.querySelector('#attachment-preview').hidden"));
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+    }
+
+    @Test public void uploadedNoteCanBeReadFromTheSameChatWithoutSelectingItAgain() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Uri uri = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".test-images/native-summary-note.txt");
+        Intent reply = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                filter, new Instrumentation.ActivityResult(Activity.RESULT_OK, reply), true);
+        String key = "fixture_" + UUID.randomUUID();
+        try (FixtureServer server = new FixtureServer(key)) {
+            restartWithFixture(server, key, "File summary fixture", "responses");
+            tapWebControl("[data-page='chat']");
+            waitForWebState("document.querySelector('#page-chat').classList.contains('active')");
+            evaluate("document.querySelector('#message-input').value='帮我总结这个文件'");
+            tapWebControl("#attach-open");
+            waitForWebState("document.querySelector('#chat-file-context').textContent.includes('正在引用：native-summary-note.txt')", 20);
+            assertEquals("Upload must not send the typed draft", "\"帮我总结这个文件\"",
+                    evaluate("document.querySelector('#message-input').value"));
+            assertNull(server.chatRequest.get());
+            tapWebControl("#send-message");
+            waitForWebState("document.querySelector('.message.assistant .message-body')?.textContent.includes("
+                    + JSONObject.quote(ImageFixtureProvider.SUMMARY_NOTE) + ")", 20);
+            assertEquals("Only one picker invocation was needed", 1, monitor.getHits());
+            assertNull(server.failure.get());
+            assertFalse("The question must not include uploaded raw bytes", server.chatRequest.get().contains(ImageFixtureProvider.SUMMARY_NOTE));
         } finally {
             instrumentation.removeMonitor(monitor);
         }
@@ -568,12 +611,30 @@ public class NativeBridgeInstrumentedTest {
                     throw new AssertionError("Fixture expected the standard multipart Files API");
                 }
                 fileRequest.set(bodyBytes.toByteArray());
-                boolean empty = new String(fileRequest.get(), StandardCharsets.ISO_8859_1).contains("filename=\"native-empty-fixture\"");
+                String fileBody = new String(fileRequest.get(), StandardCharsets.UTF_8);
+                if (fileBody.contains("filename=\"native-summary-note.txt\"")) {
+                    String contents = readNote(fileBody);
+                    writeJSON(output, 200, new JSONObject().put("object", "file").put("id", "file-summary-note")
+                            .put("bytes", contents.getBytes(StandardCharsets.UTF_8).length).toString());
+                    return;
+                }
+                boolean empty = fileBody.contains("filename=\"native-empty-fixture\"");
                 byte[] body = (empty ? "{\"object\":\"file\",\"id\":\"file-empty\",\"bytes\":0}"
                         : "{\"object\":\"file\",\"id\":\"file-fixture\",\"bytes\":6}").getBytes(StandardCharsets.UTF_8);
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                         + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 output.write(body); output.flush();
+            } else if (headerText.startsWith("POST /v1/responses ") && fileRequest.get() != null) {
+                String body = bodyBytes.toString(StandardCharsets.UTF_8.name());
+                chatRequest.set(body);
+                JSONArray turns = new JSONObject(body).getJSONArray("input");
+                JSONArray parts = turns.getJSONObject(turns.length() - 1).getJSONArray("content");
+                JSONObject file = parts.getJSONObject(1);
+                if (parts.length() != 2 || !"帮我总结这个文件".equals(parts.getJSONObject(0).getString("text"))
+                        || !"input_file".equals(file.getString("type")) || !"file-summary-note".equals(file.getString("file_id"))
+                        || file.has("file_data")) throw new AssertionError("Missing scoped upload reference on question");
+                String contents = readNote(new String(fileRequest.get(), StandardCharsets.UTF_8));
+                writeJSON(output, 200, new JSONObject().put("output_text", "从已上传文档读到：" + contents).toString());
             } else {
                 chatRequest.set(bodyBytes.toString(StandardCharsets.UTF_8.name()));
                 output.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
@@ -584,6 +645,14 @@ public class NativeBridgeInstrumentedTest {
                 // Leave the stream open until the native cancellation closes the real socket.
                 if (input.read() == -1) streamClosed.countDown();
             }
+        }
+
+        private static String readNote(String multipart) {
+            String marker = "Content-Type: text/plain\r\n\r\n";
+            int position = multipart.indexOf(marker);
+            int end = multipart.lastIndexOf("\r\n--");
+            if (position < 0 || end < position + marker.length()) throw new AssertionError("Synthetic note missing");
+            return multipart.substring(position + marker.length(), end);
         }
 
         private void receiveLarge(InputStream input, OutputStream output, String headers, long length) throws Exception {

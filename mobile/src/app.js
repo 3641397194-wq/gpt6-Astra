@@ -28,6 +28,17 @@ let saveTimer, toastTimer, renderFrame = 0, modelsLoading = false, modelGenerati
 const keyType = ['pass', 'word'].join('');
 $('#provider-key').type = keyType;
 
+function fileReference(value) {
+  const identifier = /^[A-Za-z0-9_-]{1,128}$/;
+  if (!value || ![value.id, value.providerId, value.scope].every(id => typeof id === 'string' && identifier.test(id))
+      || typeof value.name !== 'string' || !value.name) return null;
+  return { id: value.id, name: attachmentName(value.name), providerId: value.providerId, scope: value.scope };
+}
+function fileMatchesProvider(file, provider) {
+  return Boolean(provider?.hasKey && file.providerId === provider.id && file.scope === provider.fileScope);
+}
+const fileScopeNotice = '该文件属于上传时的服务商和 Key，请切回原配置，或取消引用后再发送。';
+
 function safeLoad() {
   try {
     const raw = bridge.loadState();
@@ -41,11 +52,13 @@ function safeLoad() {
       conversations: Array.isArray(raw.conversations) ? raw.conversations.filter(item => item && typeof item.id === 'string' && Array.isArray(item.messages)).slice(-100).map(item => ({
         id: item.id, title: String(item.title || '新会话').slice(0, 80),
         updated: Number(item.updated) || Date.now(), system: String(item.system || '').slice(0, 12000),
+        activeFile: fileReference(item.activeFile),
         messages: item.messages.filter(message => ['user', 'assistant'].includes(message?.role)).slice(-100).map(message => ({
           id: String(message.id || crypto.randomUUID()), role: message.role,
           text: String(message.text || '').slice(0, 200000), image: typeof message.image === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(message.image) ? message.image.slice(0, 4 * 1024 * 1024) : '',
           fileName: typeof message.fileName === 'string' && message.fileName ? attachmentName(message.fileName) : '',
           storedFile: /^[A-Za-z0-9_-]{1,128}$/.test(message.storedFile || '') ? message.storedFile : '',
+          fileReference: fileReference(message.fileReference),
           reasoning: String(message.reasoning || '').slice(0, 100000), status: message.status === 'generating' ? 'interrupted' : String(message.status || 'complete'),
           model: String(message.model || ''), error: String(message.error || '').slice(0, 360),
         })),
@@ -118,6 +131,7 @@ function updateSelection() {
   const latest = state.conversations.filter(item => item.messages.length).at(-1);
   $('#resume-description').textContent = latest?.title || '接好模型，把第一个问题交给冷咖啡。';
   updateWorkProviderNote();
+  renderFileContext();
 }
 function selectedWorkMode() {
   return WORK_MODES.find(item => item.id === $('#work-mode-grid')?.dataset.mode) || WORK_MODES[0];
@@ -355,8 +369,11 @@ async function refreshModels(providerId = state.providerId) {
     renderProviders();
   }
 }
-function httpError(status, text, hasImage = false) {
+function httpError(status, text, hasImage = false, hasFile = false) {
   if (status === 401 || status === 403) return `HTTP ${status}：Key 无效、无权限或接口受限，请检查服务商设置`;
+  if (hasFile && [400, 404, 410, 413, 415, 422].includes(status)) {
+    return 'HTTP ' + status + '：服务商未接受文件引用，请检查文件是否仍有效，以及所选模型、协议是否支持该文件。';
+  }
   if (status === 404) return 'HTTP 404：接口路径或模型不存在，请检查 API 地址与协议';
   if (status === 429) return 'HTTP 429：额度、余额或频率受限，请查看服务商账户';
   if (status >= 500) return `HTTP ${status}：服务商暂时异常，请稍后重试`;
@@ -415,8 +432,13 @@ function chooseModel(model) {
   state.model = String(model).trim(); if (!state.model) return;
   closeDialog($('#models-dialog')); saveNow(); updateSelection(); showPage('chat'); toast(`已选择 ${state.model}`);
 }
-function messageContent(message) {
-  if (message.image) return [{ type: 'text', text: message.text || '请描述这张图片。' }, { type: 'image_url', image_url: { url: message.image } }];
+function messageContent(message, file) {
+  if (file || message.image) {
+    const content = [{ type: 'text', text: message.text || (file ? '请查看所引用的文件。' : '请描述这张图片。') }];
+    if (file) content.push({ type: 'file', file: { file_id: file.id } });
+    if (message.image) content.push({ type: 'image_url', image_url: { url: message.image } });
+    return content;
+  }
   // Older raw files are not uploaded again just because the user sends a follow-up.
   if (message.fileName) return [message.text, `此前附件：${message.fileName}（文件未随本次请求重传）`].filter(Boolean).join('\n');
   return message.text;
@@ -436,6 +458,7 @@ function markdown(text) {
 }
 function renderMessages() {
   const list = $('#messages'), chat = conversation(); list.replaceChildren();
+  renderFileContext();
   if (!chat.messages.length) {
     list.innerHTML = `<div class="chat-empty"><img src="assets/avatar.png" alt=""><h2>来杯冷咖啡，<br>开始你的好点子。</h2><p>连接你选择的服务商，让模型陪你写作、解题、读图和整理思路。</p><div class="suggestions"><button>帮我把一个想法拆成可执行的步骤</button><button>把这段文字改得更清楚自然</button><button>给我一个今天可以完成的小项目</button></div></div>`;
     list.querySelectorAll('.suggestions button').forEach(button => { button.onclick = () => { $('#message-input').value = button.textContent; $('#message-input').focus(); }; }); return;
@@ -446,6 +469,11 @@ function createMessage(message) {
   const node = document.createElement('article'); node.className = `message ${message.role}`; node.dataset.messageId = message.id;
   if (message.role === 'user') {
     if (message.image) { const image = document.createElement('img'); image.className = 'message-image'; image.src = message.image; image.alt = '本次提问附图'; node.append(image); }
+    if (message.fileReference) {
+      const file = document.createElement('div'); file.className = 'message-meta';
+      file.textContent = '引用文件：' + message.fileReference.name;
+      node.append(file);
+    }
     if (message.fileName) {
       const file = document.createElement('div'); file.className = 'message-meta';
       file.textContent = message.storedFile ? `已存储：${message.fileName} · 编号 ${message.storedFile}` : `附件：${message.fileName}`;
@@ -481,21 +509,24 @@ function scheduleMessageUpdate(node, message) {
     if (nearBottom && currentPage === 'chat') window.scrollTo(0, document.documentElement.scrollHeight);
   });
 }
-async function generate(chat, placeholder, context) {
+async function generate(chat, placeholder, context, question) {
   const provider = selectedProvider();
   if (!provider) return;
   const node = createMessage(placeholder); $('#messages').append(node);
   let job;
   $('#send-message').hidden = true; $('#stop-message').hidden = false; $('#generation-status').textContent = '正在连接模型…';
   try {
+    const file = question.fileReference;
+    if (file && !fileMatchesProvider(file, provider)) throw new Error(fileScopeNotice);
     const body = requestBody({ protocol: provider.protocol, model: state.model, messages: context.map(message => ({
-      role: message.role, content: messageContent(message),
+      role: message.role, content: messageContent(message, message === question ? file : null),
     })), system: chat.system });
-    job = bridge.nativeRequest({ providerId: provider.id, path: provider.protocol === 'responses' ? '/responses' : '/chat/completions', method: 'POST', body });
+    job = bridge.nativeRequest({ providerId: provider.id, path: provider.protocol === 'responses' ? '/responses' : '/chat/completions',
+      method: 'POST', body, expectedFileScope: file?.scope });
     request = { job, chatId: chat.id, message: placeholder };
     renderAttachment();
     const { status, headers } = await job.ready;
-    if (status < 200 || status >= 300) throw new Error(httpError(status, await job.text(), context.some(message => message.image)));
+    if (status < 200 || status >= 300) throw new Error(httpError(status, await job.text(), context.some(message => message.image), Boolean(file)));
     const contentType = headers['content-type'] || headers['Content-Type'] || '';
     $('#generation-status').textContent = '模型正在回复…';
     if (contentType.includes('application/json')) {
@@ -532,11 +563,13 @@ async function sendMessage(event) {
   const isImage = pendingAttachment?.kind === 'image';
   const text = $('#message-input').value.trim();
   if (!text && !isImage) return;
+  const chat = conversation(), file = chat.activeFile;
+  if (file && !fileMatchesProvider(file, provider)) { toast(fileScopeNotice); return; }
   if (!provider || !state.model) { openModels(true); return; }
   if (text.length > 30000) { toast('单条消息请控制在三万字以内'); return; }
-  const chat = conversation();
   if (chat.messages.length > 96) { toast('当前会话较长，请新建会话继续'); return; }
-  const message = { id: crypto.randomUUID(), role: 'user', text, image: isImage ? pendingAttachment.dataUrl : '', status: 'complete' };
+  const message = { id: crypto.randomUUID(), role: 'user', text, image: isImage ? pendingAttachment.dataUrl : '',
+    fileReference: file || null, status: 'complete' };
   chat.messages.push(message);
   if (chat.title === '新会话') chat.title = text.slice(0, 28) || '图片提问';
   const context = chat.messages.filter(message => !message.storedFile && (message.role === 'user' || (message.role === 'assistant' && message.status === 'complete' && message.text)));
@@ -544,7 +577,7 @@ async function sendMessage(event) {
   chat.messages.push(response); $('#message-input').value = ''; $('#message-input').style.height = 'auto';
   if (isImage) clearAttachment();
   renderMessages(); $('#messages').lastElementChild?.remove(); updateSelection(); saveNow();
-  await generate(chat, response, context);
+  await generate(chat, response, context, message);
 }
 
 async function startFileUpload(attachment, provider = selectedProvider()) {
@@ -553,12 +586,16 @@ async function startFileUpload(attachment, provider = selectedProvider()) {
     const notice = '请先在「接入」页保存服务商 Key，选中的文件会保留';
     attachmentFeedback(notice, true); toast(notice); return;
   }
-  if (attachment.session && (attachment.session.providerId !== provider.id || attachment.session.base !== provider.baseUrl)) {
-    const notice = '已开始上传的文件只能在原服务商续传；请切回原服务商，或移除后重新选择';
+  if (!provider.fileScope) {
+    const notice = '服务商配置缺少文件引用信息，请重新保存配置；选中的文件会保留';
+    attachmentFeedback(notice, true); toast(notice); return;
+  }
+  if (attachment.session && (attachment.session.providerId !== provider.id || attachment.session.scope !== provider.fileScope)) {
+    const notice = '已开始上传的文件只能用原服务商和 Key 续传；请切回原配置，或移除后重新选择';
     attachmentFeedback(notice, true); toast(notice); return;
   }
   const chat = conversation();
-  const session = attachment.session ||= { providerId: provider.id, base: provider.baseUrl };
+  const session = attachment.session ||= { providerId: provider.id, base: provider.baseUrl, scope: provider.fileScope };
   const controller = new AbortController();
   uploadController = controller;
   $('#send-message').hidden = true;
@@ -571,20 +608,21 @@ async function startFileUpload(attachment, provider = selectedProvider()) {
     const id = await uploadFile({
       file: attachment.file, name: attachment.name, mime: attachment.mime, documentId: attachment.documentId,
       state: session, signal: controller.signal, preferSingle: attachment.file.size <= UPLOAD_PART_BYTES,
-      send: (op, body, signal, progress) => bridge.nativeUploadRequest(session.providerId, session.base, op, body, signal, progress),
+      send: (op, body, signal, progress) => bridge.nativeUploadRequest(session.providerId, session.base, session.scope, op, body, signal, progress),
       onProgress(offset, total) {
         const progress = `已${session.mode === 'single' ? '发送' : '确认'} ${byteLabel(offset)} / ${byteLabel(total)}`;
         $('#generation-status').textContent = progress;
         attachmentFeedback(progress);
       },
     });
+    chat.activeFile = { id, name: attachment.name, providerId: session.providerId, scope: session.scope };
     chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: '', status: 'complete',
       fileName: attachment.name, storedFile: id });
     if (chat.title === '新会话') chat.title = attachment.name.slice(0, 28);
     chat.updated = Date.now();
     clearAttachment();
     renderMessages(); renderHistory(); saveNow();
-    toast('文件已上传，聊天草稿未发送');
+    toast('文件已上传，可直接提问。草稿未发送。');
   } catch (error) {
     const notice = error.name === 'AbortError'
       ? (session.mode === 'parts' ? '已暂停。点「重试上传」可从已确认进度继续' : '已停止。点「重试上传」可重新发送')
@@ -609,13 +647,17 @@ async function retryMessage(message) {
   const chat = conversation(), index = chat.messages.indexOf(message);
   if (index < 1) return;
   const previous = chat.messages.slice(0, index).filter(item => item.role === 'user' && !item.storedFile).at(-1);
-  if (previous?.fileName) { toast('旧消息未保存附件，请重新上传文件'); return; }
+  if (!previous) return;
+  if (previous.fileReference && !fileMatchesProvider(previous.fileReference, provider)) {
+    toast('请切回上传时的服务商和 Key，或另发一条不引用该文件的消息。'); return;
+  }
+  if (previous.fileName) { toast('旧消息未保存附件，请重新上传文件'); return; }
   if (index !== chat.messages.length - 1 && !window.confirm('重新生成会移除这条回复之后的对话，继续？')) return;
   chat.messages.splice(index);
   const response = { id: crypto.randomUUID(), role: 'assistant', text: '', reasoning: '', model: state.model, status: 'generating', error: '' };
   const context = chat.messages.filter(item => !item.storedFile && (item.role === 'user' || item.status === 'complete'));
   chat.messages.push(response); renderMessages(); $('#messages').lastElementChild?.remove();
-  await generate(chat, response, context);
+  await generate(chat, response, context, previous);
 }
 function stopGeneration() {
   if (uploadController) { uploadController.abort(); return; }
@@ -637,6 +679,19 @@ function attachmentFeedback(message, failed = false) {
   if (note.textContent !== message) note.textContent = message;
   note.hidden = !message;
   note.dataset.failed = String(failed);
+}
+function renderFileContext() {
+  const chat = state.conversations.find(item => item.id === state.activeConversation);
+  const file = chat?.activeFile;
+  const row = $('#chat-file-context');
+  row.hidden = !file;
+  row.querySelector('span').textContent = !file ? '' : (fileMatchesProvider(file, selectedProvider())
+    ? '正在引用：' + file.name : '已暂停引用：' + file.name + '（服务商或 Key 已切换）');
+  row.querySelector('button').onclick = () => {
+    if (!chat) return;
+    chat.activeFile = null;
+    saveNow(); renderFileContext();
+  };
 }
 function renderAttachment() {
   const busy = Boolean(request || uploadController || attachmentReading);
@@ -724,7 +779,7 @@ async function showLicenses() {
 }
 function showPrivacy() {
   $('#content-title').textContent = '隐私与数据';
-  $('#content-body').innerHTML = '<h3>Key 与本机数据</h3><p>安卓版把服务商 Key 放进 Android Keystore 支持的加密存储，原始 Key 不回填到网页界面。会话和设置保存在应用私有加密存储，系统备份已关闭。卸载应用或清除应用数据会移除本机记录。</p><h3>请求会发到哪里</h3><p>读取模型列表与聊天只发往你选择的服务商。你发送的文字和主动选择的图片会包含在请求中。冷咖啡与其他中转分别适用各自的服务条款、计费和隐私政策。</p><h3>公开分享</h3><p>“分享服务商配置”只包含名称、接口地址和协议，不包含 Key、会话或图片。社区入口和官网仅在你点击后打开。本客户端没有内置统计追踪或自动上传聊天记录。</p>';
+  $('#content-body').innerHTML = '<h3>Key 与本机数据</h3><p>安卓版把服务商 Key 放进 Android Keystore 支持的加密存储，原始 Key 不回填到网页界面。会话和设置保存在应用私有加密存储，系统备份已关闭。卸载应用或清除应用数据会移除本机记录。</p><h3>请求会发到哪里</h3><p>读取模型列表与聊天只发往你选择的服务商。你发送的文字、主动选择的照片和已关联文件的编号会包含在请求中。你选择上传的文件原件只发给所选服务商。冷咖啡与其他中转分别适用各自的服务条款、计费和隐私政策。</p><h3>公开分享</h3><p>“分享服务商配置”只包含名称、接口地址和协议，不包含 Key、会话或图片。社区入口和官网仅在你点击后打开。本客户端没有内置统计追踪或自动上传聊天记录。</p>';
   openDialog('content-dialog');
 }
 
@@ -795,7 +850,7 @@ $('#provider-form').onsubmit = async event => {
 };
 $('#model-open').onclick = () => openModels();
 $('#model-search').oninput = renderModelList;
-$('#model-provider').onchange = () => { modelGeneration++; modelsLoading = false; modelRequest?.cancel(); modelRequest = null; state.providerId = $('#model-provider').value; state.model = ''; $('#refresh-models').disabled = false; renderModelList(); refreshModels(); };
+$('#model-provider').onchange = () => { modelGeneration++; modelsLoading = false; modelRequest?.cancel(); modelRequest = null; state.providerId = $('#model-provider').value; state.model = ''; $('#refresh-models').disabled = false; renderModelList(); renderFileContext(); refreshModels(); };
 $('#refresh-models').onclick = () => refreshModels();
 $('#manual-model-form').onsubmit = event => { event.preventDefault(); chooseModel($('#manual-model').value); };
 $('#composer').onsubmit = sendMessage;

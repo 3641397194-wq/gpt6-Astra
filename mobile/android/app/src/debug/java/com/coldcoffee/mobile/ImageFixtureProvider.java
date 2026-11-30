@@ -18,13 +18,27 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 
 /** Non-exported debug fixtures; absent from release APKs. */
 public final class ImageFixtureProvider extends ContentProvider {
     static final long LARGE_BYTES = 3L * 1024 * 1024 * 1024 + 257;
+    static final String SUMMARY_NOTE = "独立验收记号：桦木 407；闭环值：松塔 82";
     @Override public boolean onCreate() { return true; }
 
     private synchronized File fixture(Uri uri) throws FileNotFoundException {
+        if ("/native-summary-note.txt".equals(uri.getPath())) {
+            File note = new File(getContext().getCacheDir(), "native-summary-note.txt");
+            byte[] contents = SUMMARY_NOTE.getBytes(StandardCharsets.UTF_8);
+            if (note.length() != contents.length) {
+                try (FileOutputStream output = new FileOutputStream(note)) {
+                    output.write(contents);
+                } catch (Exception error) {
+                    throw new FileNotFoundException("Synthetic note creation failed");
+                }
+            }
+            return note;
+        }
         if ("/native-empty-fixture".equals(uri.getPath())) {
             File empty = new File(getContext().getCacheDir(), "native-empty-fixture");
             if (!empty.isFile() || empty.length() != 0) {
@@ -83,6 +97,7 @@ public final class ImageFixtureProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
+        if ("/native-summary-note.txt".equals(uri.getPath())) return "text/plain";
         if ("/native-large-fixture.bin".equals(uri.getPath()) || "/native-empty-fixture".equals(uri.getPath())) return "application/octet-stream";
         return "/native-file-fixture.apk".equals(uri.getPath()) ? "application/vnd.android.package-archive" : "image/png";
     }

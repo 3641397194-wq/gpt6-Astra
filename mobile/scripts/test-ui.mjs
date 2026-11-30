@@ -33,12 +33,15 @@ function installFixture(seed = {}) {
   const keys = new Map();
   let savedState = structuredClone(seed.state || {});
   const providers = structuredClone(seed.providers || []);
-  for (const provider of providers) if (provider.hasKey) keys.set(provider.id, 'fixture-key-not-a-real-credential');
+  for (const provider of providers) {
+    provider.fileScope ||= 'scope_' + provider.id;
+    if (provider.hasKey) keys.set(provider.id, 'fixture-key-not-a-real-credential');
+  }
   const active = new Map(), requests = [], external = [], copied = [], shared = [];
   let uploadOffset = 0, uploadSize = 0, uploadFailOnce = seed.uploadFailOnce;
   const receivedParts = [];
   const emit = (id, value) => window.dispatchEvent(new CustomEvent('coldcoffee:native', { detail: { id, ...value } }));
-  const publicProvider = provider => ({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, hasKey: keys.has(provider.id) });
+  const publicProvider = provider => ({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol, fileScope: provider.fileScope, hasKey: keys.has(provider.id) });
   window.__fixture = {
     requests, external, copied, shared,
     state: () => structuredClone(savedState),
@@ -50,8 +53,11 @@ function installFixture(seed = {}) {
     getProviders() { return JSON.stringify(providers.map(publicProvider)); },
     saveProvider(text) {
       const value = JSON.parse(text), current = providers.find(item => item.id === value.id);
+      const previousKey = keys.get(value.id);
       if (value.apiKey) keys.set(value.id, value.apiKey);
-      const provider = { id: value.id, name: value.name, baseUrl: value.baseUrl, protocol: value.protocol };
+      const fileScope = current?.baseUrl === value.baseUrl && previousKey === keys.get(value.id)
+        ? current.fileScope : crypto.randomUUID();
+      const provider = { id: value.id, name: value.name, baseUrl: value.baseUrl, protocol: value.protocol, fileScope };
       if (current) Object.assign(current, provider); else providers.push(provider);
       return JSON.stringify({ ok: true, provider: publicProvider(provider) });
     },
@@ -458,7 +464,62 @@ try {
       assert.equal(await page.locator('#message-input').inputValue(), '这一条提问留在草稿');
       await page.locator('#send-message').tap();
       await page.waitForFunction(() => document.querySelector('.message.assistant .message-meta')?.textContent === '生成完成');
-      assert.ok(!(await page.evaluate(() => JSON.stringify(window.__fixture.requests.at(-1)))).includes('fixture_object_01'));
+      const call = await page.evaluate(() => window.__fixture.requests.at(-1));
+      assert.deepEqual(call.body.messages.at(-1).content, [
+        { type: 'text', text: '这一条提问留在草稿' },
+        { type: 'file', file: { file_id: 'fixture_object_01' } },
+      ]);
+    } finally { await context.close(); }
+  });
+  await check('the composer sends the uploaded file ID on follow-ups in both protocols until canceled', async () => {
+    for (const protocol of ['chat', 'responses']) {
+      const seed = seeded(); seed.providers[0].protocol = protocol;
+      const { page, context } = await pageFor({ ...seed, single: true });
+      try {
+        await page.locator('[data-page="chat"]').tap();
+        await page.locator('#message-input').fill('帮我总结这个文件');
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '上传文件' }).tap()]);
+        await chooser.setFiles({ name: 'agenda.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF fixture') });
+        await page.getByText('正在引用：agenda.pdf', { exact: true }).waitFor();
+        assert.equal(await page.locator('#message-input').inputValue(), '帮我总结这个文件');
+        assert.equal(await page.evaluate(() => window.__fixture.requests.length), 1);
+        for (const prompt of ['帮我总结这个文件', '下一步是什么？']) {
+          await send(page, prompt);
+          await page.waitForFunction(() => [...document.querySelectorAll('.message.assistant .message-meta')].at(-1)?.textContent === '生成完成');
+          const call = await page.evaluate(() => window.__fixture.requests.at(-1));
+          const responses = protocol === 'responses', wire = responses ? call.body.input : call.body.messages;
+          assert.equal(call.path, responses ? '/responses' : '/chat/completions');
+          assert.equal(call.expectedFileScope, seed.providers[0].fileScope || 'scope_' + seed.providers[0].id);
+          assert.deepEqual(wire.at(-1).content, responses
+            ? [{ type: 'input_text', text: prompt }, { type: 'input_file', file_id: 'fixture_object_01' }]
+            : [{ type: 'text', text: prompt }, { type: 'file', file: { file_id: 'fixture_object_01' } }]);
+          assert.equal(JSON.stringify(wire).match(/fixture_object_01/g).length, 1);
+          assert.doesNotMatch(JSON.stringify(wire), /file_data|agenda[.]pdf/);
+        }
+        await page.getByRole('button', { name: '取消引用' }).tap();
+        await send(page, '独立的普通消息');
+        assert.doesNotMatch(await page.evaluate(() => JSON.stringify(window.__fixture.requests.at(-1))), /file_id|expectedFileScope/);
+        assert.equal(await page.evaluate(() => window.__fixture.requests.filter(item => item.upload).length), 1);
+      } finally { await context.close(); }
+    }
+  });
+  await check('a restored file reference is confined to its chat and original credential', async () => {
+    const seed = seeded();
+    const scopedFile = { id: 'file-from-other-key', name: 'agenda.pdf', providerId: seed.state.providerId, scope: 'other-key-revision' };
+    seed.state.activeConversation = 'stored-chat';
+    seed.state.conversations = [{ id: 'stored-chat', title: 'Earlier chat', activeFile: scopedFile, messages: [] }];
+    const { page, context } = await pageFor(seed);
+    try {
+      await page.locator('[data-page="chat"]').tap();
+      await page.getByText('已暂停引用：agenda.pdf', { exact: false }).waitFor();
+      await send(page, '我想看原文件');
+      assert.equal(await page.locator('#message-input').inputValue(), '我想看原文件');
+      assert.equal(await page.evaluate(() => window.__fixture.requests.length), 0);
+      await page.locator('#new-chat').tap();
+      assert.equal(await page.locator('#chat-file-context').isVisible(), false);
+      await send(page, '新对话不用带文件');
+      await page.getByText('生成完成', { exact: true }).waitFor();
+      assert.doesNotMatch(await page.evaluate(() => JSON.stringify(window.__fixture.requests)), /file-from-other-key/);
     } finally { await context.close(); }
   });
   await check('the same file picker streams large unsupported extensions via the native Files fallback', async () => {

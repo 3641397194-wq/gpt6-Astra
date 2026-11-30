@@ -126,6 +126,98 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertFalse(serialized.contains("ref_a-42"))
     }
 
+    func testFileReferenceUsesOnlyTheExistingIDInBothProtocols() throws {
+        var question = ChatMessage(role: "user", content: "帮我总结这个文件")
+        question.referencedFileID = "file-native-fixture"
+        for apiProtocol in APIProtocol.allCases {
+            let body = try OpenAIClient.requestBody(protocol: apiProtocol, model: "fixture", messages: [question])
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let messages = try XCTUnwrap(payload[apiProtocol == .responses ? "input" : "messages"] as? [[String: Any]])
+            let parts = try XCTUnwrap(messages.first?["content"] as? [[String: Any]])
+            XCTAssertEqual(parts.first?["text"] as? String, question.content)
+            XCTAssertEqual(parts.count, 2)
+            XCTAssertEqual(parts.last?["type"] as? String, apiProtocol == .responses ? "input_file" : "file")
+            let fields = apiProtocol == .responses ? parts.last : parts.last?["file"] as? [String: Any]
+            XCTAssertEqual(fields?["file_id"] as? String, question.referencedFileID)
+            XCTAssertNil(fields?["file_data"])
+            XCTAssertNil(fields?["filename"])
+        }
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(question), as: UTF8.self).contains("file-native-fixture"))
+        question.referencedFileID = "../wrong-file"
+        XCTAssertThrowsError(try OpenAIClient.requestBody(protocol: .responses, model: "fixture", messages: [question]))
+    }
+
+    @MainActor
+    func testUploadedNoteCanBeReadFromTheSameChatAfterRestart() async throws {
+        let suite = "ColdCoffee.ReadUploadedFile.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keychain = KeychainStore(service: suite)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("summary-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let note = "题目：交接清单\n独立验收记号：月桂 573"
+        let contents = Data(note.utf8)
+        try contents.write(to: url)
+        let fixture = UploadFixtureState(name: url.lastPathComponent, size: Int64(contents.count),
+                                         mime: "text/plain", singleOnly: true, captureForChat: true)
+        UploadFixtureProtocol.use(fixture)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UploadFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = AppModel(client: OpenAIClient(session: session), defaults: defaults, keychain: keychain,
+                             fileUploader: LargeFileUploader(session: session))
+        XCTAssertTrue(model.addProvider(name: "File chat fixture", baseURL: "https://upload-fixture.example/v1"))
+        model.apiKey = "fixture"
+        XCTAssertTrue(model.saveKey())
+        model.selectModel("fixture", manuallyEntered: true)
+        model.setChatProtocol(.responses)
+        model.chatDraft = "帮我总结这个文件"
+        await model.setFile(url)
+        for _ in 0..<400 where model.isBusy { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(model.isBusy)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.chatDraft, "帮我总结这个文件")
+        XCTAssertEqual(model.messages.last?.storedFile, "file-test")
+        XCTAssertEqual(model.fileContextLabel, "正在引用：\(url.lastPathComponent)")
+        XCTAssertEqual(fixture.result().hash, SHA256.hash(data: contents))
+        XCTAssertEqual(fixture.chatPrompts(), [])
+        // Prove neither a re-pick nor a second transfer is needed, including after relaunch.
+        try FileManager.default.removeItem(at: url)
+        let reopened = AppModel(client: OpenAIClient(session: session), defaults: defaults, keychain: keychain,
+                                fileUploader: LargeFileUploader(session: session))
+        XCTAssertNil(reopened.pickedFileOriginal)
+        XCTAssertEqual(reopened.fileContextLabel, "正在引用：\(url.lastPathComponent)")
+        reopened.chatDraft = model.chatDraft
+        XCTAssertTrue(reopened.sendDraft())
+        for _ in 0..<400 where reopened.isBusy { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(reopened.isBusy)
+        XCTAssertNil(reopened.errorMessage)
+        XCTAssertEqual(reopened.messages.last?.role, "assistant")
+        XCTAssertEqual(reopened.messages.last?.content, "从已上传文档读到：" + note)
+        XCTAssertEqual(fixture.chatPrompts(), ["帮我总结这个文件"])
+
+        reopened.apiKey = "other-fixture-account"
+        reopened.chatDraft = "不把文件引用发到其他账户"
+        XCTAssertTrue(reopened.fileContextLabel?.hasPrefix("已暂停引用") == true)
+        XCTAssertFalse(reopened.sendDraft())
+        XCTAssertEqual(reopened.chatDraft, "不把文件引用发到其他账户")
+        XCTAssertEqual(fixture.chatPrompts().count, 1)
+        reopened.apiKey = "fixture"
+        reopened.cancelFileReference()
+        XCTAssertNil(reopened.fileContextLabel)
+        reopened.chatDraft = "这是一条独立消息"
+        XCTAssertTrue(reopened.sendDraft())
+        for _ in 0..<400 where reopened.isBusy { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNil(reopened.errorMessage)
+        XCTAssertEqual(reopened.messages.last?.content, "本次未引用文件")
+        XCTAssertEqual(fixture.chatPrompts(), ["帮我总结这个文件", "这是一条独立消息"])
+        XCTAssertTrue(reopened.messages.contains { $0.storedFile == "file-test" })
+        reopened.clearHistory()
+        XCTAssertTrue(reopened.messages.isEmpty)
+        XCTAssertNil(reopened.fileContextLabel)
+    }
+
     @MainActor
     func testPickerStartsUploadsForFilesWithoutExtensionsAndEmptyFiles() async throws {
         let suite = "ColdCoffee.PickerUpload.\(UUID().uuidString)"
@@ -464,13 +556,17 @@ private final class UploadFixtureState: @unchecked Sendable {
     private var sha = SHA256()
     private var finished = false
     private var rejectSingleOnce: Bool
+    private let captureForChat: Bool
+    private var uploadedNote: Data?
+    private var prompts: [String] = []
 
-    init(name: String, size: Int64, mime: String, singleOnly: Bool = false, rejectSingleOnce: Bool = false) {
+    init(name: String, size: Int64, mime: String, singleOnly: Bool = false, rejectSingleOnce: Bool = false, captureForChat: Bool = false) {
         self.name = name
         self.size = size
         self.mime = mime
         self.singleOnly = singleOnly
         self.rejectSingleOnce = rejectSingleOnce
+        self.captureForChat = captureForChat
     }
 
     func responseStatus(for request: URLRequest) -> Int {
@@ -493,6 +589,34 @@ private final class UploadFixtureState: @unchecked Sendable {
         return (bytes, sha.finalize(), biggest, finished)
     }
 
+    func chatPrompts() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return prompts
+    }
+
+    func chatReply(to request: URLRequest, body: Data) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        guard captureForChat, request.httpMethod == "POST", request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
+              let payload = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let turns = payload["input"] as? [[String: Any]], let content = turns.last?["content"],
+              turns.last?["role"] as? String == "user" else { throw UploadFixtureError.unexpectedRequest }
+        let wire = String(decoding: body, as: UTF8.self)
+        let answer: String
+        if let parts = content as? [[String: Any]], parts.count == 2,
+           parts[0]["text"] as? String == "帮我总结这个文件", parts[1]["type"] as? String == "input_file",
+           parts[1]["file_id"] as? String == "file-test", parts[1]["file_data"] == nil,
+           let bytes = uploadedNote, let note = String(data: bytes, encoding: .utf8),
+           !wire.contains(note) {
+            prompts.append("帮我总结这个文件")
+            answer = "从已上传文档读到：" + note
+        } else if let text = content as? String, text == "这是一条独立消息", !wire.contains("file-test"), !wire.contains("input_file") {
+            prompts.append(text)
+            answer = "本次未引用文件"
+        } else { throw UploadFixtureError.unexpectedRequest }
+        let delta = try JSONSerialization.data(withJSONObject: ["type": "response.output_text.delta", "delta": answer])
+        return Data(("data: " + String(decoding: delta, as: UTF8.self) + "\n\ndata: [DONE]\n\n").utf8)
+    }
+
     func reply(to request: URLRequest, body: Data) throws -> [String: Any] {
         lock.lock(); defer { lock.unlock() }
         guard request.httpMethod == "POST", request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
@@ -510,7 +634,9 @@ private final class UploadFixtureState: @unchecked Sendable {
             let footer = Data("\r\n--\(boundary)--\r\n".utf8)
             guard body.starts(with: header), body.suffix(footer.count) == footer,
                   Int64(body.count - header.count - footer.count) == size else { throw UploadFixtureError.unexpectedRequest }
-            sha.update(data: body.dropFirst(header.count).dropLast(footer.count))
+            let contents = body.dropFirst(header.count).dropLast(footer.count)
+            if captureForChat { uploadedNote = Data(contents) }
+            sha.update(data: contents)
             bytes = size
             finished = true
             return ["object": "file", "id": "file-test", "bytes": size]
@@ -573,12 +699,20 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
             guard let fixture, let url = request.url else { throw UploadFixtureError.unexpectedRequest }
             let body = try Self.readBody(request)
             let status = fixture.responseStatus(for: request)
-            let fields: [String: Any]
-            if status == 200 { fields = try fixture.reply(to: request, body: body) }
-            else { fields = ["error": "fixture rejection"] }
-            let response = try JSONSerialization.data(withJSONObject: fields)
+            let response: Data
+            let contentType: String
+            if url.path == "/v1/responses" {
+                response = try fixture.chatReply(to: request, body: body)
+                contentType = "text/event-stream"
+            } else {
+                let fields: [String: Any]
+                if status == 200 { fields = try fixture.reply(to: request, body: body) }
+                else { fields = ["error": "fixture rejection"] }
+                response = try JSONSerialization.data(withJSONObject: fields)
+                contentType = "application/json"
+            }
             guard let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
-                                            headerFields: ["Content-Type": "application/json"]) else { throw UploadFixtureError.unexpectedRequest }
+                                            headerFields: ["Content-Type": contentType]) else { throw UploadFixtureError.unexpectedRequest }
             client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: response)
             client?.urlProtocolDidFinishLoading(self)

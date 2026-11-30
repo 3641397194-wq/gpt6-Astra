@@ -41,6 +41,7 @@
         <div class="composer-wrap">
           <div id="attachment-preview" class="attachment-preview" hidden></div>
           <p id="attachment-feedback" class="attachment-feedback" role="status" hidden></p>
+          <div id="chat-file-context" class="file-context" hidden><span role="status"></span><button type="button">取消引用</button></div>
           <form id="composer" class="composer">
             <textarea id="message-input" rows="1" placeholder="给冷咖啡一个好问题…" aria-label="输入消息"></textarea>
             <div class="composer-actions">
@@ -51,7 +52,7 @@
           </form>
           <input id="attachment-input" type="file" hidden>
           <input id="photo-input" type="file" accept="image/*" hidden>
-          <p id="attachment-help" class="composer-note">选中文件即上传；草稿不会发送。</p>
+          <p id="attachment-help" class="composer-note">选中文件即上传；成功后可直接提问，草稿不会自动发送。</p>
         </div>
       </section>
       <section id="page-work" class="page work-page" aria-label="研究工作台">

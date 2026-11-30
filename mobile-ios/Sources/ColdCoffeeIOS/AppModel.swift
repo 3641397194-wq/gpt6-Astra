@@ -116,6 +116,7 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var colorScheme: ColorScheme?
     @Published var fontScale: CGFloat = 1.0
+    @Published private var activeFile: ActiveChatFile?
     @Published private(set) var pickedAttachment: ChatAttachment?
     @Published private(set) var pickedFileOriginal: LargeChatAttachment?
     @Published private(set) var attachmentFeedback: String?
@@ -128,6 +129,8 @@ final class AppModel: ObservableObject {
     private let fileUploader: LargeFileUploader
     private let defaults: UserDefaults
     private let historyKey = "coldcoffee.ios.history.v1"
+    private let fileContextKey = "coldcoffee.ios.file-context-key.v1"
+    private var fileContextSecret: Data?
     private let settingsKey = "coldcoffee.ios.settings.v1"
     private let savedWorkKey = "coldcoffee.ios.work-result.v1"
     private var streamTask: Task<Void, Never>?
@@ -138,8 +141,7 @@ final class AppModel: ObservableObject {
     private var activeUpload: UUID?
     private struct UploadResume {
         let identity = UUID()
-        let providerID: String
-        let baseURL: String
+        let fileScope: String
         var checkpoint: LargeFileUploader.Checkpoint?
     }
     private var uploadResume: UploadResume?
@@ -167,6 +169,7 @@ final class AppModel: ObservableObject {
             // intact, but never send it to whichever provider happens to be selected.
             status = "旧版 Key 已保留在本机，请重新填写并保存以绑定当前中转"
         }
+        fileContextSecret = keychain.get(fileContextKey).flatMap { Data(base64Encoded: $0) }
         loadHistory()
         loadSavedWork()
     }
@@ -296,6 +299,40 @@ final class AppModel: ObservableObject {
         saveSettings()
     }
 
+    private func fileScope(provider: Provider, key: String) -> String? {
+        #if canImport(CryptoKit)
+        guard !key.isEmpty, let secret = fileContextSecret, secret.count == 32,
+              let endpoint = try? Self.canonicalEndpoint(provider.baseURL) else { return nil }
+        // Scope the receipt to this exact endpoint and credential without storing
+        // a usable credential or an unkeyed credential hash in chat history.
+        let context = Data((endpoint + "\0" + key).utf8)
+        return Data(HMAC<SHA256>.authenticationCode(for: context, using: SymmetricKey(data: secret))).base64EncodedString()
+        #else
+        return nil
+        #endif
+    }
+
+    private func prepareFileScope() throws {
+        #if canImport(CryptoKit)
+        guard fileContextSecret?.count != 32 else { return }
+        let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        try keychain.set(secret.base64EncodedString(), for: fileContextKey)
+        fileContextSecret = secret
+        #endif
+    }
+
+    var fileContextLabel: String? {
+        guard let file = activeFile else { return nil }
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if file.scope == fileScope(provider: provider, key: key) { return "正在引用：\(file.name)" }
+        return "已暂停引用：\(file.name)（服务商或 Key 已切换）"
+    }
+
+    func cancelFileReference() {
+        activeFile = nil
+        saveHistory()
+    }
+
     @discardableResult
     func sendDraft() -> Bool {
         let trimmed = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -311,12 +348,17 @@ final class AppModel: ObservableObject {
             tab = .home
             return false
         }
+        let requestProvider = provider
+        let file = activeFile
+        if let file, file.scope != fileScope(provider: requestProvider, key: requestKey) {
+            errorMessage = "该文件属于上传时的服务商和 Key，请切回原配置，或取消引用后再发送。"
+            return false
+        }
         let requestModel = selectedModel
         guard !requestModel.isEmpty else {
             errorMessage = "请先读取模型目录或手动填写模型 ID"
             return false
         }
-        let requestProvider = provider
         let attachment = pickedAttachment
         var message = ChatMessage(role: "user", content: trimmed)
         if let attachment, attachment.isImage {
@@ -326,7 +368,11 @@ final class AppModel: ObservableObject {
         messages.append(message)
         chatDraft = ""
         saveHistory()
-        let requestMessages = messages.filter { $0.storedFile == nil }
+        // References belong to this request, not every older user turn. The file
+        // bytes are already with the service; local history holds only the receipt.
+        var question = message
+        question.referencedFileID = file?.id
+        let requestMessages = messages.dropLast().filter { $0.storedFile == nil } + [question]
         if attachment != nil { clearAttachment() }
         isBusy = true
         status = "流式输出中"
@@ -379,15 +425,22 @@ final class AppModel: ObservableObject {
 
     private func startFileUpload(_ file: LargeChatAttachment, key: String) -> Bool {
         let selected = provider
-        if let previous = uploadResume, previous.checkpoint != nil,
-           previous.providerID != selected.id || previous.baseURL != selected.baseURL {
-            attachmentFeedback = "已开始上传的文件只能在原服务商续传；请切回原服务商，或移除后重新选择。"
+        do { try prepareFileScope() }
+        catch {
+            attachmentFeedback = "本机钥匙串暂时无法保存文件关联，请解锁设备后重试。"
+            return false
+        }
+        guard let scope = fileScope(provider: selected, key: key) else {
+            attachmentFeedback = "请核对服务商配置；选中的文件会保留。"
+            return false
+        }
+        if let previous = uploadResume, previous.checkpoint != nil, previous.fileScope != scope {
+            attachmentFeedback = "已开始上传的文件只能用原服务商和 Key 续传；请切回原配置，或移除后重新选择。"
             return false
         }
         let resume: UploadResume
-        if let previous = uploadResume, previous.providerID == selected.id,
-           previous.baseURL == selected.baseURL { resume = previous }
-        else { resume = UploadResume(providerID: selected.id, baseURL: selected.baseURL, checkpoint: nil) }
+        if let previous = uploadResume, previous.fileScope == scope { resume = previous }
+        else { resume = UploadResume(fileScope: scope, checkpoint: nil) }
         uploadResume = resume
         let run = UUID()
         activeUpload = run
@@ -417,7 +470,8 @@ final class AppModel: ObservableObject {
                 receipt.attachmentName = file.name
                 receipt.storedFile = id
                 messages.append(receipt)
-                status = "文件已上传，聊天草稿未发送"
+                activeFile = ActiveChatFile(id: id, name: file.name, scope: scope)
+                status = "文件已上传，可直接提问。草稿未发送。"
                 saveHistory()
             } catch {
                 guard !Task.isCancelled, activeUpload == run else { return }
@@ -619,6 +673,7 @@ final class AppModel: ObservableObject {
     func clearHistory() {
         stop()
         messages.removeAll()
+        activeFile = nil
         clearAttachment()
         saveHistory()
     }
@@ -711,13 +766,23 @@ final class AppModel: ObservableObject {
     }
 
     private func saveHistory() {
-        guard let data = try? JSONEncoder().encode(messages) else { return }
+        let record = ChatHistory(messages: messages, activeFile: activeFile)
+        guard let data = try? JSONEncoder().encode(record) else { return }
         defaults.set(data, forKey: historyKey)
     }
 
     private func loadHistory() {
-        guard let data = defaults.data(forKey: historyKey),
-              let saved = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return }
+        guard let data = defaults.data(forKey: historyKey) else { return }
+        let decoder = JSONDecoder()
+        let saved: [ChatMessage]
+        if let record = try? decoder.decode(ChatHistory.self, from: data) {
+            saved = record.messages
+            activeFile = record.activeFile
+        } else {
+            // Old uploads recorded no provider/credential binding; display the
+            // receipts but never guess which account owns their file IDs.
+            saved = (try? decoder.decode([ChatMessage].self, from: data)) ?? []
+        }
         messages = saved.filter { $0.role != "assistant" || !$0.content.isEmpty }
     }
 
@@ -726,6 +791,17 @@ final class AppModel: ObservableObject {
               let record = try? JSONDecoder().decode(SavedWork.self, from: data) else { return }
         workOutput = record.output
     }
+}
+
+private struct ActiveChatFile: Codable {
+    let id: String
+    let name: String
+    let scope: String
+}
+
+private struct ChatHistory: Codable {
+    let messages: [ChatMessage]
+    let activeFile: ActiveChatFile?
 }
 
 private struct SettingsRecord: Codable {
