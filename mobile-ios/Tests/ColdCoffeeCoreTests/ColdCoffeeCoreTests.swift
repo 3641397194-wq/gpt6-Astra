@@ -278,6 +278,36 @@ final class ColdCoffeeCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testLateRejectionDoesNotReplaceANewerPickedOriginal() async throws {
+        let suite = "ColdCoffee.LateAttachment.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("first.zip")
+        let newer = directory.appendingPathComponent("replacement.bin")
+        try Data([0x50, 0x4b, 0x03, 0x04]).write(to: original)
+        try Data(repeating: 7, count: ChatAttachment.maxBytes + 1).write(to: newer)
+        let (stream, continuation) = AsyncThrowingStream<String, Error>.makeStream()
+        let started = expectation(description: "First attachment request started")
+        let model = AppModel(client: ChatTestClient(stream: { _ in started.fulfill(); return stream }),
+                             defaults: defaults, keychain: KeychainStore(service: suite))
+        model.selectModel("fixture-model", manuallyEntered: true)
+        model.apiKey = "fixture"
+        await model.setFile(original)
+        XCTAssertTrue(model.sendDraft())
+        await fulfillment(of: [started], timeout: 3)
+        await model.setFile(newer)
+        continuation.finish(throwing: ColdCoffeeError.provider("Fixture rejected the first attachment"))
+        for _ in 0..<300 where model.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(model.isBusy)
+        XCTAssertNil(model.pickedAttachment)
+        XCTAssertEqual(model.pickedFileOriginal?.name, "replacement.bin")
+        XCTAssertEqual(model.pickedLargeAttachment?.name, "replacement.bin")
+    }
+
+    @MainActor
     func testRejectedSendKeepsTheDraftForRetry() async throws {
         let name = "ColdCoffeeIOS.Test.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

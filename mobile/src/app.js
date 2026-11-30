@@ -760,7 +760,7 @@ async function showLicenses() {
   const intro = document.createElement('p');
   intro.textContent = '冷咖啡安卓客户端按 GNU GPL v3 开放源码。原创界面与安卓集成由冷咖啡维护；Chatbox 的三个公开 SSE 兼容模块保持上游代码原样，固定版本 v1.24.4。独立项目，非 Chatbox 官方出品或背书。';
   body.append(intro);
-  const source = document.createElement('button'); source.className = 'button secondary full'; source.textContent = '获取本版对应源码与构建说明 ↗'; source.onclick = () => bridge.openExternal(`https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v${VERSION}`); body.append(source);
+  const source = document.createElement('button'); source.className = 'button secondary full'; source.textContent = '获取本版对应源码与构建说明 ↗'; source.onclick = () => bridge.openExternal(`https://github.com/3641397194-wq/gpt6-Astra/releases/tag/android-v${VERSION}`); body.append(source);
   for (const [name, path] of [['版权与第三方说明', 'legal/THIRD_PARTY_NOTICES.md'], ['GNU GPL v3 完整正文', 'legal/GPL-3.0.txt']]) {
     const details = document.createElement('details'), summary = document.createElement('summary'), pre = document.createElement('pre');
     summary.textContent = name; details.append(summary, pre); body.append(details);

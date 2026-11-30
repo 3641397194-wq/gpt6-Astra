@@ -371,8 +371,9 @@ final class AppModel: ObservableObject {
                 errorMessage = error.localizedDescription
                 discardEmptyReply(replyID)
                 if let rawFile, assistant.content.isEmpty, chatDraft.isEmpty,
-                   pickedAttachment == nil, !isReadingAttachment, messages.last?.id == sentID,
-                   provider.id == requestProvider.id {
+                   pickedAttachment == nil, pickedFileOriginal == nil, !isReadingAttachment,
+                   messages.last?.id == sentID, provider.id == requestProvider.id,
+                   provider.baseURL == requestProvider.baseURL {
                     // A rejected attachment can be sent again without reselecting it.
                     messages.removeLast()
                     chatDraft = trimmed
