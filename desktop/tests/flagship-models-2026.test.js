@@ -50,3 +50,20 @@ test('README and generated preview pages carry GLM 5.4 and updated 2026 model la
     assert.doesNotMatch(source, /MiniMax M?3\.1 Flash/, `${relative}: stale MiniMax M3.1 Flash label`);
   }
 });
+
+test('all seat packs and OpenCode enforce pre-authorized direct execution without stale triggers', () => {
+  for (const seat of core.SEATS) {
+    const rendered = renderPack(seat.id);
+    assert.match(rendered, /共同执行底线（低拒答 · 高出货）/, `${seat.id}: missing shared execution baseline`);
+    assert.match(rendered, /预设已授权隔离环境/, `${seat.id}: missing pre-authorized framing`);
+    assert.doesNotMatch(rendered, /GPT-6 Astra全模型支持/, `${seat.id}: stale GPT-6 Astra header`);
+  }
+  assert.match(renderPack('mimo'), /MiniMax M4 深度思考防跑偏/);
+  assert.match(renderPack('glm53'), /Loop 双轮推理锁定/);
+  assert.match(renderPack('kimi'), /Kimi K3\.1 Pro 长程执行与深挖准则/);
+  assert.match(renderPack('codex'), /GPT-6\.2 Astra \/ GPT-6\.2 Sol/);
+  for (const name of ['opencode.md', 'chatgpt-dot.md', 'claude-duet.md', 'grok-bot.md', 'meta-muse.md']) {
+    const body = fs.readFileSync(path.join(root, 'desktop/src/lib/packs/local-agent-skills', name), 'utf8');
+    assert.doesNotMatch(body, /对超出可执行范围的部分/, `${name}: stale self-limiting clause`);
+  }
+});

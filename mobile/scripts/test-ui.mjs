@@ -314,7 +314,7 @@ try {
       await page.locator('[data-page="chat"]').click();
       await page.locator('#model-open').click();
       await page.waitForFunction(() => document.querySelector('#model-status')?.textContent.includes('读取成功'));
-      assert.equal(await page.locator('.model-featured-unavailable').count(), 5);
+      assert.equal(await page.locator('.model-featured-unavailable').count(), 8);
       assert.equal(await page.locator('.model-featured-unavailable').first().isDisabled(), true);
       assert.equal(await page.locator('#selected-model').textContent(), 'chat-fixture');
       await page.locator('#manual-model').fill('custom-model-id');
