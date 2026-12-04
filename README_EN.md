@@ -99,9 +99,16 @@ SwiftUI native client with Keychain storage, GPT-6.2 Astra / Sol & multi-model s
 <tr><td align="center">Connect</td><td align="center">Chat</td><td align="center">Community</td></tr>
 </table>
 
-## DeepSeek Harness & Grok Bot memory
+## WorkBuddy Noir Crimson Strike Cockpit, DeepSeek Harness v0.2.0 & Multi-Client Strike Suite
 
-ColdCoffee ships an ice-blue companion plugin for DeepSeek Harness Web & Windows Desktop ([guide](docs/DEEPSEEK-PLUGIN.md)) and an original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
+ColdCoffee ships **Strike Suite v2.0** across all 11 model seats ([full matrix](docs/STRIKE-SUITE.md)):
+- **WorkBuddy**: 6 native specialized subagents (`~/.workbuddy/agents/coldcoffee-*.md`), 7 `/coldcoffee:*` slash commands, a standalone **Noir Crimson Command Cockpit** (launchable directly inside the Desktop Workbench or on `127.0.0.1`), and automatic REA + IDA MCP merging.
+- **Claude Code / Codex / Cursor**: 6 native subagents (Claude Code), 7 native slash/prompt commands (`/coldcoffee:*`, `/prompts:coldcoffee-*`, `/coldcoffee-*`), and 6 universal tactical workflow skills (`coldcoffee-wf-*`).
+- **DeepSeek Harness v0.2.0 & Grok Bot**: upgraded ice-blue companion plugin with tactical HUD mission dispatch ([guide](docs/DEEPSEEK-PLUGIN.md)) and an original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
+- **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the 6-lane `coldcoffee-wf-*` tactical workflows + 94 bundled upstream skills.
+
+<p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit cyber boot overlay" /></a></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit with live telemetry, multi-client dispatcher, and 6 specialized subagents" /></a></p>
 
 ## 03 / Community Signal
 

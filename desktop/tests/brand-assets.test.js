@@ -34,5 +34,5 @@ test('all desktop platform icons use the same original identity', () => {
   assert.equal(pkg.build.win.signExecutable, false);
   for (const platform of ['mac', 'linux']) assert.equal(pkg.build[platform].icon, 'assets/brand-v6/icon.png');
   const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
-  assert.equal((main.match(/"brand-v6", "icon\.png"/g) || []).length, 2);
+  assert.equal((main.match(/"brand-v6", "icon\.png"/g) || []).length, 3);
 });

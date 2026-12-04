@@ -6,6 +6,56 @@
   const desktop = typeof window.coldbrew?.beginner === 'function';
   const state = { catalog: null, nonce: null, busy: false, results: new Map(), generation: 0 };
   const harnessNote = $('harness-feature-status');
+  const strikeNote = $('strike-feature-status');
+  function renderStrike(result) {
+    if (!strikeNote || result.seat !== 'workbuddy') return;
+    const suite = result.upstream?.strikeSuite;
+    strikeNote.dataset.state = suite?.installed ? 'ready' : 'pending';
+    strikeNote.textContent = suite?.installed
+      ? `${suite.message} 重启 WorkBuddy 后输入 /coldcoffee:launch 或「冷咖啡」。`
+      : (suite?.message || 'WorkBuddy 战情套件尚未完整核验，点击「一键安装到 WorkBuddy」后重新核验。');
+  }
+  async function strikeAction(action) {
+    if (!strikeNote || state.busy) return;
+    if (action === 'open-cockpit') {
+      if (!desktop) {
+        strikeNote.dataset.state = 'pending';
+        strikeNote.textContent = '暗夜绯红指挥舱支持在冷咖啡桌面软件中一键弹开，或安装到 WorkBuddy 后运行 launch-cockpit 启动。';
+        return;
+      }
+      try {
+        await api('open-cockpit');
+        strikeNote.dataset.state = 'ready';
+        strikeNote.textContent = '已打开 WorkBuddy 暗夜绯红战情指挥舱窗口。';
+      } catch (error) {
+        strikeNote.dataset.state = 'pending';
+        strikeNote.textContent = error.message || '指挥舱打开失败，请重试。';
+      }
+      return;
+    }
+    if (!desktop && action === 'install') {
+      strikeNote.textContent = '请在冷咖啡桌面软件里安装；此页面用于查看界面。';
+      return;
+    }
+    const buttons = ['strike-feature-install', 'strike-feature-check', 'strike-feature-cockpit'].map($).filter(Boolean);
+    buttons.forEach(button => { button.disabled = true; });
+    strikeNote.textContent = action === 'install' ? '正在备份并写入 WorkBuddy 6 专精代理、7 条斜杠与暗夜绯红指挥舱…' : '正在核对 WorkBuddy 战情套件与 MCP 配置…';
+    state.busy = true;
+    try {
+      const result = await api(action, { seat: 'workbuddy', confirm: action === 'install' });
+      renderResult(result);
+      if (action === 'install') window.dispatchEvent(new CustomEvent('coldcoffee:upstream-install', { detail: result }));
+    } catch (error) {
+      strikeNote.dataset.state = 'pending';
+      strikeNote.textContent = error.message || '请重新检查安装结果。';
+    } finally {
+      state.busy = false;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+  $('strike-feature-install')?.addEventListener('click', () => strikeAction('install'));
+  $('strike-feature-check')?.addEventListener('click', () => strikeAction('upstream-status'));
+  $('strike-feature-cockpit')?.addEventListener('click', () => strikeAction('open-cockpit'));
   function renderHarness(result) {
     if (!harnessNote || result.seat !== 'deepseek') return;
     const plugin = result.upstream?.harnessPlugin;
@@ -196,6 +246,7 @@
 
   function renderResult(result) {
     renderHarness(result);
+    renderStrike(result);
     const upstream = result?.upstream;
     if (!upstream) throw new Error('安装结果缺少技能信息，请刷新后重新检查。');
     const seat = result.seat || $('upstream-seat').value;

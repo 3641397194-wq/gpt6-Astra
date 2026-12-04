@@ -82,6 +82,7 @@ const COMMUNITY = {
 
 let splashWindow;
 let mainWindow;
+let cockpitWindow;
 let windowView;
 let workbenchMcp;
 
@@ -460,6 +461,49 @@ handleTrusted("coldbrew:beginner", async (_event, action, payload = {}) => {
   }
   if (action === "install") return beginner.installOne(String(payload.seat || ""), { confirm: payload.confirm === true });
   if (action === "uninstall") return beginner.uninstallOne(String(payload.seat || ""), { confirm: payload.confirm === true });
+  if (action === "open-cockpit") {
+    const snapshot = beginner.cockpitSnapshot();
+    const pushSnapshot = (win) => {
+      if (!win || win.isDestroyed()) return;
+      const serialized = JSON.stringify(snapshot).replace(/<\//g, "<\\/");
+      win.webContents.executeJavaScript(`window.__applyCockpitSnapshot && window.__applyCockpitSnapshot(${serialized});`).catch(() => {});
+    };
+    if (cockpitWindow && !cockpitWindow.isDestroyed()) {
+      if (cockpitWindow.isMinimized()) cockpitWindow.restore();
+      cockpitWindow.show();
+      cockpitWindow.focus();
+      pushSnapshot(cockpitWindow);
+      return { ok: true, focused: true };
+    }
+    const room = screen.getPrimaryDisplay().workAreaSize;
+    cockpitWindow = new BrowserWindow({
+      width: Math.min(1380, room.width),
+      height: Math.min(900, room.height),
+      minWidth: Math.min(760, room.width),
+      minHeight: Math.min(560, room.height),
+      backgroundColor: "#090508",
+      title: "冷咖啡 · WorkBuddy 暗夜绯红战情指挥舱 v2.0",
+      icon: path.join(__dirname, "..", "assets", "brand-v6", "icon.png"),
+      autoHideMenuBar: true,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    protectWindow(cockpitWindow);
+    cockpitWindow.on("closed", () => { cockpitWindow = null; });
+    cockpitWindow.webContents.on("did-finish-load", () => pushSnapshot(cockpitWindow));
+    cockpitWindow.once("ready-to-show", () => {
+      if (cockpitWindow && !cockpitWindow.isDestroyed()) {
+        cockpitWindow.show();
+        cockpitWindow.focus();
+      }
+    });
+    await cockpitWindow.loadFile(path.join(__dirname, "lib", "workbuddy-cockpit", "cockpit.html"));
+    return { ok: true, opened: true };
+  }
   if (action === "open") {
     const seat = String(payload.seat || "");
     const hit = beginner.matchLauncher(seat, payload.path);

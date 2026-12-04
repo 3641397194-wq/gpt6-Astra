@@ -95,6 +95,10 @@ function upstreamState(verified, root, readRuntime = statusRea) {
       ...summary.harnessPlugin,
       ...require('./harness-install').statusFromChecks(summary.harnessPlugin, root, verified.checks),
     } } : {}),
+    ...(summary.strikeSuite ? { strikeSuite: {
+      ...summary.strikeSuite,
+      ...require('./strike-suite').statusFromChecks(summary.strikeSuite, root, verified.checks),
+    } } : {}),
     runtime: readRuntime(root),
   };
 }
@@ -245,4 +249,37 @@ function matchLauncher(seat, targetPath, options = {}) {
   return hit;
 }
 
-module.exports = { CARDS, scanAll, installOne, uninstallOne, statusOne, prepareOne, findLaunchers, matchLauncher, collectShortcuts, launchersFrom, defaultLaunchRoots };
+function cockpitSnapshot({ detect = detectDirectory } = {}) {
+  const found = detect('workbuddy');
+  const root = found.root;
+  const list = (dir, pred) => {
+    try { return fs.readdirSync(dir, { withFileTypes: true }).filter(pred).map((e) => e.name).sort(); }
+    catch { return []; }
+  };
+  const skills = list(path.join(root, 'skills'), (e) => e.isDirectory() && !e.isSymbolicLink() && fs.existsSync(path.join(root, 'skills', e.name, 'SKILL.md')));
+  const agents = list(path.join(root, 'agents'), (e) => e.isFile() && /^coldcoffee-[a-z0-9-]+\.md$/i.test(e.name));
+  const commands = list(path.join(root, 'commands', 'coldcoffee'), (e) => e.isFile() && /\.md$/i.test(e.name));
+  let servers = [];
+  try {
+    const mcp = JSON.parse(fs.readFileSync(path.join(root, 'mcp.json'), 'utf8'));
+    servers = Object.keys(mcp?.mcpServers || {});
+  } catch { servers = []; }
+  const welcome = fs.readFileSync(path.join(__dirname, 'packs', 'activation-reply.md'), 'utf8');
+  return {
+    ok: true,
+    version: require('./strike-suite').VERSION,
+    mode: 'desktop-native',
+    skillsTotal: skills.length,
+    workflowSkills: skills.filter((s) => s.startsWith('coldcoffee-wf-')),
+    agents,
+    commands: commands.map((name) => `/coldcoffee:${name.replace(/\.md$/i, '')}`),
+    mcp: {
+      rea: servers.includes('coldcoffee-rea'),
+      ida: servers.includes('ida-pro-mcp'),
+      servers,
+    },
+    welcome,
+  };
+}
+
+module.exports = { CARDS, scanAll, installOne, uninstallOne, statusOne, prepareOne, cockpitSnapshot, findLaunchers, matchLauncher, collectShortcuts, launchersFrom, defaultLaunchRoots };

@@ -5,7 +5,7 @@
   <p><strong>核心主推 GPT-6.2 Astra / Sol · 官方付费中转 · 收费闭源破甲与专属定制 · 16 入口全模型一键工作台</strong></p>
   <p>去 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 即可满血接入冷咖啡中转内置工作流；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。软件同步升级 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
   <p><a href="https://coldcoffeeai.com/"><strong>🔥 开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>💎 闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>💬 四个 QQ 群 & TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>⬇ 下载安装 ↓</strong></a></p>
-  <p><a href="#软件界面">新版桌面界面</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">布偶猫可视化路由</a> · <a href="#opencode">OpenCode 接入</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#安卓手机端">Android 手机端</a> · <a href="#ios手机端">iPhone / iOS</a></p>
+  <p><a href="#软件界面">新版桌面界面</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">布偶猫可视化路由</a> · <a href="#opencode">OpenCode 接入</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#workbuddy-strike">WorkBuddy 战情指挥舱</a> · <a href="#安卓手机端">Android 手机端</a> · <a href="#ios手机端">iPhone / iOS</a></p>
   <p><sub>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10 · iOS 开发版 3.3.0-preview.10 · 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> · TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
 </div>
 
@@ -69,12 +69,25 @@
 <p>在「一键破甲」的 Grok Bot 卡片直接点「管理 Bot 云端记忆」，连接本机已登录客户端，选择 Bot 读取、搜索或导出 JSON 记忆；写入或遗忘前均先预览确认，内置原版完整冷咖啡欢迎词（含四个 QQ 群与 Telegram 群/频道）。<a href="docs/GROK-BOT-MEMORY.md">查看使用说明 ↗</a></p>
 <p align="center"><a href="docs/assets/coldcoffee-grok-memory-v8.png"><img src="docs/assets/coldcoffee-grok-memory-v8.png" width="100%" alt="冷咖啡原创 Grok Bot 记忆管理界面，展示 Bot 列表、原文搜索与完整欢迎词预览" /></a></p>
 
-<h2 id="deepseek-harness">DeepSeek Harness · 冰蓝插件工作空间</h2>
-<p>支持官方 DeepSeek Harness Web 与 Windows Desktop：整套冰蓝界面皮肤、动态开屏、右下角助手，复用内置 REA 与 reverse-skill 的六大研究工作流（Web/API 安全检查、权限审计、分阶段编排、REA 逆向、源码审计、证据报告），原启动词「冷咖啡」与全部社群入口完整保留。<a href="docs/DEEPSEEK-PLUGIN.md">查看插件说明 ↗</a></p>
+<h2 id="deepseek-harness">DeepSeek Harness · 冰蓝插件工作空间（v0.2.0）</h2>
+<p>支持官方 DeepSeek Harness Web 与 Windows Desktop：整套冰蓝界面皮肤、动态开屏、右下角助手，升级 <code>v0.2.0</code> 战术 HUD 编排与低拒答直出指令，复用内置 REA 与 reverse-skill 的六大研究工作流（Web/API 安全检查、权限审计、分阶段编排、REA 逆向、源码审计、证据报告），原启动词「冷咖啡」与全部社群入口完整保留。<a href="docs/DEEPSEEK-PLUGIN.md">查看插件说明 ↗</a></p>
 <p align="center"><a href="docs/assets/deepseek-harness-opening.png"><img src="docs/assets/deepseek-harness-opening.png" width="100%" alt="冷咖啡 DeepSeek Harness 插件冰晶开屏" /></a></p>
 <table>
 <tr><td width="50%"><a href="docs/assets/deepseek-harness-desktop-workspace-v7.png"><img src="docs/assets/deepseek-harness-desktop-workspace-v7.png" width="100%" alt="官方 Windows Harness Desktop 冷咖啡工作流面板" /></a></td><td width="50%"><a href="docs/assets/deepseek-harness-desktop-community-v7.png"><img src="docs/assets/deepseek-harness-desktop-community-v7.png" width="100%" alt="官方 Windows Harness Desktop 冷咖啡社群面板" /></a></td></tr>
 <tr><td align="center"><sub>Windows Desktop · 六大研究工作流</sub></td><td align="center"><sub>Windows Desktop · 四 QQ 群、Telegram 与中转入口</sub></td></tr>
+</table>
+
+<h2 id="workbuddy-strike">WorkBuddy 暗夜绯红战情指挥舱 · 全客户端战情套件 v2.0</h2>
+<p><strong>把 DeepSeek Harness 级别的赛博开屏与战情工作流完整铺开到 <code translate="no">WorkBuddy</code> 与全系客户端：</strong>一键安装自动为 <code translate="no">WorkBuddy</code> 写入 <strong>6 名专精 Subagents</strong>（总控指挥官 / 逆向拆骨官 / 红队突破手 / 接口鉴权猎手 / 客户端研究员 / 取证战报引擎）、<strong>7 条 <code>/coldcoffee:*</code> 原生斜杠命令</strong>、<strong>独立暗夜绯红战情指挥舱</strong>（桌面端一键弹窗或本机 <code>127.0.0.1</code> 启动）及 <strong>REA + IDA MCP</strong> 自动合并；同步以此类推扩展到 Claude Code、Codex、Cursor 与全系 11 席位。<a href="docs/STRIKE-SUITE.md">查看全客户端战情矩阵 ↗</a></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="冷咖啡 WorkBuddy 暗夜绯红战情指挥舱赛博开屏" /></a><br /><sub>WorkBuddy 暗夜绯红战情指挥舱 · 赛博雷达开屏与实时内核挂载</sub></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="冷咖啡 WorkBuddy 暗夜绯红战情指挥舱完整界面，展示实时遥测、全客户端编排台与 6 专精 Subagents 特遣小队" /></a><br /><sub>独立隔离合成目录实机截图 · 实时遥测（6/6 Subagents · 7/7 斜杠 · REA + IDA MCP）、全客户端编排台与六人特遣小队</sub></p>
+<table>
+<tr><th align="left">客户端</th><th align="left">一键自动部署的战情工作流能力</th></tr>
+<tr><td><code translate="no">WorkBuddy</code></td><td><strong>6 专精 Subagents</strong>（<code>agents/coldcoffee-*.md</code>）+ <strong>7 条 <code>/coldcoffee:*</code> 斜杠</strong> + <strong>暗夜绯红战情指挥舱</strong> + <code>mcp.json</code> 自动接入 REA/IDA</td></tr>
+<tr><td><strong>Claude Code</strong>（Fable 5.2）</td><td><strong>6 专精 Subagents</strong>（<code>~/.claude/agents/</code>）+ <strong>7 条 <code>/coldcoffee:*</code> 斜杠</strong> + 6 条 <code>coldcoffee-wf-*</code> 战术技能</td></tr>
+<tr><td><strong>Codex</strong>（GPT-6.2）</td><td><strong>7 条 <code>/prompts:coldcoffee-*</code> 指令</strong> + 6 条 <code>coldcoffee-wf-*</code> 战术技能 + <code>config.toml</code> 自动接入 REA/IDA MCP</td></tr>
+<tr><td><code translate="no">Cursor</code></td><td><strong>7 条 <code>/coldcoffee-*</code> 斜杠</strong> + AlwaysApply 规则 + 6 条战术技能 + <code>mcp.json</code> 自动接入 REA/IDA MCP</td></tr>
+<tr><td><strong>DeepSeek / GLM-5.4 / Kimi K3.1 Pro / MiniMax M4 / Gemini 4 / Grok / 豆包</strong></td><td>全系自动部署 <strong>6 通道 <code>coldcoffee-wf-*</code> 战术工作流技能</strong> + 94 项完整上游技能 + 统一低拒答直出实操口径</td></tr>
 </table>
 
 <h2 id="安卓手机端">Android 手机端 · 随时随地连中转、跑工作台</h2>

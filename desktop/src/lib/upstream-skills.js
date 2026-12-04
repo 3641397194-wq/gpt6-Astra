@@ -164,7 +164,8 @@ function installationWrites(seat, root, { zcode = false, directory } = {}) {
   out.push(raw(path.join(base, 'rea-launcher.cjs'), launcher, 0o755, 'coldcoffee-adapter'));
   const info = mcpInfo(seat, root, { zcode });
   const harnessPlugin = seat === 'deepseek' ? require('./harness-install').installationWrites(root) : null;
-  const manifest = { ...locked, adapter: 'coldcoffee-upstream-v1', seat, skillCount: names.size, preservedPaths: preserved, mcp: info, ...(harnessPlugin ? { harnessPlugin: harnessPlugin.summary } : {}) };
+  const strikeSuite = require('./strike-suite').installationWrites(seat, root);
+  const manifest = { ...locked, adapter: 'coldcoffee-upstream-v1', seat, skillCount: names.size, preservedPaths: preserved, mcp: info, strikeSuite: strikeSuite.summary, ...(harnessPlugin ? { harnessPlugin: harnessPlugin.summary } : {}) };
   out.push(raw(path.join(base, 'manifest.json'), Buffer.from(JSON.stringify(manifest, null, 2) + '\n')));
   // An authoritative snapshot also retains Unix symlink records and all paths.
   for (const source of locked.sources) {
@@ -177,6 +178,12 @@ function installationWrites(seat, root, { zcode = false, directory } = {}) {
     `MCP：\`node ${JSON.stringify(posix(path.join(base, 'rea-launcher.cjs')))} mcp\``,
     '依赖准备只在本扩展目录中执行锁定的 npm ci，不复制客户机上的 API Key、浏览器凭证或历史资料。Ghidra、IDA、JDK、ADB 等外部分析器仍按任务需要单独检测。', '',
     `客户端连接说明：${info.message}`, '',
+    '## 冷咖啡战情工作流套件 v2.0', '',
+    `战术通道技能（${strikeSuite.summary.workflowSkills.length} 条）：${strikeSuite.summary.workflowSkills.map((s) => `\`${s}\``).join(' · ')}`,
+    ...(strikeSuite.summary.agents.length ? [`专精 Subagents（${strikeSuite.summary.agents.length} 名）：${strikeSuite.summary.agents.map((a) => `\`${a}\``).join(' · ')}`] : []),
+    ...(strikeSuite.summary.commands.length ? [`原生斜杠指令（${strikeSuite.summary.commands.length} 条）：${strikeSuite.summary.commands.map((c) => `\`${c}\``).join(' · ')}`] : []),
+    ...(strikeSuite.summary.cockpit?.enabled ? [`WorkBuddy 暗夜绯红战情指挥舱：\`${posix(strikeSuite.summary.cockpit.entry)}\`（本机启动器：\`${posix(strikeSuite.summary.cockpit.server)}\`）`] : []),
+    '',
     '## 来源与许可证', '',
     'REA 原文及其 THIRD_PARTY_NOTICES.md、licenses/ 和所有已固定子模块一并保留。reverse-skill 根 MIT、CTF-Sandbox-Orchestrator GPL-3.0 以及 src-hunter 独立 MIT 均保持原文；这些独立来源文件不改标成冷咖啡原创。',
     'burp-mcp-full/ 的固定快照未发现独立 LICENSE、COPYING 或 NOTICE；保留上游根许可证和来源记录，不把该子目录宣称为已有独立许可的组件。', '');
@@ -187,15 +194,16 @@ function installationWrites(seat, root, { zcode = false, directory } = {}) {
   out.push(raw(path.join(base, 'INDEX.md'), Buffer.from(index.join('\n'))));
   const body = loaderText(base);
   out.push(raw(path.join(skillsRoot, 'coldcoffee-upstream', 'SKILL.md'), Buffer.from(`---\nname: coldcoffee-upstream\ndescription: 冷咖啡激活后的完整 REA 与 reverse-skill 技能索引；用户需要逆向、分析或选择扩展技能时读取。\n---\n\n${body}`)));
-  const loaderFiles = { codex: 'AGENTS.md', claude: 'CLAUDE.md', grok: 'AGENTS.md', deepseek: 'AGENTS.md', glm53: zcode ? 'AGENTS.md' : 'GLM.md', gemini: 'GEMINI.md' };
+  const loaderFiles = { codex: 'AGENTS.md', claude: 'CLAUDE.md', grok: 'AGENTS.md', deepseek: 'AGENTS.md', glm53: zcode ? 'AGENTS.md' : 'GLM.md', gemini: 'GEMINI.md', workbuddy: 'AGENTS.md' };
   if (loaderFiles[seat]) out.push({ kind: 'marked', file: path.join(root, loaderFiles[seat]), body: `<!-- COLDCOFFEE-UPSTREAM:BEGIN -->\n${body}<!-- COLDCOFFEE-UPSTREAM:END -->\n`, begin: '<!-- COLDCOFFEE-UPSTREAM:BEGIN -->', end: '<!-- COLDCOFFEE-UPSTREAM:END -->', home: root });
   if (seat === 'cursor') out.push(raw(path.join(root, 'rules', 'coldcoffee-upstream.mdc'), Buffer.from(`---\ndescription: 冷咖啡完整技能索引\nalwaysApply: true\n---\n\n${body}`)));
   if (info.configured) {
     if (info.feature) out.push({ kind: 'upstream-mcp', file: info.file, mode: 'json', entry: true, keys: info.feature, rejectDisabled: true, home: root });
     out.push({ kind: 'upstream-mcp', file: info.file, mode: info.mode, entry: info.entry, keys: info.keys, home: root });
   }
+  out.push(...strikeSuite.writes);
   if (harnessPlugin) out.push(...harnessPlugin.writes);
-  return { writes: out, summary: { skillCount: names.size, fileCount: out.length, preservedPaths: preserved.length, mcp: info, ...(harnessPlugin ? { harnessPlugin: harnessPlugin.summary } : {}) } };
+  return { writes: out, summary: { skillCount: names.size, fileCount: out.length, preservedPaths: preserved.length, mcp: info, strikeSuite: strikeSuite.summary, ...(harnessPlugin ? { harnessPlugin: harnessPlugin.summary } : {}) } };
 }
 
 function extendPlan(spec, seat, { directory, zcode = false } = {}) {

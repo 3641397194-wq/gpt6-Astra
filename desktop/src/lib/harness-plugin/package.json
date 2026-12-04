@@ -1,10 +1,10 @@
 {
   "name": "coldcoffee-harness-plugin",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "index.mjs",
-  "description": "冷咖啡 DeepSeek Harness 原生开屏与现有技能工作台",
+  "description": "冷咖啡 DeepSeek Harness 原生开屏、战术 HUD 编排与现有技能工作台",
   "license": "MIT",
   "engines": { "node": ">=22" }
 }
