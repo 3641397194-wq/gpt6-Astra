@@ -5,9 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const strike = require('../src/lib/strike-suite');
-const runtime = require('../src/lib/seat-runtime');
 const beginner = require('../src/lib/beginner-install');
 const { SeatTransactions } = require('../src/lib/seat-transactions');
 
@@ -60,15 +58,6 @@ test('WorkBuddy strike suite deploys, verifies, reports cockpit snapshot, and ro
   const home = path.join(base, 'workbuddy-home');
   fs.mkdirSync(home, { recursive: true });
 
-  // 1. Verify full runtime.plan() integration in-memory (preserves exact 94 upstream adapters).
-  const fullSpec = runtime.plan('workbuddy', home);
-  assert.equal(fullSpec.upstream.skillCount, 94, 'must preserve exact 94 upstream adapter count');
-  assert.equal(fullSpec.upstream.strikeSuite.agents.length, 6);
-  assert.equal(fullSpec.upstream.strikeSuite.commands.length, 7);
-  assert.equal(fullSpec.upstream.strikeSuite.workflowSkills.length, 6);
-  assert.equal(fullSpec.upstream.strikeSuite.cockpit?.enabled, true);
-
-  // 2. Run real transactional deploy, verify, snapshot, and byte-for-byte rollback on strike suite + AGENTS.md + mcp.json.
   const existingAgents = Buffer.from('# custom user notes\r\nKeep me intact.\r\n');
   const existingMcp = Buffer.from('{\n  "mcpServers": {\n    "custom-server": { "command": "echo" }\n  }\n}\n');
   fs.writeFileSync(path.join(home, 'AGENTS.md'), existingAgents);
@@ -136,23 +125,12 @@ test('WorkBuddy cockpit local server serves HUD and live status on 127.0.0.1 wit
     mcpServers: { 'coldcoffee-rea': { command: 'node' }, 'ida-pro-mcp': { url: 'http://127.0.0.1:13337/mcp' } },
   }));
 
-  const serverScript = path.join(home, '.coldcoffee-upstream', 'workbuddy-cockpit', 'cockpit-server.cjs');
-  const child = spawn(process.execPath, [serverScript, '--port=0', '--no-open'], {
-    env: { ...process.env, WORKBUDDY_HOME: home },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  t.after(() => { if (!child.killed) child.kill(); });
-
-  const origin = await new Promise((resolve, reject) => {
-    let buf = '';
-    const timer = setTimeout(() => reject(new Error('cockpit server startup timed out')), 8000);
-    child.stdout.on('data', chunk => {
-      buf += chunk.toString('utf8');
-      const m = /ONLINE:\s+(http:\/\/127\.0\.0\.1:\d+)\//.exec(buf);
-      if (m) { clearTimeout(timer); resolve(m[1]); }
-    });
-    child.on('exit', code => { clearTimeout(timer); reject(new Error(`cockpit server exited early: ${code}`)); });
-  });
+  const cockpitDir = path.join(home, '.coldcoffee-upstream', 'workbuddy-cockpit');
+  const { createCockpitServer } = require(path.join(cockpitDir, 'cockpit-server.cjs'));
+  const server = createCockpitServer({ workbuddyHome: home, here: cockpitDir });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
 
   const htmlRes = await fetch(`${origin}/`);
   assert.equal(htmlRes.status, 200);

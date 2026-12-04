@@ -160,6 +160,12 @@ test('all supported seat plans preserve complete source trees and ninety-four ad
     for (const seat of runtime.PACK_IDS) {
       const spec = runtime.plan(seat, roots[seat]);
       assert.equal(spec.upstream.skillCount, 94, seat);
+      assert.equal(spec.upstream.strikeSuite.workflowSkills.length, 6, seat);
+      if (seat === 'workbuddy') {
+        assert.equal(spec.upstream.strikeSuite.agents.length, 6);
+        assert.equal(spec.upstream.strikeSuite.commands.length, 7);
+        assert.equal(spec.upstream.strikeSuite.cockpit?.enabled, true);
+      }
       const grouped = groupWrites(spec);
       assert.equal(grouped.size, seat === 'glm53' ? 2 : 1, seat);
       for (const [root, writes] of grouped) assertAdapterTree(writes, root, catalog);
