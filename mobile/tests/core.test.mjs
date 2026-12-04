@@ -150,6 +150,9 @@ test('featured model labels rank only provider-returned IDs without rewriting re
   assert.deepEqual(ids, ['relay/gpt-6.2-astra', 'auto/gpt-6.2-sol', 'legacy-chat', 'z-other']);
   assert.equal(core.modelFamily(ids[0]), 'GPT-6.2 Astra');
   assert.equal(core.modelFamily(ids[1]), 'GPT-6.2 Sol');
+  assert.equal(core.modelFamily('coldcoffee/kimi-k3.1-pro'), 'Kimi K3.1 Pro');
+  assert.equal(core.modelFamily('minimax-m4'), 'MiniMax M4');
+  assert.equal(core.modelFamily('qwen4-max'), 'Qwen4-Max');
   assert.equal(core.modelFamily('gpt-6-Astra'), '');
   assert.equal(core.requestBody({ model: ids[0], protocol: 'chat', messages: [] }).model, ids[0]);
 });

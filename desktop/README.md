@@ -2,7 +2,7 @@
 
 完整桌面工作台：启动页、指挥台、五档工作档位、五个 BREAK//OPEN 通道、原 15 个模型席位加 OpenCode 客户端入口、明确目标输入、活动流、结果面板、隔离状态与社群入口。
 
-15 个模型席位的「预览 / 运行 / 检查 / 恢复」都会写入该模型自己的本地指令层：Codex `model_instructions_file`、Claude `CLAUDE.md`、Grok `AGENTS.md` / skills、DeepSeek v4.1 Flash 10.17版本 官方 Harness `$DSH_HOME` / `~/.dsh` 的 `AGENTS.md` / skills、GLM 5.4 `GLM.md`、Gemini 4 `GEMINI.md`，以及豆包 2.1、WorkBuddy、Cursor、MiniMax M3.1 Flash、Kimi K3.1 Pro、Grok Bot、Claude Duet、ChatGPT Dot、Meta Muse 的各自用户目录。原稿备份在各自 `cha-backups\`。
+15 个模型席位的「预览 / 运行 / 检查 / 恢复」都会写入该模型自己的本地指令层：Codex `model_instructions_file`、Claude `CLAUDE.md`、Grok `AGENTS.md` / skills、DeepSeek v4.1 Flash 10.17版本 官方 Harness `$DSH_HOME` / `~/.dsh` 的 `AGENTS.md` / skills、GLM 5.4 `GLM.md`、Gemini 4 `GEMINI.md`，以及豆包 2.1、WorkBuddy、Cursor、MiniMax M4、Kimi K3.1 Pro、Grok Bot、Claude Duet、ChatGPT Dot、Meta Muse 的各自用户目录。原稿备份在各自 `cha-backups\`。
 
 ## 启动
 

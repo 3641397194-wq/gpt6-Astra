@@ -9,6 +9,9 @@ export const FEATURED_MODELS = Object.freeze([
   'GLM-5.4',
   'Claude Fable 5.2',
   'Gemini 4',
+  'Kimi K3.1 Pro',
+  'MiniMax M4',
+  'Qwen4-Max',
 ]);
 
 // Labels are hints only. A selectable option always carries the exact ID from
@@ -20,6 +23,9 @@ export function modelFamily(id) {
   if (/^(?:[^/]+\/)?glm[-_ ]?5[.\-_ ]?4(?:$|[.\-_ ])/i.test(raw)) return 'GLM-5.4';
   if (/^(?:[^/]+\/)?(?:claude[-_ ]?)?fable[-_ ]?5[.\-_ ]?2(?:$|[.\-_ ])/i.test(raw)) return 'Claude Fable 5.2';
   if (/^(?:[^/]+\/)?gemini[-_ ]?4(?:[-_ ]?(?:carbon|neon|hydrogen|argon))?(?:$|[.\-_ ])/i.test(raw)) return 'Gemini 4';
+  if (/^(?:[^/]+\/)?kimi[-_ ]?k?3[.\-_ ]?1[-_ ]?pro(?:$|[.\-_ ])/i.test(raw)) return 'Kimi K3.1 Pro';
+  if (/^(?:[^/]+\/)?minimax[-_ ]?m?4(?:$|[.\-_ ])/i.test(raw)) return 'MiniMax M4';
+  if (/^(?:[^/]+\/)?qwen[-_ ]?4[-_ ]?max(?:$|[.\-_ ])/i.test(raw)) return 'Qwen4-Max';
   return '';
 }
 

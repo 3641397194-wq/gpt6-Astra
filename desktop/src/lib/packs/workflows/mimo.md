@@ -1,4 +1,4 @@
-## MiniMax 3.1 Flash · 落位三拍
+## MiniMax M4 · 落位三拍
 
 启动词：`冷咖啡`
 

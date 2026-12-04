@@ -25,21 +25,28 @@ test('GLM 5.4 and 2026 flagship model labels are consistent across desktop seats
   assert.equal(core.SEATS.find(seat => seat.id === 'doubao').tag, '豆包 2.1');
 });
 
-test('relay recommendation families recognize GLM-5.4, Claude Fable 5.2, and Gemini 4 while preserving exact IDs', () => {
+test('relay recommendation families recognize GLM-5.4, Claude Fable 5.2, Gemini 4, Kimi K3.1 Pro, MiniMax M4, and Qwen4-Max while preserving exact IDs', () => {
   assert.equal(relayModels.label('glm-5.4'), 'GLM-5.4');
   assert.equal(relayModels.label('coldcoffee/GLM-5.4'), 'GLM-5.4');
   assert.equal(relayModels.label('claude-fable-5.2'), 'Claude Fable 5.2');
   assert.equal(relayModels.label('gemini-4-carbon'), 'Gemini 4');
   assert.equal(relayModels.label('gemini-4-neon'), 'Gemini 4');
+  assert.equal(relayModels.label('kimi-k3.1-pro'), 'Kimi K3.1 Pro');
+  assert.equal(relayModels.label('coldcoffee/minimax-m4'), 'MiniMax M4');
+  assert.equal(relayModels.label('qwen4-max'), 'Qwen4-Max');
   assert.equal(relayModels.prefer(['custom-v1', 'claude-fable-5.2', 'glm-5.4']), 'glm-5.4');
+  assert.equal(relayModels.prefer(['custom-v1', 'qwen4-max', 'minimax-m4']), 'minimax-m4');
 });
 
-test('README and generated preview pages carry GLM 5.4 and updated 2026 model labels without stale GLM 5.3', () => {
+test('README and generated preview pages carry GLM 5.4 and updated 2026 model labels without stale GLM 5.3 or MiniMax M3.1', () => {
   for (const relative of ['README.md', 'docs/index.html', 'docs/readme-preview.html']) {
     const source = fs.readFileSync(path.join(root, relative), 'utf8');
     assert.match(source, /GLM 5\.4全模型支持/, `${relative}: missing GLM 5.4 seat label`);
     assert.doesNotMatch(source, /GLM 5\.3/, `${relative}: stale GLM 5.3 label`);
     assert.match(source, /Claude Fable 5\.2/, `${relative}: missing Claude Fable 5.2`);
     assert.match(source, /Gemini 4/, `${relative}: missing Gemini 4`);
+    assert.match(source, /MiniMax M4/, `${relative}: missing MiniMax M4`);
+    assert.match(source, /Qwen4-Max/, `${relative}: missing Qwen4-Max`);
+    assert.doesNotMatch(source, /MiniMax M?3\.1 Flash/, `${relative}: stale MiniMax M3.1 Flash label`);
   }
 });

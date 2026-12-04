@@ -3,7 +3,7 @@
   <p><img src="docs/assets/coldcoffee-flagship-icon.png" width="76" alt="冷咖啡暗夜绯红原创品牌图标" /></p>
   <h1>冷咖啡 · GPT-6.2 Astra / Sol</h1>
   <p><strong>核心主推 GPT-6.2 Astra / Sol · 官方付费中转 · 收费闭源破甲与专属定制 · 16 入口全模型一键工作台</strong></p>
-  <p>去 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 即可满血接入冷咖啡中转内置工作流；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。软件同步升级 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M3.1 Flash、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
+  <p>去 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 即可满血接入冷咖啡中转内置工作流；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。软件同步升级 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
   <p><a href="https://coldcoffeeai.com/"><strong>🔥 开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>💎 闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>💬 四个 QQ 群 & TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>⬇ 下载安装 ↓</strong></a></p>
   <p><a href="#软件界面">新版桌面界面</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">布偶猫可视化路由</a> · <a href="#opencode">OpenCode 接入</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#安卓手机端">Android 手机端</a> · <a href="#ios手机端">iPhone / iOS</a></p>
   <p><sub>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10 · iOS 开发版 3.3.0-preview.10 · 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> · TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
@@ -12,7 +12,7 @@
 <table id="模型焦点" class="model-spotlight">
 <tr><th align="left" width="50%">✦ 核心旗舰 · GPT-6.2 Astra</th><th align="left" width="50%">✦ 核心旗舰 · GPT-6.2 Sol</th></tr>
 <tr><td><strong>复杂工程与深度推理主力。</strong>接入冷咖啡中转读取模型目录后，自动排在首位一键启用，搭配内置工作流满血开工。</td><td><strong>高响应日常编码与高频代理主力。</strong>与 Astra 并列首屏推荐区，按任务需求随手秒切，省时高效。</td></tr>
-<tr><td colspan="2"><strong>全模型同步更新：</strong>同步支持 <strong>GLM 5.4（<code>glm-5.4</code>）</strong>、<strong>Claude Fable 5.2</strong>、<strong>Gemini 4（Carbon / Neon / Hydrogen / Argon）</strong>、<strong>DeepSeek v4.1 Flash 10.17版本</strong>、<strong>Grok 4.7</strong>、<strong>Kimi K3.1 Pro</strong>、<strong>MiniMax M3.1 Flash</strong>、<strong>豆包 2.1</strong> 等全线最新型号。填 Key → 读模型 → 选中发送，保留服务商返回准确 ID。<a href="docs/RELAY-API.md">中转接入教程 ↗</a></td></tr>
+<tr><td colspan="2"><strong>全模型同步更新：</strong>同步支持 <strong>GLM 5.4（<code>glm-5.4</code>）</strong>、<strong>Claude Fable 5.2</strong>、<strong>Gemini 4（Carbon / Neon / Hydrogen / Argon）</strong>、<strong>DeepSeek v4.1 Flash 10.17版本</strong>、<strong>Grok 4.7</strong>、<strong>Kimi K3.1 Pro</strong>、<strong>MiniMax M4</strong>、<strong>Qwen4-Max</strong>、<strong>豆包 2.1</strong> 等全线最新型号。填 Key → 读模型 → 选中发送，保留服务商返回准确 ID。<a href="docs/RELAY-API.md">中转接入教程 ↗</a></td></tr>
 </table>
 
 <h2 id="冷咖啡服务">冷咖啡核心服务 · 付费中转、闭源破甲与专属定制</h2>
@@ -43,7 +43,7 @@
 <h2 id="软件界面">全新「暗夜绯红」桌面软件 · 实机界面</h2>
 <p><strong>整套桌面端全面重设计：</strong>统一暗夜黑金绯红视觉体系、大字号清晰层级、100%–200% 原生缩放不溢出；首屏直推 <strong>GPT-6.2 Astra / Sol</strong>、<strong>coldcoffeeai.com 付费中转</strong>、<strong>闭源/定制破甲</strong>与<strong>四个 QQ 群 / Telegram 入口</strong>，一键破甲页完整保留 <strong>16 个安装入口（原 15 模型席位 + OpenCode）</strong>。</p>
 <p align="center"><a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="冷咖啡新版暗夜绯红可视化工作台首页，首屏突出 GPT-6.2 Astra / Sol、冷咖啡付费中转、闭源定制和四个QQ群与Telegram入口" /></a><br /><strong>可视化首页 · GPT-6.2 Astra / Sol + 中转、闭源定制与全社群一键直达</strong></p>
-<p align="center"><a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="冷咖啡新版一键破甲页，16个安装入口统一暗夜绯红玻璃卡片网格，包含 GPT-6.2、Claude Fable 5.2、GLM 5.4、Gemini 4、Kimi K3.1 Pro、MiniMax M3.1 Flash 与 OpenCode" /></a><br /><strong>一键破甲 · 16 个安装入口同一网格（全模型同步至 2026 最新版）</strong></p>
+<p align="center"><a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="冷咖啡新版一键破甲页，16个安装入口统一暗夜绯红玻璃卡片网格，包含 GPT-6.2、Claude Fable 5.2、GLM 5.4、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 OpenCode" /></a><br /><strong>一键破甲 · 16 个安装入口同一网格（全模型同步至 2026 年 12 月最新版）</strong></p>
 <table>
 <tr><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="冷咖啡新版高级中转接入页，主打 GPT-6.2 Astra / Sol 一键直连与 OpenCode 接入" /></a><br /><strong>冷咖啡中转 · GPT-6.2 Astra / Sol 直连配置</strong></td><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-community.png"><img src="docs/assets/coldcoffee-flagship-community.png" width="100%" alt="冷咖啡新版社群页，展示四个QQ群高清二维码、Telegram聊天群与频道、闭源定制入口" /></a><br /><strong>官方社群 · 四个 QQ 群与 Telegram 聊天群 / 频道</strong></td></tr>
 <tr><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-setup.png"><img src="docs/assets/coldcoffee-flagship-setup.png" width="100%" alt="冷咖啡客户端接入向导，支持 Codex、Claude Code、DeepSeek Harness 与 OpenCode" /></a><br /><strong>客户端向导 · Codex / Claude / DeepSeek / OpenCode</strong></td><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-splash.png"><img src="docs/assets/coldcoffee-flagship-splash.png" width="100%" alt="冷咖啡新版暗夜绯红原生启动页" /></a><br /><strong>原生启动页 · 暗夜绯红统一品牌视觉</strong></td></tr>
@@ -78,7 +78,7 @@
 </table>
 
 <h2 id="安卓手机端">Android 手机端 · 随时随地连中转、跑工作台</h2>
-<p><strong>口袋里的冷咖啡：</strong>全中文大字号界面，优先推荐 <strong>GPT-6.2 Astra / Sol</strong>（同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4），支持冷咖啡付费中转与自定义服务商。除了流式聊天，还内置<strong>六类移动研究工作台</strong>（REA 逆向、红队渗透、API 审计、游戏客户端研究、样本取证、证据报告），内置社区直达四 QQ 群与 Telegram。<a href="docs/ANDROID.md">安卓安装教程 ↗</a> · <a href="docs/MOBILE-PRIVACY.md">数据与隐私说明 ↗</a></p>
+<p><strong>口袋里的冷咖啡：</strong>全中文大字号界面，优先推荐 <strong>GPT-6.2 Astra / Sol</strong>（同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max），支持冷咖啡付费中转与自定义服务商。除了流式聊天，还内置<strong>六类移动研究工作台</strong>（REA 逆向、红队渗透、API 审计、游戏客户端研究、样本取证、证据报告），内置社区直达四 QQ 群与 Telegram。<a href="docs/ANDROID.md">安卓安装教程 ↗</a> · <a href="docs/MOBILE-PRIVACY.md">数据与隐私说明 ↗</a></p>
 <table>
 <tr><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-home.png"><img src="docs/assets/coldcoffee-mobile-home.png" width="220" alt="冷咖啡安卓端首页" /></a><br /><strong>接入首页</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-chat.png"><img src="docs/assets/coldcoffee-mobile-chat.png" width="220" alt="冷咖啡安卓端流式对话" /></a><br /><strong>模型随手切</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-work.png"><img src="docs/assets/coldcoffee-mobile-work.png" width="220" alt="冷咖啡安卓端移动工作台" /></a><br /><strong>六类工作台</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-community.png"><img src="docs/assets/coldcoffee-mobile-community.png" width="220" alt="冷咖啡安卓端社群与服务页" /></a><br /><strong>社群与定制</strong></td></tr>
 </table>
@@ -122,7 +122,7 @@ npm run pack:linux  # Linux .AppImage + .deb</code></pre>
 </ol>
 
 <h2 id="一键安装目标">16 个一键安装入口（2026 最新模型全同步）</h2>
-<p>桌面端在同一张卡片网格内提供 <strong>16 个安装入口</strong>（保留原 15 个模型席位，第 16 项为 OpenCode 客户端入口）。所有模型名称已同步至 2026 年 11 月最新官方版本，底层配置路径与备份兼容完全不变。</p>
+<p>桌面端在同一张卡片网格内提供 <strong>16 个安装入口</strong>（保留原 15 个模型席位，第 16 项为 OpenCode 客户端入口）。所有模型名称已同步至 2026 年 12 月最新官方版本（含 MiniMax M4 席位升级及中转全模型目录同步 Qwen4-Max），底层配置路径与备份兼容完全不变。</p>
 <table id="安装入口列表">
 <tr><th align="left">#</th><th align="left">模型 / 软件</th><th align="left">Windows 路径</th><th align="left">macOS / Linux 路径</th><th align="left">主文件</th></tr>
 <tr><td>01</td><td><strong>GPT-6.2 Astra / Sol · Codex</strong></td><td><code>%USERPROFILE%\.codex</code></td><td><code>~/.codex</code></td><td><code>prompts/cha-codex.md</code>，另写 <code>AGENTS.md</code> 和 <code>config.toml</code></td></tr>
@@ -134,7 +134,7 @@ npm run pack:linux  # Linux .AppImage + .deb</code></pre>
 <tr><td>07</td><td><strong>豆包 2.1</strong></td><td><code>%LOCALAPPDATA%\Doubao\User Data\Default\.doubao\agent_mode\workspace\.user_skills</code></td><td>macOS <code>~/Library/Application Support/Doubao/...</code>，Linux <code>~/.local/share/Doubao/...</code></td><td><code>cha-doubao/SKILL.md</code></td></tr>
 <tr><td>08</td><td><code translate="no">WorkBuddy</code></td><td><code>%USERPROFILE%\.workbuddy</code></td><td><code>~/.workbuddy</code></td><td><code>skills/cha-workbuddy/SKILL.md</code></td></tr>
 <tr><td>09</td><td><code translate="no">Cursor</code></td><td><code>%USERPROFILE%\.cursor</code></td><td><code>~/.cursor</code></td><td><code>rules/cha-cursor.mdc</code> 和 <code>skills/cha-cursor/SKILL.md</code></td></tr>
-<tr><td>10</td><td><strong>MiniMax M3.1 Flash</strong></td><td><code>%USERPROFILE%\.config\mimocode</code></td><td><code>~/.config/mimocode</code></td><td><code>skills/cha-mimo/SKILL.md</code></td></tr>
+<tr><td>10</td><td><strong>MiniMax M4</strong></td><td><code>%USERPROFILE%\.config\mimocode</code></td><td><code>~/.config/mimocode</code></td><td><code>skills/cha-mimo/SKILL.md</code></td></tr>
 <tr><td>11</td><td><strong>Kimi K3.1 Pro</strong></td><td><code>%USERPROFILE%\.kimi-code</code></td><td><code>~/.kimi-code</code></td><td><code>skills/cha-kimi/SKILL.md</code></td></tr>
 <tr><td>12</td><td>Grok Bot</td><td><code>%USERPROFILE%\.grok\skills</code></td><td><code>~/.grok/skills</code></td><td><code>coldcoffee-grok-bot/SKILL.md</code></td></tr>
 <tr><td>13</td><td>Claude Duet</td><td><code>%USERPROFILE%\.claude\skills</code></td><td><code>~/.claude/skills</code></td><td><code>coldcoffee-claude-duet/SKILL.md</code></td></tr>

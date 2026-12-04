@@ -23,6 +23,9 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertEqual(ids, ["relay/gpt-6.2-astra", "auto/gpt-6.2-sol", "legacy-chat"])
         XCTAssertEqual(ModelCatalog.family(for: ids[0]), "GPT-6.2 Astra")
         XCTAssertEqual(ModelCatalog.family(for: ids[1]), "GPT-6.2 Sol")
+        XCTAssertEqual(ModelCatalog.family(for: "coldcoffee/kimi-k3.1-pro"), "Kimi K3.1 Pro")
+        XCTAssertEqual(ModelCatalog.family(for: "minimax-m4"), "MiniMax M4")
+        XCTAssertEqual(ModelCatalog.family(for: "qwen4-max"), "Qwen4-Max")
         XCTAssertNil(ModelCatalog.family(for: "gpt-6-Astra"))
         XCTAssertEqual(ModelCatalog.ids(from: ["data": []]), [])
     }

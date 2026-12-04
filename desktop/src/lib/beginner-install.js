@@ -21,7 +21,7 @@ const CARDS = {
   doubao: { name: '豆包 2.1', line: 'Seed 2.1' },
   workbuddy: { name: 'WorkBuddy', line: '搭档' },
   cursor: { name: 'Cursor', line: '.cursor' },
-  mimo: { name: 'MiniMax M3.1 Flash', line: '.config' },
+  mimo: { name: 'MiniMax M4', line: '.config' },
   kimi: { name: 'Kimi K3.1 Pro', line: '.kimi-code' },
 };
 

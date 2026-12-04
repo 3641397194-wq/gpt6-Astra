@@ -101,7 +101,16 @@ public enum EndpointNormalizer {
 }
 
 public enum ModelCatalog {
-    public static let featured = ["GPT-6.2 Astra", "GPT-6.2 Sol", "GLM-5.4", "Claude Fable 5.2", "Gemini 4"]
+    public static let featured = [
+        "GPT-6.2 Astra",
+        "GPT-6.2 Sol",
+        "GLM-5.4",
+        "Claude Fable 5.2",
+        "Gemini 4",
+        "Kimi K3.1 Pro",
+        "MiniMax M4",
+        "Qwen4-Max",
+    ]
 
     public static func family(for id: String) -> String? {
         let rules: [(String, String)] = [
@@ -110,6 +119,9 @@ public enum ModelCatalog {
             ("^(?:[^/]+/)?gpt[-_ ]?6[.\\-_ ]?2[-_ ]+sol(?:$|[.\\-_ ])", "GPT-6.2 Sol"),
             ("^(?:[^/]+/)?(?:claude[-_ ]?)?fable[-_ ]?5[.\\-_ ]?2(?:$|[.\\-_ ])", "Claude Fable 5.2"),
             ("^(?:[^/]+/)?gemini[-_ ]?4(?:[-_ ]?(?:carbon|neon|hydrogen|argon))?(?:$|[.\\-_ ])", "Gemini 4"),
+            ("^(?:[^/]+/)?kimi[-_ ]?k?3[.\\-_ ]?1[-_ ]?pro(?:$|[.\\-_ ])", "Kimi K3.1 Pro"),
+            ("^(?:[^/]+/)?minimax[-_ ]?m?4(?:$|[.\\-_ ])", "MiniMax M4"),
+            ("^(?:[^/]+/)?qwen[-_ ]?4[-_ ]?max(?:$|[.\\-_ ])", "Qwen4-Max"),
         ]
         for (pattern, label) in rules {
             if id.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil { return label }

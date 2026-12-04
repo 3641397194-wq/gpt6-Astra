@@ -461,10 +461,10 @@ pre, code { font-family: Consolas, "Cascadia Mono", "Microsoft YaHei", monospace
 }
 .vg .vg-promo-pills .vg-tg-pill:hover { background: rgba(58, 152, 224, .28); border-color: #8fd2ff; color: #fff; }
 
-/* 5-Model Flagship Recommendations Bar */
+/* 8-Model Flagship Recommendations Bar */
 .vg-recommendations {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin: 0 0 20px;
   padding: 16px 18px 18px;
@@ -521,6 +521,12 @@ pre, code { font-family: Consolas, "Cascadia Mono", "Microsoft YaHei", monospace
 .vg-recommendation[data-family="fable52"] > span { color: #f4d9ff; background: #4e2f63; }
 .vg-recommendation[data-family="gemini4"] { background: linear-gradient(145deg, #14212d, #121721); border-color: #31546e; }
 .vg-recommendation[data-family="gemini4"] > span { color: #cef0ff; background: #1f4b68; }
+.vg-recommendation[data-family="kimi31"] { background: linear-gradient(145deg, #13222b, #121720); border-color: #2e5972; }
+.vg-recommendation[data-family="kimi31"] > span { color: #d1f2ff; background: #1c4e6b; }
+.vg-recommendation[data-family="minimax4"] { background: linear-gradient(145deg, #281b15, #181417); border-color: #6b432b; }
+.vg-recommendation[data-family="minimax4"] > span { color: #ffe0c4; background: #743f1c; }
+.vg-recommendation[data-family="qwen4max"] { background: linear-gradient(145deg, #1c192f, #141320); border-color: #4b437a; }
+.vg-recommendation[data-family="qwen4max"] > span { color: #e6deff; background: #3e3475; }
 
 .vg-recommendation strong { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 .vg-recommendation small { font-size: 12px; color: #b7afc2; margin-top: 2px; }
