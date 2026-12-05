@@ -14,16 +14,45 @@
 
 .cc-root { color: var(--cc-ink); }
 .cc-launcher {
+  top: 80px;
+  right: 20px;
+  bottom: auto;
   background: linear-gradient(135deg, rgba(12, 34, 53, .95), rgba(9, 24, 40, .92));
   border-color: rgba(118, 220, 255, .3);
   box-shadow: 0 9px 34px rgba(0, 0, 0, .42), 0 0 22px rgba(64, 181, 235, .12), inset 0 1px rgba(220, 250, 255, .12);
   color: #e7f8ff;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 .cc-launcher:hover { box-shadow: 0 13px 40px rgba(0, 0, 0, .5), 0 0 28px rgba(64, 181, 235, .22); }
+.cc-launcher.cc-dragging { cursor: grabbing; transition: none !important; transform: none !important; opacity: .94; }
+.cc-launcher.cc-launcher-compact { padding: 6px; border-radius: 50%; gap: 0; }
+.cc-launcher.cc-launcher-compact .cc-launcher-text,
+.cc-launcher.cc-launcher-compact .cc-launcher-chevron,
+.cc-launcher.cc-launcher-compact .cc-launcher-fold { display: none; }
+.cc-launcher-fold {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: rgba(130, 214, 248, .12);
+  color: #8cc9e0;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.cc-launcher-fold:hover { background: rgba(130, 214, 248, .28); color: #eefbff; }
 .cc-launcher-avatar { background: linear-gradient(145deg, #174e70, #10253b); border-color: rgba(126, 225, 255, .38); box-shadow: 0 0 18px rgba(92, 211, 255, .16); }
 .cc-launcher-sub { color: #87b8d0; }
 .cc-launcher .cc-icon { color: #83e2ff; }
 .cc-panel {
+  top: 146px;
+  right: 20px;
+  bottom: auto;
+  height: min(720px, calc(100dvh - 166px));
   border-color: rgba(129, 215, 245, .24);
   background: linear-gradient(160deg, #0b1c2b, #081521 70%);
   box-shadow: var(--cc-shadow);
@@ -320,6 +349,8 @@ button:disabled { cursor: not-allowed; opacity: .43; box-shadow: none; }
   .cc-brand-primary, .cc-brand-community { padding: 7px 9px; }
 }
 @media (max-width: 620px) {
+  .cc-launcher { top: 112px; right: 12px; bottom: auto; }
+  .cc-panel { top: 168px; right: 10px; bottom: auto; height: calc(100dvh - 180px); }
   .cc-brand-bar { left: 66px; right: 10px; top: 58px; max-width: none; justify-content: space-between; gap: 5px; padding: 6px 8px; border-radius: 12px; }
   .cc-brand-mark { padding: 0; gap: 0; }
   .cc-brand-mark > .cc-icon, .cc-brand-mark small { display: none; }
@@ -342,4 +373,8 @@ button:disabled { cursor: not-allowed; opacity: .43; box-shadow: none; }
   .cc-intro-communities { margin-top: 10px; }
   .cc-intro-communities > div { gap: 5px; }
   .cc-intro-communities a, .cc-intro-communities button { font-size: 8px; padding: 3px 4px; }
+}
+@media (max-height: 580px) and (min-width: 621px) {
+  .cc-launcher { top: 68px; bottom: auto; }
+  .cc-panel { top: 130px; bottom: auto; height: calc(100dvh - 142px); }
 }

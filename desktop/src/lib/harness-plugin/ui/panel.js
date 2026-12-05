@@ -37,6 +37,39 @@
   let hostSkinEnabled = true;
   try { hostSkinEnabled = sessionStorage.getItem('coldcoffee-harness-skin') !== 'off'; } catch (_) { /* Optional display preference. */ }
   hostDocument.classList.toggle('coldcoffee-harness-skin', hostSkinEnabled);
+  const LAUNCHER_POS_KEY = 'coldcoffee-launcher-pos-v1';
+  const LAUNCHER_COMPACT_KEY = 'coldcoffee-launcher-compact-v1';
+  let launcherPos = null;
+  let launcherCompact = false;
+  let suppressLauncherClickUntil = 0;
+  try {
+    const rawPos = localStorage.getItem(LAUNCHER_POS_KEY);
+    if (rawPos) {
+      const parsed = JSON.parse(rawPos);
+      if (parsed && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) launcherPos = { x: parsed.x, y: parsed.y };
+    }
+    launcherCompact = localStorage.getItem(LAUNCHER_COMPACT_KEY) === '1';
+  } catch (_) { /* Optional display preference. */ }
+  function clampLauncherPos(x, y, width, height) {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const w = Math.max(44, width || 180);
+    const h = Math.max(44, height || 54);
+    return {
+      x: Math.round(Math.min(Math.max(8, x), Math.max(8, vw - w - 8))),
+      y: Math.round(Math.min(Math.max(8, y), Math.max(8, vh - h - 8))),
+    };
+  }
+  function applyLauncherPos(el) {
+    if (!el || !launcherPos) return;
+    const rect = el.getBoundingClientRect();
+    const clamped = clampLauncherPos(launcherPos.x, launcherPos.y, rect.width || (launcherCompact ? 52 : 210), rect.height || 52);
+    launcherPos = clamped;
+    el.style.left = `${clamped.x}px`;
+    el.style.top = `${clamped.y}px`;
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+  }
   const icons = {
     coffee: '<path d="M4 8h12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8Zm12 1h2a3 3 0 0 1 0 6h-2M8 3v2m4-3v3M3 23h15"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
@@ -282,6 +315,7 @@
     return `<div class="cc-section-top"><h2 class="cc-section-title">按你的习惯来</h2><span class="cc-section-kicker">轻一点，也好看一点</span></div>
       <div class="cc-settings-row"><div><div class="cc-settings-label">整个 Harness 冰蓝皮肤</div><div class="cc-settings-detail">侧栏、聊天、输入框、插件页与菜单统一换肤；关闭即可恢复官方外观。</div></div><button class="cc-toggle" role="switch" aria-label="整个 Harness 冰蓝皮肤" aria-checked="${hostSkinEnabled}" data-action="toggle-skin"></button></div>
       <section class="cc-backdrop-settings"><div class="cc-settings-label">背景氛围</div><p class="cc-settings-detail">沉浸看风景，均衡适合日常，专注适合长文阅读。</p><div class="cc-backdrop-choices" aria-label="背景强度">${Object.entries(backdropModes).map(([id, mode]) => `<button data-action="set-backdrop" data-mode="${id}" aria-pressed="${id === backdropMode}">${mode.label}</button>`).join('')}</div></section>
+      <div class="cc-settings-row"><div><div class="cc-settings-label">悬浮助手位置与形态</div><div class="cc-settings-detail">可按住「冷咖啡助手」自由拖动到任意角落，避免遮挡输入栏。</div></div><div style="display:flex;gap:8px;align-items:center"><button class="cc-light-link" data-action="toggle-compact">${launcherCompact ? '展开胶囊' : '收成圆球'}</button><button class="cc-light-link" data-action="reset-launcher">重置位置</button></div></div>
       <div class="cc-settings-row"><div><div class="cc-settings-label">开屏与氛围动效</div><div class="cc-settings-detail">镜头缓移、冰晶轨道、扫描光与星尘；跟随系统减少动态设置。</div></div><button class="cc-toggle" role="switch" aria-label="开屏与氛围动效" aria-checked="${state.animations}" data-action="toggle-animation"></button></div>
        <div class="cc-settings-row"><div><div class="cc-settings-label">再看一次开屏</div><div class="cc-settings-detail">一杯冰美式，开启新的分析任务。</div></div><button class="cc-light-link" data-action="replay-intro">播放${icon('play')}</button></div>
       <div class="cc-settings-row"><div><div class="cc-settings-label">插件版本</div><div class="cc-settings-detail">DeepSeek Harness · 冷咖啡</div></div><span class="cc-setting-version">${escape(config.version || state.data && state.data.plugin && state.data.plugin.version || '待连接')}</span></div>
@@ -298,7 +332,7 @@
     renderedView = state.view;
     const asset = artwork();
     const overviewMarkup = state.view === 'overview' ? overviewHTML() : '';
-    root.innerHTML = `${brandBarHTML()}<button class="cc-launcher" data-action="toggle" aria-expanded="${state.open}" aria-controls="cc-harness-panel" aria-label="${state.open ? '收起' : '打开'}冷咖啡助手"><span class="cc-launcher-avatar">${asset ? `<img src="${escape(asset)}" alt="" draggable="false">` : icon('coffee')}</span><span><span class="cc-launcher-name">冷咖啡助手</span><span class="cc-launcher-sub"><i class="cc-dot ${state.online ? 'good' : ''}"></i>${state.activated ? '已激活 · 随时开始' : '输入冷咖啡 · 启动工作流'}</span></span>${icon(state.open ? 'down' : 'spark')}</button>
+    root.innerHTML = `${brandBarHTML()}<button class="cc-launcher${launcherCompact ? ' cc-launcher-compact' : ''}" data-action="toggle" title="按住可自由拖动位置，点击打开助手" aria-expanded="${state.open}" aria-controls="cc-harness-panel" aria-label="${state.open ? '收起' : '打开'}冷咖啡助手"><span class="cc-launcher-avatar">${asset ? `<img src="${escape(asset)}" alt="" draggable="false">` : icon('coffee')}</span><span class="cc-launcher-text"><span class="cc-launcher-name">冷咖啡助手</span><span class="cc-launcher-sub"><i class="cc-dot ${state.online ? 'good' : ''}"></i>${state.activated ? '已激活 · 随时开始' : '输入冷咖啡 · 启动工作流'}</span></span><span class="cc-launcher-chevron">${icon(state.open ? 'down' : 'spark')}</span><span class="cc-launcher-fold" role="button" tabindex="0" data-action="toggle-compact" title="收起成小圆球，不挡画面" aria-label="收起成小圆球">−</span></button>
       <section class="cc-panel" id="cc-harness-panel" role="dialog" aria-label="冷咖啡 DeepSeek Harness 工作台" ${state.open ? '' : 'hidden'}><header class="cc-panel-head"><div class="cc-head-grain"></div><div class="cc-head-ring"></div>${asset ? `<img class="cc-head-art" src="${escape(asset)}" alt="蓝发冷咖啡看板娘" draggable="false">` : ''}<div class="cc-head-overline">${icon('coffee')}DEEPSEEK HARNESS</div><h1 class="cc-head-title">冷咖啡</h1><p class="cc-head-caption">来杯冰美式，开始你的开心人生。</p><div class="cc-window-actions"><button class="cc-icon-button" data-action="close" aria-label="收起助手" title="收起助手，继续使用 Harness">${icon('x')}</button></div>${config.preview ? '<span class="cc-preview-tag">本地预览</span>' : ''}</header>
       <nav class="cc-nav" role="tablist" aria-label="助手页面">${[['overview', 'grid', '总览'], ['tasks', 'spark', '工作流'], ['history', 'report', '记录'], ['community', 'chat', '社群'], ['settings', 'settings', '外观']].map(([id, glyph, name]) => `<button class="cc-tab" id="cc-tab-${id}" role="tab" aria-selected="${state.view === id}" aria-controls="cc-view-${id}" tabindex="${state.view === id ? 0 : -1}" data-action="view" data-view="${id}">${icon(glyph)}${name}</button>`).join('')}</nav>
       <main class="cc-body"><div class="cc-view" id="cc-view-${state.view}" role="tabpanel" aria-labelledby="cc-tab-${state.view}">${state.view === 'overview' ? overviewMarkup : state.view === 'tasks' ? tasksHTML() : state.view === 'history' ? historyHTML() : state.view === 'community' ? communityHTML() : settingsHTML()}</div></main><footer class="cc-footer"><span class="cc-footer-state"><i class="cc-dot ${state.online ? 'good' : ''}"></i><span data-footer-state>${state.online ? (config.preview ? '预览服务已连接' : '已连接 Harness 插件') : '等待 Harness 插件'}</span></span><a href="https://coldcoffeeai.com/" target="_blank" rel="noopener noreferrer">中转站官网${icon('external')}</a><button data-action="open-community">全部社群</button></footer></section>`;
@@ -316,6 +350,7 @@
     renderTaskState();
     renderFooter();
     updateRefresh();
+    applyLauncherPos(shadow.querySelector('.cc-launcher'));
   }
 
   function renderOverview() {
@@ -468,11 +503,76 @@
     if (!config.preview) introTimer = setTimeout(() => dismissIntro(false), 7800);
   }
 
+  let dragSession = null;
+  shadow.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    if (event.target.closest('[data-action="toggle-compact"]')) return;
+    const launcher = event.target.closest('.cc-launcher');
+    if (!launcher) return;
+    const rect = launcher.getBoundingClientRect();
+    dragSession = {
+      el: launcher,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    try { launcher.setPointerCapture(event.pointerId); } catch (_) { /* Optional pointer capture. */ }
+  });
+  shadow.addEventListener('pointermove', (event) => {
+    if (!dragSession || event.pointerId !== dragSession.pointerId) return;
+    const dx = event.clientX - dragSession.startX;
+    const dy = event.clientY - dragSession.startY;
+    if (!dragSession.moved && Math.hypot(dx, dy) < 6) return;
+    dragSession.moved = true;
+    dragSession.el.classList.add('cc-dragging');
+    const next = clampLauncherPos(dragSession.originX + dx, dragSession.originY + dy, dragSession.width, dragSession.height);
+    launcherPos = next;
+    dragSession.el.style.left = `${next.x}px`;
+    dragSession.el.style.top = `${next.y}px`;
+    dragSession.el.style.right = 'auto';
+    dragSession.el.style.bottom = 'auto';
+  });
+  function endLauncherDrag(event) {
+    if (!dragSession || (event && event.pointerId !== dragSession.pointerId)) return;
+    const finished = dragSession;
+    dragSession = null;
+    finished.el.classList.remove('cc-dragging');
+    try { finished.el.releasePointerCapture(finished.pointerId); } catch (_) { /* Optional pointer capture. */ }
+    if (finished.moved) {
+      suppressLauncherClickUntil = Date.now() + 300;
+      try { localStorage.setItem(LAUNCHER_POS_KEY, JSON.stringify(launcherPos)); } catch (_) { /* Optional persistence. */ }
+    }
+  }
+  shadow.addEventListener('pointerup', endLauncherDrag);
+  shadow.addEventListener('pointercancel', endLauncherDrag);
+
   shadow.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-action]');
     if (!button || button.disabled) return;
     const action = button.dataset.action;
-    if (action === 'toggle') { if (state.open) closePanel(); else openPanel(false); }
+    if (action === 'toggle') {
+      if (Date.now() < suppressLauncherClickUntil) return;
+      if (state.open) closePanel(); else openPanel(false);
+    }
+    else if (action === 'toggle-compact') {
+      event.stopPropagation();
+      launcherCompact = !launcherCompact;
+      try { localStorage.setItem(LAUNCHER_COMPACT_KEY, launcherCompact ? '1' : '0'); } catch (_) { /* Optional persistence. */ }
+      render();
+      toast(launcherCompact ? '已收起为小圆球，按住可拖动到任意位置。' : '已展开冷咖啡助手胶囊。');
+    }
+    else if (action === 'reset-launcher') {
+      launcherPos = null;
+      launcherCompact = false;
+      try { localStorage.removeItem(LAUNCHER_POS_KEY); localStorage.setItem(LAUNCHER_COMPACT_KEY, '0'); } catch (_) { /* Optional persistence. */ }
+      render();
+      toast('已恢复冷咖啡助手默认位置（右上角，不挡输入栏）。');
+    }
     else if (action === 'close') closePanel();
     else if (action === 'open-community' || action === 'open-settings') {
       dismissIntro(false);
@@ -581,10 +681,13 @@
     }
   });
 
+  const onWindowResize = () => applyLauncherPos(shadow.querySelector('.cc-launcher'));
+  window.addEventListener('resize', onWindowResize);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   reducedMotion.addEventListener('change', (event) => { if (event.matches) { state.animations = false; root.classList.add('cc-no-motion'); render(); dismissIntro(false); } });
   window.addEventListener('pagehide', () => {
     destroyed = true;
+    window.removeEventListener('resize', onWindowResize);
     clearTimeout(introTimer);
     clearTimeout(toastTimer);
     clearInterval(pollTimer);

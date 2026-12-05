@@ -162,3 +162,15 @@ test('loading in a headless profile stays optional and does not create a second 
   assert.equal(f.hooks.has('tools/result'), true);
   assert.equal(f.hooks.has('session/event'), true);
 });
+
+test('launcher defaults away from the bottom composer and supports dragging and compact folding', () => {
+  const themeCss = fs.readFileSync(path.resolve(__dirname, '../src/lib/harness-plugin/ui/theme.css'), 'utf8');
+  const panelJs = fs.readFileSync(path.resolve(__dirname, '../src/lib/harness-plugin/ui/panel.js'), 'utf8');
+  assert.match(themeCss, /\.cc-launcher\s*\{[^}]*top:\s*80px;[^}]*bottom:\s*auto;/s);
+  assert.match(themeCss, /\.cc-launcher\.cc-launcher-compact\b/);
+  assert.match(themeCss, /\.cc-launcher\.cc-dragging\b/);
+  assert.match(panelJs, /LAUNCHER_POS_KEY/);
+  assert.match(panelJs, /pointerdown/);
+  assert.match(panelJs, /action === 'toggle-compact'/);
+  assert.match(panelJs, /action === 'reset-launcher'/);
+});

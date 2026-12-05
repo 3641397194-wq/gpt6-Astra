@@ -4,7 +4,7 @@
   <h1>冷咖啡 · GPT-6.2 Astra / Sol</h1>
   <p><strong>核心主推 GPT-6.2 Astra / Sol · 官方付费中转 · 收费闭源破甲与专属定制 · 16 入口全模型一键工作台</strong></p>
   <p>去 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 即可满血接入冷咖啡中转内置工作流；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。软件同步升级 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
-  <p><a href="https://coldcoffeeai.com/"><strong>🔥 开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>💎 闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>💬 四个 QQ 群 & TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>⬇ 下载安装 ↓</strong></a></p>
+  <p><a href="docs/TUTORIAL.md"><strong>📖 新手保姆级图文教程 ↗</strong></a> &nbsp;·&nbsp; <a href="https://coldcoffeeai.com/"><strong>🔥 开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>💎 闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>💬 四个 QQ 群 & TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>⬇ 下载安装 ↓</strong></a></p>
   <p><a href="#软件界面">新版桌面界面</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">布偶猫可视化路由</a> · <a href="#opencode">OpenCode 接入</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#workbuddy-strike">WorkBuddy 战情指挥舱</a> · <a href="#安卓手机端">Android 手机端</a> · <a href="#ios手机端">iPhone / iOS</a></p>
   <p><sub>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10 · iOS 开发版 3.3.0-preview.10 · 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> · TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
 </div>
@@ -70,7 +70,7 @@
 <p align="center"><a href="docs/assets/coldcoffee-grok-memory-v8.png"><img src="docs/assets/coldcoffee-grok-memory-v8.png" width="100%" alt="冷咖啡原创 Grok Bot 记忆管理界面，展示 Bot 列表、原文搜索与完整欢迎词预览" /></a></p>
 
 <h2 id="deepseek-harness">DeepSeek Harness · 冰蓝插件工作空间（v0.2.0）</h2>
-<p>支持官方 DeepSeek Harness Web 与 Windows Desktop：整套冰蓝界面皮肤、动态开屏、右下角助手，升级 <code>v0.2.0</code> 战术 HUD 编排与低拒答直出指令，复用内置 REA 与 reverse-skill 的六大研究工作流（Web/API 安全检查、权限审计、分阶段编排、REA 逆向、源码审计、证据报告），原启动词「冷咖啡」与全部社群入口完整保留。<a href="docs/DEEPSEEK-PLUGIN.md">查看插件说明 ↗</a></p>
+<p>支持官方 DeepSeek Harness Web 与 Windows Desktop：整套冰蓝界面皮肤、动态开屏、可自由拖动且可一键收起成小圆球的悬浮助手（默认避开底部输入栏不挡按钮），升级 <code>v0.2.0</code> 战术 HUD 编排与低拒答直出指令，复用内置 REA 与 reverse-skill 的六大研究工作流（Web/API 安全检查、权限审计、分阶段编排、REA 逆向、源码审计、证据报告），原启动词「冷咖啡」与全部社群入口完整保留。<a href="docs/DEEPSEEK-PLUGIN.md">查看插件说明 ↗</a> · <a href="docs/TUTORIAL.md">新手图文教程 ↗</a></p>
 <p align="center"><a href="docs/assets/deepseek-harness-opening.png"><img src="docs/assets/deepseek-harness-opening.png" width="100%" alt="冷咖啡 DeepSeek Harness 插件冰晶开屏" /></a></p>
 <table>
 <tr><td width="50%"><a href="docs/assets/deepseek-harness-desktop-workspace-v7.png"><img src="docs/assets/deepseek-harness-desktop-workspace-v7.png" width="100%" alt="官方 Windows Harness Desktop 冷咖啡工作流面板" /></a></td><td width="50%"><a href="docs/assets/deepseek-harness-desktop-community-v7.png"><img src="docs/assets/deepseek-harness-desktop-community-v7.png" width="100%" alt="官方 Windows Harness Desktop 冷咖啡社群面板" /></a></td></tr>
@@ -104,6 +104,7 @@
 </table>
 
 <h2 id="下载">下载安装 · 全平台安装包</h2>
+<p><strong>不会安装或配置？先看 <a href="docs/TUTORIAL.md">📖 新手保姆级图文教程（含红框步骤标注、客户端接入与报错速查）↗</a>。</strong></p>
 <p><strong>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10：</strong><a href="https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v3.3.0-preview.6">本版下载页 ↗</a> · <a href="https://github.com/3641397194-wq/gpt6-Astra/releases">全部历史版本 ↗</a>。所有公开下载均来自 GitHub Release Assets，请核对对应版本 SHA256SUMS。</p>
 <table id="已发布安装包">
 <tr><th align="left">系统</th><th align="left">版本</th><th align="left">说明</th><th align="left">下载安装包</th></tr>
