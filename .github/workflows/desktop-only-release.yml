@@ -162,5 +162,5 @@ jobs:
           tag="v$version"
           test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
           gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "冷咖啡 · 电脑版 $version · Codex 启动修复与 MCP" \
+            --title "冷咖啡 · 电脑版 $version · GPT-6.3 Astra 全模型更新与 WorkBuddy" \
             --draft --latest=false --notes-file out/RELEASE_NOTES.md

@@ -1,6 +1,6 @@
 # 冷咖啡软件 · 新手保姆级图文使用教程
 
-> 本教程的新版界面来自源码预览。已发布的桌面端 `v3.3.0-preview.6`、Android `v3.3.0-preview.10` 和 iOS `v3.3.0-preview.10` 开发版尚未包含新版推荐位。
+> 桌面端 `v3.3.0-preview.7` 已同步新版 GPT-6.3 Astra 推荐位与 WorkBuddy 控制台；Android `v3.3.0-preview.10` 和 iOS `v3.3.0-preview.10` 开发版仍为旧版推荐位。
 > 官方中转站：[https://coldcoffeeai.com/](https://coldcoffeeai.com/)｜官方仓库：[3641397194-wq/gpt6-Astra](https://github.com/3641397194-wq/gpt6-Astra)
 
 很多人第一次打开 GitHub 不知道下哪个文件、装完软件不知道点哪个按钮，照着下面 **6 步图文**走完，3 分钟就能全部跑通。
@@ -25,10 +25,10 @@
 
 | 你的设备 | 版本 | 应该下载哪个文件 |
 | --- | --- | --- |
-| **Windows 电脑**（最常用） | `3.3.0-preview.6` | [ColdCoffee-Workbench-Windows-3.3.0-preview.6-x64.exe ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-Windows-3.3.0-preview.6-x64.exe)（免安装，双击即开） |
-| **Mac 电脑（M1/M2/M3/M4 芯片）** | `3.3.0-preview.6` | [macOS arm64 .dmg ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-macOS-arm64-3.3.0-preview.6.dmg) · [.zip ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-macOS-arm64-3.3.0-preview.6.zip) |
-| **Mac 电脑（老款 Intel 芯片）** | `3.3.0-preview.6` | [macOS x64 .dmg ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-macOS-x64-3.3.0-preview.6.dmg) · [.zip ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-macOS-x64-3.3.0-preview.6.zip) |
-| **Linux 电脑** | `3.3.0-preview.6` | [.AppImage ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-Linux-x86_64-3.3.0-preview.6.AppImage) · [.deb ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-Linux-amd64-3.3.0-preview.6.deb) |
+| **Windows 电脑**（最常用） | `3.3.0-preview.7` | [ColdCoffee-Workbench-Windows-3.3.0-preview.7-x64.exe ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-Windows-3.3.0-preview.7-x64.exe)（免安装，双击即开） |
+| **Mac 电脑（M1/M2/M3/M4 芯片）** | `3.3.0-preview.7` | [macOS arm64 .dmg ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-arm64-3.3.0-preview.7.dmg) · [.zip ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-arm64-3.3.0-preview.7.zip) |
+| **Mac 电脑（老款 Intel 芯片）** | `3.3.0-preview.7` | [macOS x64 .dmg ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-x64-3.3.0-preview.7.dmg) · [.zip ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-x64-3.3.0-preview.7.zip) |
+| **Linux 电脑** | `3.3.0-preview.7` | [.AppImage ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-Linux-x86_64-3.3.0-preview.7.AppImage) · [.deb ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-Linux-amd64-3.3.0-preview.7.deb) |
 | **Android 安卓手机** | `3.3.0-preview.10` | [ColdCoffee-Mobile-Android-3.3.0-preview.10.apk ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Android-3.3.0-preview.10.apk)（直接安装） |
 | **iPhone / iOS** | `3.3.0-preview.10` | [iOS 源码 .zip ↗](https://github.com/3641397194-wq/gpt6-Astra/releases/download/ios-v3.3.0-preview.10/ColdCoffee-iOS-Source-3.3.0-preview.10.zip)（需按 [IOS.md](IOS.md) 用 Xcode 自行签名） |
 
