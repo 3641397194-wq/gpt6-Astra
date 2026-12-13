@@ -6,15 +6,15 @@
 
 <img src="docs/assets/coldcoffee-flagship-icon.png" width="84" alt="ColdCoffee Noir Crimson brand icon" />
 
-# ColdCoffee · GPT-6.3 Astra / GPT-6.2 Sol
+# ColdCoffee v4.0 · GPT-6.3 Astra / GPT-6.2 Sol
 
-### Official Paid API Relay · Closed-Source & Custom Workflows · 16-Entry Multi-Model Workbench
+### Dual-Core Jailbreak & Break-Armor Workbench · Full-Spectrum Reverse Engineering & Authorized Pentest Arsenal · 16-Entry Multi-Model Suite
 
-Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. Updated across desktop and mobile for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **Kimi K3.1 Pro**, **MiniMax M4**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
+Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. ColdCoffee v4.0 pairs its core jailbreak / break-armor 16-entry architecture with **106+ reverse-engineering and authorized security assessment skills** (94 SHA-256 pinned upstream skills + 12 Strike Suite v3.0 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine standard MCP config studio for IDA Pro, Ghidra, radare2, REA, and authorized assessment tooling). Updated for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **Kimi K3.1 Pro**, **MiniMax M4**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
 
-**Desktop 3.3.0-preview.7 · Android 3.3.0-preview.10 · iOS development build 3.3.0-preview.10**
+**Desktop 4.0.0-preview.1 · Android 3.3.0-preview.10 · iOS development build 3.3.0-preview.10**
 
-Desktop 3.3.0-preview.7 highlights GPT-6.3 Astra when your provider lists it while keeping GPT-6.2 Astra and existing selections available. Android and iOS downloads below remain on 3.3.0-preview.10.
+Desktop 4.0.0-preview.1 ships the Obsidian Tactical HUD redesign, Strike Suite v3.0 (12 lanes / 10 subagents / 6-engine MCP studio), and GPT-6.3 Astra catalog while keeping GPT-6.2 Astra and existing selections intact. Android and iOS downloads below remain on 3.3.0-preview.10. All third-party notices are maintained cleanly in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 </div>
 
@@ -64,7 +64,7 @@ Connect your ColdCoffee API key, read available models, preview configuration ch
 
 ## 02 / 16 installation entries
 
-| # | Model or client | 3.3.0-preview.7 desktop |
+| # | Model or client | 4.0.0-preview.1 desktop |
 |---|---|---|
 | 01 | **GPT-6.3 Astra / GPT-6.2 Sol · Codex** | Included |
 | 02 | **Claude Fable 5.2 / all models** | Included |
@@ -129,14 +129,14 @@ ColdCoffee ships **Strike Suite v2.0** across all 11 model seats ([full matrix](
 
 ## Original toolbox / Downloads
 
-| Desktop installer | Format | 3.3.0-preview.7 availability |
+| Desktop installer | Format | 4.0.0-preview.1 availability |
 |---|---|---|
-| Windows x64 | [Portable EXE](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-Windows-3.3.0-preview.7-x64.exe) | 16 installation entries; includes OpenCode |
-| macOS Apple silicon (arm64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-arm64-3.3.0-preview.7.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-arm64-3.3.0-preview.7.zip) | 16 installation entries; includes OpenCode |
-| macOS Intel (x64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-x64-3.3.0-preview.7.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-macOS-x64-3.3.0-preview.7.zip) | 16 installation entries; includes OpenCode |
-| Linux x86_64 | [AppImage](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-Linux-x86_64-3.3.0-preview.7.AppImage), [DEB](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.7/ColdCoffee-Workbench-Linux-amd64-3.3.0-preview.7.deb) | 16 installation entries; includes OpenCode |
+| Windows x64 | [Portable EXE](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Windows-4.0.0-preview.1-x64.exe) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
+| macOS Apple silicon (arm64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-arm64-4.0.0-preview.1.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-arm64-4.0.0-preview.1.zip) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
+| macOS Intel (x64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-x64-4.0.0-preview.1.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-x64-4.0.0-preview.1.zip) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
+| Linux x86_64 | [AppImage](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Linux-x86_64-4.0.0-preview.1.AppImage), [DEB](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Linux-amd64-4.0.0-preview.1.deb) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
 
-[Desktop release](https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v3.3.0-preview.7) · [Android APK](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Android-3.3.0-preview.10.apk) · [Corresponding Android source](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Source-3.3.0-preview.10.zip) · [Android installation guide](docs/ANDROID.md)
+[Desktop release](https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v4.0.0-preview.1) · [Android APK](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Android-3.3.0-preview.10.apk) · [Corresponding Android source](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Source-3.3.0-preview.10.zip) · [Android installation guide](docs/ANDROID.md)
 
 iOS development downloads for 3.3.0-preview.10: [corresponding iOS source](https://github.com/3641397194-wq/gpt6-Astra/releases/download/ios-v3.3.0-preview.10/ColdCoffee-iOS-Source-3.3.0-preview.10.zip), [unsigned development app](https://github.com/3641397194-wq/gpt6-Astra/releases/download/ios-v3.3.0-preview.10/ColdCoffee-iOS-Unsigned-3.3.0-preview.10.zip), and [iOS checksums](https://github.com/3641397194-wq/gpt6-Astra/releases/download/ios-v3.3.0-preview.10/SHA256SUMS-iOS.txt) ([iOS development release](https://github.com/3641397194-wq/gpt6-Astra/releases/tag/ios-v3.3.0-preview.10)).
 
@@ -153,6 +153,6 @@ iOS development downloads for 3.3.0-preview.10: [corresponding iOS source](https
 
 <div align="center">
 
-`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / QWEN4-MAX / DeepSeek v4.1 Flash 10.17版本 / 3.3.0-preview.7`
+`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / QWEN4-MAX / DeepSeek v4.1 Flash 10.17版本 / 4.0.0-preview.1`
 
 </div>

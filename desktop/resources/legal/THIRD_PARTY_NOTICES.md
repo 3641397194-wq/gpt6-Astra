@@ -19,7 +19,11 @@
 | 桌面运行框架 | Electron 及其 Chromium/Node 组件 | 对应运行时的 `LICENSE.electron.txt` 与 `LICENSES.chromium.html` 随平台安装包分发，保留其原始第三方声明；不以本项目许可证替代。 |
 | iOS 客户端 | SwiftUI / Foundation / Security / URLSession，系统提供 | 代码位于 `mobile-ios/`，按 `mobile-ios/LICENSE` 的 GPL-3.0-only 发布；系统框架不作为第三方二进制随包分发。 |
 
-REA 保留了上游记录的许可信息缺口和补充说明；`burp-mcp-full/` 在固定来源中没有独立许可证文件，保持来源根许可证与原记录，不虚构额外授权。第三方工具名称用于说明兼容和集成，实际下载或执行的外部工具仍适用各自条款。
+REA 保留了上游记录的许可信息缺口和补充说明；`burp-mcp-full/` 在固定来源中没有独立许可证文件，保持来源根许可证与原记录，不虚构额外授权。
+
+**外部逆向与安全评估生态兼容声明（仅作协议互操作说明，无背书或推广关系）：** 冷咖啡 Strike Suite v3.0 技能正文与工作台 MCP 配置生成器中提及的开源与商业工具名称及标准协议接口（包括但不限于 IDA Pro / IDA Pro MCP、Ghidra / GhidraMCP、radare2 / radare2-mcp、Binary Ninja、Frida、JADX、Nuclei、Burp Suite、Model Context Protocol 等）仅用于说明本机环境互操作与用户侧配置格式兼容。冷咖啡工作台**不捆绑、不分发**上述外部工具主程序或非宽松许可源码；用户如需联动对应外部工具，须自行从官方渠道安装并遵守其各自许可证与使用条款。
+
+**严禁使用个人闭源资料与合规边界：** 本公开仓库及全部发行包仅包含冷咖啡原创公开代码与上述已固定 SHA-256 校验的开源快照，绝不包含任何个人闭源资料、私人凭证或未授权目标数据。所有技能与工具链仅供合法合规学习研究、CTF 与本人有权操作的隔离授权环境使用。
 
 完整技能来源快照以 gzip 压缩 JSON 保存；每个条目包含相对路径、原始字节的 Base64、大小和 SHA-256。还原方法及可复现工具见 [技能说明](docs/UPSTREAM-SKILLS.md) 和 `tools/vendor_upstream_skills.py`。GPL 子项目的对应源码与许可证就在同一分发物中，不依赖未来提供源码的承诺。
 

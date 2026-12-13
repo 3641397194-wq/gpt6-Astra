@@ -18,35 +18,41 @@ function tmpdir(t, prefix = 'cc-strike-suite-') {
 test('strike-suite builds native subagents, slash commands, workflow skills, and cockpit bundle per seat', t => {
   const base = tmpdir(t);
   const wb = strike.installationWrites('workbuddy', path.join(base, 'wb'));
-  assert.equal(wb.summary.workflowSkills.length, 6);
-  assert.equal(wb.summary.agents.length, 6);
-  assert.equal(wb.summary.commands.length, 7);
+  assert.equal(wb.summary.workflowSkills.length, 12);
+  assert.equal(wb.summary.agents.length, 10);
+  assert.equal(wb.summary.commands.length, 13);
   assert.equal(wb.summary.cockpit?.enabled, true);
   assert.ok(wb.summary.cockpit.files.includes('cockpit.html'));
   assert.ok(wb.summary.cockpit.files.includes('cockpit-server.cjs'));
   assert.ok(wb.summary.cockpit.files.includes('welcome.md'));
   assert.equal(wb.writes.some(w => /[\\/]agents[\\/]coldcoffee-reverser\.md$/.test(w.file)), true);
+  assert.equal(wb.writes.some(w => /[\\/]agents[\\/]coldcoffee-mobile-re\.md$/.test(w.file)), true);
+  assert.equal(wb.writes.some(w => /[\\/]agents[\\/]coldcoffee-jailbreak-ops\.md$/.test(w.file)), true);
   assert.equal(wb.writes.some(w => /[\\/]commands[\\/]coldcoffee[\\/]launch\.md$/.test(w.file)), true);
   assert.equal(wb.writes.some(w => /[\\/]skills[\\/]coldcoffee-wf-reverse[\\/]SKILL\.md$/.test(w.file)), true);
+  assert.equal(wb.writes.some(w => /[\\/]skills[\\/]coldcoffee-wf-mobile-re[\\/]SKILL\.md$/.test(w.file)), true);
+  assert.equal(wb.writes.some(w => /[\\/]skills[\\/]coldcoffee-wf-jailbreak[\\/]SKILL\.md$/.test(w.file)), true);
 
   const claude = strike.installationWrites('claude', path.join(base, 'claude'));
-  assert.equal(claude.summary.agents.length, 6);
-  assert.equal(claude.summary.commands.length, 7);
+  assert.equal(claude.summary.agents.length, 10);
+  assert.equal(claude.summary.commands.length, 13);
   assert.equal(claude.summary.cockpit, null);
 
   const codex = strike.installationWrites('codex', path.join(base, 'codex'));
   assert.equal(codex.summary.agents.length, 0);
-  assert.equal(codex.summary.commands.length, 7);
+  assert.equal(codex.summary.commands.length, 13);
   assert.ok(codex.summary.commands.includes('/prompts:coldcoffee-launch'));
+  assert.ok(codex.summary.commands.includes('/prompts:coldcoffee-jailbreak'));
   assert.equal(codex.writes.some(w => /[\\/]prompts[\\/]coldcoffee-reverse\.md$/.test(w.file)), true);
 
   const cursor = strike.installationWrites('cursor', path.join(base, 'cursor'));
-  assert.equal(cursor.summary.commands.length, 7);
+  assert.equal(cursor.summary.commands.length, 13);
   assert.ok(cursor.summary.commands.includes('/coldcoffee-reverse'));
+  assert.ok(cursor.summary.commands.includes('/coldcoffee-mobile-re'));
   assert.equal(cursor.writes.some(w => /[\\/]commands[\\/]coldcoffee-reverse\.md$/.test(w.file)), true);
 
   const mimo = strike.installationWrites('mimo', path.join(base, 'mimo'));
-  assert.equal(mimo.summary.workflowSkills.length, 6);
+  assert.equal(mimo.summary.workflowSkills.length, 12);
   assert.equal(mimo.summary.agents.length, 0);
   assert.equal(mimo.summary.commands.length, 0);
 
@@ -88,18 +94,18 @@ test('WorkBuddy strike suite deploys, verifies, reports cockpit snapshot, and ro
   assert.equal(verified.ok, true);
   const status = strike.statusFromChecks(verified.upstream.strikeSuite, home, verified.checks);
   assert.equal(status.installed, true);
-  assert.equal(status.agents, 6);
-  assert.equal(status.commands, 7);
-  assert.equal(status.workflows, 6);
+  assert.equal(status.agents, 10);
+  assert.equal(status.commands, 13);
+  assert.equal(status.workflows, 12);
   assert.equal(status.cockpit, true);
   assert.equal(tx.preview('workbuddy').changes, 0, 're-preview must be idempotent');
 
   const snapshot = beginner.cockpitSnapshot({ detect: () => ({ root: home, exists: true }) });
   assert.equal(snapshot.ok, true);
   assert.equal(snapshot.mode, 'desktop-native');
-  assert.equal(snapshot.agents.length, 6);
-  assert.equal(snapshot.commands.length, 7);
-  assert.equal(snapshot.workflowSkills.length, 6);
+  assert.equal(snapshot.agents.length, 10);
+  assert.equal(snapshot.commands.length, 13);
+  assert.equal(snapshot.workflowSkills.length, 12);
   assert.equal(snapshot.mcp.rea, true);
   assert.match(snapshot.welcome, /1131239659/);
   assert.doesNotMatch(JSON.stringify(snapshot), new RegExp(home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
@@ -143,9 +149,9 @@ test('WorkBuddy cockpit local server serves HUD and live status on 127.0.0.1 wit
   const statusJson = await statusRes.json();
   assert.equal(statusJson.ok, true);
   assert.equal(statusJson.mode, 'local-server');
-  assert.equal(statusJson.agents.length, 6);
-  assert.equal(statusJson.commands.length, 7);
-  assert.equal(statusJson.workflowSkills.length, 6);
+  assert.equal(statusJson.agents.length, 10);
+  assert.equal(statusJson.commands.length, 13);
+  assert.equal(statusJson.workflowSkills.length, 12);
   assert.equal(statusJson.mcp.rea, true);
   assert.equal(statusJson.mcp.ida, true);
   assert.doesNotMatch(JSON.stringify(statusJson), new RegExp(home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));

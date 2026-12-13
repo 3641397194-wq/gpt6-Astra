@@ -178,7 +178,7 @@ function installationWrites(seat, root, { zcode = false, directory } = {}) {
     `MCP：\`node ${JSON.stringify(posix(path.join(base, 'rea-launcher.cjs')))} mcp\``,
     '依赖准备只在本扩展目录中执行锁定的 npm ci，不复制客户机上的 API Key、浏览器凭证或历史资料。Ghidra、IDA、JDK、ADB 等外部分析器仍按任务需要单独检测。', '',
     `客户端连接说明：${info.message}`, '',
-    '## 冷咖啡战情工作流套件 v2.0', '',
+    '## 冷咖啡战情工作流套件 v3.0（越狱破甲双核 × 逆向渗透全栈）', '',
     `战术通道技能（${strikeSuite.summary.workflowSkills.length} 条）：${strikeSuite.summary.workflowSkills.map((s) => `\`${s}\``).join(' · ')}`,
     ...(strikeSuite.summary.agents.length ? [`专精 Subagents（${strikeSuite.summary.agents.length} 名）：${strikeSuite.summary.agents.map((a) => `\`${a}\``).join(' · ')}`] : []),
     ...(strikeSuite.summary.commands.length ? [`原生斜杠指令（${strikeSuite.summary.commands.length} 条）：${strikeSuite.summary.commands.map((c) => `\`${c}\``).join(' · ')}`] : []),

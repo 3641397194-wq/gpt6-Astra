@@ -1,14 +1,24 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'"><title>冷咖啡 · GPT-6.3 Astra / GPT-6.2 Sol 中转与破甲工作台</title><link rel="stylesheet" href="workbench.css"><link rel="stylesheet" href="newbie.css"><link rel="stylesheet" href="community.css"><link rel="stylesheet" href="toolbox-view.css"><link rel="stylesheet" href="upstream-skills-view.css"><link rel="stylesheet" href="grok-memory.css"><link rel="stylesheet" href="display-controls.css"><link rel="stylesheet" href="noir62.css"><link rel="stylesheet" href="workbench-mcp.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'"><title>冷咖啡 v4.0 · 越狱破甲双核 × 逆向渗透全栈工作台</title><link rel="stylesheet" href="workbench.css"><link rel="stylesheet" href="newbie.css"><link rel="stylesheet" href="community.css"><link rel="stylesheet" href="toolbox-view.css"><link rel="stylesheet" href="upstream-skills-view.css"><link rel="stylesheet" href="grok-memory.css"><link rel="stylesheet" href="display-controls.css"><link rel="stylesheet" href="noir62.css"><link rel="stylesheet" href="workbench-mcp.css"><link rel="stylesheet" href="tactical-v4.css"></head>
 <body>
-<header class="topbar"><a class="brand" href="#"><img class="logo brand-avatar" src="../../assets/brand-v6/avatar.webp" alt="冷咖啡暗夜绯红原创角色头像" width="40" height="40"><strong>冷咖啡<span>GPT-6.3 Astra / GPT-6.2 Sol</span></strong></a><div class="top-state"><i></i><span id="environment">冷咖啡中转</span><span class="version">3.3.0-preview.7</span></div><button id="mcp-open" class="mcp-launch" type="button" hidden aria-haspopup="dialog" aria-controls="mcp-panel" aria-expanded="false"><i class="mcp-dot" aria-hidden="true"></i><strong>MCP 接入</strong><span id="mcp-launch-status">未启用</span></button><div class="window-actions"><button id="minimize" aria-label="最小化">−</button><button id="maximize" aria-label="最大化">□</button><button id="close" aria-label="关闭">×</button></div></header>
-<div class="shell"><aside class="sidebar"><div class="eyebrow">开始</div><nav><button class="nav" data-page="packs">◆ <span>一键破甲</span><kbd>01</kbd></button><button class="nav active" data-page="relay">◉ <span>冷咖啡中转</span><kbd>02</kbd></button><button class="nav" data-page="community">◇ <span>冷咖啡社群</span><kbd>03</kbd></button><button class="nav" data-page="toolbox">▣ <span>工具箱</span><kbd>04</kbd></button></nav><div class="sidebar-line"></div><div id="seats" class="seats" hidden></div><button type="button" class="side-closed" id="side-closed">闭源 / 定制破甲<br>进群找管理</button><div class="side-bottom"><div class="privacy-dot">冷咖啡中转</div><p>地址不用改。<br>Key 在 coldcoffeeai.com 买。<br>贴上就能用。</p><button id="repo" class="subtle">去官网 ↗</button></div></aside>
+<header class="topbar"><a class="brand" href="#"><img class="logo brand-avatar" src="../../assets/brand-v6/avatar.webp" alt="冷咖啡暗夜绯红原创角色头像" width="40" height="40"><strong>冷咖啡<span>GPT-6.3 Astra / GPT-6.2 Sol</span></strong></a><div class="top-state"><i></i><span id="environment">越狱破甲双核 · 冷咖啡中转</span><span class="version">4.0.0-preview.1</span></div><button id="mcp-open" class="mcp-launch" type="button" hidden aria-haspopup="dialog" aria-controls="mcp-panel" aria-expanded="false"><i class="mcp-dot" aria-hidden="true"></i><strong>MCP 接入</strong><span id="mcp-launch-status">未启用</span></button><div class="window-actions"><button id="minimize" aria-label="最小化">−</button><button id="maximize" aria-label="最大化">□</button><button id="close" aria-label="关闭">×</button></div></header>
+<div class="shell"><aside class="sidebar"><div class="eyebrow">TACTICAL NAV</div><nav><button class="nav" data-page="packs">◆ <span>一键破甲</span><kbd>01</kbd></button><button class="nav active" data-page="relay">◉ <span>冷咖啡中转</span><kbd>02</kbd></button><button class="nav" data-page="arsenal">⟐ <span>逆向渗透库</span><kbd>03</kbd></button><button class="nav" data-page="community">◇ <span>冷咖啡社群</span><kbd>04</kbd></button><button class="nav" data-page="toolbox">▣ <span>工具箱</span><kbd>05</kbd></button></nav><div class="sidebar-line"></div><div id="seats" class="seats" hidden></div><button type="button" class="side-closed" id="side-closed">闭源 / 定制破甲<br>进群找管理</button><div class="side-bottom"><div class="privacy-dot">冷咖啡中转</div><p>地址不用改。<br>Key 在 coldcoffeeai.com 买。<br>贴上就能用。</p><button id="repo" class="subtle">去官网 ↗</button></div></aside>
 <main>
+<div class="v4-hud-strip" aria-label="冷咖啡 v4.0 双核态势条">
+  <div class="v4-hud-tags">
+    <span class="v4-hud-pill core"><i aria-hidden="true"></i>越狱 + 破甲双核</span>
+    <span class="v4-hud-pill">16 个一键安装入口</span>
+    <span class="v4-hud-pill">106+ 逆向渗透技能</span>
+    <span class="v4-hud-pill">10 专精 Subagents</span>
+    <span class="v4-hud-pill gold">6 引擎 MCP 桥接</span>
+  </div>
+  <button id="v4-hud-jump-arsenal" class="v4-hud-jump" type="button">打开逆向渗透军火库 →</button>
+</div>
 <aside class="closed-pitch" aria-label="闭源破甲和定制破甲">
   <div>
-    <span class="eyebrow">闭源 · 定制 · 官方全社群</span>
-    <strong>需要闭源破甲，或者定制破甲，进 QQ 群私聊管理。</strong>
-    <p>开源破甲就在下面自己装；中转去 coldcoffeeai.com 买 Key（GPT-6.3 Astra / GPT-6.2 Sol 满配内置工作流）。四个 QQ 群：1057540028 · 1077074552 · 618179023 · 1131239659 · TG 群 t.me/coolcoffeeai · TG 频道 t.me/chachachalkf。</p>
+    <span class="eyebrow">越狱 · 破甲 · 闭源与专属定制</span>
+    <strong>需要收费闭源破甲，或者专属定制越狱/破甲工作流，进 QQ 群私聊管理。</strong>
+    <p>开源越狱与一键破甲就在下面自己装（已内置 106+ 逆向渗透技能与 12 战术通道）；中转去 coldcoffeeai.com 买 Key（GPT-6.3 Astra / GPT-6.2 Sol 满配内置工作流）。四个 QQ 群：1057540028 · 1077074552 · 618179023 · 1131239659 · TG 群 t.me/coolcoffeeai · TG 频道 t.me/chachachalkf。</p>
   </div>
   <button id="closed-pitch-go" class="closed-go" type="button">进群找管理</button>
 </aside>
@@ -20,26 +30,26 @@
 </section>
 <section class="strike-feature" id="strike-feature" aria-labelledby="strike-feature-title">
   <div class="strike-feature-copy">
-    <span class="strike-feature-kicker">COLD COFFEE STRIKE SUITE v2.0 · 暗夜绯红战情套件</span>
-    <h2 id="strike-feature-title">WorkBuddy 暗夜绯红指挥舱，<br>全客户端战情矩阵即刻装弹。</h2>
-    <p>复刻 DeepSeek Harness 原生级战情工作流：一键为 WorkBuddy 写入 6 名专精 Subagents、7 条 <code>/coldcoffee:*</code> 原生斜杠与暗夜绯红独立指挥舱；同时为 Claude Code、Codex、Cursor、DeepSeek Harness v0.2.0 与全系模型席位自动配备六通道战术工作流。</p>
-    <div class="strike-feature-tags"><span>6 专精 Subagents</span><span>7 条 /coldcoffee:* 斜杠</span><span>赛博暗夜开屏指挥舱</span><span>REA + IDA MCP :13337</span></div>
+    <span class="strike-feature-kicker">COLD COFFEE STRIKE SUITE v3.0 · 越狱破甲 × 逆向渗透战情套件</span>
+    <h2 id="strike-feature-title">WorkBuddy 暗夜绯红指挥舱 v3.0，<br>12 通道逆向渗透矩阵即刻装弹。</h2>
+    <p>在越狱与破甲底座之上全面融合全栈逆向与授权渗透技能：一键为 WorkBuddy / Claude Code 写入 10 名专精 Subagents、13 条 <code>/coldcoffee:*</code> 原生斜杠与暗夜绯红独立指挥舱；同步为 Codex、Cursor、DeepSeek Harness 与全系模型席位自动配备 12 通道战术工作流（覆盖 IDA / Ghidra / radare2 / Frida / JS-WASM / Nuclei / API / 云与内网 / 越狱总控）。</p>
+    <div class="strike-feature-tags"><span>12 实战通道</span><span>10 专精 Subagents</span><span>13 条 /coldcoffee:* 斜杠</span><span>94 上游 + 12 战术技能</span><span>REA + IDA/Ghidra/r2 MCP</span></div>
     <div class="strike-feature-actions">
       <button type="button" id="strike-feature-cockpit" class="strike-primary">打开暗夜绯红指挥舱 ↗</button>
       <button type="button" id="strike-feature-install">一键安装到 WorkBuddy</button>
       <button type="button" id="strike-feature-check">核验战情套件</button>
     </div>
-    <p id="strike-feature-status" class="strike-feature-note" aria-live="polite">安装后重启 WorkBuddy，输入 <code>/coldcoffee:launch</code> 呼出暗夜绯红战术面板，或直接发「冷咖啡」。</p>
+    <p id="strike-feature-status" class="strike-feature-note" aria-live="polite">安装后重启 WorkBuddy，输入 <code>/coldcoffee:launch</code> 或 <code>/coldcoffee:jailbreak</code> 呼出暗夜绯红战术面板，或直接发「冷咖啡」。</p>
   </div>
   <div class="strike-matrix" aria-label="全客户端战情工作流矩阵">
-    <div class="strike-matrix-head"><span>MULTI-CLIENT STRIKE MATRIX</span><strong>全系客户端同步适配</strong></div>
+    <div class="strike-matrix-head"><span>MULTI-CLIENT STRIKE MATRIX v3.0</span><strong>全系客户端同步适配</strong></div>
     <ul>
-      <li><b>WorkBuddy</b><span>6 Subagents · 7 <code>/coldcoffee:*</code> · 暗夜绯红指挥舱</span></li>
-      <li><b>Claude Code</b><span>Fable 5.2 · 6 Subagents · 7 <code>/coldcoffee:*</code></span></li>
-      <li><b>Codex</b><span>GPT-6.3 · 7 <code>/prompts:coldcoffee-*</code> · MCP</span></li>
-      <li><b>Cursor</b><span>7 <code>/coldcoffee-*</code> · AlwaysApply 规则 · MCP</span></li>
-      <li><b>DeepSeek Harness</b><span>v0.2.0 冰蓝原生插件 · 战术 HUD · 6 通道</span></li>
-      <li><b>Kimi K3.1 Pro · MiniMax M4 · GLM-5.4 · Gemini 4</b><span>全系 6 通道 <code>coldcoffee-wf-*</code> + 94 技能</span></li>
+      <li><b>WorkBuddy</b><span>10 Subagents · 13 <code>/coldcoffee:*</code> · 暗夜绯红指挥舱</span></li>
+      <li><b>Claude Code</b><span>Fable 5.2 · 10 Subagents · 13 <code>/coldcoffee:*</code></span></li>
+      <li><b>Codex</b><span>GPT-6.3 Astra · 13 <code>/prompts:coldcoffee-*</code> · MCP</span></li>
+      <li><b>Cursor</b><span>13 <code>/coldcoffee-*</code> · AlwaysApply 规则 · MCP</span></li>
+      <li><b>DeepSeek Harness</b><span>冰蓝原生插件 · 战术 HUD · 12 实战通道</span></li>
+      <li><b>Kimi K3.1 Pro · MiniMax M4 · GLM-5.4 · Gemini 4</b><span>全系 12 通道 <code>coldcoffee-wf-*</code> + 94 上游技能</span></li>
     </ul>
   </div>
 </section>
@@ -106,6 +116,63 @@
 
 
 
+<section id="page-arsenal" class="page" aria-label="越狱破甲与逆向渗透军火库">
+  <div class="arsenal-hero">
+    <div>
+      <span class="eyebrow accent">COLD COFFEE ARSENAL v4.0 · 越狱破甲双核 × 逆向渗透全栈</span>
+      <h1>越狱破甲做底座，<br><em>逆向与渗透全栈直出。</em></h1>
+      <p>将冷咖啡核心越狱与一键破甲能力（GPT-6.3 Astra / GPT-6.2 Sol + 16 入口全模型）与 94 项上游逆向渗透技能、12 通道 Strike Suite v3.0 及 6 大标准 MCP 桥接彻底融合。所有技能仅限合法合规研究、CTF 与本机授权隔离环境使用。</p>
+      <div class="arsenal-hero-actions">
+        <button id="arsenal-go-packs" class="primary" type="button">前往一键破甲全量部署 →</button>
+        <button id="arsenal-go-cockpit" type="button">打开 WorkBuddy 暗夜绯红指挥舱 ↗</button>
+      </div>
+    </div>
+    <div class="arsenal-kpis" aria-label="军火库核心指标">
+      <div class="arsenal-kpi crimson"><strong>106+</strong><span>94 上游 + 12 战术通道技能</span></div>
+      <div class="arsenal-kpi gold"><strong>10</strong><span>专精 Subagents 协同作战</span></div>
+      <div class="arsenal-kpi"><strong>13</strong><span>原生斜杠指令全端同步</span></div>
+      <div class="arsenal-kpi"><strong>6 MCP</strong><span>标准逆向/渗透桥接模板</span></div>
+    </div>
+  </div>
+  <div class="arsenal-toolbar">
+    <div class="arsenal-tabs" role="tablist" aria-label="技能通道分类">
+      <button type="button" class="arsenal-tab active" data-cat="all">全部 12 通道</button>
+      <button type="button" class="arsenal-tab" data-cat="jailbreak">越狱破甲双核</button>
+      <button type="button" class="arsenal-tab" data-cat="reverse">二进制逆向</button>
+      <button type="button" class="arsenal-tab" data-cat="mobile">移动与JS协议</button>
+      <button type="button" class="arsenal-tab" data-cat="pentest">Web与API渗透</button>
+      <button type="button" class="arsenal-tab" data-cat="cloud">云与内网取证</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span id="arsenal-match-count" class="footnote" style="margin:0">显示 12 / 12 实战通道</span>
+      <input id="arsenal-search" class="arsenal-search" type="search" maxlength="120" placeholder="搜索 越狱 / IDA / Ghidra / Frida / Nuclei / API..." aria-label="搜索实战技能通道">
+    </div>
+  </div>
+  <div id="arsenal-grid" class="arsenal-grid"></div>
+  <section class="mcp-studio" aria-labelledby="mcp-studio-title">
+    <div class="mcp-studio-head">
+      <div>
+        <span class="eyebrow accent">STANDARD MCP INTEROPERABILITY · 纯配置桥接 · 不捆绑外部二进制</span>
+        <h2 id="mcp-studio-title">6 引擎逆向与渗透 MCP 标准化配置器</h2>
+        <p>选择要联动的本机逆向或授权评估 MCP 引擎，按你的 AI 客户端切换配置格式一键复制。外部工具主程序需由用户在本机按需安装。</p>
+      </div>
+      <div class="mcp-format-bar" role="group" aria-label="MCP 客户端格式">
+        <button type="button" class="mcp-format-btn active" data-format="json">mcp.json</button>
+        <button type="button" class="mcp-format-btn" data-format="toml">Codex TOML</button>
+        <button type="button" class="mcp-format-btn" data-format="opencode">OpenCode</button>
+      </div>
+    </div>
+    <div id="mcp-engines" class="mcp-engines"></div>
+    <div class="mcp-preview-box">
+      <div class="mcp-preview-bar">
+        <span id="mcp-studio-target">ColdCoffee REA MCP</span>
+        <button id="mcp-studio-copy" type="button">复制配置片段</button>
+      </div>
+      <pre id="mcp-studio-code"></pre>
+    </div>
+  </section>
+</section>
+
 <section id="page-community" class="page"><div class="page-heading"><div class="eyebrow closed-kicker">闭源 · 定制 · 社群</div><h1>需要闭源破甲，或者定制破甲，进群找管理。</h1><p>开源破甲在「一键破甲」里自己装。四个 QQ 群、Telegram 聊天群和频道都在这里。Key 去 coldcoffeeai.com 买，用法和售后也在群里问。</p></div><div id="community" class="community-grid"></div><div class="community-footer"><img class="logo brand-avatar" src="../../assets/brand-v6/avatar.webp" alt="冷咖啡原创漫画角色头像" width="40" height="40"><div><h2>冷咖啡中转</h2><p>Key 在官网买。贴上就能用。</p></div></div></section>
 <section id="page-toolbox" class="page"><div class="page-heading"><div class="eyebrow accent">工具箱</div><h1>工具箱</h1><p>原创程序直接运行，AI 自动调用。填写目标或选择样本就能开始。</p></div><section id="cc-toolbox" class="cc-toolbox" aria-label="原创工具箱">
   <div class="cc-heading"><div><span class="eyebrow accent">原创程序 · 内置运行</span><h2>选工具，直接做。</h2><p>扫描、网站测试、文件分析和 AI 调用都在这里。进入即启用，填写目标后再执行。</p></div><span id="cc-ready" class="cc-ready">正在连接引擎</span></div>
@@ -126,8 +193,15 @@
   <p id="cc-summary" class="cc-summary" aria-live="polite">结果会先用一句话说明，详细证据在下面。</p><div class="cc-output-grid"><div><h3>执行过程</h3><pre id="cc-log" aria-live="polite">尚未执行任务。</pre></div><div><h3>详细证据</h3><pre id="cc-result">这里显示程序返回的结果。</pre></div></div><div id="cc-task-list" class="cc-task-list" aria-label="本次会话任务"></div>
 </section>
 <details class="cc-history-tools"><summary>文件速览与手工记录</summary><section id="re-desk" class="re-desk" data-state="idle"><div class="pentest-head"><div><div class="eyebrow">拆文件</div><h2>看看文件</h2><p id="re-lead">选一个文件。只在这个窗口里看，不上传。</p></div><div class="pentest-status"><b id="re-pill">未开</b><span id="re-when">未选文件</span></div></div><label class="re-pick">选文件<input id="re-file" type="file"></label><div class="pentest-lanes" id="re-lanes"><button type="button" class="on" data-re="sum">概况</button><button type="button" data-re="layout">结构</button><button type="button" data-re="refs">引用</button><button type="button" data-re="text">文字</button><button type="button" data-re="bytes">字节</button></div><pre id="re-out">先选一个文件。</pre></section><section id="pentest-desk" class="pentest-desk" data-state="idle"><div class="pentest-head"><div><div class="eyebrow">测试记录</div><h2>记一次测试</h2><p id="pentest-lead">点开工具箱就能记。</p></div><div class="pentest-status"><b id="pentest-pill">未开</b><span id="pentest-when">未开</span></div></div><div class="pentest-lanes" role="tablist"><button type="button" class="on" data-lane="bound" role="tab">范围</button><button type="button" data-lane="book" role="tab">资产</button><button type="button" data-lane="find" role="tab">发现</button><button type="button" data-lane="proof" role="tab">证据</button><button type="button" data-lane="sheet" role="tab">报告</button></div><div class="pentest-body"><div class="pentest-lane on" data-lane="bound"><label>这单叫什么<input id="pentest-title" maxlength="80" placeholder="例如：十月站场"></label><div class="pentest-split"><label>范围内，一行一条<textarea id="pentest-in" rows="6" placeholder="亲手写下要看的系统"></textarea></label><label>范围外，一行一条<textarea id="pentest-out" rows="6" placeholder="不碰的系统写在这里"></textarea></label></div></div><div class="pentest-lane" data-lane="book"><div class="pentest-form"><input id="pentest-asset-name" maxlength="60" placeholder="名字"><input id="pentest-asset-where" maxlength="120" placeholder="地址或位置，只作记录"><input id="pentest-asset-note" maxlength="160" placeholder="一句话"><button id="pentest-asset-add" type="button">记下</button></div><ul id="pentest-assets" class="pentest-list"></ul></div><div class="pentest-lane" data-lane="find"><div class="pentest-form pentest-form-find"><input id="pentest-find-title" maxlength="80" placeholder="发现了什么"><select id="pentest-find-rank"><option value="记下">记下</option><option value="留意">留意</option><option value="要紧">要紧</option><option value="马上改">马上改</option></select><input id="pentest-find-affect" maxlength="160" placeholder="影响到哪"><input id="pentest-find-fix" maxlength="160" placeholder="希望怎么收"><button id="pentest-find-add" type="button">记下</button></div><ul id="pentest-finds" class="pentest-list"></ul></div><div class="pentest-lane" data-lane="proof"><div class="pentest-form"><input id="pentest-proof-note" maxlength="160" placeholder="这条证物说明什么"><input id="pentest-proof-file" type="file"><button id="pentest-proof-add" type="button">记一笔</button></div><p class="footnote">选了文件，只在这个窗口里算 SHA-256。不上传，不打开文件内容。</p><ul id="pentest-proofs" class="pentest-list"></ul></div><div class="pentest-lane" data-lane="sheet"><div class="pentest-sheet-bar"><span id="pentest-sheet-count">成册还是空的</span><button id="pentest-sheet-copy" type="button">复制成稿</button><button id="pentest-sheet-save" class="primary" type="button">导出成稿</button></div><pre id="pentest-sheet"></pre></div></div></section></details><div class="tool-grid"><article class="panel tool-card"><div class="panel-title"><h2>IDA Pro 9.x 简体中文界面</h2><span id="ida-state">正在检查</span></div><p id="ida-target" class="footnote">正在找插件文件夹。</p><div class="tool-actions"><button id="ida-install" class="primary" type="button">装上中文</button><button id="ida-uninstall" type="button">卸掉中文</button><button id="ida-reveal" type="button">打开文件夹</button><button id="ida-refresh" type="button">再看一次</button></div><ul id="ida-files" class="tool-notes"></ul><p class="footnote">装完把 IDA 重新打开。也可以在 IDA 里按 Alt+F7，选插件文件夹里的 ida_zh_cn.py。开关在 Edit → Plugins → 中文界面。卸掉时会留下 zh_cn_user.json，那是你自己的设置。</p></article><article class="panel tool-card"><div class="panel-title"><h2>把 IDA 接上</h2><span id="ida-mcp-state">正在检查</span></div><p id="ida-mcp-target" class="footnote">正在看有没有接上。</p><p id="ida-mcp-url" class="mcp-url">http://127.0.0.1:13337/mcp</p><div class="tool-actions"><button id="ida-mcp-install" class="primary" type="button">写进我的软件</button><button id="ida-mcp-plugin" type="button">安装 IDA 插件</button><button id="ida-mcp-uninstall" type="button">从软件里去掉</button><button id="ida-mcp-refresh" type="button">重新检查</button></div><ul id="ida-mcp-clients" class="tool-notes"></ul><p class="footnote">写完把 IDA 重新打开。</p></article><article class="panel tool-card"><div class="panel-title"><h2>冷咖啡中转</h2><span>coldcoffeeai.com</span></div><p>去官网买好 Key，回到中转页贴上就能用。用法和售后，进下面四个群。</p><ul class="tool-notes"><li>QQ一群 1057540028</li><li>QQ二群 1077074552</li><li>QQ三群 618179023</li><li>QQ四群 1131239659</li></ul><p class="footnote">Key 留在你这台电脑上。</p></article></div></section>
-<dialog id="pack-confirm"><h2 id="pack-confirm-title">确认文件操作</h2><p id="pack-confirm-body"></p><div class="confirm-actions"><button id="pack-cancel">取消</button><button class="primary" id="pack-confirm-ok">确认执行</button></div></dialog><footer>冷咖啡中转 <span>Key 只留在这台电脑上</span></footer>
+<dialog id="pack-confirm"><h2 id="pack-confirm-title">确认文件操作</h2><p id="pack-confirm-body"></p><div class="confirm-actions"><button id="pack-cancel">取消</button><button class="primary" id="pack-confirm-ok">确认执行</button></div></dialog><footer><span>冷咖啡 v4.0 · 越狱破甲 × 逆向渗透工作台</span><div style="display:flex;align-items:center;gap:12px"><span>Key 只留在这台电脑上</span><button id="open-legal-dialog" class="footer-legal-btn" type="button">开源许可与第三方声明</button></div></footer>
 </main></div><div id="toast" role="status" aria-live="polite"></div><dialog id="qr-dialog"><button id="qr-close" aria-label="关闭二维码">×</button><img id="qr-large" alt="QQ 群二维码"><p id="qr-caption"></p></dialog>
+<dialog id="legal-dialog" class="legal-dialog" aria-labelledby="legal-dialog-title">
+  <div class="legal-dialog-head">
+    <h2 id="legal-dialog-title">开源许可与第三方归属声明</h2>
+    <button id="close-legal-dialog" type="button" aria-label="关闭许可声明">×</button>
+  </div>
+  <pre id="legal-dialog-text"></pre>
+</dialog>
 <dialog id="mcp-panel" class="mcp-panel" aria-labelledby="mcp-title" aria-describedby="mcp-description">
   <header class="mcp-heading">
     <div><span class="mcp-eyebrow">冷咖啡 · 本机连接</span><h2 id="mcp-title">MCP 接入</h2></div>
@@ -148,4 +222,4 @@
   <p id="mcp-feedback" class="mcp-feedback" role="status" aria-live="polite" hidden></p>
   <footer class="mcp-footer">仅限本机。不返回 Key；接入预览不写配置。退出工作台时接口会关闭。</footer>
 </dialog>
-<script src="../shared/workbench-core.js"></script><script src="../shared/relay-models.js"></script><script src="workbench.js"></script><script src="toolbox-view.js"></script><script src="pentest-desk.js"></script><script src="re-bench.js"></script><script src="pack-controls.js"></script><script src="newbie.js"></script><script src="upstream-skills-view.js"></script><script src="grok-memory-view.js"></script><script src="display-controls.js"></script><script src="../shared/routing-view.js"></script><script src="routing-panel.js"></script><script src="route-courier.js"></script><script src="visual-gateway.js"></script><script src="workbench-mcp.js"></script></body></html>
+<script src="../shared/workbench-core.js"></script><script src="../shared/relay-models.js"></script><script src="workbench.js"></script><script src="toolbox-view.js"></script><script src="pentest-desk.js"></script><script src="re-bench.js"></script><script src="pack-controls.js"></script><script src="newbie.js"></script><script src="upstream-skills-view.js"></script><script src="grok-memory-view.js"></script><script src="display-controls.js"></script><script src="../shared/routing-view.js"></script><script src="routing-panel.js"></script><script src="route-courier.js"></script><script src="visual-gateway.js"></script><script src="workbench-mcp.js"></script><script src="arsenal-hub.js"></script></body></html>
