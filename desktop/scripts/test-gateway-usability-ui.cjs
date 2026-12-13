@@ -9,7 +9,7 @@ const output = path.join(root, 'work/upgrade10-ui');
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 const visualScripts = new Set(['../shared/relay-models.js', '../shared/routing-view.js', 'routing-panel.js', 'route-courier.js', 'visual-gateway.js']);
 const relayScripts = new Set(['../shared/relay-models.js', '../shared/workbench-core.js', 'workbench.js']);
-const relayIds = ['Exact/Provider-Model', 'GPT-6.2-Astra', 'gpt6.2-sol', 'gpt-6.1-sol'];
+const relayIds = ['Exact/Provider-Model', 'Vendor/Org/GPT-6.3-Astra-2026-12-11', 'gpt6.2-sol', 'gpt-6.1-sol', 'GPT-6.2-Astra'];
 const models = Array.from({ length: 240 }, (_, i) => ({ id: `fixture/model-${i}`, name: i === 0 ? 'gpt-6-astra' : i === 239 ? 'DeepSeek Harness' : `Model ${i}`, provider: i % 2 ? '冷咖啡测试中转' : '第二测试中转' }));
 const f = { running: false, failStart: true, failSnapshots: false, starts: 0, configureCalls: 0, connectCalls: 0, restoreCalls: 0, configuring: false, clipboard: [], warnings: [], models, holdConfigure: null, holdPlan: null };
 const clients = [{ id: 'codex', name: 'Codex', detected: true, connected: false }, { id: 'claude', name: 'Claude Code', detected: false, connected: false }, { id: 'deepseek', name: 'DeepSeek Harness', detected: true, connected: false }];
@@ -199,11 +199,18 @@ const pause = () => { let release; const promise = new Promise(resolve => { rele
     await page.evaluate(() => window.ColdCoffeeVisual.refresh());
     await page.locator('#vg-model-search').fill('');
     const oldChoice = await page.locator('#vg-model-select').inputValue();
-    const astra = { id: 'coldcoffee/GPT-6.2-Astra', name: 'GPT-6.2-Astra', provider: '冷咖啡中转' };
+    const astra = { id: 'coldcoffee/Vendor/GPT-6.3-Astra', name: 'Vendor/GPT-6.3-Astra', provider: '冷咖啡中转' };
     const sol = { id: 'coldcoffee/gpt6.2-sol', name: 'gpt6.2-sol', provider: '冷咖啡中转' };
-    f.models = [...previousModels, astra, sol];
+    const dated = { ...astra, id: `${astra.id}-2026-12-11`, name: `${astra.name}-2026-12-11` };
+    f.models = [...previousModels, sol, astra, dated];
     await page.evaluate(() => window.ColdCoffeeVisual.refresh());
     assert.equal(await page.locator('#vg-model-select').inputValue(), oldChoice);
+    for (const id of ['vg-model-select', 'vg-setup-model']) {
+      const first = await page.locator(`#${id} option`).evaluateAll(options => options.slice(0, 2).map(o => [o.value, o.textContent]));
+      assert.deepEqual(first.map(([value]) => value), [astra.id, dated.id]);
+      assert.notEqual(first[0][1], first[1][1]);
+      assert.ok(first[1][1].includes(dated.id));
+    }
     assert.equal(await page.locator('.vg-recommendation[data-family="astra"]').getAttribute('data-availability'), 'available');
     await page.locator('.vg-recommendation[data-family="sol"]').click();
     assert.equal(await page.locator('#vg-setup-model').inputValue(), sol.id);
@@ -212,7 +219,7 @@ const pause = () => { let release; const promise = new Promise(resolve => { rele
     await page.locator('.vg-recommendation[data-family="astra"]').click();
     assert.equal(await page.locator('#vg-setup-model').inputValue(), astra.id);
     await page.locator('[data-vg-close="vg-setup-dialog"]').click();
-    report.checks.push('GPT-6.2 recommendations use exact directory IDs and preserve the original selected model until explicitly changed');
+    report.checks.push('GPT-6.3 Astra and GPT-6.2 Sol recommendations use exact directory IDs and preserve the original selected model until explicitly changed');
     await page.evaluate(() => {
       document.querySelector('main').scrollTop = 0;
       document.documentElement.scrollTop = 0;
@@ -239,6 +246,21 @@ const pause = () => { let release; const promise = new Promise(resolve => { rele
     const relayVerified = () => page.waitForFunction(() => !document.querySelector('#relay-test').disabled && document.querySelector('#relay-connection-state').dataset.state === 'ready');
     await relayVerified();
     assert.equal(await page.locator('#relay-provider').inputValue(), relayIds[1]);
+    assert.equal(await page.locator('#relay-provider option').first().getAttribute('value'), relayIds[1]);
+    assert.equal(await page.locator('.relay-model-card').count(), 8);
+    assert.equal(await page.locator('#relay-selected-provider').textContent(), 'GPT-6.3 Astra');
+    assert.equal(await page.locator('#relay-selected-provider').getAttribute('title'), relayIds[1]);
+    await page.locator('#relay-copy-config').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent === '已复制');
+    assert.ok(f.clipboard.at(-1).includes(`model = "${relayIds[1]}"`));
+    assert.doesNotMatch(f.clipboard.at(-1), /temporary-demo-value|model_reasoning_effort/);
+    await page.locator('#relay-provider').selectOption(relayIds[4]);
+    await page.locator('#relay-refresh').click();
+    await relayVerified();
+    assert.equal(await page.locator('#relay-provider').inputValue(), relayIds[4]);
+    assert.equal(await page.locator('#relay-selected-provider').textContent(), 'GPT-6.2 Astra');
+    report.checks.push('Astra 6.3 exports the complete provider ID without credentials or forced effort and refresh preserves an explicit 6.2 choice');
+
     await page.locator('.relay-model-card[data-family="sol"] button').click();
     assert.equal(await page.locator('#relay-provider').inputValue(), relayIds[2]);
     await page.locator('#relay-copy-config').click();

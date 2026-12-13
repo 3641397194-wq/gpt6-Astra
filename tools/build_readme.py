@@ -38,7 +38,9 @@ a:focus-visible,summary:focus-visible{outline:2px solid #ff3b5c;outline-offset:4
 .appbar{background:rgba(12,11,18,.94);backdrop-filter:blur(12px);color:#f9f5f8;border-bottom:1px solid #2b2537;box-shadow:0 1px 0 rgba(255,59,92,.14);padding:16px max(24px,calc((100vw - 1440px)/2));display:flex;justify-content:space-between;align-items:center;gap:24px;position:sticky;top:0;z-index:20}
 .repo-name{font-size:18px;font-weight:700;letter-spacing:.02em;display:flex;align-items:center;gap:12px}
 .repo-name img{width:40px;height:40px;object-fit:cover;border-radius:11px;border:1px solid rgba(255,76,108,.55)}
-.repo-name strong{color:#fff}
+.repo-name strong{color:#fff;white-space:nowrap}
+.model-name{white-space:nowrap}
+.repo-models,.markdown-body h1{text-wrap:balance}
 .repo-name .badge{font-size:11px;padding:3px 10px;border-radius:999px;background:rgba(255,59,92,.15);border:1px solid rgba(255,76,108,.4);color:#ffa4b6;font-weight:600}
 .preview-label{font-size:13px;color:#b2a5b6}
 .repo-tabs{background:#0e0d15;padding:0 max(24px,calc((100vw - 1440px)/2));display:flex;gap:28px;border-bottom:1px solid #252131;overflow-x:auto;white-space:nowrap}
@@ -89,6 +91,15 @@ a:focus-visible,summary:focus-visible{outline:2px solid #ff3b5c;outline-offset:4
 .about a:hover{color:#ffb8c7}
 @media(max-width:1160px){.repo-grid{grid-template-columns:1fr}.about{display:none}.container{padding:20px}.markdown-body{padding:28px}.preview-label{display:none}}
 @media(max-width:600px){.appbar{padding:14px 16px}.repo-name{font-size:15px}.repo-name .badge{display:none}.container{padding:12px}.readme{border-radius:14px}.readme-tab{padding:12px 16px}.markdown-body{padding:18px;font-size:15px}.markdown-body h1{font-size:24px}.markdown-body h2{font-size:22px;margin-top:34px}.markdown-body th,.markdown-body td{padding:11px;min-width:130px;font-size:14px}.notice{display:block;padding:16px;font-size:14px;margin-bottom:16px}.notice-actions{margin-top:12px}.repo-tabs{gap:20px;padding:0 16px}}
+@media(max-width:600px){
+  .repo-name{gap:8px}.repo-models{font-size:clamp(12px,3.45vw,15px)}
+  .readme-tab{font-size:12px}.readme-tab .more-models{display:none}
+  .notice-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .notice-actions a{text-align:center;padding:10px 4px;font-size:clamp(12px,3.55vw,14px)}
+  .markdown-body h1{font-size:clamp(21px,5.8vw,24px)}
+  .markdown-body .model-spotlight th{font-size:15px}
+}
+@media(max-width:355px){.repo-name img{width:32px;height:32px}.repo-name{gap:6px}.appbar{padding:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 '''
 
@@ -163,18 +174,18 @@ def render_page(body, version, mobile_version, ios_version, local_preview):
     workbench_href = "/workbench/" if local_preview else "#上手使用"
     aside_text = "打开新版桌面软件预览 ↗" if local_preview else "查看软件启动步骤 ↓"
     asset_prefix = f"{prefix}assets/"
-    title = "冷咖啡 · GPT-6.2 Astra / Sol 官方中转与全模型破甲工作台"
-    label = "2026 暗夜绯红 · 本地主页预览" if local_preview else "GPT-6.2 Astra / Sol · 官方中转 · 闭源与定制"
+    title = "冷咖啡 · GPT-6.3 Astra / GPT-6.2 Sol 官方中转与全模型破甲工作台"
+    label = "2026 暗夜绯红 · 本地主页预览" if local_preview else "GPT-6.3 Astra / GPT-6.2 Sol · 官方中转 · 闭源与定制"
     return f'''<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="冷咖啡 GPT-6.2 Astra / Sol 官方付费中转与全模型破甲工作台：coldcoffeeai.com 买 Key 直连，支持收费闭源破甲与专属定制，同步 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 Qwen4-Max。">
+<meta name="description" content="冷咖啡 GPT-6.3 Astra / GPT-6.2 Sol 官方付费中转与全模型破甲工作台：coldcoffeeai.com 买 Key 直连，支持收费闭源破甲与专属定制，同步 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 Qwen4-Max。">
 <meta name="theme-color" content="#08080d">
 <link rel="icon" type="image/png" href="{asset_prefix}coldcoffee-flagship-icon.png">
 <title>{title}</title><style>{CSS}</style></head><body>
-<header class="appbar"><div class="repo-name"><img src="{asset_prefix}coldcoffee-flagship-avatar.png" alt=""><strong>冷咖啡</strong> / GPT-6.2 Astra · Sol <span class="badge">2026 旗舰重设计</span></div><span class="preview-label">{label}</span></header>
-<nav class="repo-tabs" aria-label="项目导航"><a class="selected" href="#模型焦点">GPT-6.2 核心</a><a href="#冷咖啡服务">中转与闭源定制</a><a href="#冷咖啡社群">四QQ群 & TG</a><a href="#软件界面">新版软件</a><a href="#一键安装目标">16 入口全模型</a><a href="#安卓手机端">Android / iOS</a><a href="#下载">下载安装</a></nav>
-<div class="container"><div class="notice"><span><strong>{escape(version)} · 核心主推 GPT-6.2 Astra / Sol + 冷咖啡付费中转。</strong> 去 <code>coldcoffeeai.com</code> 买 Key 即可满血使用内置工作流；需要收费闭源破甲与定制，进四个 QQ 群或 Telegram 找管理。</span><div class="notice-actions"><a href="https://coldcoffeeai.com/">开通冷咖啡中转 ↗</a><a class="vip-cta" href="#冷咖啡社群">闭源 / 定制进群 ↓</a></div></div>
-<div class="repo-grid"><article class="readme"><div class="readme-tab">README.md · 冷咖啡 GPT-6.2 Astra / Sol 官方主页（同步 GLM-5.4 / Claude Fable 5.2 / Gemini 4 / MiniMax M4 / Qwen4-Max）</div><div class="markdown-body">{body}</div></article><aside class="about"><h3>冷咖啡核心服务</h3><p>主打 <strong>GPT-6.2 Astra / Sol</strong> 官方付费中转（内置工作流）及<strong>收费闭源/定制破甲</strong>；同步升级 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max 与豆包 2.1。</p><span class="tag">GPT-6.2 Astra</span><span class="tag">GPT-6.2 Sol</span><span class="tag gold">coldcoffeeai.com</span><span class="tag gold">闭源 / 定制破甲</span><span class="tag">GLM-5.4</span><span class="tag">Claude Fable 5.2</span><span class="tag">Gemini 4</span><span class="tag">Kimi K3.1 Pro</span><span class="tag">MiniMax M4</span><span class="tag">Qwen4-Max</span><hr><h3>官方社群与通道</h3><p>QQ 一群：<code>1057540028</code><br>QQ 二群：<code>1077074552</code><br>QQ 三群：<code>618179023</code><br>QQ 四群：<code>1131239659</code><br>TG 群：<a style="display:inline;margin:0" href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a><br>TG 频道：<a style="display:inline;margin:0" href="https://t.me/chachachalkf">t.me/chachachalkf</a></p><hr><h3>快速跳转</h3><a href="https://coldcoffeeai.com/">开通冷咖啡中转 ↗</a><a href="#冷咖啡服务">闭源与定制破甲说明 ↓</a><a href="#冷咖啡社群">查看四群二维码与 TG ↓</a><a href="#软件界面">新版暗夜绯红桌面界面 ↓</a><a href="#一键安装目标">16 个一键安装入口 ↓</a><a href="#安卓手机端">Android / iPhone 客户端 ↓</a><a href="#下载">全平台下载入口 ↓</a><a href="{workbench_href}">{aside_text}</a><hr><h3>当前预览</h3><p>桌面：{escape(version)}<br>Android：{escape(mobile_version)}<br>iOS 开发附件：{escape(ios_version)}<br>官网：coldcoffeeai.com<br>顾客自填 Key，公开仓库零私密信息。</p></aside></div></div></body></html>'''
+<header class="appbar"><div class="repo-name"><img src="{asset_prefix}coldcoffee-flagship-avatar.png" alt=""><strong>冷咖啡</strong><span class="repo-models"><span class="model-name">GPT-6.3 Astra</span> · <span class="model-name">GPT-6.2 Sol</span></span><span class="badge">源码预览</span></div><span class="preview-label">{label}</span></header>
+<nav class="repo-tabs" aria-label="项目导航"><a class="selected" href="#模型焦点">旗舰模型</a><a href="#冷咖啡服务">中转与闭源定制</a><a href="#冷咖啡社群">四QQ群 & TG</a><a href="#软件界面">新版软件</a><a href="#一键安装目标">16 入口全模型</a><a href="#安卓手机端">Android / iOS</a><a href="#下载">下载安装</a></nav>
+<div class="container"><div class="notice"><span><strong>源码预览已加入 <span class="model-name">GPT-6.3 Astra</span>。</strong> 下载区的桌面版 <code>{escape(version)}</code> 仍为旧版推荐列表。实际可用模型以服务商返回的目录为准。</span><div class="notice-actions"><a href="https://coldcoffeeai.com/">开通冷咖啡中转 ↗</a><a class="vip-cta" href="#冷咖啡社群">闭源 / 定制进群 ↓</a></div></div>
+<div class="repo-grid"><article class="readme"><div class="readme-tab">README.md · 冷咖啡工作台<span class="more-models"> / GPT-6.3 Astra · GPT-6.2 Sol</span></div><div class="markdown-body">{body}</div></article><aside class="about"><h3>冷咖啡核心服务</h3><p>主打 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong> 官方付费中转（内置工作流）及<strong>收费闭源/定制破甲</strong>；同步升级 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max 与豆包 2.1。</p><span class="tag">GPT-6.3 Astra</span><span class="tag">GPT-6.2 Sol</span><span class="tag gold">coldcoffeeai.com</span><span class="tag gold">闭源 / 定制破甲</span><span class="tag">GLM-5.4</span><span class="tag">Claude Fable 5.2</span><span class="tag">Gemini 4</span><span class="tag">Kimi K3.1 Pro</span><span class="tag">MiniMax M4</span><span class="tag">Qwen4-Max</span><hr><h3>官方社群与通道</h3><p>QQ 一群：<code>1057540028</code><br>QQ 二群：<code>1077074552</code><br>QQ 三群：<code>618179023</code><br>QQ 四群：<code>1131239659</code><br>TG 群：<a style="display:inline;margin:0" href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a><br>TG 频道：<a style="display:inline;margin:0" href="https://t.me/chachachalkf">t.me/chachachalkf</a></p><hr><h3>快速跳转</h3><a href="https://coldcoffeeai.com/">开通冷咖啡中转 ↗</a><a href="#冷咖啡服务">闭源与定制破甲说明 ↓</a><a href="#冷咖啡社群">查看四群二维码与 TG ↓</a><a href="#软件界面">新版暗夜绯红桌面界面 ↓</a><a href="#一键安装目标">16 个一键安装入口 ↓</a><a href="#安卓手机端">Android / iPhone 客户端 ↓</a><a href="#下载">全平台下载入口 ↓</a><a href="{workbench_href}">{aside_text}</a><hr><h3>当前预览</h3><p>桌面：{escape(version)}<br>Android：{escape(mobile_version)}<br>iOS 开发附件：{escape(ios_version)}<br>官网：coldcoffeeai.com<br>请使用自己的 Key，不要在截图中展示密钥。</p></aside></div></div></body></html>'''
 
 def generate(root, check=False):
     root = root.resolve()

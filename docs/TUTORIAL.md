@@ -1,6 +1,6 @@
 # 冷咖啡软件 · 新手保姆级图文使用教程
 
-> 资料更新日期：2026-12-05｜适用版本：桌面端 `v3.3.0-preview.6`（及 `main` 最新源码）、Android `v3.3.0-preview.10`、iOS `v3.3.0-preview.10`
+> 本教程的新版界面来自源码预览。已发布的桌面端 `v3.3.0-preview.6`、Android `v3.3.0-preview.10` 和 iOS `v3.3.0-preview.10` 开发版尚未包含新版推荐位。
 > 官方中转站：[https://coldcoffeeai.com/](https://coldcoffeeai.com/)｜官方仓库：[3641397194-wq/gpt6-Astra](https://github.com/3641397194-wq/gpt6-Astra)
 
 很多人第一次打开 GitHub 不知道下哪个文件、装完软件不知道点哪个按钮，照着下面 **6 步图文**走完，3 分钟就能全部跑通。
@@ -11,7 +11,7 @@
 
 | 你的需求 | 推荐方案 | 是否需要下载本软件 |
 | --- | --- | --- |
-| **最省心直接用 GPT-6.2 / Claude / Gemini / Grok** | 去 [coldcoffeeai.com](https://coldcoffeeai.com/) 买 Key，直接连冷咖啡中转（自带工作流） | 可选（装工作台可一键配客户端，也可手动填 Key） |
+| **最省心直接用 GPT-6.3 Astra / GPT-6.2 Sol / Claude / Gemini / Grok** | 去 [coldcoffeeai.com](https://coldcoffeeai.com/) 买 Key，直接连冷咖啡中转（自带工作流） | 可选（装工作台可一键配客户端，也可手动填 Key） |
 | **给本机已有 AI 软件装开源技能包（16 入口）** | 下载桌面端工作台 → 点「一键破甲」→ 重启软件发「冷咖啡」 | **需要（下桌面端安装包）** |
 | **手机上随时随地聊天 / 上传文件提问** | 下载 Android `.apk`（或按 iOS 文档签名）→ 填中转 Key 开聊 | **需要（下手机端安装包）** |
 | **需要独立本机收费闭源 / 专属定制工作流** | 进文末四个官方 QQ 群之一联系群内管理咨询开通 | 按管理指导安装 |
@@ -89,7 +89,7 @@
 </p>
 
 1. 选中你要接入的软件（**Codex / Claude Code / DeepSeek Harness / OpenCode**）。
-2. 点 **「下一步：连接中转 →」**，粘贴你在官网新建的 Key，选中读出来的模型（如 `gpt-6.2-astra`、`gpt-6.2-sol`）。
+2. 点 **「下一步：连接中转 →」**，粘贴你在官网新建的 Key，在返回的列表里选择可用模型。服务商列出 GPT-6.3 Astra 时，它会排在前面。刷新不会替换你已选的模型。
 3. 核对预览后点 **「确认连接」**（会自动先备份原配置文件），最后**完全重启该客户端**即可使用。
 
 ### 4.3 高级接入与手动配置 Base URL 速查
@@ -104,7 +104,7 @@
 
 | 客户端 / 协议 | Base URL 填写 | Key 与模型注意点 |
 | --- | --- | --- |
-| **Codex / OpenAI 兼容客户端** | `https://coldcoffeeai.com/v1`（若客户端会自动补 `/v1`，只填 `https://coldcoffeeai.com`） | 用 GPT 分组 Key，填真实模型 ID 如 `gpt-6.2-astra`、`gpt-6.2-sol` |
+| **Codex / OpenAI 兼容客户端** | `https://coldcoffeeai.com/v1`（若客户端会自动补 `/v1`，只填 `https://coldcoffeeai.com`） | 使用账号可用的模型 ID，保留服务商前缀和日期后缀。不要把展示名称当作模型 ID |
 | **Claude Code** | `ANTHROPIC_BASE_URL=https://coldcoffeeai.com` | `ANTHROPIC_AUTH_TOKEN` 填 Claude 分组 Key，如 `claude-fable-5-2`、`claude-opus-5-5` |
 | **Gemini 原生接口** | `https://coldcoffeeai.com` | 填 Gemini 分组 Key，如 `gemini-4-neon`、`gemini-4-carbon`、`gemini-4-hydrogen` |
 | **OpenCode** | 在工作台「高级接入 → 接入 OpenCode」一键向导写入 | 使用 OpenCode 期间保持冷咖啡工作台本机网关运行 |

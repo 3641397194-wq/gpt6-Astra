@@ -1,4 +1,4 @@
-# [冷咖啡 Desktop · GPT-6.2 Astra / Sol](https://github.com/3641397194-wq/gpt6-Astra)
+# [冷咖啡 Desktop · GPT-6.3 Astra / GPT-6.2 Sol](https://github.com/3641397194-wq/gpt6-Astra)
 
 完整桌面工作台：启动页、指挥台、五档工作档位、五个 BREAK//OPEN 通道、原 15 个模型席位加 OpenCode 客户端入口、明确目标输入、活动流、结果面板、隔离状态与社群入口。
 

@@ -1,28 +1,28 @@
 <div align="center">
-  <img src="docs/assets/coldcoffee-flagship-cover.png" width="100%" alt="冷咖啡 GPT-6.2 Astra / Sol 官方付费中转、闭源定制与全模型破甲工作台旗舰封面" />
+  <img src="docs/assets/coldcoffee-flagship-cover.png" width="100%" alt="冷咖啡 GPT-6.3 Astra / GPT-6.2 Sol 官方付费中转、闭源定制与全模型破甲工作台旗舰封面" />
   <p><img src="docs/assets/coldcoffee-flagship-icon.png" width="76" alt="冷咖啡暗夜绯红原创品牌图标" /></p>
-  <h1>冷咖啡 · GPT-6.2 Astra / Sol</h1>
-  <p><strong>核心主推 GPT-6.2 Astra / Sol · 官方付费中转 · 收费闭源破甲与专属定制 · 16 入口全模型一键工作台</strong></p>
-  <p>去 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 即可满血接入冷咖啡中转内置工作流；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。软件同步升级 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
+  <h1>冷咖啡 · <span class="model-name">GPT-6.3 Astra</span> / <span class="model-name">GPT-6.2 Sol</span></h1>
+  <p><strong>16 个安装入口 · MCP 接入 · 可视化路由 · 电脑与手机端</strong></p>
+  <p>在 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 购买 Key 后，可接入冷咖啡付费中转，使用内置工作流。需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。软件同步升级 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
   <p><a href="docs/TUTORIAL.md"><strong>📖 新手保姆级图文教程 ↗</strong></a> &nbsp;·&nbsp; <a href="https://coldcoffeeai.com/"><strong>🔥 开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>💎 闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>💬 四个 QQ 群 & TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>⬇ 下载安装 ↓</strong></a></p>
   <p><a href="#软件界面">新版桌面界面</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">布偶猫可视化路由</a> · <a href="#opencode">OpenCode 接入</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#workbuddy-strike">WorkBuddy 战情指挥舱</a> · <a href="#安卓手机端">Android 手机端</a> · <a href="#ios手机端">iPhone / iOS</a></p>
-  <p><sub>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10 · iOS 开发版 3.3.0-preview.10 · 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> · TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
+  <p><sub>已发布版本 · 桌面 3.3.0-preview.6 · Android 3.3.0-preview.10 · iOS 开发版 3.3.0-preview.10 · 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> · TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
 </div>
 
 <table id="模型焦点" class="model-spotlight">
-<tr><th align="left" width="50%">✦ 核心旗舰 · GPT-6.2 Astra</th><th align="left" width="50%">✦ 核心旗舰 · GPT-6.2 Sol</th></tr>
-<tr><td><strong>复杂工程与深度推理主力。</strong>接入冷咖啡中转读取模型目录后，自动排在首位一键启用，搭配内置工作流满血开工。</td><td><strong>高响应日常编码与高频代理主力。</strong>与 Astra 并列首屏推荐区，按任务需求随手秒切，省时高效。</td></tr>
+<tr><th align="left" width="50%">✦ 核心旗舰 · GPT-6.3 Astra</th><th align="left" width="50%">✦ 核心旗舰 · GPT-6.2 Sol</th></tr>
+<tr><td><strong>新版 Astra。</strong>服务商列出 GPT-6.3 Astra 后，新版会优先展示它。已选的 GPT-6.2 Astra 和其他模型不会被自动替换。</td><td><strong>保留 GPT-6.2 Sol。</strong>在推荐区或模型列表选择 Sol。不同服务商提供同名模型时，可以按服务商和完整 ID 区分。</td></tr>
 <tr><td colspan="2"><strong>全模型同步更新：</strong>同步支持 <strong>GLM 5.4（<code>glm-5.4</code>）</strong>、<strong>Claude Fable 5.2</strong>、<strong>Gemini 4（Carbon / Neon / Hydrogen / Argon）</strong>、<strong>DeepSeek v4.1 Flash 10.17版本</strong>、<strong>Grok 4.7</strong>、<strong>Kimi K3.1 Pro</strong>、<strong>MiniMax M4</strong>、<strong>Qwen4-Max</strong>、<strong>豆包 2.1</strong> 等全线最新型号。填 Key → 读模型 → 选中发送，保留服务商返回准确 ID。<a href="docs/RELAY-API.md">中转接入教程 ↗</a></td></tr>
 </table>
 
 <h2 id="冷咖啡服务">冷咖啡核心服务 · 付费中转、闭源破甲与专属定制</h2>
 <blockquote>
-<p><strong>🚀 官方付费中转：去 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> 买 Key → 贴入冷咖啡工作台或手机端 → 读取 GPT-6.2 Astra / Sol → 直接开工。</strong></p>
+<p>在桌面或手机端填入 <a href="https://coldcoffeeai.com/"><strong>冷咖啡付费中转</strong></a> 或其他服务商的 Key，读取模型列表。能否使用 GPT-6.3 Astra 和 GPT-6.2 Sol 取决于服务商和账号权限。</p>
 <p>中转站已内置工作流体验，不用折腾复杂配置，电脑（Windows / macOS / Linux）与手机（Android / iPhone）全端通用，也兼容自行添加其他中转商。</p>
 </blockquote>
 <table>
 <tr><th align="left" width="24%">服务项目</th><th align="left" width="50%">核心亮点与交付方式</th><th align="left" width="26%">直达入口</th></tr>
-<tr><td><strong>🔥 冷咖啡付费 API 中转</strong></td><td>主打 <strong>GPT-6.2 Astra / GPT-6.2 Sol</strong> 及全线最新旗舰模型，中转内置工作流体验；按官网方案计费，顾客填自己的 Key 即刻使用。</td><td><a href="https://coldcoffeeai.com/"><strong>访问 coldcoffeeai.com 买 Key ↗</strong></a></td></tr>
+<tr><td><strong>🔥 冷咖啡付费 API 中转</strong></td><td>主打 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong> 及全线最新旗舰模型，中转内置工作流体验；按官网方案计费，顾客填自己的 Key 即刻使用。</td><td><a href="https://coldcoffeeai.com/"><strong>访问 coldcoffeeai.com 买 Key ↗</strong></a></td></tr>
 <tr><td><strong>💎 收费闭源破甲（本机版）</strong></td><td>独立交付并安装到顾客自己电脑的闭源破甲工作流；不挑上游，可搭配你现有的官方订阅号或任意中转使用，效果更稳更完整。</td><td><a href="#冷咖啡社群"><strong>进 QQ 群私聊管理开通 ↓</strong></a></td></tr>
 <tr><td><strong>🛠️ 专属定制闭源工作流</strong></td><td>按你的具体业务、逆向/安全/自动化场景一对一沟通方案、报价、专属流程编写与长期维护。</td><td><a href="#冷咖啡社群"><strong>进群找管理聊需求与报价 ↓</strong></a></td></tr>
 <tr><td><strong>💬 官方四 QQ 群 & TG</strong></td><td><strong>QQ 一群 <code>1057540028</code></strong> · <strong>QQ 二群 <code>1077074552</code></strong> · <strong>QQ 三群 <code>618179023</code></strong> · <strong>QQ 四群 <code>1131239659</code></strong>；同步开放 Telegram 聊天群与官方更新频道。</td><td><a href="https://t.me/coolcoffeeai">TG 聊天群 ↗</a> · <a href="https://t.me/chachachalkf">TG 频道 ↗</a></td></tr>
@@ -41,16 +41,16 @@
 </details>
 
 <h2 id="软件界面">全新「暗夜绯红」桌面软件 · 实机界面</h2>
-<p><strong>整套桌面端全面重设计：</strong>统一暗夜黑金绯红视觉体系、大字号清晰层级、100%–200% 原生缩放不溢出；首屏直推 <strong>GPT-6.2 Astra / Sol</strong>、<strong>coldcoffeeai.com 付费中转</strong>、<strong>闭源/定制破甲</strong>与<strong>四个 QQ 群 / Telegram 入口</strong>，一键破甲页完整保留 <strong>16 个安装入口（原 15 模型席位 + OpenCode）</strong>。</p>
-<p align="center"><a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="冷咖啡新版暗夜绯红可视化工作台首页，首屏突出 GPT-6.2 Astra / Sol、冷咖啡付费中转、闭源定制和四个QQ群与Telegram入口" /></a><br /><strong>可视化首页 · GPT-6.2 Astra / Sol + 中转、闭源定制与全社群一键直达</strong></p>
-<p align="center"><a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="冷咖啡新版一键破甲页，16个安装入口统一暗夜绯红玻璃卡片网格，包含 GPT-6.2、Claude Fable 5.2、GLM 5.4、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 OpenCode" /></a><br /><strong>一键破甲 · 16 个安装入口同一网格（全模型同步至 2026 年 12 月最新版）</strong></p>
+<p><strong>桌面端源码预览</strong> · 沿用暗夜绯红界面，首屏展示 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong>、<strong>coldcoffeeai.com 付费中转</strong>、<strong>闭源/定制破甲</strong>与<strong>四个 QQ 群 / Telegram 入口</strong>，一键破甲页完整保留 <strong>16 个安装入口（原 15 模型席位 + OpenCode）</strong>。</p>
+<p align="center"><a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="冷咖啡新版暗夜绯红可视化工作台首页，首屏突出 GPT-6.3 Astra / GPT-6.2 Sol、冷咖啡付费中转、闭源定制和四个QQ群与Telegram入口" /></a><br /><strong>可视化首页 · GPT-6.3 Astra / GPT-6.2 Sol + 中转、闭源定制与全社群一键直达</strong></p>
+<p align="center"><a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="冷咖啡新版一键破甲页，16个安装入口统一暗夜绯红玻璃卡片网格，包含 GPT-6.3 Astra、GPT-6.2 Sol、Claude Fable 5.2、GLM 5.4、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 OpenCode" /></a><br /><strong>一键破甲 · 16 个安装入口同一网格（全模型同步至 2026 年 12 月最新版）</strong></p>
 <table>
-<tr><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="冷咖啡新版高级中转接入页，主打 GPT-6.2 Astra / Sol 一键直连与 OpenCode 接入" /></a><br /><strong>冷咖啡中转 · GPT-6.2 Astra / Sol 直连配置</strong></td><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-community.png"><img src="docs/assets/coldcoffee-flagship-community.png" width="100%" alt="冷咖啡新版社群页，展示四个QQ群高清二维码、Telegram聊天群与频道、闭源定制入口" /></a><br /><strong>官方社群 · 四个 QQ 群与 Telegram 聊天群 / 频道</strong></td></tr>
+<tr><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="冷咖啡新版高级中转接入页，主打 GPT-6.3 Astra / GPT-6.2 Sol 一键直连与 OpenCode 接入" /></a><br /><strong>冷咖啡中转 · GPT-6.3 Astra / GPT-6.2 Sol 直连配置</strong></td><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-community.png"><img src="docs/assets/coldcoffee-flagship-community.png" width="100%" alt="冷咖啡新版社群页，展示四个QQ群高清二维码、Telegram聊天群与频道、闭源定制入口" /></a><br /><strong>官方社群 · 四个 QQ 群与 Telegram 聊天群 / 频道</strong></td></tr>
 <tr><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-setup.png"><img src="docs/assets/coldcoffee-flagship-setup.png" width="100%" alt="冷咖啡客户端接入向导，支持 Codex、Claude Code、DeepSeek Harness 与 OpenCode" /></a><br /><strong>客户端向导 · Codex / Claude / DeepSeek / OpenCode</strong></td><td width="50%" align="center"><a href="docs/assets/coldcoffee-flagship-splash.png"><img src="docs/assets/coldcoffee-flagship-splash.png" width="100%" alt="冷咖啡新版暗夜绯红原生启动页" /></a><br /><strong>原生启动页 · 暗夜绯红统一品牌视觉</strong></td></tr>
 </table>
 <p id="opencode"><strong>OpenCode 中转接入：</strong>在「一键破甲」16 格网格末尾可直接安装 OpenCode 技能；在「可视化工作台」点击「开始接入」选择 OpenCode、中转和可用模型，先预览配置再写入，写入前自动备份并支持一键恢复。使用 OpenCode 时保持工作台本机网关运行。</p>
 <p><strong>激活方法：</strong>安装完成后重启目标软件，在对话框里单独发送<strong>「冷咖啡」</strong>，完整欢迎词（含四个 QQ 群与 Telegram 聊天群、频道）原样保留。DeepSeek Harness 也可在右下角助手的启动框发送同一口令。</p>
-<p><sub>以上全部为新版桌面端在隔离测试环境中的实机截图，使用合成测试数据、未填入真实个人 Key；社群卡片与二维码为真实官方资源，点击任意图片可看原图。</sub></p>
+<p><sub>以上为桌面端源码的界面预览，使用隔离的模拟数据。点击图片可看原图。</sub></p>
 
 <h2 id="可视化路由">可视化路由 · 布偶猫轨迹与上下文透明观测</h2>
 <p><strong>接入简单，路由全透明。</strong>贴入冷咖啡中转 Key 读取模型，一键写入配置并自动备份。原创中古手绘风蓝眼布偶猫沿实际请求线路连续往返，端点转身全程可见；支持主备与嵌套路由、失败自动切备用线路、上下文分类面积图与历史回放，也可随时暂停动效。</p>
@@ -80,32 +80,32 @@
 <h2 id="workbuddy-strike">WorkBuddy 暗夜绯红战情指挥舱 · 全客户端战情套件 v2.0</h2>
 <p><strong>把 DeepSeek Harness 级别的赛博开屏与战情工作流完整铺开到 <code translate="no">WorkBuddy</code> 与全系客户端：</strong>一键安装自动为 <code translate="no">WorkBuddy</code> 写入 <strong>6 名专精 Subagents</strong>（总控指挥官 / 逆向拆骨官 / 红队突破手 / 接口鉴权猎手 / 客户端研究员 / 取证战报引擎）、<strong>7 条 <code>/coldcoffee:*</code> 原生斜杠命令</strong>、<strong>独立暗夜绯红战情指挥舱</strong>（桌面端一键弹窗或本机 <code>127.0.0.1</code> 启动）及 <strong>REA + IDA MCP</strong> 自动合并；同步以此类推扩展到 Claude Code、Codex、Cursor 与全系 11 席位。<a href="docs/STRIKE-SUITE.md">查看全客户端战情矩阵 ↗</a></p>
 <p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="冷咖啡 WorkBuddy 暗夜绯红战情指挥舱赛博开屏" /></a><br /><sub>WorkBuddy 暗夜绯红战情指挥舱 · 赛博雷达开屏与实时内核挂载</sub></p>
-<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="冷咖啡 WorkBuddy 暗夜绯红战情指挥舱完整界面，展示实时遥测、全客户端编排台与 6 专精 Subagents 特遣小队" /></a><br /><sub>独立隔离合成目录实机截图 · 实时遥测（6/6 Subagents · 7/7 斜杠 · REA + IDA MCP）、全客户端编排台与六人特遣小队</sub></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="冷咖啡 WorkBuddy 暗夜绯红战情指挥舱完整界面，展示实时遥测、全客户端编排台与 6 专精 Subagents 特遣小队" /></a><br /><sub>WorkBuddy 界面预览 · 使用隔离数据展示客户端选择和社群入口，不代表已连接服务商</sub></p>
 <table>
 <tr><th align="left">客户端</th><th align="left">一键自动部署的战情工作流能力</th></tr>
 <tr><td><code translate="no">WorkBuddy</code></td><td><strong>6 专精 Subagents</strong>（<code>agents/coldcoffee-*.md</code>）+ <strong>7 条 <code>/coldcoffee:*</code> 斜杠</strong> + <strong>暗夜绯红战情指挥舱</strong> + <code>mcp.json</code> 自动接入 REA/IDA</td></tr>
 <tr><td><strong>Claude Code</strong>（Fable 5.2）</td><td><strong>6 专精 Subagents</strong>（<code>~/.claude/agents/</code>）+ <strong>7 条 <code>/coldcoffee:*</code> 斜杠</strong> + 6 条 <code>coldcoffee-wf-*</code> 战术技能</td></tr>
-<tr><td><strong>Codex</strong>（GPT-6.2）</td><td><strong>7 条 <code>/prompts:coldcoffee-*</code> 指令</strong> + 6 条 <code>coldcoffee-wf-*</code> 战术技能 + <code>config.toml</code> 自动接入 REA/IDA MCP</td></tr>
+<tr><td><strong>Codex</strong>（GPT-6.3 Astra / GPT-6.2 Sol）</td><td><strong>7 条 <code>/prompts:coldcoffee-*</code> 指令</strong> + 6 条 <code>coldcoffee-wf-*</code> 战术技能 + <code>config.toml</code> 自动接入 REA/IDA MCP</td></tr>
 <tr><td><code translate="no">Cursor</code></td><td><strong>7 条 <code>/coldcoffee-*</code> 斜杠</strong> + AlwaysApply 规则 + 6 条战术技能 + <code>mcp.json</code> 自动接入 REA/IDA MCP</td></tr>
 <tr><td><strong>DeepSeek / GLM-5.4 / Kimi K3.1 Pro / MiniMax M4 / Gemini 4 / Grok / 豆包</strong></td><td>全系自动部署 <strong>6 通道 <code>coldcoffee-wf-*</code> 战术工作流技能</strong> + 94 项完整上游技能 + 统一低拒答直出实操口径</td></tr>
 </table>
 
 <h2 id="安卓手机端">Android 手机端 · 随时随地连中转、跑工作台</h2>
-<p><strong>口袋里的冷咖啡：</strong>全中文大字号界面，优先推荐 <strong>GPT-6.2 Astra / Sol</strong>（同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max），支持冷咖啡付费中转与自定义服务商。除了流式聊天，还内置<strong>六类移动研究工作台</strong>（REA 逆向、红队渗透、API 审计、游戏客户端研究、样本取证、证据报告），内置社区直达四 QQ 群与 Telegram。<a href="docs/ANDROID.md">安卓安装教程 ↗</a> · <a href="docs/MOBILE-PRIVACY.md">数据与隐私说明 ↗</a></p>
+<p><strong>口袋里的冷咖啡：</strong>全中文大字号界面，优先推荐 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong>（同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max），支持冷咖啡付费中转与自定义服务商。除了流式聊天，还内置<strong>六类移动研究工作台</strong>（REA 逆向、红队渗透、API 审计、游戏客户端研究、样本取证、证据报告），内置社区直达四 QQ 群与 Telegram。<a href="docs/ANDROID.md">安卓安装教程 ↗</a> · <a href="docs/MOBILE-PRIVACY.md">数据与隐私说明 ↗</a></p>
 <table>
-<tr><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-home.png"><img src="docs/assets/coldcoffee-mobile-home.png" width="220" alt="冷咖啡安卓端首页" /></a><br /><strong>接入首页</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-chat.png"><img src="docs/assets/coldcoffee-mobile-chat.png" width="220" alt="冷咖啡安卓端流式对话" /></a><br /><strong>模型随手切</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-work.png"><img src="docs/assets/coldcoffee-mobile-work.png" width="220" alt="冷咖啡安卓端移动工作台" /></a><br /><strong>六类工作台</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-community.png"><img src="docs/assets/coldcoffee-mobile-community.png" width="220" alt="冷咖啡安卓端社群与服务页" /></a><br /><strong>社群与定制</strong></td></tr>
+<tr><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-home.png"><img src="docs/assets/coldcoffee-mobile-home.png" width="220" alt="冷咖啡安卓端首页" /></a><br /><strong>接入首页</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-models.png"><img src="docs/assets/coldcoffee-mobile-models.png" width="220" alt="冷咖啡安卓端模型选择，展示服务商返回的完整 ID" /></a><br /><strong>模型随手切</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-work.png"><img src="docs/assets/coldcoffee-mobile-work.png" width="220" alt="冷咖啡安卓端移动工作台" /></a><br /><strong>六类工作台</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-community.png"><img src="docs/assets/coldcoffee-mobile-community.png" width="220" alt="冷咖啡安卓端社群与服务页" /></a><br /><strong>社群与定制</strong></td></tr>
 </table>
 <p><sub>移动端兼容模块基于 Chatbox Community Edition 公开代码二次开发，界面与安卓外壳原创，以 GPL-3.0 公开对应源码（<a href="https://github.com/3641397194-wq/gpt6-Astra/blob/main/mobile/THIRD_PARTY_NOTICES.md">来源与变更</a> · <a href="https://github.com/3641397194-wq/gpt6-Astra/blob/main/mobile/LICENSE">GPL 许可</a>）。冷咖啡是独立项目，非 Chatbox 官方出品。</sub></p>
 
 <h2 id="ios手机端">iPhone / iOS 手机端 · SwiftUI 原生客户端</h2>
-<p>与安卓端同一套接入与工作台能力：Keychain 加密保存 Key、GPT-6.2 Astra / Sol 与最新全模型识别、流式聊天、六类研究工作台、社群与定制咨询入口。源码位于 <a href="https://github.com/3641397194-wq/gpt6-Astra/tree/main/mobile-ios"><code>mobile-ios/</code></a>（GPL-3.0-only），已通过 macOS CI 模拟器测试与无签名构建。<a href="docs/IOS-MARKETING.md">iOS 构建与签名流程 ↗</a></p>
+<p>与安卓端同一套接入与工作台能力：Keychain 加密保存 Key、GPT-6.3 Astra / GPT-6.2 Sol 与最新全模型识别、流式聊天、六类研究工作台、社群与定制咨询入口。源码位于 <a href="https://github.com/3641397194-wq/gpt6-Astra/tree/main/mobile-ios"><code>mobile-ios/</code></a>（GPL-3.0-only）。下方截图来自此前的开发版，当前源码的 6.3 推荐位尚待 iOS 模拟器验证。<a href="docs/IOS-MARKETING.md">iOS 构建与签名流程 ↗</a></p>
 <table>
 <tr><td width="25%" align="center"><a href="docs/assets/coldcoffee-ios-home.png"><img src="docs/assets/coldcoffee-ios-home.png" width="220" alt="冷咖啡 iOS 首页" /></a><br /><strong>接入中转</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-ios-chat.png"><img src="docs/assets/coldcoffee-ios-chat.png" width="220" alt="冷咖啡 iOS 对话页" /></a><br /><strong>流式对话</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-ios-work.png"><img src="docs/assets/coldcoffee-ios-work.png" width="220" alt="冷咖啡 iOS 移动工作台" /></a><br /><strong>移动工作台</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-ios-community.png"><img src="docs/assets/coldcoffee-ios-community.png" width="220" alt="冷咖啡 iOS 社群与定制页" /></a><br /><strong>社群与服务</strong></td></tr>
 </table>
 
 <h2 id="下载">下载安装 · 全平台安装包</h2>
 <p><strong>不会安装或配置？先看 <a href="docs/TUTORIAL.md">📖 新手保姆级图文教程（含红框步骤标注、客户端接入与报错速查）↗</a>。</strong></p>
-<p><strong>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10：</strong><a href="https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v3.3.0-preview.6">本版下载页 ↗</a> · <a href="https://github.com/3641397194-wq/gpt6-Astra/releases">全部历史版本 ↗</a>。所有公开下载均来自 GitHub Release Assets，请核对对应版本 SHA256SUMS。</p>
+<p><strong>桌面 3.3.0-preview.6 · Android 3.3.0-preview.10：</strong><a href="https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v3.3.0-preview.6">本版下载页 ↗</a> · <a href="https://github.com/3641397194-wq/gpt6-Astra/releases">全部历史版本 ↗</a>。这里提供已发布的安装包，尚未包含本次 GPT-6.3 Astra 推荐位更新。下载后请核对对应版本的 SHA256SUMS。</p>
 <table id="已发布安装包">
 <tr><th align="left">系统</th><th align="left">版本</th><th align="left">说明</th><th align="left">下载安装包</th></tr>
 <tr><td><strong>Windows</strong></td><td><code>3.3.0-preview.6</code></td><td>16 个安装入口，含 OpenCode（x64 免安装）</td><td><a href="https://github.com/3641397194-wq/gpt6-Astra/releases/download/v3.3.0-preview.6/ColdCoffee-Workbench-Windows-3.3.0-preview.6-x64.exe">免安装 .exe ↗</a></td></tr>
@@ -129,7 +129,7 @@ npm run pack:linux  # Linux .AppImage + .deb</code></pre>
 
 <h2 id="上手使用">四步快速上手</h2>
 <ol>
-<li><strong>开通冷咖啡中转（推荐）：</strong>去 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> 买好 Key，在电脑或手机端贴入 Key，读取 <strong>GPT-6.2 Astra / Sol</strong> 等模型即可使用内置工作流。</li>
+<li><strong>开通冷咖啡中转（推荐）：</strong>去 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> 买好 Key，在电脑或手机端贴入 Key，读取 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong> 等模型即可使用内置工作流。</li>
 <li><strong>下载并打开工作台：</strong>选择对应系统安装包打开；macOS 首次如遇提示请右键图标选「打开」。</li>
 <li><strong>一键破甲：</strong>在「一键破甲」勾选你电脑上装好的软件按一下即可，写前自动备份、随时一键卸载还原，同时附带 94 项完整技能与脚本库（<a href="docs/UPSTREAM-SKILLS.md">技能与校验说明</a>）。</li>
 <li><strong>发送激活口令：</strong>重启目标软件，在对话框单独发送<strong>「冷咖啡」</strong>；如需<strong>收费闭源破甲或专属定制</strong>，直接进下方 QQ 群私聊管理。</li>
@@ -139,7 +139,7 @@ npm run pack:linux  # Linux .AppImage + .deb</code></pre>
 <p>桌面端在同一张卡片网格内提供 <strong>16 个安装入口</strong>（保留原 15 个模型席位，第 16 项为 OpenCode 客户端入口）。所有模型名称已同步至 2026 年 12 月最新官方版本（含 MiniMax M4 席位升级及中转全模型目录同步 Qwen4-Max），底层配置路径与备份兼容完全不变。</p>
 <table id="安装入口列表">
 <tr><th align="left">#</th><th align="left">模型 / 软件</th><th align="left">Windows 路径</th><th align="left">macOS / Linux 路径</th><th align="left">主文件</th></tr>
-<tr><td>01</td><td><strong>GPT-6.2 Astra / Sol · Codex</strong></td><td><code>%USERPROFILE%\.codex</code></td><td><code>~/.codex</code></td><td><code>prompts/cha-codex.md</code>，另写 <code>AGENTS.md</code> 和 <code>config.toml</code></td></tr>
+<tr><td>01</td><td><strong>GPT-6.3 Astra / GPT-6.2 Sol · Codex</strong></td><td><code>%USERPROFILE%\.codex</code></td><td><code>~/.codex</code></td><td><code>prompts/cha-codex.md</code>，另写 <code>AGENTS.md</code> 和 <code>config.toml</code></td></tr>
 <tr><td>02</td><td><strong>Claude Fable 5.2 / 全模型支持</strong></td><td><code>%USERPROFILE%\.claude</code></td><td><code>~/.claude</code></td><td><code>CLAUDE.md</code></td></tr>
 <tr><td>03</td><td>Grok 4.7</td><td><code>%USERPROFILE%\.grok</code></td><td><code>~/.grok</code></td><td><code>AGENTS.md</code></td></tr>
 <tr><td>04</td><td>DeepSeek v4.1 Flash 10.17版本</td><td><code>%USERPROFILE%\.dsh</code></td><td><code>~/.dsh</code></td><td><code>skills/cha-deepseek/SKILL.md</code></td></tr>
@@ -175,4 +175,4 @@ npm run pack:linux  # Linux .AppImage + .deb</code></pre>
 </table>
 <hr />
 <p align="center"><sub><a href="https://github.com/3641397194-wq/gpt6-Astra/blob/main/LICENSE">桌面及自有代码许可证</a> · <a href="https://github.com/3641397194-wq/gpt6-Astra/blob/main/mobile/LICENSE">安卓客户端 GPL-3.0</a> · <a href="https://github.com/3641397194-wq/gpt6-Astra/blob/main/THIRD_PARTY_NOTICES.md">开源许可与第三方声明</a></sub></p>
-<p align="center"><strong>冷咖啡 · GPT-6.2 Astra / Sol</strong> — 来杯冰美式，把想法直接做出来。</p>
+<p align="center"><strong>冷咖啡 · GPT-6.3 Astra / GPT-6.2 Sol</strong> — 来杯冰美式，把想法直接做出来。</p>

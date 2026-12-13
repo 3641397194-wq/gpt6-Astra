@@ -7,6 +7,16 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 
+test('current model names agree across both READMEs and both generated homepages', () => {
+  for (const relative of ['README.md', 'README_EN.md', 'docs/index.html', 'docs/readme-preview.html']) {
+    const source = fs.readFileSync(path.join(root, relative), 'utf8');
+    for (const name of ['GPT-6.3 Astra', 'GPT-6.2 Sol', 'MiniMax M4', 'Qwen4-Max']) {
+      assert.ok(source.includes(name), `${relative}: missing ${name}`);
+    }
+    assert.doesNotMatch(source, /GPT-6\.3 (?:Astra \/ )?Sol/i, `${relative}: incorrect Sol version`);
+  }
+});
+
 // The generator reads README.md; download-links.test.js checks isolated generation.
 for (const relative of ['README.md', 'docs/index.html', 'docs/readme-preview.html']) {
   test(`${relative} preserves official client brand names with translation-resistant markup`, () => {

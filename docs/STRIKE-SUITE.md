@@ -37,7 +37,7 @@
 | :--- | :---: | :---: | :--- | :--- |
 | **`WorkBuddy`** | ✓ 6 条 | ✓ 6 名 (`agents/`) | 7 条 (`/coldcoffee:*`) | 暗夜绯红战情指挥舱 + `mcp.json` |
 | **Claude Code (`Fable 5.2`)** | ✓ 6 条 | ✓ 6 名 (`agents/`) | 7 条 (`/coldcoffee:*`) | `CLAUDE.md` 总控入口 + 94 上游技能 |
-| **Codex (`GPT-6.2 Astra/Sol`)** | ✓ 6 条 | — | 7 条 (`/prompts:coldcoffee-*`) | `AGENTS.md` + `config.toml` REA/IDA MCP |
+| **Codex (`GPT-6.3 Astra / GPT-6.2 Sol`)** | ✓ 6 条 | — | 7 条 (`/prompts:coldcoffee-*`) | `AGENTS.md` + `config.toml` REA/IDA MCP |
 | **`Cursor`** | ✓ 6 条 | — | 7 条 (`/coldcoffee-*`) | `rules/coldcoffee-upstream.mdc` + `mcp.json` |
 | **DeepSeek Harness (`v4.1 Flash`)** | ✓ 6 条 | — | 原生 `/cc-rs-*` 编排 | Cordis 冰蓝原生插件 `v0.2.0` + 战术 HUD |
 | **GLM 5.4 / ZCode** | ✓ 6 条 | — | 技能直接调用 | ZCode `cli/config.json` stdio MCP |

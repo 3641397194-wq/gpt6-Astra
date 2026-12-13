@@ -1,18 +1,20 @@
 <div align="center">
 
-<img src="docs/assets/coldcoffee-flagship-cover.png" width="100%" alt="ColdCoffee GPT-6.2 Astra / Sol official paid API relay, closed-source customization, and full-model workbench cover" />
+<img src="docs/assets/coldcoffee-flagship-cover.png" width="100%" alt="ColdCoffee GPT-6.3 Astra / GPT-6.2 Sol official paid API relay, closed-source customization, and full-model workbench cover" />
 
 <br />
 
 <img src="docs/assets/coldcoffee-flagship-icon.png" width="84" alt="ColdCoffee Noir Crimson brand icon" />
 
-# ColdCoffee · GPT-6.2 Astra / Sol
+# ColdCoffee · GPT-6.3 Astra / GPT-6.2 Sol
 
 ### Official Paid API Relay · Closed-Source & Custom Workflows · 16-Entry Multi-Model Workbench
 
-Centered on **GPT-6.2 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. Updated across desktop and mobile for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **Kimi K3.1 Pro**, **MiniMax M4**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
+Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. Updated across desktop and mobile for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **Kimi K3.1 Pro**, **MiniMax M4**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
 
 **Desktop 3.3.0-preview.6 · Android 3.3.0-preview.10 · iOS development build 3.3.0-preview.10**
+
+The source preview highlights GPT-6.3 Astra when your provider lists it. Existing selections and GPT-6.2 Astra remain available. The downloads below are earlier builds and may show different recommendations.
 
 </div>
 
@@ -23,7 +25,7 @@ Centered on **GPT-6.2 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API
 
 | Service | Delivery and pricing | Where to start |
 |---|---|---|
-| **ColdCoffee Paid API Relay** | Flagship **GPT-6.2 Astra / GPT-6.2 Sol** plus latest synced models with built-in relay workflow experience across desktop, Android, and iPhone. | [Visit coldcoffeeai.com ↗](https://coldcoffeeai.com/) |
+| **ColdCoffee Paid API Relay** | Flagship **GPT-6.3 Astra / GPT-6.2 Sol** plus latest synced models with built-in relay workflow experience across desktop, Android, and iPhone. | [Visit coldcoffeeai.com ↗](https://coldcoffeeai.com/) |
 | **Closed-Source Local Workflows** | Paid standalone local installation delivered to the customer's computer. Works with your own subscription or any relay. | Join any QQ group below and message an administrator. |
 | **Custom Closed-Source Workflows** | Tailored architecture, workflow engineering, quotation, and maintenance for your exact use case. | Contact an administrator in our QQ groups or Telegram. |
 | **Official Community** | **QQ Groups:** `1057540028` · `1077074552` · `618179023` · `1131239659` | <a href="https://t.me/coolcoffeeai">Telegram Chat ↗</a> · <a href="https://t.me/chachachalkf">Telegram Channel ↗</a> |
@@ -32,11 +34,11 @@ These independent paid offerings stay cleanly separate from the GPL mobile clien
 
 ## Desktop interface / Noir Crimson Flagship Redesign
 
-The redesigned desktop workbench unifies all pages under a sleek **Noir Crimson** obsidian interface, putting **GPT-6.2 Astra / Sol**, `coldcoffeeai.com`, **closed-source / custom services**, **all 4 QQ groups + Telegram chat & channel**, and all **16 installation entries** front and center.
+The redesigned desktop workbench unifies all pages under a sleek **Noir Crimson** obsidian interface, putting **GPT-6.3 Astra / GPT-6.2 Sol**, `coldcoffeeai.com`, **closed-source / custom services**, **all 4 QQ groups + Telegram chat & channel**, and all **16 installation entries** front and center.
 
 <p align="center">
-  <a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="Redesigned ColdCoffee visual workbench home featuring GPT-6.2 Astra / Sol, relay promo, VIP custom service, and all communities" /></a><br />
-  <sub>Visual Home · GPT-6.2 Astra / Sol flagship bar, relay CTA, VIP custom card & all community links</sub>
+  <a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="Redesigned ColdCoffee visual workbench home featuring GPT-6.3 Astra / GPT-6.2 Sol, relay promo, VIP custom service, and all communities" /></a><br />
+  <sub>Visual Home · GPT-6.3 Astra / GPT-6.2 Sol flagship bar, relay CTA, VIP custom card & all community links</sub>
 </p>
 
 <p align="center">
@@ -46,10 +48,10 @@ The redesigned desktop workbench unifies all pages under a sleek **Noir Crimson*
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="ColdCoffee relay connection screen highlighting GPT-6.2 Astra / Sol" /></a></td>
+    <td width="50%"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="ColdCoffee relay connection screen highlighting GPT-6.3 Astra / GPT-6.2 Sol" /></a></td>
     <td width="50%"><a href="docs/assets/coldcoffee-flagship-community.png"><img src="docs/assets/coldcoffee-flagship-community.png" width="100%" alt="ColdCoffee community screen with all four QQ groups and Telegram chat/channel" /></a></td>
   </tr>
-  <tr><td align="center"><strong>ColdCoffee Relay</strong><br /><sub>GPT-6.2 Astra / Sol & OpenCode setup</sub></td><td align="center"><strong>ColdCoffee Community</strong><br /><sub>Four QQ QR cards, Telegram chat & channel</sub></td></tr>
+  <tr><td align="center"><strong>ColdCoffee Relay</strong><br /><sub>GPT-6.3 Astra / GPT-6.2 Sol & OpenCode setup</sub></td><td align="center"><strong>ColdCoffee Community</strong><br /><sub>Four QQ QR cards, Telegram chat & channel</sub></td></tr>
 </table>
 
 <p id="opencode"><strong>OpenCode setup:</strong> OpenCode is entry #16 in the unified installer grid, and can also be wired through the Visual Workbench setup wizard with config preview, backup, and restore.</p>
@@ -64,7 +66,7 @@ Connect your ColdCoffee API key, read available models, preview configuration ch
 
 | # | Model or client | 3.3.0-preview.6 desktop |
 |---|---|---|
-| 01 | **GPT-6.2 Astra / Sol · Codex** | Included |
+| 01 | **GPT-6.3 Astra / GPT-6.2 Sol · Codex** | Included |
 | 02 | **Claude Fable 5.2 / all models** | Included |
 | 03 | Grok 4.7 | Included |
 | 04 | DeepSeek v4.1 Flash (October 17 version) | Included |
@@ -83,16 +85,16 @@ Connect your ColdCoffee API key, read available models, preview configuration ch
 
 ## Android / ColdCoffee on your phone
 
-Install the Android APK, connect to ColdCoffee (`coldcoffeeai.com`) or any compatible provider, prioritize **GPT-6.2 Astra / Sol** and latest synced models, chat with streaming replies, or run the six mobile research workbench lanes. See the [Android guide](docs/ANDROID.md) and [mobile privacy notes](docs/MOBILE-PRIVACY.md).
+Install the Android APK, connect to ColdCoffee (`coldcoffeeai.com`) or any compatible provider, choose a model from the provider’s catalog, chat with streaming replies, or run the six mobile research workbench lanes. See the [Android guide](docs/ANDROID.md) and [mobile privacy notes](docs/MOBILE-PRIVACY.md).
 
 <table>
-<tr><td width="33%"><img src="docs/assets/coldcoffee-mobile-home.png" width="270" alt="ColdCoffee mobile home" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-chat.png" width="270" alt="ColdCoffee mobile chat" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-community.png" width="270" alt="ColdCoffee mobile community" /></td></tr>
-<tr><td align="center">Connect</td><td align="center">Chat</td><td align="center">Community & Services</td></tr>
+<tr><td width="33%"><img src="docs/assets/coldcoffee-mobile-home.png" width="270" alt="ColdCoffee mobile home" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-models.png" width="270" alt="ColdCoffee mobile model picker" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-community.png" width="270" alt="ColdCoffee mobile community" /></td></tr>
+<tr><td align="center">Connect</td><td align="center">Choose a model</td><td align="center">Community & Services</td></tr>
 </table>
 
 ## iOS / ColdCoffee on your iPhone
 
-SwiftUI native client with Keychain storage, GPT-6.2 Astra / Sol & multi-model support, streaming chat, six-lane mobile research workbench, and community hub. Source lives in [`mobile-ios/`](mobile-ios/) under GPL-3.0-only. See the [iOS release guide](docs/IOS-MARKETING.md).
+SwiftUI native client with Keychain storage, GPT-6.3 Astra / GPT-6.2 Sol & multi-model support, streaming chat, six-lane mobile research workbench, and community hub. Source lives in [`mobile-ios/`](mobile-ios/) under GPL-3.0-only. The screenshots below are from the earlier development build. The new model selection still needs a simulator run. See the [iOS release guide](docs/IOS-MARKETING.md).
 
 <table>
 <tr><td width="33%"><img src="docs/assets/coldcoffee-ios-home.png" width="270" alt="ColdCoffee iOS home" /></td><td width="33%"><img src="docs/assets/coldcoffee-ios-chat.png" width="270" alt="ColdCoffee iOS chat" /></td><td width="33%"><img src="docs/assets/coldcoffee-ios-community.png" width="270" alt="ColdCoffee iOS community" /></td></tr>
@@ -108,7 +110,7 @@ ColdCoffee ships **Strike Suite v2.0** across all 11 model seats ([full matrix](
 - **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the 6-lane `coldcoffee-wf-*` tactical workflows + 94 bundled upstream skills.
 
 <p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit cyber boot overlay" /></a></p>
-<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit with live telemetry, multi-client dispatcher, and 6 specialized subagents" /></a></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit in preview mode with sample data, client selection and community links" /></a></p>
 
 ## 03 / Community Signal
 
@@ -151,6 +153,6 @@ iOS development downloads for 3.3.0-preview.10: [corresponding iOS source](https
 
 <div align="center">
 
-`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.2 ASTRA / SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / QWEN4-MAX / DeepSeek v4.1 Flash 10.17版本 / 3.3.0-preview.6`
+`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / QWEN4-MAX / DeepSeek v4.1 Flash 10.17版本 / 3.3.0-preview.6`
 
 </div>

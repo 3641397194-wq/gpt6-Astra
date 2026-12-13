@@ -2,7 +2,7 @@
 
 这是冷咖啡的 SwiftUI iPhone/iPad 客户端，按 GPL-3.0-only 发布。它支持冷咖啡付费 API 中转，也允许用户填写其他 OpenAI 兼容服务商：
 
-- HTTPS Base URL 校验与模型列表读取；
+- HTTPS Base URL 校验与模型列表读取。优先展示目录中的 GPT-6.3 Astra，保留 GPT-6.2 Sol 和旧版 Astra，发送时使用原始模型 ID。
 - Chat Completions / Responses 流式输出、停止和重试；
 - Keychain 保存用户自己填写的 API Key；
 - 会话记录、文件与照片附件、字号与主题入口；

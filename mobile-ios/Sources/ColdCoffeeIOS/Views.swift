@@ -51,7 +51,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("手机端，也能随时接入")
                             .font(.system(size: 30 * model.fontScale, weight: .bold, design: .rounded))
-                        Text("选择中转 · 读取模型 · 开始对话")
+                        Text("连接中转后，优先显示 GPT-6.3 Astra 和 GPT-6.2 Sol。")
                             .font(.system(size: 16 * model.fontScale, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -108,9 +108,9 @@ struct ChatView: View {
                         .font(.title2.bold())
                     Spacer()
                     Menu {
-                        ForEach(ModelCatalog.featured, id: \.self) { family in
+                        ForEach(ModelCatalog.catalogFamilies, id: \.self) { family in
                             let ids = model.models.filter { ModelCatalog.family(for: $0) == family }
-                            if ids.isEmpty {
+                            if ids.isEmpty && ModelCatalog.featured.contains(family) {
                                 Button("\(family) · \(model.models.isEmpty ? "等待服务商目录" : "服务商未列出")") {}
                                     .disabled(true)
                             } else {
@@ -143,7 +143,7 @@ struct ChatView: View {
                         Button("使用此模型") { model.selectModel(manualModelId, manuallyEntered: true) }
                         Button("取消", role: .cancel) {}
                     } message: {
-                        Text("请求将使用填写的原始 ID；目录中的 GPT-6.2 选项只使用服务商返回的 ID。")
+                        Text("手动填写时使用你输入的完整 ID。选择目录中的模型时，使用服务商返回的原始 ID。")
                     }
                 }
                 .padding(.horizontal, 20)

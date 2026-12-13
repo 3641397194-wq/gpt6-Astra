@@ -218,7 +218,7 @@ function populateRelayModels(models) {
   const ids=[...new Set(entries.map(item=>typeof item==='string'?item:item?.id).filter(id=>typeof id==='string'&&id.trim()))];
   if(!ids.length) throw new Error('官网没返回模型，再测一次');
   state.relayModels=ids;
-  $('relay-provider').replaceChildren(...ids.map(id=>{
+  $('relay-provider').replaceChildren(...relayModelInfo.ordered(ids).map(id=>{
     const o=document.createElement('option');
     const label=relayModelInfo.label(id);
     o.value=id;

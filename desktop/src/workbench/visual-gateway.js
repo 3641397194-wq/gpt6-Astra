@@ -26,16 +26,16 @@
   const oldRelayLabel = document.querySelector('.nav[data-page="relay"] span:not(.shell-nav-icon)'); if (oldRelayLabel) oldRelayLabel.textContent = '高级接入';
   const page = document.createElement('section'); page.id = 'page-visual'; page.className = 'page vg';
   page.innerHTML = `
-    <header class="vg-heading"><img class="vg-hero-art" src="../../assets/brand-v6/hero.webp" alt="冷咖啡暗夜绯红原创角色封面"><div class="vg-hero-copy"><div class="vg-hero-eyebrow"><span class="vg-kicker">冷咖啡 · GPT-6.2 ASTRA / SOL 官方付费中转</span><span id="vg-engine" class="vg-pill">网关准备中</span></div><h1>GPT-6.2 Astra / Sol<span>，</span><br>冷咖啡中转一键直连<span>。</span></h1><p>去 coldcoffeeai.com 买 Key 即可接入满血工作流；需要收费闭源破甲与专属定制，进群找管理。同步支持 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 Qwen4-Max。</p><div class="vg-hero-chips" aria-label="核心旗舰与最新同步模型"><span class="chip-hot">GPT-6.2 Astra</span><span class="chip-hot">GPT-6.2 Sol</span><span>GLM-5.4</span><span>Claude Fable 5.2</span><span>Gemini 4</span><span>Kimi K3.1 Pro</span><span>MiniMax M4</span><span>Qwen4-Max</span></div><div class="vg-heading-actions"><button id="vg-setup" class="vg-primary">开始接入 <span>→</span></button><button id="vg-hero-site" class="vg-secondary" type="button">去官网买 Key ↗</button><button id="vg-hero-closed" class="vg-gold-btn" type="button">闭源 / 定制进群</button><button id="vg-demo" class="vg-secondary">体验可视化 ↗</button></div></div></header>
+    <header class="vg-heading"><img class="vg-hero-art" src="../../assets/brand-v6/hero.webp" alt="冷咖啡暗夜绯红原创角色封面"><div class="vg-hero-copy"><div class="vg-hero-eyebrow"><span class="vg-kicker">冷咖啡 · GPT-6.3 ASTRA / GPT-6.2 SOL 官方付费中转</span><span id="vg-engine" class="vg-pill">网关准备中</span></div><h1><b class="model-title">GPT-6.3 Astra</b> / <b class="model-title">GPT-6.2 Sol</b><span>，</span><br>冷咖啡中转一键直连<span>。</span></h1><p>用冷咖啡或其他中转的 Key 读取可用模型。已有的选择会保留，切换时无需重新配置。</p><div class="vg-hero-chips" aria-label="核心旗舰与最新同步模型"><span class="chip-hot">GPT-6.3 Astra</span><span class="chip-hot">GPT-6.2 Sol</span><span>GLM-5.4</span><span>Claude Fable 5.2</span><span>Gemini 4</span><span>Kimi K3.1 Pro</span><span>MiniMax M4</span><span>Qwen4-Max</span></div><div class="vg-heading-actions"><button id="vg-setup" class="vg-primary">开始接入 <span>→</span></button><button id="vg-hero-site" class="vg-secondary" type="button">去官网买 Key ↗</button><button id="vg-hero-closed" class="vg-gold-btn" type="button">闭源 / 定制进群</button><button id="vg-demo" class="vg-secondary">体验可视化 ↗</button></div></div></header>
     <section class="vg-promo-strip" aria-label="冷咖啡中转、闭源定制与全部社群入口">
-      <div class="vg-promo-block vg-promo-relay"><span class="vg-kicker">冷咖啡付费中转</span><strong>coldcoffeeai.com</strong><p>中转内置工作流，GPT-6.2 Astra / Sol 满配直用。</p><button id="vg-promo-site" type="button" class="vg-promo-btn">开通与充值 ↗</button></div>
+      <div class="vg-promo-block vg-promo-relay"><span class="vg-kicker">冷咖啡付费中转</span><strong>coldcoffeeai.com</strong><p>中转内置工作流，模型和价格以账号实际可用的服务为准。</p><button id="vg-promo-site" type="button" class="vg-promo-btn">开通与充值 ↗</button></div>
       <div class="vg-promo-block vg-promo-vip"><span class="vg-kicker">收费 · 闭源与定制破甲</span><strong>装到你电脑 · 支持任意订阅/中转</strong><p>闭源破甲与专属工作流定制，进 QQ 群私聊管理沟通报价。</p><button id="vg-promo-closed" type="button" class="vg-gold-btn">进群找管理 ↗</button></div>
       <div class="vg-promo-block vg-promo-groups"><span class="vg-kicker">四个 QQ 群 · 飞机群与频道</span><strong>官方社群直达</strong><div class="vg-promo-pills"><button type="button" data-vg-qq="1057540028">QQ一群 1057540028</button><button type="button" data-vg-qq="1077074552">QQ二群 1077074552</button><button type="button" data-vg-qq="618179023">QQ三群 618179023</button><button type="button" data-vg-qq="1131239659">QQ四群 1131239659</button><button id="vg-promo-tg-chat" type="button" class="vg-tg-pill">TG 聊天群 ↗</button><button id="vg-promo-tg-channel" type="button" class="vg-tg-pill">TG 频道 ↗</button></div></div>
     </section>
     <div id="vg-banner" class="vg-banner" role="status" hidden></div>
     <div id="vg-connection" class="vg-connection" data-state="starting"><div><strong id="vg-connection-title">正在连接本机网关</strong><span id="vg-connection-note" role="status">首次启动请稍候，接入配置会保留。</span></div><button id="vg-retry" type="button" class="vg-secondary" hidden>重新连接</button></div>
     <p id="vg-config-warning" class="vg-config-warning" role="status" hidden></p>
-    <section class="vg-recommendations" aria-labelledby="vg-recommendations-title"><div class="vg-rec-head"><h2 id="vg-recommendations-title">核心旗舰 · GPT-6.2 Astra / Sol 与最新全模型</h2><p>优先匹配 GPT-6.2 Astra / Sol，同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4、Kimi K3.1 Pro、MiniMax M4 与 Qwen4-Max</p></div>${relayModels.families.map(family => `<button type="button" class="vg-recommendation" data-family="${family.key}" data-availability="pending"><span aria-hidden="true">${family.mark}</span><strong>${family.name}</strong><small>等待验证</small></button>`).join('')}</section>
+    <section class="vg-recommendations" aria-labelledby="vg-recommendations-title"><div class="vg-rec-head"><h2 id="vg-recommendations-title">旗舰模型 · GPT-6.3 Astra / GPT-6.2 Sol</h2><p>验证中转后，按服务商返回的模型目录选择。</p></div>${relayModels.families.map(family => `<button type="button" class="vg-recommendation" data-family="${family.key}" data-availability="pending"><span aria-hidden="true">${family.mark}</span><strong>${family.name}</strong><small>等待验证</small></button>`).join('')}</section>
     <div class="vg-stats"><div><span>最近请求</span><strong id="vg-count">0</strong><small>经过本机网关</small></div><div><span>成功响应</span><strong id="vg-success">—</strong><small id="vg-success-note">等待第一条请求</small></div><div><span>平均耗时</span><strong id="vg-latency">—</strong><small>已完成请求</small></div><div><span>当前模型</span><strong id="vg-model-stat" class="vg-stat-model">等待连接</strong><small id="vg-model-note">以中转实际列表为准</small></div></div>
     <div class="vg-grid">
       <section class="vg-card vg-flow-card"><div class="vg-card-head"><div><span class="vg-live-dot"></span><h2>实时路由</h2><span class="vg-subtle" id="vg-flow-label">等待第一条请求</span></div><button id="vg-groups-open" class="vg-secondary">管理路由组</button></div>
@@ -245,11 +245,22 @@
   function renderModelOptions() {
     const query = state.modelQuery.trim().toLocaleLowerCase(), signature = JSON.stringify([state.models, query, state.selected]);
     if (signature === state.modelSignature) return; state.modelSignature = signature;
-    const matches = state.models.filter(m => `${m.id} ${relayModels.label(m)} ${m.name} ${m.provider}`.toLocaleLowerCase().includes(query));
+    const matches = relayModels.ordered(state.models).filter(m => `${m.id} ${relayModels.label(m)} ${m.name} ${m.provider}`.toLocaleLowerCase().includes(query));
     const selected = state.models.find(m => m.id === state.selected), retained = selected && !matches.some(m => m.id === selected.id);
     const visible = retained ? [selected, ...matches] : matches;
+    const labelOf = model => `${relayModels.label(model)} · ${model.provider}`;
+    const counts = new Map();
+    for (const model of visible) {
+      const label = labelOf(model);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
     for (const [id, note] of [['vg-model-select', 'vg-model-results'], ['vg-setup-model', 'vg-setup-model-results']]) {
-      const options = visible.length ? visible.map(m => Object.assign(document.createElement('option'), { value: m.id, textContent: `${retained && m.id === state.selected ? '当前已选 · ' : ''}${relayModels.label(m)} · ${m.provider}`, title: m.id })) : [Object.assign(document.createElement('option'), { value: '', textContent: state.models.length ? '没有匹配模型' : '先连接中转' })];
+      const options = visible.length ? visible.map(m => {
+        const label = labelOf(m);
+        const prefix = retained && m.id === state.selected ? '当前已选 · ' : '';
+        const suffix = counts.get(label) > 1 ? ` · ${m.id}` : '';
+        return Object.assign(document.createElement('option'), { value: m.id, textContent: prefix + label + suffix, title: m.id });
+      }) : [Object.assign(document.createElement('option'), { value: '', textContent: state.models.length ? '没有匹配模型' : '先连接中转' })];
       $(id).replaceChildren(...options); $(id).value = state.selected;
       $(note).textContent = !state.models.length ? '验证中转后读取实际可用模型。' : `${query ? '匹配 ' + matches.length + ' / ' : '共 '}${state.models.length} 个模型${retained ? ' · 保留当前选择' : ''}`;
     }

@@ -3,7 +3,7 @@
 import './webview-compat.js';
 import DOMPurify from 'dompurify';
 import { VERSION, SERVICES, SOURCE_URL } from './config.js';
-import { FEATURED_MODELS, modelFamily, normalizeProvider, readModels, requestBody, extractResponse, consumeChatStream, exportPublicState, redactError, attachmentName, attachmentMime } from './core.js';
+import { CATALOG_FAMILIES, FEATURED_MODELS, modelFamily, normalizeProvider, readModels, requestBody, extractResponse, consumeChatStream, exportPublicState, redactError, attachmentName, attachmentMime } from './core.js';
 import * as bridge from './bridge.js';
 import { uploadFile, byteLabel, UPLOAD_PART_BYTES } from './large-upload.js';
 import { hydrateIcons, icon } from './icons.js';
@@ -412,8 +412,9 @@ function renderModelList() {
     } else button.textContent = id;
     button.onclick = () => chooseModel(id); list.append(button);
   };
-  for (const family of FEATURED_MODELS) {
+  for (const family of CATALOG_FAMILIES) {
     const ids = catalog.filter(id => modelFamily(id) === family);
+    if (!ids.length && !FEATURED_MODELS.includes(family)) continue;
     if (!matches(family, family) && !ids.some(id => matches(id, family))) continue;
     if (ids.length) ids.filter(id => matches(id, family)).forEach(id => addOption(id, family));
     else {

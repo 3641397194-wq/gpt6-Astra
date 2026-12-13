@@ -12,7 +12,7 @@ const { DEEPSEEK_LABEL } = require('../shared/workbench-core');
 const activePreparations = new Set();
 
 const CARDS = {
-  codex: { name: 'Codex', line: 'GPT-6.2' },
+  codex: { name: 'Codex', line: 'GPT-6.3' },
   claude: { name: 'Claude Code', line: 'Fable 5.2' },
   grok: { name: 'Grok', line: '4.7' },
   deepseek: { name: DEEPSEEK_LABEL, line: 'Harness' },

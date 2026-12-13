@@ -61,6 +61,8 @@
   letter-spacing: -.4px;
 }
 
+.model-title { font-weight: inherit; white-space: nowrap; }
+
 .noir62-banner h1 span {
   color: #ff5d7a;
   background: none;

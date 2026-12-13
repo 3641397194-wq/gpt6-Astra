@@ -142,6 +142,24 @@ test('reads model IDs, filters empty values and deduplicates', () => {
   assert.deepEqual(core.readModels({ data: 'bad' }), []);
 });
 
+test('Astra 6.3 and legacy IDs coexist without manufacturing an unavailable model', () => {
+  const current = 'Vendor/Org/GPT-6.3-Astra-2026-12-11';
+  const previous = 'relay/gpt-6.2-astra';
+  const sol = 'auto/gpt-6.2-sol';
+  const ids = core.readModels({ data: [sol, previous, { id: current }, current] });
+  assert.deepEqual(ids, [current, previous, sol]);
+  assert.deepEqual(core.FEATURED_MODELS.slice(0, 2), ['GPT-6.3 Astra', 'GPT-6.2 Sol']);
+  assert.equal(core.FEATURED_MODELS.length, 8);
+  assert.equal(core.modelFamily(current), 'GPT-6.3 Astra');
+  assert.equal(core.modelFamily('gpt6.3Astra'), 'GPT-6.3 Astra');
+  assert.equal(core.modelFamily('gpt-6.3-astra-extra'), '');
+  assert.equal(core.modelFamily('gpt-6.3-sol'), '');
+  assert.deepEqual(core.readModels({ data: [previous] }), [previous]);
+  for (const model of ids) for (const protocol of ['chat', 'responses']) {
+    assert.equal(core.requestBody({ model, protocol, messages: [] }).model, model);
+  }
+});
+
 test('featured model labels rank only provider-returned IDs without rewriting request IDs', () => {
   const ids = core.readModels({ data: [
     { id: 'legacy-chat' }, { id: 'auto/gpt-6.2-sol' },

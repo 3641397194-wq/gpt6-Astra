@@ -4,7 +4,7 @@ import { wrapOpenAIChatCompletionSse } from '../vendor/chatbox/openai-chat-sse-t
 
 const ALLOWED_PROTOCOLS = new Set(['chat', 'responses']);
 export const FEATURED_MODELS = Object.freeze([
-  'GPT-6.2 Astra',
+  'GPT-6.3 Astra',
   'GPT-6.2 Sol',
   'GLM-5.4',
   'Claude Fable 5.2',
@@ -13,13 +13,20 @@ export const FEATURED_MODELS = Object.freeze([
   'MiniMax M4',
   'Qwen4-Max',
 ]);
+// Keep previous Astra IDs selectable, without showing an extra unavailable card.
+export const CATALOG_FAMILIES = Object.freeze([
+  FEATURED_MODELS[0], 'GPT-6.2 Astra', ...FEATURED_MODELS.slice(1),
+]);
 
 // Labels are hints only. A selectable option always carries the exact ID from
 // the configured provider's /models response (or an explicitly entered ID).
 export function modelFamily(id) {
   const raw = String(id || '');
-  const gpt = /^(?:[^/]+\/)?gpt[-_ ]?6[.\-_ ]?2[-_ ]+(astra|sol)(?:$|[.\-_ ])/i.exec(raw);
-  if (gpt) return gpt[1].toLowerCase() === 'astra' ? 'GPT-6.2 Astra' : 'GPT-6.2 Sol';
+  const leaf = raw.slice(raw.lastIndexOf('/') + 1).toLowerCase();
+  const key = leaf.replace(/(astra|sol)-\d{4}-\d{2}-\d{2}$/, '$1').replace(/[-. _]/g, '');
+  if (key === 'gpt63astra') return 'GPT-6.3 Astra';
+  if (key === 'gpt62sol') return 'GPT-6.2 Sol';
+  if (key === 'gpt62astra') return 'GPT-6.2 Astra';
   if (/^(?:[^/]+\/)?glm[-_ ]?5[.\-_ ]?4(?:$|[.\-_ ])/i.test(raw)) return 'GLM-5.4';
   if (/^(?:[^/]+\/)?(?:claude[-_ ]?)?fable[-_ ]?5[.\-_ ]?2(?:$|[.\-_ ])/i.test(raw)) return 'Claude Fable 5.2';
   if (/^(?:[^/]+\/)?gemini[-_ ]?4(?:[-_ ]?(?:carbon|neon|hydrogen|argon))?(?:$|[.\-_ ])/i.test(raw)) return 'Gemini 4';
@@ -32,7 +39,7 @@ export function modelFamily(id) {
 export function orderModels(ids) {
   const rank = id => {
     const family = modelFamily(id);
-    return family ? FEATURED_MODELS.indexOf(family) : FEATURED_MODELS.length;
+    return family ? CATALOG_FAMILIES.indexOf(family) : CATALOG_FAMILIES.length;
   };
   return [...ids].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }

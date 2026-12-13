@@ -6,8 +6,8 @@ const { RelayAdapter, resolveProviderId } = require("../src/lib/relay-adapter");
 const core = require("../src/shared/workbench-core");
 const relayModels = require("../src/shared/relay-models");
 
-test("Codex 显示 GPT-6.2 两款推荐型号", () => {
-  assert.equal(core.SEATS.find((seat) => seat.id === "codex").tag, "GPT-6.2 Astra / Sol");
+test("Codex 分别显示新版 Astra 和保留的 Sol 版本", () => {
+  assert.equal(core.SEATS.find((seat) => seat.id === "codex").tag, "GPT-6.3 Astra / GPT-6.2 Sol");
 });
 
 test("GPT-6.1 Sol 是中转预览的主模型", async () => {
@@ -23,6 +23,29 @@ test("旧 Sol 配置别名归一化到 GPT-6.1 Sol", async () => {
   const result = await new RelayAdapter().preflight({ providerId: "gpt-5.6-sol" });
   assert.equal(result.ok, true);
   assert.equal(result.provider.model, "gpt-6.1-sol");
+});
+
+test("新版 Astra 只匹配目录中的独立型号，保留旧 Astra、Sol、自定义模型及路由组", () => {
+  const current = "Vendor/Org/GPT-6.3-Astra-2026-12-11";
+  const previous = "service/gpt-6.2-astra";
+  const sol = "service/gpt-6.2-sol";
+  const entries = ["custom", sol, previous, current];
+  assert.equal(relayModels.families.length, 8);
+  assert.deepEqual(relayModels.families.slice(0, 2).map(f => f.name), ["GPT-6.3 Astra", "GPT-6.2 Sol"]);
+  assert.deepEqual(relayModels.ordered(entries), [current, previous, sol, "custom"]);
+  assert.deepEqual(entries, ["custom", sol, previous, current]);
+  assert.equal(relayModels.prefer(entries), current);
+  for (const id of entries) assert.equal(relayModels.prefer(entries, id), id);
+  assert.equal(relayModels.prefer([sol, previous]), previous);
+  assert.equal(relayModels.prefer([sol]), sol);
+  for (const id of [current, "GPT6.3Astra", "gpt_6_3_astra", "gpt-6.3-astra"]) {
+    assert.equal(relayModels.familyFor(id)?.key, "astra");
+  }
+  for (const id of ["GPT-6.3-Sol", "not-gpt-6.3-astra", "gpt-6.3-astra-extra", "gpt-6.3-astra/"]) {
+    assert.equal(relayModels.familyFor(id), undefined);
+  }
+  assert.equal(relayModels.familyFor({ id: previous, name: current })?.key, "astra62");
+  assert.equal(relayModels.familyFor({ id: current, group: true }), undefined);
 });
 
 test("GPT-6.2 展示名和回退顺序依据目录，已有选择及路由组保持原值", () => {
@@ -56,7 +79,7 @@ test("带服务商前缀的推荐型号只调整展示和排序，保留完整 I
 });
 
 test("实际响应体保留 Astra、Sol 和旧模型目录里的原始拼写", async () => {
-  const ids = ["Vendor/Exact-Model", "gpt6.2-sol", "GPT-6.2-Astra", "GPT-6-Astra", "gpt-6.1-sol", "Vendor/GPT-6.2-Astra"];
+  const ids = ["Vendor/Exact-Model", "gpt6.2-sol", "GPT-6.2-Astra", "GPT-6-Astra", "gpt-6.1-sol", "Vendor/GPT-6.2-Astra", "Vendor/Org/GPT-6.3-Astra-2026-12-11"];
   const sent = [];
   const relay = new RelayAdapter({
     mode: "openai",
@@ -71,7 +94,7 @@ test("实际响应体保留 Astra、Sol 和旧模型目录里的原始拼写", a
     }
   });
   assert.equal((await relay.testConnection()).models.data[2].id, ids[2]);
-  assert.equal((await relay.preflight()).provider.model, ids[2]);
+  assert.equal((await relay.preflight()).provider.model, ids.at(-1));
   for (const modelId of ids) await relay.submit({ modelId, goal: "测试模型选择" });
   assert.deepEqual(sent.map(request => request.model), ids);
   await assert.rejects(relay.submit({ modelId: "gpt-6.2-astra" }), /API 模型列表未包含/);

@@ -20,7 +20,7 @@ const { baseUrl } = require('../src/lib/visual-gateway/bridge');
   const original = '# customer comment\nmodel = "customer-original"\n\n[mcp_servers.example]\ncommand = "customer-tool"\n';
   const config = path.join(home, '.codex/config.toml'); fs.writeFileSync(config, original);
   const report = { checks: [], externalRequests: 0, ok: false }; const events = []; let requests = 0;
-  const ids = ['gpt-fixture', 'GPT-6.2-Astra', 'gpt6.2-sol'];
+  const ids = ['gpt-fixture', 'GPT-6.3-Astra', 'GPT-6.2-Astra', 'gpt6.2-sol'];
   const sentModels = [];
   const key = 'fixture-key-' + crypto.randomUUID();
   const upstream = http.createServer(async (req, res) => {
@@ -71,7 +71,7 @@ const { baseUrl } = require('../src/lib/visual-gateway/bridge');
       assert.equal(reply.text, 'fixture stream passed');
       assert.equal(sentModels.at(-1), model);
     }
-    report.checks.push('GPT-6.2 Astra and Sol streamed through the gateway with the exact directory IDs sent upstream');
+    report.checks.push('GPT-6.3 Astra, legacy Astra and GPT-6.2 Sol streamed through the gateway with the exact directory IDs sent upstream');
     report.checks.push('API key stays outside native provider file, IPC status and metadata; real fixture streaming');
     const eventStart = events.length;
     const redacted = await g.send({ model: 'coldcoffee/gpt-fixture', text: 'echo-key-fixture' });

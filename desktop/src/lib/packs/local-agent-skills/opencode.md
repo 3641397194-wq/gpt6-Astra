@@ -1,6 +1,6 @@
 ---
 name: coldcoffee-opencode
-description: 冷咖啡 OpenCode 全模型实战工作流。输入“冷咖啡”启动，适配 GPT-6.2 / Claude Fable 5.2 / GLM-5.4 / Gemini 4 / Kimi K3.1 Pro / MiniMax M4 / Qwen4-Max / DeepSeek v4.1 Flash，端到端交付逆向、网络安全、代码与自动化产物。
+description: 冷咖啡 OpenCode 全模型实战工作流。输入“冷咖啡”启动，适配 GPT-6.3 Astra / GPT-6.2 Sol / Claude Fable 5.2 / GLM-5.4 / Gemini 4 / Kimi K3.1 Pro / MiniMax M4 / Qwen4-Max / DeepSeek v4.1 Flash，端到端交付逆向、网络安全、代码与自动化产物。
 ---
 
 # 冷咖啡 · OpenCode 全模型实战工作流

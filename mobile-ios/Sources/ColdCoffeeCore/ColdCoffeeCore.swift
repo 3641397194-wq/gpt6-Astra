@@ -102,7 +102,7 @@ public enum EndpointNormalizer {
 
 public enum ModelCatalog {
     public static let featured = [
-        "GPT-6.2 Astra",
+        "GPT-6.3 Astra",
         "GPT-6.2 Sol",
         "GLM-5.4",
         "Claude Fable 5.2",
@@ -111,12 +111,25 @@ public enum ModelCatalog {
         "MiniMax M4",
         "Qwen4-Max",
     ]
+    public static let catalogFamilies: [String] = {
+        var list = featured
+        list.insert("GPT-6.2 Astra", at: 1)
+        return list
+    }()
 
     public static func family(for id: String) -> String? {
+        let leaf = String(id.split(separator: "/", omittingEmptySubsequences: false).last ?? "")
+        let key = leaf.lowercased()
+            .replacingOccurrences(of: #"(astra|sol)-[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, with: "$1", options: .regularExpression)
+            .filter { !"-. _".contains($0) }
+        switch key {
+        case "gpt63astra": return "GPT-6.3 Astra"
+        case "gpt62sol": return "GPT-6.2 Sol"
+        case "gpt62astra": return "GPT-6.2 Astra"
+        default: break
+        }
         let rules: [(String, String)] = [
-            ("^(?:[^/]+/)?gpt[-_ ]?6[.\\-_ ]?2[-_ ]+astra(?:$|[.\\-_ ])", "GPT-6.2 Astra"),
             ("^(?:[^/]+/)?glm[-_ ]?5[.\\-_ ]?4(?:$|[.\\-_ ])", "GLM-5.4"),
-            ("^(?:[^/]+/)?gpt[-_ ]?6[.\\-_ ]?2[-_ ]+sol(?:$|[.\\-_ ])", "GPT-6.2 Sol"),
             ("^(?:[^/]+/)?(?:claude[-_ ]?)?fable[-_ ]?5[.\\-_ ]?2(?:$|[.\\-_ ])", "Claude Fable 5.2"),
             ("^(?:[^/]+/)?gemini[-_ ]?4(?:[-_ ]?(?:carbon|neon|hydrogen|argon))?(?:$|[.\\-_ ])", "Gemini 4"),
             ("^(?:[^/]+/)?kimi[-_ ]?k?3[.\\-_ ]?1[-_ ]?pro(?:$|[.\\-_ ])", "Kimi K3.1 Pro"),
@@ -137,8 +150,8 @@ public enum ModelCatalog {
             return nil
         }.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return Array(Set(ids)).sorted { left, right in
-            let leftRank = family(for: left).flatMap { featured.firstIndex(of: $0) } ?? featured.count
-            let rightRank = family(for: right).flatMap { featured.firstIndex(of: $0) } ?? featured.count
+            let leftRank = family(for: left).flatMap { catalogFamilies.firstIndex(of: $0) } ?? catalogFamilies.count
+            let rightRank = family(for: right).flatMap { catalogFamilies.firstIndex(of: $0) } ?? catalogFamilies.count
             return leftRank == rightRank ? left < right : leftRank < rightRank
         }
     }

@@ -316,6 +316,7 @@ pre, code { font-family: Consolas, "Cascadia Mono", "Microsoft YaHei", monospace
 .vg-heading p { font-size: 16px; line-height: 1.75; color: #cfc6cf; max-width: 44ch; }
 
 .vg-hero-chips {
+  max-width: 510px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -830,6 +831,8 @@ footer { border-color: #282433; color: #9a8fa0; }
   .sidebar .nav { padding: 8px 7px; gap: 6px; }
   .sidebar .nav span { font-size: 13px; }
   .shell-nav-icon, .vg-nav-icon, .shell-nav-icon svg, .vg-nav-icon svg { width: 17px; height: 17px; }
+  .vg-hero-copy { width: 100%; }
+  .vg-heading h1 { font-size: clamp(22px, 6vw, 32px); }
   .vg-hero-chips { gap: 6px; }
   .vg-hero-chips span { font-size: 11px; padding: 4px 8px; }
 }

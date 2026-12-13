@@ -285,10 +285,10 @@ try {
       assert.match(await page.evaluate(() => window.__fixture.copied.at(-1)), /冷咖啡/);
     } finally { await context.close(); }
   });
-  await check('featured GPT-6.2 choices use exact relay IDs and preserve legacy selection', async () => {
+  await check('featured GPT-6.3 and legacy choices use exact relay IDs and preserve legacy selection', async () => {
     const seed = seeded();
     seed.state.model = 'legacy-custom-id';
-    seed.catalog = [{ id: 'legacy-chat' }, { id: 'auto/gpt-6.2-sol' }, { id: 'relay/gpt-6.2-astra' }];
+    seed.catalog = [{ id: 'legacy-chat' }, { id: 'auto/gpt-6.2-sol' }, { id: 'relay/gpt-6.2-astra' }, { id: 'Vendor/Org/GPT-6.3-Astra-2026-12-11' }];
     const { page, context } = await pageFor(seed);
     try {
       assert.equal(await page.locator('#selected-model').textContent(), 'legacy-custom-id');
@@ -296,6 +296,7 @@ try {
       await page.locator('#model-open').click();
       await page.waitForFunction(() => document.querySelector('#model-status')?.textContent.includes('读取成功'));
       assert.deepEqual(await page.locator('.model-option').allTextContents(), [
+        'GPT-6.3 Astra服务商 ID · Vendor/Org/GPT-6.3-Astra-2026-12-11',
         'GPT-6.2 Astra服务商 ID · relay/gpt-6.2-astra',
         'GPT-6.2 Sol服务商 ID · auto/gpt-6.2-sol',
         '当前使用 · 历史或自定义 ID服务商 ID · legacy-custom-id',
@@ -308,7 +309,41 @@ try {
       assert.equal(await page.evaluate(() => window.__fixture.requests.find(item => item.path === '/chat/completions')?.body.model), 'auto/gpt-6.2-sol');
     } finally { await context.close(); }
   });
-  await check('unlisted GPT-6.2 labels are disabled, with manual ID still available', async () => {
+  await check('selecting Astra 6.3 sends the exact provider ID and retains the 6.2 selection on refresh', async () => {
+    const seed = seeded();
+    const current = 'Vendor/Org/GPT-6.3-Astra-2026-12-11';
+    const previous = 'relay/gpt-6.2-astra';
+    seed.state.model = previous;
+    seed.catalog = [{ id: previous }, { id: current }];
+    const { page, context } = await pageFor(seed);
+    try {
+      await page.locator('[data-page="chat"]').click();
+      await page.locator('#model-open').click();
+      await page.waitForFunction(() => document.querySelector('#model-status')?.textContent.includes('读取成功'));
+      assert.equal(await page.locator('.model-option.selected').getAttribute('data-model-id'), previous);
+      await page.locator('#model-search').fill('GPT-6.3 Astra');
+      assert.equal(await page.locator('.model-option').count(), 1);
+      await page.locator(`[data-model-id="${current}"]`).click();
+      await send(page, '核对模型名称');
+      await page.waitForFunction(() => document.querySelector('.message-meta')?.textContent === '生成完成');
+      const sent = await page.evaluate(() => window.__fixture.requests.filter(item => item.path === '/chat/completions').map(item => item.body.model));
+      assert.deepEqual(sent, [current]);
+    } finally { await context.close(); }
+  });
+  await check('a legacy-only directory never enables Astra 6.3', async () => {
+    const seed = seeded();
+    seed.catalog = [{ id: 'relay/gpt-6.2-astra' }];
+    const { page, context } = await pageFor(seed);
+    try {
+      await page.locator('[data-page="chat"]').click();
+      await page.locator('#model-open').click();
+      await page.waitForFunction(() => document.querySelector('#model-status')?.textContent.includes('读取成功'));
+      assert.equal(await page.getByRole('button', { name: 'GPT-6.3 Astra · 服务商未列出' }).isDisabled(), true);
+      await page.locator('[data-model-id="relay/gpt-6.2-astra"]').click();
+      assert.equal(await page.locator('#selected-model').textContent(), 'relay/gpt-6.2-astra');
+    } finally { await context.close(); }
+  });
+  await check('unlisted flagship labels are disabled, with manual ID still available', async () => {
     const { page, context } = await pageFor(seeded());
     try {
       await page.locator('[data-page="chat"]').click();
@@ -680,7 +715,7 @@ try {
       } finally { await context.close(); }
       const featured = seeded();
       featured.state.model = 'legacy-chat';
-      featured.catalog = [{ id: 'relay/gpt-6.2-astra' }, { id: 'relay/gpt-6.2-sol' }, { id: 'legacy-chat' }];
+      featured.catalog = [{ id: 'relay/gpt-6.3-astra' }, { id: 'relay/gpt-6.2-sol' }, { id: 'legacy-chat' }];
       const { page: modelPage, context: modelContext } = await pageFor(featured);
       try {
         await modelPage.locator('[data-page="chat"]').click();

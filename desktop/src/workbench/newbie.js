@@ -11,7 +11,7 @@
   let busy = false;
   const desktop = !!window.coldbrew?.beginner;
   const DEMO = [
-    ['codex', 'Codex', 'GPT-6.2'], ['claude', 'Claude Code', 'Fable 5.2'], ['grok', 'Grok', '4.7'], ['deepseek', window.ColdCoffeeCore.DEEPSEEK_LABEL, 'Harness'],
+    ['codex', 'Codex', 'GPT-6.3'], ['claude', 'Claude Code', 'Fable 5.2'], ['grok', 'Grok', '4.7'], ['deepseek', window.ColdCoffeeCore.DEEPSEEK_LABEL, 'Harness'],
     ['glm53', 'GLM 5.4', 'GLM / ZCode'], ['gemini', 'Gemini 4', '全模型支持'], ['doubao', '豆包 2.1', 'Seed 2.1'], ['workbuddy', 'WorkBuddy', '搭档'],
     ['cursor', 'Cursor', '.cursor'], ['mimo', 'MiniMax M4', '.config'], ['kimi', 'Kimi K3.1 Pro', '.kimi-code'],
   ];

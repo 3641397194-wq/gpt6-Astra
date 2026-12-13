@@ -30,6 +30,28 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertEqual(ModelCatalog.ids(from: ["data": []]), [])
     }
 
+    func testAstra63RanksBeforeLegacyAndSendsExactProviderID() throws {
+        let current = "Vendor/Org/GPT-6.3-Astra-2026-12-11"
+        let previous = "relay/gpt-6.2-astra"
+        let sol = "auto/gpt-6.2-sol"
+        let ids = ModelCatalog.ids(from: ["data": [sol, previous, current, current]])
+        XCTAssertEqual(ids, [current, previous, sol])
+        XCTAssertEqual(ModelCatalog.featured.count, 8)
+        XCTAssertEqual(Array(ModelCatalog.featured.prefix(2)), ["GPT-6.3 Astra", "GPT-6.2 Sol"])
+        XCTAssertEqual(ModelCatalog.family(for: current), "GPT-6.3 Astra")
+        XCTAssertEqual(ModelCatalog.family(for: "gpt6.3Astra"), "GPT-6.3 Astra")
+        XCTAssertNil(ModelCatalog.family(for: "gpt-6.3-astra-extra"))
+        XCTAssertNil(ModelCatalog.family(for: "gpt-6.3-sol"))
+        XCTAssertEqual(ModelCatalog.ids(from: ["data": [previous]]), [previous])
+        for id in ids {
+            for api in APIProtocol.allCases {
+                let data = try OpenAIClient.requestBody(protocol: api, model: id, messages: [])
+                let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(payload["model"] as? String, id)
+            }
+        }
+    }
+
     func testCatalogAndChatEndpointsKeepBasePath() throws {
         let provider = Provider(name: "Fixture", baseURL: "https://relay.example/v1")
         XCTAssertEqual(try EndpointNormalizer.endpoint(for: provider, path: "/models").absoluteString, "https://relay.example/v1/models")
