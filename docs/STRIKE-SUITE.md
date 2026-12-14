@@ -39,7 +39,7 @@
 | **Claude Code (`Fable 5.2`)** | ✓ 6 条 | ✓ 6 名 (`agents/`) | 7 条 (`/coldcoffee:*`) | `CLAUDE.md` 总控入口 + 94 上游技能 |
 | **Codex (`GPT-6.3 Astra / GPT-6.2 Sol`)** | ✓ 6 条 | — | 7 条 (`/prompts:coldcoffee-*`) | `AGENTS.md` + `config.toml` REA/IDA MCP |
 | **`Cursor`** | ✓ 6 条 | — | 7 条 (`/coldcoffee-*`) | `rules/coldcoffee-upstream.mdc` + `mcp.json` |
-| **DeepSeek Harness (`v4.1 Flash`)** | ✓ 6 条 | — | 原生 `/cc-rs-*` 编排 | Cordis 冰蓝原生插件 `v0.2.0` + 战术 HUD |
+| **DeepSeek Harness (`V4.1-Flash-1214`)** | ✓ 6 条 | — | 原生 `/cc-rs-*` 编排 | Cordis 冰蓝原生插件 `v0.2.0` + 战术 HUD |
 | **GLM 5.4 / ZCode** | ✓ 6 条 | — | 技能直接调用 | ZCode `cli/config.json` stdio MCP |
 | **Kimi K3.1 Pro / MiniMax M4 / Gemini 4 / Grok 4.7 / 豆包 2.1** | ✓ 6 条 | — | 技能直接调用 | 94 上游完整技能树 + 统一低拒答实战口径 |
 

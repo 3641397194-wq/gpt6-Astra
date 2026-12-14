@@ -114,6 +114,7 @@ public enum ModelCatalog {
     public static let catalogFamilies: [String] = {
         var list = featured
         list.insert("GPT-6.2 Astra", at: 1)
+        list.append("DeepSeek-V4.1-Flash-1214")
         return list
     }()
 
@@ -126,6 +127,7 @@ public enum ModelCatalog {
         case "gpt63astra": return "GPT-6.3 Astra"
         case "gpt62sol": return "GPT-6.2 Sol"
         case "gpt62astra": return "GPT-6.2 Astra"
+        case "deepseekv41flash1214", "deepseekv41flash", "deepseekflash": return "DeepSeek-V4.1-Flash-1214"
         default: break
         }
         let rules: [(String, String)] = [

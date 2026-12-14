@@ -46,6 +46,12 @@ test("新版 Astra 只匹配目录中的独立型号，保留旧 Astra、Sol、�
   }
   assert.equal(relayModels.familyFor({ id: previous, name: current })?.key, "astra62");
   assert.equal(relayModels.familyFor({ id: current, group: true }), undefined);
+  for (const id of ["deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1214", "coldcoffee/deepseek-v4.1-flash", "deepseek-flash"]) {
+    assert.equal(relayModels.familyFor(id)?.key, "deepseek1214");
+    assert.equal(relayModels.label(id), "DeepSeek-V4.1-Flash-1214");
+  }
+  assert.equal(relayModels.familyFor("deepseek-v4.1-flash-1017"), undefined);
+  assert.deepEqual(relayModels.ordered(["custom-z", "deepseek-v4.1-flash-1214", sol]), [sol, "deepseek-v4.1-flash-1214", "custom-z"]);
 });
 
 test("GPT-6.2 展示名和回退顺序依据目录，已有选择及路由组保持原值", () => {

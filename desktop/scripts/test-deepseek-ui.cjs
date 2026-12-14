@@ -9,7 +9,7 @@ const { LOCAL_AGENT_PROFILES } = require('../src/shared/workbench-core');
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.resolve(__dirname, '../work/deepseek-ui');
-const LABEL = 'DeepSeek v4.1 Flash 10.17版本';
+const LABEL = 'DeepSeek-V4.1-Flash-1214';
 const EXPECTED_CARD_NAMES = [
   'Codex', 'Claude Code', 'Grok', LABEL, 'GLM 5.4', 'Gemini 4', '豆包 2.1', 'WorkBuddy', 'Cursor',
   'MiniMax M4', 'Kimi K3.1 Pro', 'Grok Bot', 'Claude Duet', 'ChatGPT Dot', 'Meta Muse', 'OpenCode',

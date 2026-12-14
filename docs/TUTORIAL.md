@@ -130,7 +130,7 @@ Android 用户直接装最新 `.apk` 即可（支持从旧版直接覆盖安装�
 ## 七、第 6 步：进阶功能（DeepSeek 冰蓝插件 / WorkBuddy 战情指挥舱）
 
 ### 7.1 DeepSeek Harness 冰蓝插件（悬浮条可自由拖动，不再遮挡输入框）
-在桌面工作台「一键破甲」勾选 **DeepSeek v4.1 Flash** 安装后，重启 DeepSeek Harness 即可开启冰蓝皮肤、动态开屏和 **「冷咖啡助手」** 悬浮入口：
+在桌面工作台「一键破甲」勾选 **DeepSeek-V4.1-Flash-1214** 安装后，重启 DeepSeek Harness 即可开启冰蓝皮肤、动态开屏和 **「冷咖啡助手」** 悬浮入口：
 
 <p align="center">
   <a href="assets/deepseek-harness-desktop-workspace-v7.png"><img src="assets/deepseek-harness-desktop-workspace-v7.png" width="100%" alt="DeepSeek Harness 冰蓝插件工作区截图" /></a>

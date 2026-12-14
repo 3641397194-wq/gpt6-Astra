@@ -13,9 +13,9 @@ export const FEATURED_MODELS = Object.freeze([
   'MiniMax M4',
   'Qwen4-Max',
 ]);
-// Keep previous Astra IDs selectable, without showing an extra unavailable card.
+// Keep previous Astra and DeepSeek-V4.1-Flash-1214 IDs selectable without showing extra unavailable cards.
 export const CATALOG_FAMILIES = Object.freeze([
-  FEATURED_MODELS[0], 'GPT-6.2 Astra', ...FEATURED_MODELS.slice(1),
+  FEATURED_MODELS[0], 'GPT-6.2 Astra', ...FEATURED_MODELS.slice(1), 'DeepSeek-V4.1-Flash-1214',
 ]);
 
 // Labels are hints only. A selectable option always carries the exact ID from
@@ -27,6 +27,7 @@ export function modelFamily(id) {
   if (key === 'gpt63astra') return 'GPT-6.3 Astra';
   if (key === 'gpt62sol') return 'GPT-6.2 Sol';
   if (key === 'gpt62astra') return 'GPT-6.2 Astra';
+  if (key === 'deepseekv41flash1214' || key === 'deepseekv41flash' || key === 'deepseekflash') return 'DeepSeek-V4.1-Flash-1214';
   if (/^(?:[^/]+\/)?glm[-_ ]?5[.\-_ ]?4(?:$|[.\-_ ])/i.test(raw)) return 'GLM-5.4';
   if (/^(?:[^/]+\/)?(?:claude[-_ ]?)?fable[-_ ]?5[.\-_ ]?2(?:$|[.\-_ ])/i.test(raw)) return 'Claude Fable 5.2';
   if (/^(?:[^/]+\/)?gemini[-_ ]?4(?:[-_ ]?(?:carbon|neon|hydrogen|argon))?(?:$|[.\-_ ])/i.test(raw)) return 'Gemini 4';

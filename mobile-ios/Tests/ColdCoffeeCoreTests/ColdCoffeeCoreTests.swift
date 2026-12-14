@@ -26,6 +26,10 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertEqual(ModelCatalog.family(for: "coldcoffee/kimi-k3.1-pro"), "Kimi K3.1 Pro")
         XCTAssertEqual(ModelCatalog.family(for: "minimax-m4"), "MiniMax M4")
         XCTAssertEqual(ModelCatalog.family(for: "qwen4-max"), "Qwen4-Max")
+        XCTAssertEqual(ModelCatalog.family(for: "deepseek-v4.1-flash-1214"), "DeepSeek-V4.1-Flash-1214")
+        XCTAssertEqual(ModelCatalog.family(for: "deepseek/deepseek-v4.1-flash"), "DeepSeek-V4.1-Flash-1214")
+        XCTAssertEqual(ModelCatalog.family(for: "deepseek-flash"), "DeepSeek-V4.1-Flash-1214")
+        XCTAssertNil(ModelCatalog.family(for: "deepseek-v4.1-flash-1017"))
         XCTAssertNil(ModelCatalog.family(for: "gpt-6-Astra"))
         XCTAssertEqual(ModelCatalog.ids(from: ["data": []]), [])
     }

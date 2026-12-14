@@ -5,7 +5,7 @@
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
   const VERSION = '4.0.0-preview.1';
-  const DEEPSEEK_LABEL = 'DeepSeek v4.1 Flash 10.17版本';
+  const DEEPSEEK_LABEL = 'DeepSeek-V4.1-Flash-1214';
   const SEATS = [
     {id:'codex',tag:'GPT-6.3 Astra / GPT-6.2 Sol',mark:'01',hint:'目标清单 → 最小实现 → 验收证据'},
     {id:'claude',tag:'Claude Fable 5.2 / 全模型支持',mark:'02',hint:'约束整理 → 结构化实现 → 差异复核'},

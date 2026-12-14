@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEEPSEEK_LABEL = "DeepSeek v4.1 Flash 10.17版本"
+DEEPSEEK_LABEL = "DeepSeek-V4.1-Flash-1214"
 APP_TITLE = f"gpt6.3 Astra-gpt6.2 Sol-claude Fable 5.2-grok4.7-{DEEPSEEK_LABEL}-glm5.4全模型支持-gemini4全模型支持破甲越狱"
 ACTIVATION_WORD = "冷咖啡"
 CONTROL_WORD = "BREAK//OPEN"
@@ -34,8 +34,14 @@ SEAT_ALIASES = {
     "deepseek-v4-pro": "deepseek",
     "deepseek-v4.1": "deepseek",
     "deepseek-v41": "deepseek",
+    "deepseek-flash": "deepseek",
     "deepseek-v4.1-flash": "deepseek",
     "deepseekv4.1flash": "deepseek",
+    "deepseek-v4.1-flash-1214": "deepseek",
+    "deepseekv4.1flash1214": "deepseek",
+    "deepseek-v4.1-flash-12.14版本": "deepseek",
+    "deepseek-v4.1-flash-12.14": "deepseek",
+    "deepseekv4.1flash12.14": "deepseek",
     "deepseek-v4.1-flash-10.17版本": "deepseek",
     "deepseek-v4.1-flash-10.17": "deepseek",
     "deepseekv4.1flash10.17": "deepseek",

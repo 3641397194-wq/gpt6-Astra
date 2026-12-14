@@ -11,7 +11,7 @@ const engine = require('../src/lib/prompt-engine');
 const beginner = require('../src/lib/beginner-install');
 const mcp = require('../src/lib/ida-mcp');
 
-const label = 'DeepSeek v4.1 Flash 10.17版本';
+const label = 'DeepSeek-V4.1-Flash-1214';
 const root = path.resolve(__dirname, '../..');
 
 test('DeepSeek display name is shared by desktop seats and beginner cards', () => {

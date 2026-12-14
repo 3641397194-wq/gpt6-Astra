@@ -15,8 +15,10 @@
     Object.freeze({ key: 'minimax4', name: 'MiniMax M4', mark: 'M', rank: 6, match: k => k === 'minimaxm4' || k === 'minimax4' }),
     Object.freeze({ key: 'qwen4max', name: 'Qwen4-Max', mark: 'Q', rank: 7, match: k => k === 'qwen4max' }),
   ]);
-  // Old Astra stays selectable without claiming a slot on the featured grid.
+  // Old Astra and DeepSeek-V4.1-Flash-1214 stay selectable without claiming extra slots on the 8-card featured grid.
   const legacyAstra = Object.freeze({ key: 'astra62', name: 'GPT-6.2 Astra', rank: 0 });
+  const deepseekFlash1214 = Object.freeze({ key: 'deepseek1214', name: 'DeepSeek-V4.1-Flash-1214', rank: 8 });
+  const isDeepSeekFlash1214 = k => k === 'deepseekv41flash1214' || k === 'deepseekv41flash' || k === 'deepseekflash';
   function modelKey(value) {
     if (typeof value !== 'string') return '';
     const leaf = value.slice(value.lastIndexOf('/') + 1).toLowerCase();
@@ -29,6 +31,7 @@
       if (key === 'gpt62astra') return legacyAstra;
       const match = families.find(family => family.match(key));
       if (match) return match;
+      if (isDeepSeekFlash1214(key)) return deepseekFlash1214;
     }
   }
 
@@ -40,10 +43,10 @@
     const family = familyFor(model);
     if (family) return family.rank;
     const legacy = candidates(model).map(modelKey);
-    if (legacy.includes('gpt6astra')) return 8;
-    if (legacy.includes('gpt61sol')) return 9;
-    if (legacy.includes('deepseekflash')) return 10;
-    return 11;
+    if (legacy.includes('gpt6astra')) return 9;
+    if (legacy.includes('gpt61sol')) return 10;
+    if (legacy.includes('deepseekv41flash1017')) return 11;
+    return 12;
   }
 
   // Display only: do not reorder the provider's data or the routing group members.

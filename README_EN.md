@@ -10,7 +10,7 @@
 
 ### Dual-Core Jailbreak & Break-Armor Workbench · Full-Spectrum Reverse Engineering & Authorized Pentest Arsenal · 16-Entry Multi-Model Suite
 
-Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. ColdCoffee v4.0 pairs its core jailbreak / break-armor 16-entry architecture with **106+ reverse-engineering and authorized security assessment skills** (94 SHA-256 pinned upstream skills + 12 Strike Suite v3.0 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine standard MCP config studio for IDA Pro, Ghidra, radare2, REA, and authorized assessment tooling). Updated for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **Kimi K3.1 Pro**, **MiniMax M4**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
+Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. ColdCoffee v4.0 pairs its core jailbreak / break-armor 16-entry architecture with **106+ reverse-engineering and authorized security assessment skills** (94 SHA-256 pinned upstream skills + 12 Strike Suite v3.0 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine standard MCP config studio for IDA Pro, Ghidra, radare2, REA, and authorized assessment tooling). Updated for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **DeepSeek-V4.1-Flash-1214 (`deepseek-flash`)**, **Kimi K3.1 Pro**, **MiniMax M4**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
 
 **Desktop 4.0.0-preview.1 · Android 3.3.0-preview.10 · iOS development build 3.3.0-preview.10**
 
@@ -69,7 +69,7 @@ Connect your ColdCoffee API key, read available models, preview configuration ch
 | 01 | **GPT-6.3 Astra / GPT-6.2 Sol · Codex** | Included |
 | 02 | **Claude Fable 5.2 / all models** | Included |
 | 03 | Grok 4.7 | Included |
-| 04 | DeepSeek v4.1 Flash (October 17 version) | Included |
+| 04 | **DeepSeek-V4.1-Flash-1214** (Dec 14 release) | Included |
 | 05 | **GLM 5.4 (all supported models)** | Included |
 | 06 | **Gemini 4 (all supported models)** | Included |
 | 07 | **豆包 2.1 (Doubao Seed 2.1)** | Included |
@@ -153,6 +153,6 @@ iOS development downloads for 3.3.0-preview.10: [corresponding iOS source](https
 
 <div align="center">
 
-`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / QWEN4-MAX / DeepSeek v4.1 Flash 10.17版本 / 4.0.0-preview.1`
+`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / QWEN4-MAX / DeepSeek-V4.1-Flash-1214 / 4.0.0-preview.1`
 
 </div>

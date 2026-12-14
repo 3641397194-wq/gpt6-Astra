@@ -4,10 +4,11 @@
 
 ## 官方源代码核验
 
-参考的两个上游版本：
+参考的上游版本：
 
 - 既有兼容基线 `0.2.1-rc.2`：`687f282e8625c6b8d11ff58211a90524be2e4317`。
 - 2026-10-30 获取的默认分支 `0.2.2-alpha.2`：`ce7073d51254c26cd63b22a60835b8f948deb447`。
+- 2026-12-14 源码复核 `dsh-v0.3.0-rc.2`：`3c8592f5417a5cb74e52832ac656260f3a3b58ee`（核实 `DSH_HOME`/`DSH_AGENTS_HOME`、`agent-instructions` `maxBytes: 65536`、`skill-filesystem` 及默认模型 `deepseek-flash` 合同保持兼容；官方 Desktop 成品运行复测另行记录）。
 
 本轮运行验收另外使用官方 nightly feed 的 Windows Desktop 成品 `0.2.1-rc.5`（构建 `d4db512a969fccf0c5cc7ec8fe38e9c1d27af916`）；源码核验与成品运行记录分别保留。
 

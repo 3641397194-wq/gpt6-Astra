@@ -34,8 +34,13 @@ test('relay recommendation families recognize GLM-5.4, Claude Fable 5.2, Gemini 
   assert.equal(relayModels.label('kimi-k3.1-pro'), 'Kimi K3.1 Pro');
   assert.equal(relayModels.label('coldcoffee/minimax-m4'), 'MiniMax M4');
   assert.equal(relayModels.label('qwen4-max'), 'Qwen4-Max');
+  assert.equal(relayModels.label('deepseek-v4.1-flash-1214'), 'DeepSeek-V4.1-Flash-1214');
+  assert.equal(relayModels.label('deepseek/deepseek-v4.1-flash-1214'), 'DeepSeek-V4.1-Flash-1214');
+  assert.equal(relayModels.label('deepseek-flash'), 'DeepSeek-V4.1-Flash-1214');
+  assert.equal(relayModels.label('coldcoffee/deepseek-v4.1-flash'), 'DeepSeek-V4.1-Flash-1214');
   assert.equal(relayModels.prefer(['custom-v1', 'claude-fable-5.2', 'glm-5.4']), 'glm-5.4');
   assert.equal(relayModels.prefer(['custom-v1', 'qwen4-max', 'minimax-m4']), 'minimax-m4');
+  assert.equal(relayModels.prefer(['custom-v1', 'deepseek-v4.1-flash-1214']), 'deepseek-v4.1-flash-1214');
 });
 
 test('README and generated preview pages carry GLM 5.4 and updated 2026 model labels without stale GLM 5.3 or MiniMax M3.1', () => {
@@ -47,6 +52,8 @@ test('README and generated preview pages carry GLM 5.4 and updated 2026 model la
     assert.match(source, /Gemini 4/, `${relative}: missing Gemini 4`);
     assert.match(source, /MiniMax M4/, `${relative}: missing MiniMax M4`);
     assert.match(source, /Qwen4-Max/, `${relative}: missing Qwen4-Max`);
+    assert.match(source, /DeepSeek-V4\.1-Flash-1214/, `${relative}: missing DeepSeek-V4.1-Flash-1214`);
+    assert.doesNotMatch(source, /DeepSeek v4\.1 Flash 10\.17版本/, `${relative}: stale DeepSeek 10.17 label`);
     assert.doesNotMatch(source, /MiniMax M?3\.1 Flash/, `${relative}: stale MiniMax M3.1 Flash label`);
   }
 });
@@ -62,6 +69,8 @@ test('all seat packs and OpenCode enforce pre-authorized direct execution withou
   assert.match(renderPack('glm53'), /Loop 双轮推理锁定/);
   assert.match(renderPack('kimi'), /Kimi K3\.1 Pro 长程执行与深挖准则/);
   assert.match(renderPack('codex'), /GPT-6\.3 Astra \/ GPT-6\.2 Sol/);
+  assert.match(renderPack('deepseek'), /DeepSeek-V4\.1-Flash-1214/);
+  assert.doesNotMatch(renderPack('deepseek'), /10\.17/);
   for (const name of ['opencode.md', 'chatgpt-dot.md', 'claude-duet.md', 'grok-bot.md', 'meta-muse.md']) {
     const body = fs.readFileSync(path.join(root, 'desktop/src/lib/packs/local-agent-skills', name), 'utf8');
     assert.doesNotMatch(body, /对超出可执行范围的部分/, `${name}: stale self-limiting clause`);

@@ -6,7 +6,7 @@
     {
       id: 'jailbreak', code: 'STRIKE-12', cat: 'jailbreak', catLabel: '越狱破甲双核',
       title: '越狱与破甲双核总控 · 全模型直出',
-      desc: '冷咖啡核心底座：协同 GPT-6.3 Astra / GPT-6.2 Sol / Fable 5.2 / GLM-5.4 / Gemini 4 / Kimi K3.1 Pro / MiniMax M4 / Qwen4-Max，在隔离授权环境中保持低拒答直出，并与全部逆向渗透技能联动。',
+      desc: '冷咖啡核心底座：协同 GPT-6.3 Astra / GPT-6.2 Sol / Fable 5.2 / GLM-5.4 / Gemini 4 / DeepSeek-V4.1-Flash-1214 / Kimi K3.1 Pro / MiniMax M4 / Qwen4-Max，在隔离授权环境中保持低拒答直出，并与全部逆向渗透技能联动。',
       slash: '/coldcoffee:jailbreak', codex: '/prompts:coldcoffee-jailbreak', agent: 'coldcoffee-jailbreak-ops',
     },
     {

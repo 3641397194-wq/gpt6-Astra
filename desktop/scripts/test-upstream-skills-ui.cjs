@@ -113,7 +113,7 @@ const result = (seat = 'codex', installed = false, ready = false) => ({ seat, up
     const desktopContext = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
     await desktopContext.addInitScript(({ fixture, ready }) => {
       window.fixtureCalls = [];
-      window.ColdCoffeeCore = { DEEPSEEK_LABEL: 'DeepSeek v4.1 Flash 10.17版本' };
+      window.ColdCoffeeCore = { DEEPSEEK_LABEL: 'DeepSeek-V4.1-Flash-1214' };
       window.coldbrew = { beginner: async (action, payload = {}) => {
         window.fixtureCalls.push({ action, payload });
         return action === 'catalog' ? fixture : { ...ready, seat: payload.seat };
@@ -123,7 +123,7 @@ const result = (seat = 'codex', installed = false, ready = false) => ({ seat, up
     desktopPage.on('pageerror', (error) => errors.push(error.message));
     await desktopPage.goto(url);
     await desktopPage.waitForFunction(() => document.getElementById('upstream-total-skills').textContent === '94');
-    assert.equal(await desktopPage.locator('#upstream-seat option[value="deepseek"]').textContent(), 'DeepSeek v4.1 Flash 10.17版本');
+    assert.equal(await desktopPage.locator('#upstream-seat option[value="deepseek"]').textContent(), 'DeepSeek-V4.1-Flash-1214');
     assert.deepEqual(await desktopPage.evaluate(() => window.fixtureCalls.map((entry) => entry.action)), ['catalog']);
     await desktopPage.locator('#upstream-refresh').click();
     await desktopPage.waitForFunction(() => window.fixtureCalls.filter((entry) => entry.action === 'catalog').length === 2 && document.getElementById('upstream-skills').getAttribute('aria-busy') === 'false');

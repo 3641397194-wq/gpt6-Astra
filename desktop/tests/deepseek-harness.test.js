@@ -197,7 +197,7 @@ function runPython(script, payload) {
   return JSON.parse(result.stdout);
 }
 
-test('Python and JavaScript agree on Harness paths and the 10.17 CLI aliases', { skip: !python }, t => {
+test('Python and JavaScript agree on Harness paths and the 12.14 / legacy 10.17 CLI aliases', { skip: !python }, t => {
   const home = path.join(fixture(t), 'home');
   const rows = homeCases(path, home, process.cwd()).map(({ value, expected }) => ({
     env: { DSH_HOME: value, DSH_AGENTS_HOME: 'shared-agents', DEEPSEEK_HOME: 'legacy-home' }, expected,
@@ -224,12 +224,22 @@ homes = []
 for row in data['rows']:
     with patch.dict(os.environ, row['env'], clear=True), patch.object(Path, 'home', return_value=Path(data['home'])):
         homes.append(str(seats.seat_home('deepseek', row.get('override'))))
-aliases = [seats.DEEPSEEK_LABEL, 'deepseek-v4.1-flash-10.17', 'deepseekv4.1flash10.17', 'deepseek-v4.1-flash', 'deepseek']
+aliases = [
+    seats.DEEPSEEK_LABEL,
+    'deepseek-flash',
+    'deepseek-v4.1-flash-1214',
+    'deepseekv4.1flash1214',
+    'deepseek-v4.1-flash-12.14',
+    'deepseek-v4.1-flash-10.17',
+    'deepseekv4.1flash10.17',
+    'deepseek-v4.1-flash',
+    'deepseek',
+]
 print(json.dumps({'homes': homes, 'label': seats.DEEPSEEK_LABEL, 'aliases': [seats.resolve_seat(v) for v in aliases]}))
 `, { rows, home });
   assert.deepEqual(result.homes, rows.map(row => row.expected));
-  assert.equal(result.label, 'DeepSeek v4.1 Flash 10.17版本');
-  assert.deepEqual(result.aliases, Array(5).fill('deepseek'));
+  assert.equal(result.label, 'DeepSeek-V4.1-Flash-1214');
+  assert.deepEqual(result.aliases, Array(9).fill('deepseek'));
 });
 
 test('Python DeepSeek deployment keeps the Harness loader and restores original files', { skip: !python }, t => {
