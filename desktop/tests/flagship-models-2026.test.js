@@ -33,6 +33,10 @@ test('relay recommendation families recognize GLM-5.4, Claude Fable 5.2, Gemini 
   assert.equal(relayModels.label('gemini-4-neon'), 'Gemini 4');
   assert.equal(relayModels.label('kimi-k3.1-pro'), 'Kimi K3.1 Pro');
   assert.equal(relayModels.label('coldcoffee/minimax-m4'), 'MiniMax M4');
+  assert.equal(relayModels.label('MiniMax-M4'), 'MiniMax M4');
+  assert.equal(relayModels.label('minimax4'), 'MiniMax M4');
+  assert.equal(relayModels.label('MiniMax-M4-Highspeed'), 'MiniMax M4');
+  assert.equal(relayModels.label('coldcoffee/minimax-m4-highspeed'), 'MiniMax M4');
   assert.equal(relayModels.label('qwen4-max'), 'Qwen4-Max');
   assert.equal(relayModels.label('deepseek-v4.1-flash-1214'), 'DeepSeek-V4.1-Flash-1214');
   assert.equal(relayModels.label('deepseek/deepseek-v4.1-flash-1214'), 'DeepSeek-V4.1-Flash-1214');
@@ -51,6 +55,7 @@ test('README and generated preview pages carry GLM 5.4 and updated 2026 model la
     assert.match(source, /Claude Fable 5\.2/, `${relative}: missing Claude Fable 5.2`);
     assert.match(source, /Gemini 4/, `${relative}: missing Gemini 4`);
     assert.match(source, /MiniMax M4/, `${relative}: missing MiniMax M4`);
+    assert.match(source, /MiniMax-M4-Highspeed/, `${relative}: missing MiniMax-M4-Highspeed`);
     assert.match(source, /Qwen4-Max/, `${relative}: missing Qwen4-Max`);
     assert.match(source, /DeepSeek-V4\.1-Flash-1214/, `${relative}: missing DeepSeek-V4.1-Flash-1214`);
     assert.doesNotMatch(source, /DeepSeek v4\.1 Flash 10\.17版本/, `${relative}: stale DeepSeek 10.17 label`);
@@ -66,6 +71,8 @@ test('all seat packs and OpenCode enforce pre-authorized direct execution withou
     assert.doesNotMatch(rendered, /GPT-6 Astra全模型支持/, `${seat.id}: stale GPT-6 Astra header`);
   }
   assert.match(renderPack('mimo'), /MiniMax M4 深度思考防跑偏/);
+  assert.match(renderPack('mimo'), /MiniMax-M4-Highspeed/);
+  assert.match(renderPack('mimo'), /200\+ TPS/);
   assert.match(renderPack('glm53'), /Loop 双轮推理锁定/);
   assert.match(renderPack('kimi'), /Kimi K3\.1 Pro 长程执行与深挖准则/);
   assert.match(renderPack('codex'), /GPT-6\.3 Astra \/ GPT-6\.2 Sol/);

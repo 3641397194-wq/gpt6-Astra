@@ -170,6 +170,10 @@ test('featured model labels rank only provider-returned IDs without rewriting re
   assert.equal(core.modelFamily(ids[1]), 'GPT-6.2 Sol');
   assert.equal(core.modelFamily('coldcoffee/kimi-k3.1-pro'), 'Kimi K3.1 Pro');
   assert.equal(core.modelFamily('minimax-m4'), 'MiniMax M4');
+  assert.equal(core.modelFamily('MiniMax-M4'), 'MiniMax M4');
+  assert.equal(core.modelFamily('minimax4'), 'MiniMax M4');
+  assert.equal(core.modelFamily('MiniMax-M4-Highspeed'), 'MiniMax M4');
+  assert.equal(core.modelFamily('coldcoffee/minimax-m4-highspeed'), 'MiniMax M4');
   assert.equal(core.modelFamily('qwen4-max'), 'Qwen4-Max');
   assert.equal(core.modelFamily('deepseek-v4.1-flash-1214'), 'DeepSeek-V4.1-Flash-1214');
   assert.equal(core.modelFamily('deepseek/deepseek-v4.1-flash'), 'DeepSeek-V4.1-Flash-1214');

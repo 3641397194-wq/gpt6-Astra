@@ -50,6 +50,10 @@ test("新版 Astra 只匹配目录中的独立型号，保留旧 Astra、Sol、�
     assert.equal(relayModels.familyFor(id)?.key, "deepseek1214");
     assert.equal(relayModels.label(id), "DeepSeek-V4.1-Flash-1214");
   }
+  for (const id of ["minimax-m4", "MiniMax-M4", "minimax4", "MiniMax-M4-Highspeed", "coldcoffee/minimax-m4-highspeed"]) {
+    assert.equal(relayModels.familyFor(id)?.key, "minimax4");
+    assert.equal(relayModels.label(id), "MiniMax M4");
+  }
   assert.equal(relayModels.familyFor("deepseek-v4.1-flash-1017"), undefined);
   assert.deepEqual(relayModels.ordered(["custom-z", "deepseek-v4.1-flash-1214", sol]), [sol, "deepseek-v4.1-flash-1214", "custom-z"]);
 });

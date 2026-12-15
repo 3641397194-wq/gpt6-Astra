@@ -12,7 +12,7 @@
     Object.freeze({ key: 'fable52', name: 'Claude Fable 5.2', mark: 'F', rank: 3, match: k => k === 'claudefable52' || k === 'fable52' }),
     Object.freeze({ key: 'gemini4', name: 'Gemini 4', mark: '4', rank: 4, match: k => /^gemini4(?:carbon|neon|hydrogen|argon)?$/.test(k) }),
     Object.freeze({ key: 'kimi31', name: 'Kimi K3.1 Pro', mark: 'K', rank: 5, match: k => k === 'kimik31pro' || k === 'kimi31pro' }),
-    Object.freeze({ key: 'minimax4', name: 'MiniMax M4', mark: 'M', rank: 6, match: k => k === 'minimaxm4' || k === 'minimax4' }),
+    Object.freeze({ key: 'minimax4', name: 'MiniMax M4', mark: 'M', rank: 6, match: k => k === 'minimaxm4' || k === 'minimax4' || k === 'minimaxm4highspeed' || k === 'minimax4highspeed' }),
     Object.freeze({ key: 'qwen4max', name: 'Qwen4-Max', mark: 'Q', rank: 7, match: k => k === 'qwen4max' }),
   ]);
   // Old Astra and DeepSeek-V4.1-Flash-1214 stay selectable without claiming extra slots on the 8-card featured grid.

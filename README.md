@@ -3,7 +3,7 @@
   <p><img src="docs/assets/coldcoffee-flagship-icon.png" width="76" alt="冷咖啡暗夜绯红原创品牌图标" /></p>
   <h1>冷咖啡 v4.0 · <span class="model-name">GPT-6.3 Astra</span> / <span class="model-name">GPT-6.2 Sol</span></h1>
   <p><strong>越狱 + 一键破甲双核 · 16 个安装入口 · 106+ 逆向渗透全栈技能 · 12 实战通道 · 6 引擎 MCP · 电脑与手机端</strong></p>
-  <p>核心保留并强化<strong>越狱与一键破甲</strong>双核底座，全面融合<strong>逆向工程（IDA / Ghidra / radare2 / Frida / Android &amp; iOS / JS &amp; WASM 协议）</strong>与<strong>授权渗透评估（Web / API / Nuclei / 白盒审计 / 云原生与内网）</strong>全栈技能军火库。在 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 直连冷咖啡付费中转（内置工作流）；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。同步支持 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
+  <p>核心保留并强化<strong>越狱与一键破甲</strong>双核底座，全面融合<strong>逆向工程（IDA / Ghidra / radare2 / Frida / Android &amp; iOS / JS &amp; WASM 协议）</strong>与<strong>授权渗透评估（Web / API / Nuclei / 白盒审计 / 云原生与内网）</strong>全栈技能军火库。在 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 直连冷咖啡付费中转（内置工作流）；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。同步支持 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4（含 MiniMax-M4-Highspeed）、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
   <p><a href="docs/TUTORIAL.md"><strong>📖 新手保姆级图文教程 ↗</strong></a> &nbsp;·&nbsp; <a href="https://coldcoffeeai.com/"><strong>🔥 开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>💎 闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#逆向渗透军火库"><strong>⚡ 逆向与渗透军火库 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>💬 四个 QQ 群 & TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>⬇ 下载安装 ↓</strong></a></p>
   <p><a href="#软件界面">v4.0 全新战术界面</a> · <a href="#逆向渗透军火库">106+ 逆向渗透库</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">布偶猫可视化路由</a> · <a href="#opencode">OpenCode 接入</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#workbuddy-strike">WorkBuddy 战情指挥舱 v3.0</a> · <a href="#安卓手机端">Android / iOS</a></p>
   <p><sub>已发布版本 · 桌面 4.0.0-preview.1 · Android 3.3.0-preview.10 · iOS 开发版 3.3.0-preview.10 · 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a> · TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
@@ -12,7 +12,7 @@
 <table id="模型焦点" class="model-spotlight">
 <tr><th align="left" width="50%">✦ 核心旗舰 · GPT-6.3 Astra</th><th align="left" width="50%">✦ 核心旗舰 · GPT-6.2 Sol</th></tr>
 <tr><td><strong>新版 Astra。</strong>服务商列出 GPT-6.3 Astra 后，新版会优先展示它。已选的 GPT-6.2 Astra 和其他模型不会被自动替换。</td><td><strong>保留 GPT-6.2 Sol。</strong>在推荐区或模型列表选择 Sol。不同服务商提供同名模型时，可以按服务商和完整 ID 区分。</td></tr>
-<tr><td colspan="2"><strong>全模型同步更新：</strong>同步支持 <strong>GLM 5.4（<code>glm-5.4</code>）</strong>、<strong>Claude Fable 5.2</strong>、<strong>Gemini 4（Carbon / Neon / Hydrogen / Argon）</strong>、<strong>DeepSeek-V4.1-Flash-1214（<code>deepseek-flash</code> / <code>deepseek-v4.1-flash-1214</code>）</strong>、<strong>Grok 4.7</strong>、<strong>Kimi K3.1 Pro</strong>、<strong>MiniMax M4</strong>、<strong>Qwen4-Max</strong>、<strong>豆包 2.1</strong> 等全线最新型号。填 Key → 读模型 → 选中发送，保留服务商返回准确 ID。<a href="docs/RELAY-API.md">中转接入教程 ↗</a></td></tr>
+<tr><td colspan="2"><strong>全模型同步更新：</strong>同步支持 <strong>GLM 5.4（<code>glm-5.4</code>）</strong>、<strong>Claude Fable 5.2</strong>、<strong>Gemini 4（Carbon / Neon / Hydrogen / Argon）</strong>、<strong>DeepSeek-V4.1-Flash-1214（<code>deepseek-flash</code> / <code>deepseek-v4.1-flash-1214</code>）</strong>、<strong>Grok 4.7</strong>、<strong>Kimi K3.1 Pro</strong>、<strong>MiniMax M4（<code>minimax-m4</code> / <code>MiniMax-M4</code> / <code>MiniMax-M4-Highspeed</code>）</strong>、<strong>Qwen4-Max</strong>、<strong>豆包 2.1</strong> 等全线最新型号。填 Key → 读模型 → 选中发送，保留服务商返回准确 ID。<a href="docs/RELAY-API.md">中转接入教程 ↗</a></td></tr>
 </table>
 
 <h2 id="冷咖啡服务">冷咖啡核心服务 · 付费中转、闭源破甲与专属定制</h2>
@@ -104,7 +104,7 @@
 </table>
 
 <h2 id="安卓手机端">Android 手机端 · 随时随地连中转、跑工作台</h2>
-<p><strong>口袋里的冷咖啡：</strong>全中文大字号界面，优先推荐 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong>（同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4、Qwen4-Max），支持冷咖啡付费中转与自定义服务商。除了流式聊天，还内置<strong>六类移动研究工作台</strong>（REA 逆向、红队渗透、API 审计、游戏客户端研究、样本取证、证据报告），内置社区直达四 QQ 群与 Telegram。<a href="docs/ANDROID.md">安卓安装教程 ↗</a> · <a href="docs/MOBILE-PRIVACY.md">数据与隐私说明 ↗</a></p>
+<p><strong>口袋里的冷咖啡：</strong>全中文大字号界面，优先推荐 <strong>GPT-6.3 Astra / GPT-6.2 Sol</strong>（同步识别 GLM-5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4 / MiniMax-M4-Highspeed、Qwen4-Max），支持冷咖啡付费中转与自定义服务商。除了流式聊天，还内置<strong>六类移动研究工作台</strong>（REA 逆向、红队渗透、API 审计、游戏客户端研究、样本取证、证据报告），内置社区直达四 QQ 群与 Telegram。<a href="docs/ANDROID.md">安卓安装教程 ↗</a> · <a href="docs/MOBILE-PRIVACY.md">数据与隐私说明 ↗</a></p>
 <table>
 <tr><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-home.png"><img src="docs/assets/coldcoffee-mobile-home.png" width="220" alt="冷咖啡安卓端首页" /></a><br /><strong>接入首页</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-models.png"><img src="docs/assets/coldcoffee-mobile-models.png" width="220" alt="冷咖啡安卓端模型选择，展示服务商返回的完整 ID" /></a><br /><strong>模型随手切</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-work.png"><img src="docs/assets/coldcoffee-mobile-work.png" width="220" alt="冷咖啡安卓端移动工作台" /></a><br /><strong>六类工作台</strong></td><td width="25%" align="center"><a href="docs/assets/coldcoffee-mobile-community.png"><img src="docs/assets/coldcoffee-mobile-community.png" width="220" alt="冷咖啡安卓端社群与服务页" /></a><br /><strong>社群与定制</strong></td></tr>
 </table>
@@ -149,7 +149,7 @@ npm run pack:linux  # Linux .AppImage + .deb</code></pre>
 </ol>
 
 <h2 id="一键安装目标">16 个一键安装入口（2026 最新模型全同步）</h2>
-<p>桌面端在同一张卡片网格内提供 <strong>16 个安装入口</strong>（保留原 15 个模型席位，第 16 项为 OpenCode 客户端入口）。所有模型名称已同步至 2026 年 12 月最新官方版本（含 2026-12-14 发布的 DeepSeek-V4.1-Flash-1214、MiniMax M4 席位升级及中转全模型目录同步 Qwen4-Max），底层配置路径与备份兼容完全不变。</p>
+<p>桌面端在同一张卡片网格内提供 <strong>16 个安装入口</strong>（保留原 15 个模型席位，第 16 项为 OpenCode 客户端入口）。所有模型名称已同步至 2026 年 12 月最新官方版本（含 2026-12-14 发布的 DeepSeek-V4.1-Flash-1214 与 MiniMax M4 / MiniMax-M4-Highspeed、及中转全模型目录同步 Qwen4-Max），底层配置路径与备份兼容完全不变。</p>
 <table id="安装入口列表">
 <tr><th align="left">#</th><th align="left">模型 / 软件</th><th align="left">Windows 路径</th><th align="left">macOS / Linux 路径</th><th align="left">主文件</th></tr>
 <tr><td>01</td><td><strong>GPT-6.3 Astra / GPT-6.2 Sol · Codex</strong></td><td><code>%USERPROFILE%\.codex</code></td><td><code>~/.codex</code></td><td><code>prompts/cha-codex.md</code>，另写 <code>AGENTS.md</code> 和 <code>config.toml</code></td></tr>

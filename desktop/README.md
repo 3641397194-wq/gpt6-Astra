@@ -17,7 +17,7 @@ npm start
 npm run pack:win
 ```
 
-品牌启动词是 `冷咖啡`，控制词是 `BREAK//OPEN`，当前源码版本为 `4.0.0-preview.1`（发布候选，下载以 GitHub Release Assets 为准）。桌面端一键安装页显示 16 个安装入口：保留原 15 个模型/技能入口，并在同一网格新增 OpenCode。DeepSeek 席位显示为 DeepSeek-V4.1-Flash-1214（官方 API 别名 `deepseek-flash`，中转目录常见 `deepseek-v4.1-flash-1214` / `deepseek-v4.1-flash`），在 Windows、macOS、Linux 三端对接官方 Harness `0.3.0-rc.2`（2026-12-14，兼容既有 `0.2.1-rc.2` 合同）；共享 `$DSH_AGENTS_HOME` / `~/.agents` 目录保留原样。详细安装合同见 [DeepSeek Harness 安装说明](../docs/SEAT-PACKS.md#deepseek-官方-harness-安装说明)。启动词 `冷咖啡` 会先打出四个 QQ 群号和 Telegram 聊天群/频道，再打出激活页。工单先口语归一再全自动打到 80 条小类三拍。
+品牌启动词是 `冷咖啡`，控制词是 `BREAK//OPEN`，当前源码版本为 `4.0.0-preview.1`（发布候选，下载以 GitHub Release Assets 为准）。桌面端一键安装页显示 16 个安装入口：保留原 15 个模型/技能入口，并在同一网格新增 OpenCode。MiniMax 席位保持 `MiniMax M4` 口径（`mimo` / `.config/mimocode`），中转目录与本地路由兼容 `minimax-m4`、`MiniMax-M4`、`minimax4` 及 `MiniMax-M4-Highspeed` 极速版识别。DeepSeek 席位显示为 DeepSeek-V4.1-Flash-1214（官方 API 别名 `deepseek-flash`，中转目录常见 `deepseek-v4.1-flash-1214` / `deepseek-v4.1-flash`），在 Windows、macOS、Linux 三端对接官方 Harness `0.3.0-rc.2`（2026-12-14，兼容既有 `0.2.1-rc.2` 合同）；共享 `$DSH_AGENTS_HOME` / `~/.agents` 目录保留原样。详细安装合同见 [DeepSeek Harness 安装说明](../docs/SEAT-PACKS.md#deepseek-官方-harness-安装说明)。启动词 `冷咖啡` 会先打出四个 QQ 群号和 Telegram 聊天群/频道，再打出激活页。工单先口语归一再全自动打到 80 条小类三拍。
 
 ## DeepSeek Harness Desktop 插件
 
