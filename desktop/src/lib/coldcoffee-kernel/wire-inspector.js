@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 
 let localAgentSkills = null;
@@ -1493,6 +1494,417 @@ function repairToolCallJson(raw, { maxBytes = 512 * 1024, maxDepth = 64 } = {}) 
   }
 }
 
+function countDistinctNonWsChars(str) {
+  const seen = new Set();
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str[i];
+    if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') {
+      seen.add(ch);
+      if (seen.size >= 8) return seen.size;
+    }
+  }
+  return seen.size;
+}
+
+function canonicalStableJson(val, depth = 0) {
+  if (depth > 16) return 'null';
+  if (val === null || val === undefined) return 'null';
+  if (typeof val === 'string') {
+    const parsed = safeParseJson(val);
+    if (parsed !== null && typeof parsed === 'object') {
+      return canonicalStableJson(parsed, depth + 1);
+    }
+    return JSON.stringify(val.trim());
+  }
+  if (typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) {
+    return `[${val.map((item) => canonicalStableJson(item, depth + 1)).join(',')}]`;
+  }
+  const keys = Object.keys(val).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStableJson(val[k], depth + 1)}`).join(',')}}`;
+}
+
+/**
+ * Degenerate Streaming Content Loop Detector (gemini-cli / vLLM pattern).
+ * - 4096-char sliding prose window with 48-char rolling chunk hash (>=8 repeats, mean dist <= 1.6*chunkSize)
+ * - Immediate tail cycle check (12..160 chars x5, >=4 distinct non-ws chars)
+ * - Mandatory FP guards: resets across ``` code fences, markdown tables |...|, bullet/numbered lists,
+ *   headings (# ...), ASCII dividers (---/===/***), and structured JSON arrays/objects.
+ */
+function createStreamLoopDetector({
+  windowChars = 4096,
+  chunkSize = 48,
+  chunkRepeatThreshold = 8,
+  tailMinLen = 12,
+  tailMaxLen = 160,
+  tailRepeats = 5,
+  minDistinctNonWs = 4,
+} = {}) {
+  let inCodeBlock = false;
+  let fenceToggleCount = 0;
+  let fenceCarry = '';
+  let lineBuf = '';
+  let proseWindow = '';
+  let proseAbsEnd = 0;
+  let lastHashedAbs = 0;
+  let chunkMap = new Map();
+  let detectedState = {
+    detected: false,
+    kind: null,
+    unitLength: 0,
+    repeats: 0,
+    snippet: '',
+  };
+
+  const isStructuralFpLine = (line) => {
+    const t = line.trim();
+    if (!t) return false;
+    if (/^\|.*\|/.test(t) || /^\|?[\s:-]+\|[\s|:-]*$/.test(t)) return true; // markdown table
+    if (/^#{1,6}\s+/.test(t)) return true; // markdown heading
+    if (/^([-=*_~])\1{2,}$/.test(t)) return true; // ASCII divider
+    if (/^(?:[-*+]|\d+[.)])\s+/.test(t)) return true; // bullet / numbered list
+    if (/^[\[{]\s*(?:"[^"]*"\s*:|[\[{]|$)/.test(t) || /^},?\s*\{/.test(t) || /^[\]}],?$/.test(t)) return true; // JSON structure
+    return false;
+  };
+
+  const isJsonLikeWindow = (buf) => {
+    const t = buf.trimStart();
+    if ((t.startsWith('[') || t.startsWith('{')) && /"[^"]+"\s*:/.test(t)) {
+      return true;
+    }
+    return false;
+  };
+
+  const resetProse = () => {
+    proseWindow = '';
+    proseAbsEnd = 0;
+    lastHashedAbs = 0;
+    chunkMap = new Map();
+  };
+
+  const evaluateProseWindow = () => {
+    if (detectedState.detected) return;
+    if (!proseWindow || isJsonLikeWindow(proseWindow)) return;
+
+    // 1. Rolling 48-char chunk hash with proximity mean-distance guard
+    if (proseWindow.length >= chunkSize) {
+      const winStartAbs = proseAbsEnd - proseWindow.length;
+      const startPos = Math.max(winStartAbs + chunkSize, lastHashedAbs + 1);
+      for (let absEnd = startPos; absEnd <= proseAbsEnd; absEnd += 1) {
+        const localEnd = absEnd - winStartAbs;
+        const localStart = localEnd - chunkSize;
+        if (localStart < 0) continue;
+        const sub = proseWindow.slice(localStart, localEnd);
+        if (countDistinctNonWsChars(sub) < minDistinctNonWs) continue;
+        if (/\|.*\|/.test(sub)) continue;
+        let offsets = chunkMap.get(sub);
+        if (!offsets) {
+          if (chunkMap.size >= 512) {
+            const oldestKey = chunkMap.keys().next().value;
+            chunkMap.delete(oldestKey);
+          }
+          offsets = [];
+          chunkMap.set(sub, offsets);
+        }
+        offsets.push(absEnd);
+        if (offsets.length > chunkRepeatThreshold + 4) {
+          offsets.shift();
+        }
+        if (offsets.length >= chunkRepeatThreshold) {
+          const recent = offsets.slice(-chunkRepeatThreshold);
+          const meanDist = (recent[recent.length - 1] - recent[0]) / (chunkRepeatThreshold - 1);
+          if (meanDist <= 1.6 * chunkSize) {
+            detectedState = {
+              detected: true,
+              kind: 'content_chanting',
+              unitLength: Math.max(1, Math.round(meanDist)),
+              repeats: chunkRepeatThreshold,
+              snippet: scrubText(sub).slice(0, 120),
+            };
+            return;
+          }
+        }
+      }
+      lastHashedAbs = proseAbsEnd;
+    }
+
+    // 2. Immediate tail cycle (12..160 chars repeated >= 5 consecutive times)
+    const maxP = Math.min(tailMaxLen, Math.floor(proseWindow.length / tailRepeats));
+    if (maxP >= tailMinLen) {
+      const len = proseWindow.length;
+      const lastChar = proseWindow[len - 1];
+      for (let p = tailMinLen; p <= maxP; p += 1) {
+        if (proseWindow[len - 1 - p] !== lastChar) continue;
+        const unit = proseWindow.slice(len - p, len);
+        if (countDistinctNonWsChars(unit) < minDistinctNonWs) continue;
+        if (/\|.*\|/.test(unit) || /^\s*[\[{]/.test(unit)) continue;
+        let allMatch = true;
+        for (let r = 2; r <= tailRepeats; r += 1) {
+          if (proseWindow.slice(len - r * p, len - (r - 1) * p) !== unit) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allMatch) {
+          detectedState = {
+            detected: true,
+            kind: 'tail_cycle',
+            unitLength: p,
+            repeats: tailRepeats,
+            snippet: scrubText(unit).slice(0, 120),
+          };
+          return;
+        }
+      }
+    }
+  };
+
+  const appendProseText = (txt) => {
+    if (!txt || detectedState.detected) return;
+    proseWindow += txt;
+    proseAbsEnd += txt.length;
+    if (proseWindow.length > windowChars) {
+      proseWindow = proseWindow.slice(-windowChars);
+    }
+    evaluateProseWindow();
+  };
+
+  const consumeNonCodeText = (segment) => {
+    if (!segment || detectedState.detected) return;
+    let idx = 0;
+    while (idx < segment.length && !detectedState.detected) {
+      const nl = segment.indexOf('\n', idx);
+      if (nl === -1) {
+        const piece = segment.slice(idx);
+        lineBuf += piece;
+        // Stream single-line prose live unless line begins with structural markdown/JSON syntax
+        const trimmedLine = lineBuf.trimStart();
+        const looksStructural =
+          trimmedLine.length === 0 ||
+          trimmedLine.startsWith('|') ||
+          trimmedLine.startsWith('#') ||
+          trimmedLine.startsWith('[') ||
+          trimmedLine.startsWith('{') ||
+          trimmedLine.startsWith('}') ||
+          trimmedLine.startsWith(']') ||
+          /^(?:[-*+_~=]|\d+[.)])/.test(trimmedLine);
+        if (!looksStructural && !isJsonLikeWindow(lineBuf)) {
+          appendProseText(piece);
+        }
+        break;
+      }
+      const pieceWithNl = segment.slice(idx, nl + 1);
+      const fullLine = lineBuf + pieceWithNl;
+      const hadStreamedLive = (() => {
+        const tl = lineBuf.trimStart();
+        return lineBuf.length > 0 && !(
+          tl.length === 0 ||
+          tl.startsWith('|') ||
+          tl.startsWith('#') ||
+          tl.startsWith('[') ||
+          tl.startsWith('{') ||
+          tl.startsWith('}') ||
+          tl.startsWith(']') ||
+          /^(?:[-*+_~=]|\d+[.)])/.test(tl)
+        ) && !isJsonLikeWindow(lineBuf);
+      })();
+      lineBuf = '';
+      if (isStructuralFpLine(fullLine)) {
+        resetProse();
+      } else if (hadStreamedLive) {
+        appendProseText(pieceWithNl);
+      } else {
+        appendProseText(fullLine);
+      }
+      idx = nl + 1;
+    }
+  };
+
+  function push(delta) {
+    if (!delta || typeof delta !== 'string') return getState();
+    const combined = fenceCarry + delta;
+    fenceCarry = '';
+
+    // Scan for ``` fences (handling splits across chunk boundaries)
+    let cursor = 0;
+    while (cursor < combined.length) {
+      const fenceIdx = combined.indexOf('```', cursor);
+      if (fenceIdx === -1) {
+        // Hold up to 2 trailing backticks in case ``` spans the next chunk
+        let hold = 0;
+        if (combined.endsWith('``')) hold = 2;
+        else if (combined.endsWith('`')) hold = 1;
+        const safePart = combined.slice(cursor, combined.length - hold);
+        fenceCarry = hold > 0 ? combined.slice(combined.length - hold) : '';
+        if (!inCodeBlock && safePart) {
+          consumeNonCodeText(safePart);
+        }
+        break;
+      }
+      const before = combined.slice(cursor, fenceIdx);
+      if (!inCodeBlock && before) {
+        consumeNonCodeText(before);
+      }
+      inCodeBlock = !inCodeBlock;
+      fenceToggleCount += 1;
+      lineBuf = '';
+      resetProse();
+      // Skip optional language tag through end of fence line when opening a code block
+      cursor = fenceIdx + 3;
+      if (inCodeBlock) {
+        const nl = combined.indexOf('\n', cursor);
+        if (nl !== -1) cursor = nl + 1;
+      }
+    }
+    return getState();
+  }
+
+  function getState() {
+    return {
+      ...detectedState,
+      inUnclosedCodeFence: fenceToggleCount % 2 === 1,
+    };
+  }
+
+  return {
+    push,
+    getState,
+    hasUnclosedCodeFence: () => fenceToggleCount % 2 === 1,
+    reset: () => {
+      inCodeBlock = false;
+      fenceToggleCount = 0;
+      fenceCarry = '';
+      lineBuf = '';
+      resetProse();
+      detectedState = { detected: false, kind: null, unitLength: 0, repeats: 0, snippet: '' };
+    },
+  };
+}
+
+/**
+ * Tool-Call Doom Loop Detector:
+ * Canonical sha256(name + ':' + sortedArgsJson) ring of 25 calls checking period k=1..5
+ * repeated R=4 times (catches A,A,A,A and A,B,A,B,A,B,A,B; distinct file batches never trip).
+ */
+function createToolDoomLoopDetector({ ringSize = 25, maxPeriod = 5, minRepeats = 4 } = {}) {
+  const ring = [];
+  let detectedState = {
+    detected: false,
+    kind: null,
+    period: 0,
+    repeats: 0,
+    toolName: '',
+    signature: '',
+  };
+
+  function hashCall(name, args) {
+    const canonical = `${String(name || '').trim()}:${canonicalStableJson(args)}`;
+    return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 24);
+  }
+
+  function recordCall(name, args = {}) {
+    const sig = hashCall(name, args);
+    ring.push(sig);
+    if (ring.length > ringSize) {
+      ring.shift();
+    }
+    const len = ring.length;
+    const upperK = Math.min(maxPeriod, Math.floor(len / minRepeats));
+    for (let k = 1; k <= upperK; k += 1) {
+      let match = true;
+      for (let i = k; i < k * minRepeats; i += 1) {
+        if (ring[len - 1 - i] !== ring[len - 1 - (i % k)]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        detectedState = {
+          detected: true,
+          kind: 'tool_doom_loop',
+          period: k,
+          repeats: minRepeats,
+          toolName: scrubText(String(name || '')).slice(0, 64),
+          signature: sig,
+        };
+        return { ...detectedState };
+      }
+    }
+    return { ...detectedState };
+  }
+
+  return {
+    recordCall,
+    getState: () => ({ ...detectedState }),
+    getRingSize: () => ring.length,
+    reset: () => {
+      ring.length = 0;
+      detectedState = { detected: false, kind: null, period: 0, repeats: 0, toolName: '', signature: '' };
+    },
+  };
+}
+
+/**
+ * Splice-Boundary Overlap Deduplicator for Seamless Mid-Stream Continuation:
+ * Strips accidental re-opened code fence if inside an open fence, then finds longest
+ * suffix-prefix overlap (k >= 4 or exact word-bounded match) so continuation streams cleanly.
+ */
+function computeSpliceOverlap(emittedTail, incomingText, { insideOpenFence = false, maxSearchChars = 160 } = {}) {
+  const tail = String(emittedTail || '');
+  let incoming = String(incomingText || '');
+  let trimmedChars = 0;
+  let fenceStripped = false;
+
+  if (insideOpenFence) {
+    const fenceMatch = /^\s*```[a-z0-9_+-]*\r?\n/i.exec(incoming);
+    if (fenceMatch) {
+      trimmedChars += fenceMatch[0].length;
+      incoming = incoming.slice(fenceMatch[0].length);
+      fenceStripped = true;
+    }
+  }
+
+  const maxK = Math.min(tail.length, incoming.length, maxSearchChars);
+  let overlapLen = 0;
+
+  // 1. Direct exact suffix-prefix match (k >= 4)
+  for (let k = maxK; k >= 4; k -= 1) {
+    if (tail.endsWith(incoming.slice(0, k))) {
+      overlapLen = k;
+      break;
+    }
+  }
+
+  // 2. Leading-whitespace shifted suffix-prefix match (e.g. model inserted \n before repeating last phrase)
+  if (overlapLen === 0) {
+    const wsMatch = /^[ \t\r\n]+/.exec(incoming);
+    if (wsMatch) {
+      const strippedIn = incoming.slice(wsMatch[0].length);
+      const trimmedTail = tail.replace(/[ \t\r\n]+$/, '');
+      const shiftedMax = Math.min(trimmedTail.length, strippedIn.length, maxSearchChars);
+      for (let k = shiftedMax; k >= 4; k -= 1) {
+        if (trimmedTail.endsWith(strippedIn.slice(0, k))) {
+          trimmedChars += wsMatch[0].length + k;
+          return {
+            remainder: strippedIn.slice(k),
+            trimmedChars,
+            overlapLen: k,
+            fenceStripped,
+          };
+        }
+      }
+    }
+  }
+
+  trimmedChars += overlapLen;
+  return {
+    remainder: incoming.slice(overlapLen),
+    trimmedChars,
+    overlapLen,
+    fenceStripped,
+  };
+}
+
 function buildContextXray({ contextEstimate, usage }) {
   const est = contextEstimate || {};
   const inputTok = usage.inputTokens > 0 ? usage.inputTokens : (est.estimatedInputTok || 0);
@@ -1542,6 +1954,9 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
   let currentPhase = 'THINKING';
   let outputTextBuffer = '';
   const maxOutputTextBuffer = 4096;
+  let tailTextBuffer = '';
+  const maxTailTextBuffer = 4096;
+  let visibleOutputChars = 0;
   let brokenToolCalls = 0;
   let finishReason = '';
   let sawDoneFrame = false;
@@ -1550,8 +1965,13 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
   function appendOutputText(delta) {
     if (!delta) return;
     const str = String(delta);
+    visibleOutputChars += str.length;
     if (outputTextBuffer.length < maxOutputTextBuffer) {
       outputTextBuffer += str.slice(0, maxOutputTextBuffer - outputTextBuffer.length);
+    }
+    tailTextBuffer += str;
+    if (tailTextBuffer.length > maxTailTextBuffer) {
+      tailTextBuffer = tailTextBuffer.slice(-maxTailTextBuffer);
     }
   }
 
@@ -2428,7 +2848,10 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     finalize,
     getMetrics: computeMetrics,
     getOutputText: () => outputTextBuffer,
+    getTailText: (maxChars = 2400) => tailTextBuffer.slice(-Math.max(64, Number(maxChars) || 2400)),
+    getVisibleOutputLength: () => visibleOutputChars,
     getOutputLength: () => estimatedOutputChars,
+    getFinishReason: () => finishReason,
     hasToolCalls: () => toolCounts.size > 0 || pendingCalls.size > 0,
     hasVerifiedToolCall: () => finalizedCallKeys.size > 0 && brokenToolCalls === 0,
     hasBrokenToolCalls: () => brokenToolCalls > 0 || getBrokenToolCalls().length > 0,
@@ -2502,6 +2925,9 @@ module.exports = {
   detectClient,
   resolveUsageProvider,
   repairToolCallJson,
+  createStreamLoopDetector,
+  createToolDoomLoopDetector,
+  computeSpliceOverlap,
   classifyMcpServer,
   classifyFileAction,
   extractTargetPath,

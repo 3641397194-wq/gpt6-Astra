@@ -18,6 +18,9 @@ const {
   redactUrl,
   ANOMALY_TYPES,
   repairToolCallJson,
+  createStreamLoopDetector,
+  createToolDoomLoopDetector,
+  computeSpliceOverlap,
   inspectRequest,
   createStreamTap,
   inspectJsonResponse,
@@ -35,7 +38,7 @@ const {
 } = require('./model-capabilities');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.3.0';
+const KERNEL_VERSION = '5.4.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -52,6 +55,9 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
   enableToolJsonRepair: true,
+  enableLoopBreaker: true,
+  enableAutoContinue: true,
+  maxContinuations: 2,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -78,6 +84,7 @@ const SELF_HEAL_STRATEGIES = Object.freeze({
   CONTEXT_COMPACTION: 'context_compaction',
   ENCRYPTED_REASONING_STRIP: 'encrypted_reasoning_strip',
   SPECULATIVE_HEDGE: 'speculative_hedge',
+  LOOP_BREAK_REFRAME: 'loop_break_reframe',
 });
 
 const SELF_HEAL_ENGINEERING_CONTRACT =
@@ -214,6 +221,11 @@ function normalizeSelfHealOptions(raw) {
     enableReasoningStarvationHeal: raw.enableReasoningStarvationHeal !== false,
     enableEncryptedReasoningFailSoft: raw.enableEncryptedReasoningFailSoft !== false,
     enableToolJsonRepair: raw.enableToolJsonRepair !== false,
+    enableLoopBreaker: raw.enableLoopBreaker !== false,
+    enableAutoContinue: raw.enableAutoContinue !== false,
+    maxContinuations: raw.maxContinuations !== undefined && Number.isFinite(Number(raw.maxContinuations))
+      ? Math.max(0, Math.min(2, Math.floor(Number(raw.maxContinuations))))
+      : DEFAULT_SELF_HEAL_OPTIONS.maxContinuations,
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
@@ -1949,6 +1961,267 @@ function buildPostFlushToolRepairFrames(protocol, call, appendOnlySuffix) {
   return [Buffer.from(`data: ${JSON.stringify(frame)}\n\n`, 'utf8')];
 }
 
+const LOOP_BREAK_DIRECTIVE =
+  '[Loop Break Directive] Previous generation entered a degenerate repetition loop. Emit the concise, non-repetitive final deliverable immediately and stop.';
+
+const AUTO_CONTINUE_DIRECTIVE =
+  'Continue seamlessly from the exact last character of your previous output. Do not repeat already-emitted text, preambles, or headings.';
+
+const AUTO_CONTINUE_OPEN_FENCE_HINT =
+  ' You are currently inside an open markdown code block; continue the code directly without re-opening a triple-backtick fence.';
+
+function supportsSamplingParams(model, protocol, body = null) {
+  const caps = resolveModelCapabilities(model, protocol);
+  if (caps.family === MODEL_FAMILIES.CLAUDE_5_ADAPTIVE) return false;
+  if (caps.family === MODEL_FAMILIES.DEEPSEEK_REASONER) return false;
+  if (caps.family === MODEL_FAMILIES.OPENAI_REASONING) {
+    const effort = String(body?.reasoning?.effort || body?.reasoning_effort || '').toLowerCase();
+    if (effort && effort !== 'none') return false;
+  }
+  return protocol === 'openai-chat';
+}
+
+function applyLoopBreakReframe(body, protocol, model = '') {
+  const clone = JSON.parse(JSON.stringify(body || {}));
+  if (supportsSamplingParams(model || clone.model, protocol, clone) && clone.frequency_penalty === undefined) {
+    clone.frequency_penalty = 0.25;
+  }
+  if (protocol === 'openai-responses') {
+    const existing = typeof clone.instructions === 'string' ? clone.instructions : '';
+    if (!existing.includes('[Loop Break Directive]')) {
+      clone.instructions = existing.trim() ? `${existing.trim()}\n\n${LOOP_BREAK_DIRECTIVE}` : LOOP_BREAK_DIRECTIVE;
+    }
+    return clone;
+  }
+  if (protocol === 'anthropic-messages') {
+    if (typeof clone.system === 'string') {
+      if (!clone.system.includes('[Loop Break Directive]')) {
+        clone.system = clone.system.trim() ? `${clone.system.trim()}\n\n${LOOP_BREAK_DIRECTIVE}` : LOOP_BREAK_DIRECTIVE;
+      }
+    } else if (Array.isArray(clone.system)) {
+      if (!clone.system.some((b) => typeof b?.text === 'string' && b.text.includes('[Loop Break Directive]'))) {
+        clone.system = [...clone.system, { type: 'text', text: LOOP_BREAK_DIRECTIVE }];
+      }
+    } else {
+      clone.system = LOOP_BREAK_DIRECTIVE;
+    }
+    return clone;
+  }
+  const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+  const sysIdx = msgs.findIndex((m) => m && (m.role === 'system' || m.role === 'developer'));
+  if (sysIdx !== -1 && typeof msgs[sysIdx].content === 'string') {
+    if (!msgs[sysIdx].content.includes('[Loop Break Directive]')) {
+      msgs[sysIdx] = { ...msgs[sysIdx], content: `${msgs[sysIdx].content.trim()}\n\n${LOOP_BREAK_DIRECTIVE}` };
+    }
+  } else {
+    msgs.unshift({ role: 'system', content: LOOP_BREAK_DIRECTIVE });
+  }
+  clone.messages = msgs;
+  return clone;
+}
+
+function extractHistoricalToolCalls(body, protocol) {
+  const calls = [];
+  if (!body || typeof body !== 'object') return calls;
+  if (protocol === 'openai-responses' && Array.isArray(body.input)) {
+    for (const item of body.input) {
+      if (item && (item.type === 'function_call' || item.type === 'custom_tool_call' || item.type === 'mcp_call') && item.name) {
+        calls.push({ name: item.name, args: item.arguments ?? {} });
+      }
+    }
+    return calls.slice(-25);
+  }
+  if (Array.isArray(body.messages)) {
+    for (const msg of body.messages) {
+      if (!msg || typeof msg !== 'object' || String(msg.role || '').toLowerCase() !== 'assistant') continue;
+      if (Array.isArray(msg.tool_calls)) {
+        for (const tc of msg.tool_calls) {
+          if (tc?.function?.name) {
+            calls.push({ name: tc.function.name, args: tc.function.arguments ?? {} });
+          }
+        }
+      }
+      if (Array.isArray(msg.content)) {
+        for (const block of msg.content) {
+          if (block && block.type === 'tool_use' && block.name) {
+            calls.push({ name: block.name, args: block.input ?? {} });
+          }
+        }
+      }
+    }
+  }
+  return calls.slice(-25);
+}
+
+function extractTextDeltaFromSseObj(obj, evType, protocol) {
+  if (!obj || typeof obj !== 'object') return '';
+  if (protocol === 'openai-responses' || evType.startsWith('response.')) {
+    if (evType === 'response.output_text.delta' && typeof obj.delta === 'string') return obj.delta;
+    return '';
+  }
+  if (protocol === 'anthropic-messages' || evType.startsWith('content_block_') || evType.startsWith('message_')) {
+    if (evType === 'content_block_delta' && obj.delta?.type === 'text_delta' && typeof obj.delta.text === 'string') {
+      return obj.delta.text;
+    }
+    if (evType === 'content_block_start' && obj.content_block?.type === 'text' && typeof obj.content_block.text === 'string') {
+      return obj.content_block.text;
+    }
+    return '';
+  }
+  if (Array.isArray(obj.choices)) {
+    let acc = '';
+    for (const choice of obj.choices) {
+      if (typeof choice?.delta?.content === 'string') acc += choice.delta.content;
+    }
+    return acc;
+  }
+  return '';
+}
+
+function buildSyntheticTextDeltaFrame(protocol, text, model = '') {
+  if (!text) return null;
+  if (protocol === 'openai-responses') {
+    const obj = { type: 'response.output_text.delta', delta: text };
+    return Buffer.from(`event: response.output_text.delta\ndata: ${JSON.stringify(obj)}\n\n`, 'utf8');
+  }
+  if (protocol === 'anthropic-messages') {
+    const obj = { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } };
+    return Buffer.from(`event: content_block_delta\ndata: ${JSON.stringify(obj)}\n\n`, 'utf8');
+  }
+  const obj = {
+    object: 'chat.completion.chunk',
+    ...(model ? { model } : {}),
+    choices: [{ index: 0, delta: { content: text }, finish_reason: null }],
+  };
+  return Buffer.from(`data: ${JSON.stringify(obj)}\n\n`, 'utf8');
+}
+
+function buildSyntheticTerminalFrames(protocol, { model = '', finishReason = 'stop' } = {}) {
+  if (protocol === 'openai-responses') {
+    const obj = {
+      type: 'response.completed',
+      response: { id: `resp_cc_${Date.now()}`, object: 'response', status: 'completed', ...(model ? { model } : {}) },
+    };
+    return [Buffer.from(`event: response.completed\ndata: ${JSON.stringify(obj)}\n\n`, 'utf8')];
+  }
+  if (protocol === 'anthropic-messages') {
+    const stopReason = finishReason === 'length' ? 'max_tokens' : 'end_turn';
+    return [
+      Buffer.from(`event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}\n\n`, 'utf8'),
+      Buffer.from(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: stopReason } })}\n\n`, 'utf8'),
+      Buffer.from(`event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`, 'utf8'),
+    ];
+  }
+  const obj = {
+    object: 'chat.completion.chunk',
+    ...(model ? { model } : {}),
+    choices: [{ index: 0, delta: {}, finish_reason: finishReason || 'stop' }],
+  };
+  return [
+    Buffer.from(`data: ${JSON.stringify(obj)}\n\n`, 'utf8'),
+    Buffer.from('data: [DONE]\n\n', 'utf8'),
+  ];
+}
+
+function classifySseFrameForContinuation(frameStr, protocol) {
+  const lines = frameStr.split(/\r?\n/);
+  let eventName = '';
+  const dataLines = [];
+  for (const line of lines) {
+    if (line.startsWith('event:')) eventName = line.slice(6).trim();
+    else if (line.startsWith('data:')) {
+      const v = line.slice(5);
+      dataLines.push(v.startsWith(' ') ? v.slice(1) : v);
+    }
+  }
+  if (dataLines.length === 0) {
+    return { isTerminal: false, forwardBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), heldBuf: null, textDelta: '' };
+  }
+  const payloadStr = dataLines.join('\n').trim();
+  if (payloadStr === '[DONE]') {
+    return { isTerminal: true, forwardBuf: null, heldBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), textDelta: '' };
+  }
+  let obj;
+  try {
+    obj = JSON.parse(payloadStr);
+  } catch {
+    return { isTerminal: false, forwardBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), heldBuf: null, textDelta: '' };
+  }
+  const evType = String(obj?.type || eventName || '');
+  const textDelta = extractTextDeltaFromSseObj(obj, evType, protocol);
+
+  if (protocol === 'openai-responses' || evType.startsWith('response.')) {
+    if (evType === 'response.completed' || evType === 'response.incomplete' || evType === 'response.done') {
+      return { isTerminal: true, forwardBuf: null, heldBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), textDelta };
+    }
+    return { isTerminal: false, forwardBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), heldBuf: null, textDelta };
+  }
+
+  if (protocol === 'anthropic-messages' || evType.startsWith('message_') || evType.startsWith('content_block_')) {
+    if (evType === 'message_stop' || evType === 'content_block_stop' || (evType === 'message_delta' && obj?.delta?.stop_reason)) {
+      return { isTerminal: true, forwardBuf: null, heldBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), textDelta };
+    }
+    return { isTerminal: false, forwardBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), heldBuf: null, textDelta };
+  }
+
+  // OpenAI Chat Completions
+  if (Array.isArray(obj?.choices)) {
+    const hasFinish = obj.choices.some((c) => c && c.finish_reason);
+    if (hasFinish) {
+      if (textDelta) {
+        // Split content delta from finish_reason so text streams immediately while finish_reason stays held
+        const contentCopy = JSON.parse(JSON.stringify(obj));
+        contentCopy.choices.forEach((c) => { if (c) c.finish_reason = null; });
+        const finishCopy = JSON.parse(JSON.stringify(obj));
+        finishCopy.choices.forEach((c) => { if (c && c.delta) c.delta = {}; });
+        return {
+          isTerminal: true,
+          forwardBuf: Buffer.from(`data: ${JSON.stringify(contentCopy)}\n\n`, 'utf8'),
+          heldBuf: Buffer.from(`data: ${JSON.stringify(finishCopy)}\n\n`, 'utf8'),
+          textDelta,
+        };
+      }
+      return { isTerminal: true, forwardBuf: null, heldBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), textDelta: '' };
+    }
+  }
+
+  return { isTerminal: false, forwardBuf: Buffer.from(`${frameStr}\n\n`, 'utf8'), heldBuf: null, textDelta };
+}
+
+function buildContinuationRequestPayload(baseBody, protocol, { tailText = '', insideOpenFence = false } = {}) {
+  const clone = JSON.parse(JSON.stringify(baseBody || {}));
+  clone.stream = true;
+  const tail = String(tailText || '').slice(-2400);
+  const resumePrompt = insideOpenFence
+    ? `${AUTO_CONTINUE_DIRECTIVE}${AUTO_CONTINUE_OPEN_FENCE_HINT}`
+    : AUTO_CONTINUE_DIRECTIVE;
+
+  if (protocol === 'openai-responses') {
+    const existingInput = Array.isArray(clone.input)
+      ? [...clone.input]
+      : (typeof clone.input === 'string' && clone.input ? [{ role: 'user', content: clone.input }] : []);
+    existingInput.push({ role: 'assistant', content: tail });
+    existingInput.push({ role: 'user', content: resumePrompt });
+    clone.input = existingInput;
+    return clone;
+  }
+
+  if (protocol === 'anthropic-messages') {
+    const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+    msgs.push({ role: 'assistant', content: tail });
+    msgs.push({ role: 'user', content: resumePrompt });
+    clone.messages = coalesceSameRoleMessages(msgs);
+    return clone;
+  }
+
+  // OpenAI Chat Completions
+  const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+  msgs.push({ role: 'assistant', content: tail });
+  msgs.push({ role: 'user', content: resumePrompt });
+  clone.messages = msgs;
+  return clone;
+}
+
 class ProtocolRouter {
   constructor({
     circuitBreaker,
@@ -2078,6 +2351,7 @@ class ProtocolRouter {
         timeoutMs: route.timeoutMs,
         enabled: route.enabled,
         hasApiKey: Boolean(route.apiKey),
+        headroom: circuit.headroom,
         circuit,
       };
     });
@@ -2125,6 +2399,7 @@ class ProtocolRouter {
     const meta = this.getKernelMeta();
     const circuits = this.circuitBreaker.snapshot(this._routes);
     const snap = this.scheduler.snapshot({ kernelMeta: meta, circuitSnapshot: circuits });
+    snap.routes = this.getPublicRoutes();
     snap.selfHeal = { ...this.selfHeal };
     snap.watchdog = { ...this.watchdog };
     snap.hedging = { ...this.hedging, budget: this.circuitBreaker.getHedgeBudget ? this.circuitBreaker.getHedgeBudget() : null };
@@ -2132,6 +2407,21 @@ class ProtocolRouter {
       snap.relayLink = this.relayLink.relayStatus();
     }
     return snap;
+  }
+
+  _ingestRateLimitHeaders(route, headers, sessionId, protocol) {
+    if (!route || !headers || typeof this.circuitBreaker.recordRateLimitHeaders !== 'function') {
+      return { updated: false, isLow: false, headroom: null };
+    }
+    const rl = this.circuitBreaker.recordRateLimitHeaders(route.id, headers);
+    if (rl.updated && rl.isLow) {
+      this.scheduler.recordHeadroomLow(sessionId, {
+        routeId: route.id,
+        protocol,
+        headroom: rl.headroom,
+      });
+    }
+    return rl;
   }
 
   async start({ host, port } = {}) {
@@ -3064,6 +3354,7 @@ class ProtocolRouter {
         }
 
         const { upstreamReq, upstreamRes } = pair;
+        this._ingestRateLimitHeaders(branchRoute, upstreamRes.headers, session.sessionId, currentAttempt.protocol);
         const statusCode = upstreamRes.statusCode || 502;
         if (statusCode >= 400) {
           const errBuf = await readBoundedResponse(upstreamRes, 65536);
@@ -3694,6 +3985,7 @@ class ProtocolRouter {
     // Declarative Model Capability Normalization (Claude 5.x, GPT-6.x, Gemini 4, DeepSeek V4.1)
     let activeBaseBody = parsedBody;
     let activeBaseBuffer = rawBody;
+    const normStartMs = this.now();
     const noNormalize = String(req.headers['x-coldcoffee-no-normalize'] || '').trim() === '1';
     if (selfHealActive && this.selfHeal.enableModelNormalization && !noNormalize) {
       const norm = normalizeRequestForModel(parsedBody, {
@@ -3743,6 +4035,7 @@ class ProtocolRouter {
         });
       }
     }
+    this.scheduler.recordPhaseTiming(session.sessionId, { normalizeMs: Math.max(0, this.now() - normStartMs) });
 
     let clientAborted = false;
     let activeAbortFn = null;
@@ -4142,6 +4435,7 @@ class ProtocolRouter {
         }
 
         const { upstreamReq, upstreamRes } = upstreamPair;
+        this._ingestRateLimitHeaders(route, upstreamRes.headers, session.sessionId, currentAttempt.protocol);
         const statusCode = upstreamRes.statusCode || 502;
         const attemptLatency = this.now() - attemptStartMs;
 
@@ -4549,6 +4843,72 @@ class ProtocolRouter {
           return;
         }
 
+        if (relayResult.outcome === 'loop_detected') {
+          const { loopInfo, fallbackResponse } = relayResult;
+          lastAnomalyFallback = fallbackResponse;
+          if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+            this.circuitBreaker.releaseInFlight(route.id);
+          }
+          if (canRetryMore && !usedStrategies.has(SELF_HEAL_STRATEGIES.LOOP_BREAK_REFRAME)) {
+            usedStrategies.add(SELF_HEAL_STRATEGIES.LOOP_BREAK_REFRAME);
+            healTriggered = true;
+            healTriggerType = healTriggerType || 'degenerate_loop';
+            healAttempts += 1;
+            const reframedBody = applyLoopBreakReframe(
+              currentAttempt.bodyObj,
+              currentAttempt.protocol,
+              inspection.model
+            );
+            this.scheduler.recordAttemptFailure(session.sessionId, {
+              routeId: route.id,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+              reason: `degenerate_loop:${loopInfo?.kind || 'content_chanting'}`,
+              willRetry: true,
+            });
+            this.scheduler.recordSelfHealStarted(session.sessionId, {
+              routeId: route.id,
+              protocol: currentAttempt.protocol,
+              trigger: 'degenerate_loop',
+              strategy: SELF_HEAL_STRATEGIES.LOOP_BREAK_REFRAME,
+              attempt: healAttempts,
+              maxAttempts: this.selfHeal.maxHealAttempts,
+              reason: `Loop break reframe (${loopInfo?.kind || 'content_chanting'})`,
+            });
+            this.scheduler.recordLoopBroken(session.sessionId, {
+              routeId: route.id,
+              protocol: currentAttempt.protocol,
+              kind: loopInfo?.kind || 'content_chanting',
+              mode: 'pre_flush_reframe',
+              closedCodeFence: false,
+              reason: 'Aborted pre-flush degenerate loop and applied single-shot loop-break reframe',
+            });
+            currentAttempt = {
+              ...currentAttempt,
+              bodyObj: reframedBody,
+              bodyBuffer: Buffer.from(JSON.stringify(reframedBody), 'utf8'),
+              strategy: SELF_HEAL_STRATEGIES.LOOP_BREAK_REFRAME,
+              reframed: true,
+            };
+            attemptIndex += 1;
+            continue;
+          }
+          if (fallbackResponse && !res.headersSent && !res.destroyed) {
+            res.writeHead(fallbackResponse.statusCode, fallbackResponse.headers);
+            for (const c of fallbackResponse.chunks) {
+              if (c && c.length > 0) res.write(c);
+            }
+            res.end();
+          }
+          this.scheduler.completeSession(session.sessionId, {
+            statusCode: fallbackResponse?.statusCode || 200,
+            metrics: fallbackResponse?.metrics || null,
+            latencyMs: this.now() - startTimeMs,
+            routeId: route.id,
+          });
+          return;
+        }
+
         if (relayResult.outcome === 'stream_error') {
           if (relayResult.committed) {
             if (healTriggered) {
@@ -4730,6 +5090,322 @@ class ProtocolRouter {
     }
   }
 
+  async _runSeamlessContinuations({
+    req,
+    clientRes,
+    route,
+    session,
+    inspection,
+    currentAttempt,
+    initialTailText,
+    initialTrigger,
+    loopDetector,
+    onAbortRegister,
+    isClientAborted,
+  }) {
+    const maxCont = Math.max(0, Math.min(2, Number(this.selfHeal.maxContinuations) || 0));
+    let runningTail = String(initialTailText || '');
+    let totalContinuations = 0;
+    let totalOverlapTrimmed = 0;
+    let currentTrigger = initialTrigger || 'length';
+    let lastTerminalFrames = [];
+    let loopBrokenInCont = false;
+
+    for (let cIdx = 1; cIdx <= maxCont; cIdx += 1) {
+      if (isClientAborted() || clientRes.destroyed || clientRes.writableEnded) break;
+      const contStartMs = this.now();
+      const insideOpenFence = loopDetector ? loopDetector.hasUnclosedCodeFence() : false;
+      const resumedFromChars = runningTail.length;
+      const contBody = buildContinuationRequestPayload(currentAttempt.bodyObj, currentAttempt.protocol, {
+        tailText: runningTail,
+        insideOpenFence,
+      });
+      const contBuffer = Buffer.from(JSON.stringify(contBody), 'utf8');
+      const reqPathForUpstream = currentAttempt.endpoint || inspection.endpoint || req.url;
+      const targetUrl = buildUpstreamUrl(route.baseUrl, reqPathForUpstream);
+      const upstreamHeaders = this._buildUpstreamHeaders(
+        req.headers,
+        route,
+        currentAttempt.protocol,
+        contBuffer
+      );
+
+      let pair;
+      try {
+        pair = await this._sendUpstreamOnce({
+          route,
+          targetUrl,
+          headers: upstreamHeaders,
+          bodyBuffer: contBuffer,
+          onAbortRegister,
+        });
+      } catch {
+        break;
+      }
+
+      const { upstreamReq: cReq, upstreamRes: cRes } = pair;
+      this._ingestRateLimitHeaders(route, cRes.headers, session.sessionId, currentAttempt.protocol);
+      const cStatus = cRes.statusCode || 502;
+      if (cStatus >= 400 || !/text\/event-stream/i.test(String(cRes.headers['content-type'] || ''))) {
+        try { cRes.resume(); } catch { /* ignore */ }
+        if (!cRes.destroyed) cRes.destroy();
+        if (!cReq.destroyed) cReq.destroy();
+        break;
+      }
+
+      const contTranslator = currentAttempt.protocolSwitched
+        ? createSseProtocolTranslator(currentAttempt.protocol, inspection.protocol, inspection.model)
+        : null;
+
+      const contOutcome = await new Promise((resolveCont) => {
+        let done = false;
+        let spliceReleased = false;
+        let spliceBufText = '';
+        let spliceHoldTimer = null;
+        let overlapTrimmed = 0;
+        let contFinishReason = '';
+        let contSawDone = false;
+        let contVisibleChars = 0;
+        const contTerminalFrames = [];
+        const decoder = new StringDecoder('utf8');
+        let carry = '';
+
+        const clearSpliceTimer = () => {
+          if (spliceHoldTimer) {
+            clearTimeout(spliceHoldTimer);
+            this._activeTimers.delete(spliceHoldTimer);
+            spliceHoldTimer = null;
+          }
+        };
+
+        const finishCont = (resObj) => {
+          if (done) return;
+          done = true;
+          clearSpliceTimer();
+          resolveCont(resObj);
+        };
+
+        const flushSpliceBuffer = () => {
+          if (spliceReleased) return;
+          spliceReleased = true;
+          clearSpliceTimer();
+          if (!spliceBufText) return;
+          const overlap = computeSpliceOverlap(runningTail, spliceBufText, {
+            insideOpenFence,
+            maxSearchChars: 160,
+          });
+          overlapTrimmed = overlap.trimmedChars;
+          if (overlap.remainder) {
+            const synth = buildSyntheticTextDeltaFrame(inspection.protocol, overlap.remainder, inspection.model);
+            if (synth && !clientRes.writableEnded && !clientRes.destroyed) {
+              clientRes.write(synth);
+            }
+            runningTail = `${runningTail}${overlap.remainder}`.slice(-4096);
+            contVisibleChars += overlap.remainder.length;
+            if (loopDetector && this.selfHeal.enableLoopBreaker) {
+              const st = loopDetector.push(overlap.remainder);
+              if (st.detected) {
+                loopBrokenInCont = true;
+                this.scheduler.recordLoopDetected(session.sessionId, {
+                  routeId: route.id,
+                  protocol: inspection.protocol,
+                  kind: st.kind,
+                  unitLength: st.unitLength,
+                  repeats: st.repeats,
+                  snippet: st.snippet,
+                });
+                try { cRes.resume(); } catch { /* ignore */ }
+                if (!cRes.destroyed) cRes.destroy();
+                if (!cReq.destroyed) cReq.destroy();
+                finishCont({ truncated: false, loopBroken: true, overlapTrimmed, contVisibleChars, contTerminalFrames });
+              }
+            }
+          }
+          spliceBufText = '';
+        };
+
+        onAbortRegister(() => {
+          clearSpliceTimer();
+          try { cRes.resume(); } catch { /* ignore */ }
+          if (!cRes.destroyed) cRes.destroy();
+          if (!cReq.destroyed) cReq.destroy();
+          finishCont({ truncated: false, aborted: true, overlapTrimmed, contVisibleChars, contTerminalFrames });
+        });
+
+        const handleFrame = (frameStr) => {
+          if (done || !frameStr.trim()) return;
+          const cls = classifySseFrameForContinuation(frameStr, inspection.protocol);
+
+          // Track finish reason / done status for chaining
+          if (cls.isTerminal) {
+            if (cls.heldBuf) contTerminalFrames.push(cls.heldBuf);
+            const txt = frameStr.trim();
+            if (txt.includes('[DONE]') || txt.includes('message_stop') || txt.includes('response.completed') || txt.includes('response.done')) {
+              contSawDone = true;
+            }
+            if (/"finish_reason"\s*:\s*"length"|"stop_reason"\s*:\s*"max_tokens"|"reason"\s*:\s*"max_output_tokens"|response\.incomplete/.test(txt)) {
+              contFinishReason = 'length';
+            }
+          }
+
+          if (cls.textDelta) {
+            if (!spliceReleased) {
+              spliceBufText += cls.textDelta;
+              if (!spliceHoldTimer) {
+                spliceHoldTimer = setTimeout(() => {
+                  this._activeTimers.delete(spliceHoldTimer);
+                  spliceHoldTimer = null;
+                  flushSpliceBuffer();
+                }, 600);
+                if (typeof spliceHoldTimer.unref === 'function') spliceHoldTimer.unref();
+                this._activeTimers.add(spliceHoldTimer);
+              }
+              if (spliceBufText.length >= 160) {
+                flushSpliceBuffer();
+              }
+            } else {
+              if (cls.forwardBuf && !clientRes.writableEnded && !clientRes.destroyed) {
+                clientRes.write(cls.forwardBuf);
+              }
+              runningTail = `${runningTail}${cls.textDelta}`.slice(-4096);
+              contVisibleChars += cls.textDelta.length;
+              if (loopDetector && this.selfHeal.enableLoopBreaker) {
+                const st = loopDetector.push(cls.textDelta);
+                if (st.detected) {
+                  loopBrokenInCont = true;
+                  this.scheduler.recordLoopDetected(session.sessionId, {
+                    routeId: route.id,
+                    protocol: inspection.protocol,
+                    kind: st.kind,
+                    unitLength: st.unitLength,
+                    repeats: st.repeats,
+                    snippet: st.snippet,
+                  });
+                  try { cRes.resume(); } catch { /* ignore */ }
+                  if (!cRes.destroyed) cRes.destroy();
+                  if (!cReq.destroyed) cReq.destroy();
+                  finishCont({ truncated: false, loopBroken: true, overlapTrimmed, contVisibleChars, contTerminalFrames });
+                }
+              }
+            }
+          } else if (!cls.isTerminal && spliceReleased && cls.forwardBuf && !clientRes.writableEnded && !clientRes.destroyed) {
+            clientRes.write(cls.forwardBuf);
+          }
+        };
+
+        const processChunk = (buf) => {
+          carry += decoder.write(buf);
+          let sepIdx;
+          while ((sepIdx = carry.search(/\r?\n\r?\n/)) !== -1 && !done) {
+            const frame = carry.slice(0, sepIdx);
+            const sepMatch = carry.slice(sepIdx).match(/^\r?\n\r?\n/);
+            carry = carry.slice(sepIdx + (sepMatch ? sepMatch[0].length : 2));
+            handleFrame(frame);
+          }
+        };
+
+        cRes.on('data', (rawChunk) => {
+          if (done) return;
+          const outChunks = contTranslator ? contTranslator.push(rawChunk) : [rawChunk];
+          for (const ch of outChunks) {
+            if (ch && ch.length > 0) processChunk(ch);
+          }
+        });
+
+        cRes.once('end', () => {
+          if (done) return;
+          if (contTranslator) {
+            for (const ch of contTranslator.finalize()) {
+              if (ch && ch.length > 0) processChunk(ch);
+            }
+          }
+          const rem = decoder.end();
+          if (rem) carry += rem;
+          if (carry.trim()) handleFrame(carry);
+          carry = '';
+          flushSpliceBuffer();
+          const isStillTrunc = contFinishReason === 'length' || (!contSawDone && contVisibleChars >= 32);
+          finishCont({
+            truncated: isStillTrunc && !loopBrokenInCont,
+            loopBroken: loopBrokenInCont,
+            overlapTrimmed,
+            contVisibleChars,
+            contTerminalFrames,
+          });
+        });
+
+        cRes.once('error', () => {
+          flushSpliceBuffer();
+          finishCont({ truncated: false, loopBroken: loopBrokenInCont, overlapTrimmed, contVisibleChars, contTerminalFrames });
+        });
+
+        cRes.once('close', () => {
+          if (!done) {
+            flushSpliceBuffer();
+            finishCont({ truncated: false, loopBroken: loopBrokenInCont, overlapTrimmed, contVisibleChars, contTerminalFrames });
+          }
+        });
+      });
+
+      const contElapsed = Math.max(0, this.now() - contStartMs);
+      totalContinuations += 1;
+      totalOverlapTrimmed += contOutcome.overlapTrimmed || 0;
+      lastTerminalFrames = contOutcome.contTerminalFrames || [];
+
+      this.scheduler.recordStreamContinued(session.sessionId, {
+        routeId: route.id,
+        protocol: inspection.protocol,
+        continuationIndex: cIdx,
+        trigger: currentTrigger,
+        overlapTrimmedChars: contOutcome.overlapTrimmed || 0,
+        resumedFromChars,
+        continueMs: contElapsed,
+      });
+
+      if (contOutcome.aborted) break;
+      if (contOutcome.loopBroken) {
+        const closedCodeFence = loopDetector ? loopDetector.hasUnclosedCodeFence() : false;
+        if (closedCodeFence) {
+          const closeFenceFrame = buildSyntheticTextDeltaFrame(inspection.protocol, '\n```\n', inspection.model);
+          if (closeFenceFrame && !clientRes.writableEnded && !clientRes.destroyed) {
+            clientRes.write(closeFenceFrame);
+          }
+        }
+        this.scheduler.recordLoopBroken(session.sessionId, {
+          routeId: route.id,
+          protocol: inspection.protocol,
+          kind: loopDetector?.getState()?.kind || 'content_chanting',
+          mode: 'post_flush_break',
+          closedCodeFence,
+          reason: 'Broke degenerate loop inside seamless continuation stream',
+        });
+        lastTerminalFrames = buildSyntheticTerminalFrames(inspection.protocol, { model: inspection.model });
+        break;
+      }
+
+      if (!contOutcome.truncated || contOutcome.contVisibleChars === 0) {
+        break;
+      }
+      currentTrigger = 'length';
+    }
+
+    // Flush final clean terminal frame(s)
+    const terminalToSend = lastTerminalFrames.length > 0
+      ? lastTerminalFrames
+      : buildSyntheticTerminalFrames(inspection.protocol, { model: inspection.model });
+    for (const tf of terminalToSend) {
+      if (tf && tf.length > 0 && !clientRes.writableEnded && !clientRes.destroyed) {
+        clientRes.write(tf);
+      }
+    }
+
+    return {
+      continuations: totalContinuations,
+      overlapTrimmedChars: totalOverlapTrimmed,
+      loopBroken: loopBrokenInCont,
+    };
+  }
+
   _relayEventStreamBuffered({
     req,
     upstreamReq,
@@ -4751,12 +5427,193 @@ class ProtocolRouter {
     return new Promise((resolve) => {
       let settled = false;
       let committed = false;
+      let continuing = false;
+      let loopBroken = false;
       let bufferTimer = null;
       let firstContentTimer = null;
       let interChunkTimer = null;
       const bufferedChunks = [];
       let bufferedBytes = 0;
       const deferredTapEvents = [];
+
+      const noAutoContinue = ['off', '0', 'false'].includes(
+        String(req.headers['x-coldcoffee-auto-continue'] || '').trim().toLowerCase()
+      );
+      const autoContinueEligible =
+        this.selfHeal.enabled &&
+        this.selfHeal.enableAutoContinue &&
+        this.selfHeal.maxContinuations > 0 &&
+        !noAutoContinue &&
+        ['openai-chat', 'openai-responses', 'anthropic-messages'].includes(inspection.protocol);
+
+      const loopDetector = createStreamLoopDetector();
+      const toolLoopDetector = createToolDoomLoopDetector();
+      for (const histCall of extractHistoricalToolCalls(currentAttempt.bodyObj, currentAttempt.protocol)) {
+        toolLoopDetector.recordCall(histCall.name, histCall.args);
+      }
+      const checkedToolCallKeys = new Set();
+
+      // Streaming SSE frame scanner for loop detection (runs on all chunks pre- and post-flush)
+      const loopUtf8Decoder = new StringDecoder('utf8');
+      let loopSseCarry = '';
+
+      // Downstream SSE terminal frame holder (only active when autoContinueEligible)
+      const outUtf8Decoder = new StringDecoder('utf8');
+      let outSseCarry = '';
+      const heldTerminalFrames = [];
+
+      const writeChunkToClient = (chunk) => {
+        if (!chunk || chunk.length === 0 || clientRes.writableEnded || clientRes.destroyed) return;
+        if (!autoContinueEligible) {
+          const ok = clientRes.write(chunk);
+          if (!ok) {
+            upstreamRes.pause();
+            clientRes.once('drain', () => {
+              if (!upstreamRes.destroyed) upstreamRes.resume();
+            });
+          }
+          return;
+        }
+        outSseCarry += outUtf8Decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8'));
+        let sepIdx;
+        while ((sepIdx = outSseCarry.search(/\r?\n\r?\n/)) !== -1) {
+          const frame = outSseCarry.slice(0, sepIdx);
+          const sepMatch = outSseCarry.slice(sepIdx).match(/^\r?\n\r?\n/);
+          outSseCarry = outSseCarry.slice(sepIdx + (sepMatch ? sepMatch[0].length : 2));
+          if (!frame.trim()) continue;
+          const cls = classifySseFrameForContinuation(frame, inspection.protocol);
+          if (cls.forwardBuf && !clientRes.writableEnded && !clientRes.destroyed) {
+            const ok = clientRes.write(cls.forwardBuf);
+            if (!ok) {
+              upstreamRes.pause();
+              clientRes.once('drain', () => {
+                if (!upstreamRes.destroyed) upstreamRes.resume();
+              });
+            }
+          }
+          if (cls.heldBuf) {
+            heldTerminalFrames.push(cls.heldBuf);
+          }
+        }
+      };
+
+      const flushHeldTerminalFrames = () => {
+        if (!autoContinueEligible) return;
+        const tail = outUtf8Decoder.end();
+        if (tail) outSseCarry += tail;
+        if (outSseCarry.trim()) {
+          const cls = classifySseFrameForContinuation(outSseCarry, inspection.protocol);
+          if (cls.forwardBuf && !clientRes.writableEnded && !clientRes.destroyed) {
+            clientRes.write(cls.forwardBuf);
+          }
+          if (cls.heldBuf) heldTerminalFrames.push(cls.heldBuf);
+        }
+        outSseCarry = '';
+        for (const hf of heldTerminalFrames) {
+          if (hf && hf.length > 0 && !clientRes.writableEnded && !clientRes.destroyed) {
+            clientRes.write(hf);
+          }
+        }
+        heldTerminalFrames.length = 0;
+      };
+
+      const feedLoopDetectorChunk = (chunk) => {
+        if (!this.selfHeal.enableLoopBreaker || loopBroken) return null;
+        loopSseCarry += loopUtf8Decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8'));
+        let sepIdx;
+        while ((sepIdx = loopSseCarry.search(/\r?\n\r?\n/)) !== -1) {
+          const frame = loopSseCarry.slice(0, sepIdx);
+          const sepMatch = loopSseCarry.slice(sepIdx).match(/^\r?\n\r?\n/);
+          loopSseCarry = loopSseCarry.slice(sepIdx + (sepMatch ? sepMatch[0].length : 2));
+          if (!frame.trim()) continue;
+          const cls = classifySseFrameForContinuation(frame, inspection.protocol);
+          if (cls.textDelta) {
+            const st = loopDetector.push(cls.textDelta);
+            if (st.detected) return st;
+          }
+        }
+        // Check any newly finalized tool calls for tool-call doom loops
+        for (const tc of tap.getToolCalls()) {
+          if (!tc.finalized || checkedToolCallKeys.has(tc.key)) continue;
+          checkedToolCallKeys.add(tc.key);
+          const tl = toolLoopDetector.recordCall(tc.name, tc.argumentsText);
+          if (tl.detected) return tl;
+        }
+        return null;
+      };
+
+      const triggerLoopBreak = (loopInfo) => {
+        if (settled || loopBroken) return;
+        loopBroken = true;
+        clearAllTimers();
+        this.scheduler.recordLoopDetected(session.sessionId, {
+          routeId: route.id,
+          protocol: inspection.protocol,
+          kind: loopInfo.kind || 'content_chanting',
+          unitLength: loopInfo.unitLength || loopInfo.period || 0,
+          repeats: loopInfo.repeats || 0,
+          toolName: loopInfo.toolName || '',
+          snippet: loopInfo.snippet || '',
+        });
+
+        try { upstreamRes.resume(); } catch { /* ignore */ }
+        if (!upstreamRes.destroyed) upstreamRes.destroy();
+        if (!upstreamReq.destroyed) upstreamReq.destroy();
+
+        if (!committed) {
+          const finalMetrics = tap.finalize();
+          finish({
+            outcome: 'loop_detected',
+            loopInfo,
+            fallbackResponse: {
+              statusCode,
+              headers: buildHeaders(true),
+              chunks: [...bufferedChunks],
+              metrics: finalMetrics,
+            },
+          });
+          return;
+        }
+
+        // Post-flush loop auto-break: close unclosed code fence if needed, emit clean terminal SSE frame, complete cleanly
+        const closedCodeFence = loopDetector.hasUnclosedCodeFence();
+        if (closedCodeFence) {
+          const fenceFrame = buildSyntheticTextDeltaFrame(inspection.protocol, '\n```\n', inspection.model);
+          if (fenceFrame && !clientRes.writableEnded && !clientRes.destroyed) {
+            clientRes.write(fenceFrame);
+          }
+        }
+        for (const tf of buildSyntheticTerminalFrames(inspection.protocol, { model: inspection.model })) {
+          if (!clientRes.writableEnded && !clientRes.destroyed) {
+            clientRes.write(tf);
+          }
+        }
+        if (!clientRes.writableEnded && !clientRes.destroyed) {
+          clientRes.end();
+        }
+        this.scheduler.recordLoopBroken(session.sessionId, {
+          routeId: route.id,
+          protocol: inspection.protocol,
+          kind: loopInfo.kind || 'content_chanting',
+          mode: 'post_flush_break',
+          closedCodeFence,
+          reason: `Auto-broke post-flush ${loopInfo.kind || 'content_chanting'} loop`,
+        });
+        const finalMetrics = tap.finalize();
+        this.circuitBreaker.recordSuccess(route.id, {
+          ttftMs: finalMetrics.ttftMs,
+          latencyMs: this.now() - attemptStartMs,
+          status: statusCode,
+          outcome: 'healed',
+        });
+        this.scheduler.completeSession(session.sessionId, {
+          statusCode,
+          metrics: finalMetrics,
+          latencyMs: this.now() - startTimeMs,
+          routeId: route.id,
+        });
+        finish({ outcome: 'completed', metrics: finalMetrics, statusCode, anomaly: null, loopBroken: true });
+      };
 
       const firstContentLimitMs = route.firstContentTokenTimeoutMs || this.watchdog.firstContentTokenTimeoutMs;
       const interChunkLimitMs = route.interChunkIdleTimeoutMs || this.watchdog.interChunkIdleTimeoutMs;
@@ -4964,14 +5821,8 @@ class ProtocolRouter {
         deferredTapEvents.length = 0;
 
         for (const chunk of bufferedChunks) {
-          if (chunk && chunk.length > 0 && !clientRes.writableEnded && !clientRes.destroyed) {
-            const ok = clientRes.write(chunk);
-            if (!ok) {
-              upstreamRes.pause();
-              clientRes.once('drain', () => {
-                if (!upstreamRes.destroyed) upstreamRes.resume();
-              });
-            }
+          if (chunk && chunk.length > 0) {
+            writeChunkToClient(chunk);
           }
         }
         bufferedChunks.length = 0;
@@ -5036,25 +5887,22 @@ class ProtocolRouter {
       });
 
       upstreamRes.on('data', (rawChunk) => {
-        if (settled) return;
+        if (settled || continuing || loopBroken) return;
         if (committed) resetInterChunkTimer();
         const outChunks = translator ? translator.push(rawChunk) : [rawChunk];
         for (const chunk of outChunks) {
           if (!chunk || chunk.length === 0) continue;
           tap.push(chunk);
           if (committed) {
-            if (!clientRes.writableEnded && !clientRes.destroyed) {
-              const ok = clientRes.write(chunk);
-              if (!ok) {
-                upstreamRes.pause();
-                clientRes.once('drain', () => {
-                  if (!upstreamRes.destroyed) upstreamRes.resume();
-                });
-              }
-            }
+            writeChunkToClient(chunk);
           } else {
             bufferedChunks.push(chunk);
             bufferedBytes += chunk.length;
+          }
+          const loopHit = feedLoopDetectorChunk(chunk);
+          if (loopHit) {
+            triggerLoopBreak(loopHit);
+            return;
           }
         }
 
@@ -5083,19 +5931,17 @@ class ProtocolRouter {
         }
       });
 
-      upstreamRes.once('end', () => {
-        if (settled) return;
-        clearBufferTimer();
+      const finalizeWithOptionalContinuation = async (isPrematureClose = false) => {
+        if (settled || continuing || loopBroken) return;
+        clearAllTimers();
 
-        if (translator) {
+        if (!isPrematureClose && translator) {
           const tailChunks = translator.finalize();
           for (const chunk of tailChunks) {
             if (!chunk || chunk.length === 0) continue;
             tap.push(chunk);
             if (committed) {
-              if (!clientRes.writableEnded && !clientRes.destroyed) {
-                clientRes.write(chunk);
-              }
+              writeChunkToClient(chunk);
             } else {
               bufferedChunks.push(chunk);
               bufferedBytes += chunk.length;
@@ -5105,12 +5951,38 @@ class ProtocolRouter {
 
         let finalMetrics = tap.finalize();
 
+        // Check newly finalized tool calls at stream end for tool doom loops
+        if (this.selfHeal.enableLoopBreaker && !loopBroken) {
+          for (const tc of tap.getToolCalls()) {
+            if (checkedToolCallKeys.has(tc.key)) continue;
+            checkedToolCallKeys.add(tc.key);
+            const tl = toolLoopDetector.recordCall(tc.name, tc.argumentsText);
+            if (tl.detected) {
+              triggerLoopBreak(tl);
+              return;
+            }
+          }
+        }
+
+        const fr = tap.getFinishReason().toLowerCase();
+        const isLengthTrunc = fr === 'length' || fr === 'max_tokens' || fr === 'max_output_tokens';
+        const isPrematureEof = isPrematureClose || !tap.sawDoneFrame();
+        const canSeamlessContinue =
+          autoContinueEligible &&
+          !loopBroken &&
+          !tap.hasToolCalls() &&
+          tap.getVisibleOutputLength() >= 64 &&
+          (isLengthTrunc || isPrematureEof);
+
         if (!committed) {
           if (tap.hasBrokenToolCalls() && tryRepairBufferedSse() > 0) {
             finalMetrics = tap.getMetrics();
           }
           const anomaly = tap.checkAnomaly(true);
-          if (anomaly.detected) {
+          // Do not treat length-truncated visible content (>=64 chars) as an anomaly when seamless continuation is ready
+          const suppressTruncAnomalyForContinue =
+            canSeamlessContinue && anomaly.detected && anomaly.type === ANOMALY_TYPES.TRUNCATED_STREAM;
+          if (anomaly.detected && !suppressTruncAnomalyForContinue) {
             if (canRetryMore) {
               finish({
                 outcome: 'anomaly',
@@ -5155,6 +6027,39 @@ class ProtocolRouter {
           finalMetrics = tap.getMetrics();
         }
 
+        let continued = false;
+        if (canSeamlessContinue && !isClientAborted()) {
+          continuing = true;
+          // Discard held length/max_tokens/[DONE] terminal frames from the truncated turn
+          heldTerminalFrames.length = 0;
+          const tailRem = outUtf8Decoder.end();
+          if (tailRem) outSseCarry += tailRem;
+          if (outSseCarry.trim()) {
+            const cls = classifySseFrameForContinuation(outSseCarry, inspection.protocol);
+            if (cls.forwardBuf && !clientRes.writableEnded && !clientRes.destroyed) {
+              clientRes.write(cls.forwardBuf);
+            }
+          }
+          outSseCarry = '';
+
+          const contResult = await this._runSeamlessContinuations({
+            req,
+            clientRes,
+            route,
+            session,
+            inspection,
+            currentAttempt,
+            initialTailText: tap.getTailText(2400),
+            initialTrigger: isLengthTrunc ? fr : 'premature_eof',
+            loopDetector,
+            onAbortRegister,
+            isClientAborted,
+          });
+          continued = contResult.continuations > 0;
+        } else {
+          flushHeldTerminalFrames();
+        }
+
         if (!clientRes.writableEnded && !clientRes.destroyed) {
           clientRes.end();
         }
@@ -5162,7 +6067,7 @@ class ProtocolRouter {
         const attemptLatency = this.now() - attemptStartMs;
         const routeOutcome = currentAttempt.protocolSwitched
           ? 'fallback'
-          : (healTriggered ? 'healed' : 'ok');
+          : (healTriggered || continued ? 'healed' : 'ok');
         this.circuitBreaker.recordSuccess(route.id, {
           ttftMs: finalMetrics.ttftMs,
           latencyMs: attemptLatency,
@@ -5176,10 +6081,14 @@ class ProtocolRouter {
           routeId: route.id,
         });
         finish({ outcome: 'completed', metrics: finalMetrics, statusCode, anomaly: finalDetectedAnomaly });
+      };
+
+      upstreamRes.once('end', () => {
+        finalizeWithOptionalContinuation(false);
       });
 
       upstreamRes.once('error', (err) => {
-        if (settled) return;
+        if (settled || continuing || loopBroken) return;
         clearBufferTimer();
         const finalMetrics = tap.finalize();
         const totalLatency = this.now() - startTimeMs;
@@ -5223,8 +6132,19 @@ class ProtocolRouter {
       });
 
       upstreamRes.once('close', () => {
-        if (settled) return;
+        if (settled || continuing || loopBroken) return;
         clearBufferTimer();
+        if (
+          committed &&
+          !isClientAborted() &&
+          autoContinueEligible &&
+          !tap.hasToolCalls() &&
+          tap.getVisibleOutputLength() >= 64 &&
+          !tap.sawDoneFrame()
+        ) {
+          finalizeWithOptionalContinuation(true);
+          return;
+        }
         const finalMetrics = tap.finalize();
         if (isClientAborted()) {
           if (typeof this.circuitBreaker.releaseInFlight === 'function') {
@@ -5468,6 +6388,71 @@ class ProtocolRouter {
           contentLength: outBuf.length,
           toolJsonRepairedCount,
         });
+
+        // Pre-flush degenerate loop detection on non-streaming JSON responses
+        if (this.selfHeal.enableLoopBreaker && canRetryMore) {
+          let detectedLoop = null;
+          if (typeof metrics.outputText === 'string' && metrics.outputText.length >= 60) {
+            const ld = createStreamLoopDetector();
+            const st = ld.push(metrics.outputText);
+            if (st.detected) detectedLoop = st;
+          }
+          if (!detectedLoop && clientObj && typeof clientObj === 'object') {
+            const tld = createToolDoomLoopDetector();
+            for (const hc of extractHistoricalToolCalls(currentAttempt.bodyObj, currentAttempt.protocol)) {
+              tld.recordCall(hc.name, hc.args);
+            }
+            const outCalls = [];
+            if (Array.isArray(clientObj.choices)) {
+              for (const c of clientObj.choices) {
+                for (const tc of c?.message?.tool_calls || []) {
+                  if (tc?.function?.name) outCalls.push({ name: tc.function.name, args: tc.function.arguments ?? {} });
+                }
+              }
+            }
+            if (Array.isArray(clientObj.output)) {
+              for (const item of clientObj.output) {
+                if ((item?.type === 'function_call' || item?.type === 'custom_tool_call') && item.name) {
+                  outCalls.push({ name: item.name, args: item.arguments ?? {} });
+                }
+              }
+            }
+            if (Array.isArray(clientObj.content)) {
+              for (const b of clientObj.content) {
+                if (b?.type === 'tool_use' && b.name) outCalls.push({ name: b.name, args: b.input ?? {} });
+              }
+            }
+            for (const oc of outCalls) {
+              const st = tld.recordCall(oc.name, oc.args);
+              if (st.detected) {
+                detectedLoop = st;
+                break;
+              }
+            }
+          }
+          if (detectedLoop) {
+            this.scheduler.recordLoopDetected(session.sessionId, {
+              routeId: route.id,
+              protocol: inspection.protocol,
+              kind: detectedLoop.kind || 'content_chanting',
+              unitLength: detectedLoop.unitLength || detectedLoop.period || 0,
+              repeats: detectedLoop.repeats || 0,
+              toolName: detectedLoop.toolName || '',
+              snippet: detectedLoop.snippet || '',
+            });
+            finish({
+              outcome: 'loop_detected',
+              loopInfo: detectedLoop,
+              fallbackResponse: {
+                statusCode,
+                headers: outHeaders,
+                chunks: [outBuf],
+                metrics,
+              },
+            });
+            return;
+          }
+        }
 
         if (anomaly.detected && canRetryMore) {
           finish({
@@ -5871,6 +6856,9 @@ module.exports = {
   translateJsonResponsePayload,
   createSseProtocolTranslator,
   applyEngineeringReframe,
+  applyLoopBreakReframe,
+  buildContinuationRequestPayload,
+  supportsSamplingParams,
   repairJsonResponseToolCalls,
   ProtocolRouter,
 };

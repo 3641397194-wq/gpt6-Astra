@@ -38,6 +38,10 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   HEDGE_WON: 'hedge_won',
   HEDGE_CANCELLED: 'hedge_cancelled',
   TOOL_JSON_REPAIRED: 'tool_json_repaired',
+  LOOP_DETECTED: 'loop_detected',
+  LOOP_BROKEN: 'loop_broken',
+  STREAM_CONTINUED: 'stream_continued',
+  HEADROOM_LOW: 'headroom_low',
 });
 
 function round1(value) {
@@ -63,6 +67,7 @@ class SessionScheduler extends EventEmitter {
     this.maxSessions = Math.max(8, Number(options.maxSessions) || 64);
     this.maxThroughputSamples = Math.max(10, Number(options.maxThroughputSamples) || 60);
     this.maxTtftSamples = Math.max(32, Number(options.maxTtftSamples) || 256);
+    this.maxWaterfall = Math.max(8, Math.min(64, Number(options.maxWaterfall) || 20));
     this.chunkEventMinIntervalMs = Math.max(0, Number(options.chunkEventMinIntervalMs ?? 40));
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
 
@@ -74,6 +79,7 @@ class SessionScheduler extends EventEmitter {
     this._events = [];
     this._ttftSamples = [];
     this._throughputHistory = [];
+    this._waterfall = [];
     this._pendingHealEvents = 0;
     this._lastThroughputSampleMs = 0;
 
@@ -93,6 +99,11 @@ class SessionScheduler extends EventEmitter {
       hedgesWon: 0,
       hedgesCancelled: 0,
       toolJsonRepaired: 0,
+      loopsDetected: 0,
+      loopsBroken: 0,
+      streamContinuations: 0,
+      continuationOverlapTrimmedChars: 0,
+      headroomLowEvents: 0,
       totalInputTokens: 0,
       totalPromptTokens: 0,
       totalCachedTokens: 0,
@@ -217,6 +228,8 @@ class SessionScheduler extends EventEmitter {
       selfHealStrategy: session.selfHealStrategy,
       protocolFallbacks: session.protocolFallbacks,
       toolJsonRepaired: session.toolJsonRepaired,
+      loopBroken: session.loopBroken,
+      streamContinuations: session.streamContinuations,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -293,6 +306,19 @@ class SessionScheduler extends EventEmitter {
       selfHealStrategy: '',
       protocolFallbacks: 0,
       toolJsonRepaired: 0,
+      loopBroken: false,
+      streamContinuations: 0,
+      hedgedWon: false,
+      _phases: {
+        queueMs: 0,
+        normalizeMs: 0,
+        ttftMs: 0,
+        streamMs: 0,
+        healMs: 0,
+        toolRepairMs: 0,
+        continueMs: 0,
+      },
+      _firstAttemptAtMs: null,
       _healEpisodeStarted: false,
       _healEpisodeSettled: false,
       attempts: [],
@@ -334,6 +360,10 @@ class SessionScheduler extends EventEmitter {
     const session = this._sessions.get(sessionId);
     if (!session) return null;
     const nowMs = this.now();
+    if (session._firstAttemptAtMs === null) {
+      session._firstAttemptAtMs = nowMs;
+      session._phases.queueMs = Math.max(0, Math.round(nowMs - session.startedAtMs - (session._phases.normalizeMs || 0)));
+    }
     session.routeId = scrubText(route?.id || '').slice(0, 64);
     session.routeName = scrubText(route?.name || route?.id || '').slice(0, 64);
     session.updatedAtMs = nowMs;
@@ -591,6 +621,7 @@ class SessionScheduler extends EventEmitter {
       if (session) {
         session._healEpisodeStarted = true;
         session._healEpisodeSettled = false;
+        if (!session._healStartedAtMs) session._healStartedAtMs = this.now();
       }
     }
     this._pendingHealEvents += 1;
@@ -634,6 +665,26 @@ class SessionScheduler extends EventEmitter {
         session._healEpisodeSettled = true;
         session.selfHealed = true;
         session.selfHealStrategy = scrubText(strategy).slice(0, 40);
+        const computedHealMs = session._healStartedAtMs
+          ? Math.max(1, Math.round(this.now() - session._healStartedAtMs))
+          : Math.max(0, Math.round(Number(latencyMs) || 0));
+        if (session._phases) {
+          session._phases.healMs = Math.max(session._phases.healMs || 0, computedHealMs);
+        }
+      }
+    }
+    // Sync already-pushed waterfall entry when recordSelfHealSucceeded runs after completeSession
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      const wf = this._waterfall[i];
+      if (wf.id === sessionId) {
+        wf.flags.healed = true;
+        const hMs = Math.min(wf.totalMs, Math.max(0, Math.round(session?._phases?.healMs || latencyMs || 0)));
+        wf.phases.healMs = hMs;
+        wf.phases.streamMs = Math.max(
+          0,
+          wf.totalMs - wf.phases.queueMs - wf.phases.normalizeMs - wf.phases.ttftMs - wf.phases.healMs - wf.phases.toolRepairMs - wf.phases.continueMs
+        );
+        break;
       }
     }
     this._pendingHealEvents += 1;
@@ -801,6 +852,9 @@ class SessionScheduler extends EventEmitter {
     const session = this._sessions.get(sessionId);
     this._totals.hedgesWon += 1;
     this._pendingHealEvents += 1;
+    if (session) {
+      session.hedgedWon = true;
+    }
     this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
     return this._pushEvent(TELEMETRY_EVENT_TYPES.HEDGE_WON, {
       sessionId: sessionId || '',
@@ -867,6 +921,187 @@ class SessionScheduler extends EventEmitter {
       repairedLength: Math.max(0, Math.round(Number(repairedLength) || 0)),
       mode: scrubText(mode).slice(0, 32) || 'json',
     });
+  }
+
+  recordPhaseTiming(sessionId, patch = {}) {
+    const session = this._sessions.get(sessionId);
+    if (!session || !patch || typeof patch !== 'object') return;
+    for (const key of ['queueMs', 'normalizeMs', 'ttftMs', 'streamMs', 'healMs', 'toolRepairMs', 'continueMs']) {
+      if (patch[key] !== undefined && Number.isFinite(Number(patch[key])) && Number(patch[key]) >= 0) {
+        session._phases[key] = Math.round(Number(patch[key]));
+      }
+    }
+  }
+
+  recordLoopDetected(sessionId, {
+    routeId = '',
+    protocol = '',
+    kind = 'content_chanting',
+    unitLength = 0,
+    repeats = 0,
+    toolName = '',
+    snippet = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.loopsDetected += 1;
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.LOOP_DETECTED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      kind: scrubText(kind).slice(0, 32),
+      unitLength: Math.max(0, Math.round(Number(unitLength) || 0)),
+      repeats: Math.max(0, Math.round(Number(repeats) || 0)),
+      toolName: scrubText(toolName).slice(0, 64),
+      snippet: scrubText(snippet).slice(0, 120),
+    });
+  }
+
+  recordLoopBroken(sessionId, {
+    routeId = '',
+    protocol = '',
+    kind = 'content_chanting',
+    mode = 'post_flush_break',
+    closedCodeFence = false,
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.loopsBroken += 1;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.loopBroken = true;
+      session.selfHealed = true;
+      session.selfHealStrategy = mode;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.LOOP_BROKEN, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      kind: scrubText(kind).slice(0, 32),
+      mode: scrubText(mode).slice(0, 32),
+      closedCodeFence: Boolean(closedCodeFence),
+      reason: scrubText(reason).slice(0, 160),
+    });
+  }
+
+  recordStreamContinued(sessionId, {
+    routeId = '',
+    protocol = '',
+    continuationIndex = 1,
+    trigger = 'length',
+    overlapTrimmedChars = 0,
+    resumedFromChars = 0,
+    continueMs = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const trimmed = Math.max(0, Math.round(Number(overlapTrimmedChars) || 0));
+    const cMs = Math.max(0, Math.round(Number(continueMs) || 0));
+    this._totals.streamContinuations += 1;
+    this._totals.continuationOverlapTrimmedChars += trimmed;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.streamContinuations += 1;
+      session._phases.continueMs += cMs;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.STREAM_CONTINUED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      continuationIndex: Math.max(1, Math.round(Number(continuationIndex) || 1)),
+      trigger: scrubText(trigger).slice(0, 32),
+      overlapTrimmedChars: trimmed,
+      resumedFromChars: Math.max(0, Math.round(Number(resumedFromChars) || 0)),
+      continueMs: cMs,
+    });
+  }
+
+  recordHeadroomLow(sessionId, {
+    routeId = '',
+    protocol = '',
+    headroom = null,
+    status = 'low',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.headroomLowEvents += 1;
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.HEADROOM_LOW, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      status: scrubText(headroom?.status || status || 'low').slice(0, 16),
+      ratio: headroom?.ratio ?? null,
+      pct: headroom?.pct ?? null,
+      remainingRequests: headroom?.remainingRequests ?? null,
+      limitRequests: headroom?.limitRequests ?? null,
+      remainingTokens: headroom?.remainingTokens ?? null,
+      limitTokens: headroom?.limitTokens ?? null,
+      resetInMs: Math.max(0, Math.round(Number(headroom?.resetInMs) || 0)),
+    });
+  }
+
+  _pushWaterfallEntry(session) {
+    if (!session) return;
+    const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
+    const ttftVal = session.ttftMs !== null && Number.isFinite(Number(session.ttftMs))
+      ? Math.max(0, Math.round(Number(session.ttftMs)))
+      : 0;
+    const p = session._phases || {};
+    const queueMs = Math.max(0, Math.round(p.queueMs || 0));
+    const normalizeMs = Math.max(0, Math.round(p.normalizeMs || 0));
+    const healMs = Math.max(0, Math.round(p.healMs || 0));
+    const toolRepairMs = Math.max(0, Math.round(p.toolRepairMs || 0));
+    const continueMs = Math.max(0, Math.round(p.continueMs || 0));
+    const ttftMs = Math.min(totalMs, ttftVal);
+    const streamMs = p.streamMs > 0
+      ? Math.max(0, Math.round(p.streamMs))
+      : Math.max(0, totalMs - queueMs - normalizeMs - ttftMs - healMs - toolRepairMs - continueMs);
+
+    const entry = {
+      id: session.sessionId,
+      ts: session.completedAtIso || new Date(this.now()).toISOString(),
+      routeId: session.routeId || '',
+      model: session.actualModel || session.model || '',
+      protocol: session.protocol || '',
+      status: session.statusCode || 200,
+      totalMs,
+      ttftMs: session.ttftMs,
+      phases: {
+        queueMs,
+        normalizeMs,
+        ttftMs,
+        streamMs,
+        healMs,
+        toolRepairMs,
+        continueMs,
+      },
+      cacheHitPct: session.contextXray?.cacheHitPct ?? null,
+      flags: {
+        healed: Boolean(session.selfHealed),
+        loopBroken: Boolean(session.loopBroken),
+        toolRepaired: Boolean(session.toolJsonRepaired > 0),
+        continued: Boolean(session.streamContinuations > 0),
+        cacheHit: Boolean((session.usage?.cachedTokens || 0) > 0),
+        hedged: Boolean(session.hedgedWon),
+      },
+    };
+    this._waterfall.push(entry);
+    while (this._waterfall.length > this.maxWaterfall) {
+      this._waterfall.shift();
+    }
   }
 
   completeSession(sessionId, { statusCode = 200, metrics = null, latencyMs = null, routeId = '' } = {}) {
@@ -960,6 +1195,7 @@ class SessionScheduler extends EventEmitter {
     if (session.tps > this._totals.peakTps) {
       this._totals.peakTps = session.tps;
     }
+    this._pushWaterfallEntry(session);
     this._recordThroughputSample({ ttftMs: session.ttftMs, force: true });
 
     const projected = this._projectSession(session);
@@ -1017,6 +1253,7 @@ class SessionScheduler extends EventEmitter {
     this._totals.failedSessions += 1;
     this._totals.latencySumMs += session.latencyMs;
     this._totals.latencyCount += 1;
+    this._pushWaterfallEntry(session);
     this._recordThroughputSample({ ttftMs: session.ttftMs, force: true });
 
     const projected = this._projectSession(session);
@@ -1143,6 +1380,10 @@ class SessionScheduler extends EventEmitter {
       hedgesCancelled: this._totals.hedgesCancelled,
       toolJsonRepaired: this._totals.toolJsonRepaired,
       estimatedTokensSaved: this._totals.estimatedTokensSaved,
+      loopsDetected: this._totals.loopsDetected,
+      loopsBroken: this._totals.loopsBroken,
+      streamContinuations: this._totals.streamContinuations,
+      headroomLowEvents: this._totals.headroomLowEvents,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -1224,11 +1465,16 @@ class SessionScheduler extends EventEmitter {
       cacheHitPct,
       byProvider: cacheByProvider,
     };
+    omni.waterfall = this._waterfall.map((w) => ({
+      ...w,
+      phases: { ...w.phases },
+      flags: { ...w.flags },
+    }));
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.3.0',
+        version: kernelMeta.version || '5.4.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -1254,6 +1500,11 @@ class SessionScheduler extends EventEmitter {
         hedgesWon: this._totals.hedgesWon,
         hedgesCancelled: this._totals.hedgesCancelled,
         toolJsonRepaired: this._totals.toolJsonRepaired,
+        loopsDetected: this._totals.loopsDetected,
+        loopsBroken: this._totals.loopsBroken,
+        streamContinuations: this._totals.streamContinuations,
+        continuationOverlapTrimmedChars: this._totals.continuationOverlapTrimmedChars,
+        headroomLowEvents: this._totals.headroomLowEvents,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

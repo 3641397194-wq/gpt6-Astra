@@ -26,6 +26,9 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
   enableToolJsonRepair: true,
+  enableLoopBreaker: true,
+  enableAutoContinue: true,
+  maxContinuations: 2,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -33,6 +36,8 @@ const MAX_HISTORY_SAMPLES = 60;
 const MAX_RECENT_EVENTS = 40;
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
 const MAX_ROUTE_OUTCOMES = 12;
+const HEADROOM_STATUSES = new Set(['ok', 'low', 'critical', 'unknown']);
+const MAX_WATERFALL_ENTRIES = 20;
 const CACHE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'gemini', 'deepseek']);
 const TRACE_FILTER_GROUPS = Object.freeze({
   heal: new Set(['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'reasoning_starvation_healed']),
@@ -40,6 +45,9 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   compact: new Set(['context_compacted']),
   hedge: new Set(['hedge_won', 'hedge_cancelled']),
   tool: new Set(['tool_json_repaired', 'tool_call', 'mcp_tool']),
+  loop: new Set(['loop_detected', 'loop_broken']),
+  continue: new Set(['stream_continued']),
+  headroom: new Set(['headroom_low']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEMO_SCENARIOS = Object.freeze([
@@ -50,6 +58,9 @@ const DEMO_SCENARIOS = Object.freeze([
   'context-compact',
   'hedge-race',
   'tool-json-repair',
+  'loop-break',
+  'stream-continue',
+  'headroom-low',
   'full-cycle',
   'reset',
 ]);
@@ -76,11 +87,92 @@ function computePercentile(values, pct) {
   return round1(sorted[idx]);
 }
 
-function normalizeCircuits(rawCircuits) {
+function normalizeHeadroom(raw) {
+  const h = raw && typeof raw === 'object' ? raw : null;
+  if (!h) {
+    return { ratio: null, pct: null, remainingRequests: null, limitRequests: null, remainingTokens: null, limitTokens: null, resetInMs: 0, status: 'unknown' };
+  }
+  const optInt = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : null);
+  const remainingRequests = optInt(h.remainingRequests);
+  const limitRequests = optInt(h.limitRequests);
+  const remainingTokens = optInt(h.remainingTokens);
+  const limitTokens = optInt(h.limitTokens);
+  let ratio = h.ratio !== null && h.ratio !== undefined && Number.isFinite(Number(h.ratio))
+    ? round4(Math.min(1, Math.max(0, Number(h.ratio)))) : null;
+  if (ratio === null) {
+    const ratios = [];
+    if (remainingRequests !== null && limitRequests > 0) ratios.push(remainingRequests / limitRequests);
+    if (remainingTokens !== null && limitTokens > 0) ratios.push(remainingTokens / limitTokens);
+    if (ratios.length) ratio = round4(Math.min(1, Math.max(0, Math.min(...ratios))));
+  }
+  const pct = h.pct !== null && h.pct !== undefined && Number.isFinite(Number(h.pct))
+    ? round1(Math.min(100, Math.max(0, Number(h.pct)))) : (ratio !== null ? round1(ratio * 100) : null);
+  const resetInMs = Math.max(0, Math.min(300000, Math.round(Number(h.resetInMs) || 0)));
+  const rawStatus = String(h.status || '').trim().toLowerCase();
+  const status = HEADROOM_STATUSES.has(rawStatus)
+    ? rawStatus
+    : (ratio === null ? 'unknown' : (ratio < 0.05 || (remainingRequests !== null && remainingRequests <= 1)) ? 'critical' : ratio < 0.15 ? 'low' : 'ok');
+  return { ratio, pct, remainingRequests, limitRequests, remainingTokens, limitTokens, resetInMs, status };
+}
+
+function normalizeWaterfallEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw.phases && typeof raw.phases === 'object' ? raw.phases : {};
+  const f = raw.flags && typeof raw.flags === 'object' ? raw.flags : {};
+  const numMs = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : 0);
+  const optPct = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.min(100, Math.max(0, Number(v)))) : null);
+  const ttftMs = raw.ttftMs !== null && raw.ttftMs !== undefined && Number.isFinite(Number(raw.ttftMs))
+    ? round1(Math.max(0, Number(raw.ttftMs))) : numMs(p.ttftMs);
+  return {
+    id: String(raw.id || '').slice(0, 64),
+    ts: typeof raw.ts === 'string' && raw.ts.trim() ? raw.ts.trim().slice(0, 40) : new Date().toISOString(),
+    routeId: String(raw.routeId || '').slice(0, 64),
+    model: String(raw.model || '').slice(0, 64),
+    protocol: String(raw.protocol || '').slice(0, 32),
+    status: Number.isFinite(Number(raw.status)) ? Math.max(0, Math.round(Number(raw.status))) : 200,
+    totalMs: numMs(raw.totalMs),
+    ttftMs,
+    phases: {
+      queueMs: numMs(p.queueMs),
+      normalizeMs: numMs(p.normalizeMs),
+      ttftMs: numMs(p.ttftMs ?? raw.ttftMs),
+      streamMs: numMs(p.streamMs),
+      healMs: numMs(p.healMs),
+      toolRepairMs: numMs(p.toolRepairMs),
+      continueMs: numMs(p.continueMs),
+    },
+    cacheHitPct: optPct(raw.cacheHitPct),
+    flags: {
+      healed: Boolean(f.healed),
+      loopBroken: Boolean(f.loopBroken),
+      toolRepaired: Boolean(f.toolRepaired),
+      continued: Boolean(f.continued),
+      cacheHit: Boolean(f.cacheHit),
+      hedged: Boolean(f.hedged),
+    },
+  };
+}
+
+function normalizeWaterfall(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(-MAX_WATERFALL_ENTRIES).map(normalizeWaterfallEntry).filter(Boolean);
+}
+
+function normalizeCircuits(rawCircuits, fallbackRoutes = null) {
   const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
   const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
-  const routes = Array.isArray(src.routes)
-    ? src.routes.slice(0, 32).filter(r => r && typeof r === 'object').map(r => {
+  const fallbackHeadroomById = new Map();
+  if (Array.isArray(fallbackRoutes)) {
+    for (const fr of fallbackRoutes) {
+      if (!fr || typeof fr !== 'object') continue;
+      const fid = String(fr.routeId || fr.id || '').trim();
+      if (fid && fr.headroom && typeof fr.headroom === 'object') fallbackHeadroomById.set(fid, fr.headroom);
+    }
+  }
+  const sourceRoutes = Array.isArray(src.routes) && src.routes.length > 0
+    ? src.routes
+    : (Array.isArray(fallbackRoutes) ? fallbackRoutes : []);
+  const routes = sourceRoutes.slice(0, 32).filter(r => r && typeof r === 'object').map(r => {
         const rawOutcomes = Array.isArray(r.recentOutcomes) ? r.recentOutcomes : [];
         const recentOutcomes = rawOutcomes
           .slice(-MAX_ROUTE_OUTCOMES)
@@ -127,11 +219,11 @@ function normalizeCircuits(rawCircuits) {
           ewmaLatencyMs: ewmaLat,
           openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
             ? Math.max(0, Math.round(Number(r.openUntil))) : null,
+          headroom: normalizeHeadroom(r.headroom || fallbackHeadroomById.get(routeId)),
           recentOutcomes,
           recentOutcomeDetails,
         };
-      })
-    : [];
+      });
   const hb = src.hedgeBudget && typeof src.hedgeBudget === 'object' ? src.hedgeBudget : null;
   const hedgeBudget = hb ? {
     tokens: round1(Math.max(0, Number(hb.tokens) || 0)),
@@ -189,6 +281,18 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const enableToolJsonRepair = typeof src.enableToolJsonRepair === 'boolean'
     ? src.enableToolJsonRepair
     : base.enableToolJsonRepair !== false;
+  const enableLoopBreaker = typeof src.enableLoopBreaker === 'boolean'
+    ? src.enableLoopBreaker
+    : base.enableLoopBreaker !== false;
+  const enableAutoContinue = typeof src.enableAutoContinue === 'boolean'
+    ? src.enableAutoContinue
+    : base.enableAutoContinue !== false;
+  const maxContinuations = clampInt(
+    src.maxContinuations ?? base.maxContinuations,
+    0,
+    2,
+    DEFAULT_SELF_HEAL.maxContinuations
+  );
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -244,6 +348,9 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableReasoningStarvationHeal,
     enableEncryptedReasoningFailSoft,
     enableToolJsonRepair,
+    enableLoopBreaker,
+    enableAutoContinue,
+    maxContinuations,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -287,9 +394,9 @@ function eventMatchesTraceToken(ev, token) {
   return false;
 }
 
-function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc' } = {}) {
+function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -317,6 +424,14 @@ function filterTraces(events, { type = '', route = '', q = '', limit = 50, order
     return true;
   });
   const traces = safeOrder === 'desc' ? matched.slice(-safeLimit).reverse() : matched.slice(-safeLimit);
+  const filteredWaterfall = Array.isArray(waterfall)
+    ? waterfall.filter(w => !routeFilter || String(w.routeId || '').toLowerCase().includes(routeFilter)).slice(-MAX_WATERFALL_ENTRIES)
+    : [];
+  const routeHeadroom = Array.isArray(routes)
+    ? routes
+        .filter(r => !routeFilter || String(r.routeId || r.id || '').toLowerCase().includes(routeFilter))
+        .map(r => ({ routeId: r.routeId || r.id || '', state: r.state || 'CLOSED', headroom: normalizeHeadroom(r.headroom) }))
+    : [];
   return {
     ok: true,
     ts: new Date().toISOString(),
@@ -327,6 +442,8 @@ function filterTraces(events, { type = '', route = '', q = '', limit = 50, order
     filters: { type: typeTokens.length ? typeTokens.join(',') : 'all', route: routeFilter, q: qFilter },
     countsByGroup,
     traces,
+    waterfall: filteredWaterfall,
+    routeHeadroom,
   };
 }
 
@@ -543,6 +660,11 @@ class VisualGateway {
     const hedgesWon = Math.max(0, Math.round(Number(km?.hedgesWon || 0))) + (demo?.hedgesWon || 0);
     const hedgesCancelled = Math.max(0, Math.round(Number(km?.hedgesCancelled || 0))) + (demo?.hedgesCancelled || 0);
     const toolJsonRepaired = Math.max(0, Math.round(Number(km?.toolJsonRepaired || 0))) + (demo?.toolJsonRepaired || 0);
+    const loopsDetected = Math.max(0, Math.round(Number(km?.loopsDetected || 0))) + (demo?.loopsDetected || 0);
+    const loopsBroken = Math.max(0, Math.round(Number(km?.loopsBroken || 0))) + (demo?.loopsBroken || 0);
+    const streamContinuations = Math.max(0, Math.round(Number(km?.streamContinuations || 0))) + (demo?.streamContinuations || 0);
+    const continuationOverlapTrimmedChars = Math.max(0, Math.round(Number(km?.continuationOverlapTrimmedChars || 0))) + (demo?.continuationOverlapTrimmedChars || 0);
+    const headroomLowEvents = Math.max(0, Math.round(Number(km?.headroomLowEvents || 0))) + (demo?.headroomLowEvents || 0);
     const totalInputTokens = Math.max(0, Math.round(Number(km?.totalInputTokens) || 0));
     const livePromptTokens = Math.max(0, Math.round(Number(km?.totalPromptTokens ?? km?.totalInputTokens) || 0));
     const hasLivePromptTokens = livePromptTokens > 0;
@@ -612,7 +734,7 @@ class VisualGateway {
       ...(Array.isArray(demo?.events) ? demo.events.slice(-MAX_RECENT_EVENTS) : []),
     ].slice(-MAX_RECENT_EVENTS);
 
-    let circuits = normalizeCircuits(kSnap?.circuits || kStatus?.circuits);
+    let circuits = normalizeCircuits(kSnap?.circuits || kStatus?.circuits, kSnap?.routes || kStatus?.routes);
     if (demo && circuits.routes.length === 0) {
       circuits = normalizeCircuits({
         summary: { total: 2, closed: 2, halfOpen: 0, open: 0 },
@@ -627,6 +749,7 @@ class VisualGateway {
             selfHealCount: demo.selfHealsSucceeded + demo.reasoningStarvationsHealed,
             ewmaTtftMs: demo.avgTtftMs || 114,
             ewmaLatencyMs: 280,
+            headroom: demo.routeHeadroom?.['coldcoffee-primary'],
             recentOutcomes: demo.routeOutcomes?.['coldcoffee-primary'] || ['ok', 'healed'],
           },
           {
@@ -639,25 +762,55 @@ class VisualGateway {
             selfHealCount: demo.protocolFallbacks + demo.hedgesWon,
             ewmaTtftMs: 98,
             ewmaLatencyMs: 244,
+            headroom: demo.routeHeadroom?.['coldcoffee-backup'],
             recentOutcomes: demo.routeOutcomes?.['coldcoffee-backup'] || ['ok', 'fallback'],
           },
         ],
       });
+    } else if (demo && circuits.routes.length > 0 && demo.headroomLowEvents > 0 && !circuits.routes.some(r => r.headroom?.status !== 'unknown')) {
+      circuits = {
+        ...circuits,
+        routes: circuits.routes.map((r, idx) => ({
+          ...r,
+          headroom: normalizeHeadroom(idx === 0 ? demo.routeHeadroom?.['coldcoffee-primary'] : demo.routeHeadroom?.['coldcoffee-backup']),
+        })),
+      };
     }
+
+    const baseOmni = kSnap?.omni || kStatus?.omni || null;
+    const liveWaterfall = normalizeWaterfall(baseOmni?.waterfall);
+    const waterfall = liveWaterfall.length > 0 ? liveWaterfall : (demo ? normalizeWaterfall(demo.waterfall) : []);
+    const omni = (baseOmni || demo || waterfall.length > 0)
+      ? {
+          ...(baseOmni || {}),
+          shield: {
+            ...(baseOmni?.shield || {}),
+            loopsDetected: Math.max(Number(baseOmni?.shield?.loopsDetected) || 0, loopsDetected),
+            loopsBroken: Math.max(Number(baseOmni?.shield?.loopsBroken) || 0, loopsBroken),
+            streamContinuations: Math.max(Number(baseOmni?.shield?.streamContinuations) || 0, streamContinuations),
+            headroomLowEvents: Math.max(Number(baseOmni?.shield?.headroomLowEvents) || 0, headroomLowEvents),
+            toolJsonRepaired: Math.max(Number(baseOmni?.shield?.toolJsonRepaired) || 0, toolJsonRepaired),
+            estimatedTokensSaved: Math.max(Number(baseOmni?.shield?.estimatedTokensSaved) || 0, estimatedTokensSaved),
+          },
+          waterfall,
+        }
+      : null;
 
     const payload = {
       source: kernelActive ? 'kernel' : (demo ? 'demo' : 'gateway'),
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.3.0'),
+        version: String(kernelMeta.version || '5.4.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
         uptimeMs: Math.max(0, Number(kernelMeta.uptimeMs) || 0),
       } : null,
       circuits,
-      omni: kSnap?.omni || kStatus?.omni || null,
+      routes: circuits.routes,
+      omni,
+      waterfall,
       selfHeal: this.getSelfHealConfig(),
       ...(kSnap?.watchdog || kStatus?.watchdog ? { watchdog: kSnap?.watchdog || kStatus?.watchdog } : {}),
       ...(kSnap?.hedging || kStatus?.hedging ? { hedging: kSnap?.hedging || kStatus?.hedging } : {}),
@@ -686,6 +839,11 @@ class VisualGateway {
         hedgesWon,
         hedgesCancelled,
         toolJsonRepaired,
+        loopsDetected,
+        loopsBroken,
+        streamContinuations,
+        continuationOverlapTrimmedChars,
+        headroomLowEvents,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
@@ -709,7 +867,7 @@ class VisualGateway {
     return this.scrubPayload({
       ok: true,
       sanitized: true,
-      schemaVersion: '5.3.0',
+      schemaVersion: '5.4.0',
       exportedAt: new Date().toISOString(),
       source: tel.source,
       environment: {
@@ -725,13 +883,20 @@ class VisualGateway {
       ...(tel.hedging ? { hedging: tel.hedging } : {}),
       metrics: tel.metrics,
       circuits: tel.circuits,
+      routes: tel.routes || tel.circuits.routes,
+      omni: tel.omni || null,
+      waterfall: tel.waterfall || [],
       throughputHistory: tel.throughputHistory,
       recentEvents: tel.recentEvents,
     });
   }
   queryTraces(query = {}) {
     const tel = this.telemetry([]);
-    return this.scrubPayload(filterTraces(tel.recentEvents, query));
+    return this.scrubPayload(filterTraces(tel.recentEvents, {
+      ...query,
+      waterfall: tel.waterfall || [],
+      routes: tel.circuits?.routes || [],
+    }));
   }
   clearDemoTimers() {
     for (const timer of this._demoTimers) clearTimeout(timer);
@@ -754,9 +919,15 @@ class VisualGateway {
       this._demoTelemetry = {
         refusalsDetected: 0, selfHealsAttempted: 0, selfHealsSucceeded: 0, protocolFallbacks: 0,
         reasoningStarvationsHealed: 0, contextCompactions: 0, modelNormalizations: 0, hedgesWon: 0, hedgesCancelled: 0, toolJsonRepaired: 0,
+        loopsDetected: 0, loopsBroken: 0, streamContinuations: 0, continuationOverlapTrimmedChars: 0, headroomLowEvents: 0,
         ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
         cacheHitRate: 86.4, throughputHistory: [],
         routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
+        routeHeadroom: {
+          'coldcoffee-primary': { ratio: 0.78, pct: 78, remainingRequests: 39, limitRequests: 50, remainingTokens: 78000, limitTokens: 100000, resetInMs: 42000, status: 'ok' },
+          'coldcoffee-backup': { ratio: 0.92, pct: 92, remainingRequests: 46, limitRequests: 50, remainingTokens: 92000, limitTokens: 100000, resetInMs: 51000, status: 'ok' },
+        },
+        waterfall: [],
         events: [],
       };
     }
@@ -793,6 +964,16 @@ class VisualGateway {
       { type: 'tool_json_repaired', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', toolName: 'apply_patch', callId: 'call_demo_patch_1', fixes: ['strip_code_fence', 'remove_trailing_comma', 'close_unterminated_brace'], repairs: ['strip_code_fence', 'remove_trailing_comma', 'close_unterminated_brace'], originalLength: 184, repairedLength: 171, mode: 'sse_buffered', counters: { toolJsonRepaired: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, ttftMs: 118, tps: 166.2 },
       { type: 'self_heal_succeeded', trigger: 'malformed_tool_json', strategy: 'tool_json_repair', attempts: 1, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', toolName: 'apply_patch', latencyMs: 196, counters: { selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, ttftMs: 108, tps: 188.4 },
     ];
+    const loopBreakSteps = [
+      { type: 'loop_detected', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', loopKind: 'content_chanting', repeatCount: 8, windowChars: 4096, counters: { loopsDetected: 1 }, ttftMs: 122, tps: 142.0 },
+      { type: 'loop_broken', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', loopKind: 'content_chanting', action: 'post_flush_clean_stop', fenceClosed: true, latencyMs: 294, counters: { loopsBroken: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', status: 200, totalMs: 412, ttftMs: 116, phases: { queueMs: 6, normalizeMs: 8, ttftMs: 116, streamMs: 198, healMs: 84, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 87.2, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false } }, ttftMs: 116, tps: 178.4 },
+    ];
+    const streamContinueSteps = [
+      { type: 'stream_continued', routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', reason: 'max_tokens', attempt: 1, maxContinuations: 2, overlapTrimmedChars: 42, resumedChars: 640, latencyMs: 368, counters: { streamContinuations: 1, continuationOverlapTrimmedChars: 42, selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', status: 200, totalMs: 526, ttftMs: 114, phases: { queueMs: 5, normalizeMs: 9, ttftMs: 114, streamMs: 252, healMs: 0, toolRepairMs: 0, continueMs: 146 }, cacheHitPct: 89.4, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } }, ttftMs: 114, tps: 191.2 },
+    ];
+    const headroomLowSteps = [
+      { type: 'headroom_low', routeId: 'coldcoffee-primary', fallbackRouteId: 'coldcoffee-backup', model, protocol: 'openai-responses', ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: 'low', counters: { headroomLowEvents: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'ok' }, routeHeadroom: { routeId: 'coldcoffee-primary', headroom: { ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: 'low' } }, waterfall: { routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', status: 200, totalMs: 318, ttftMs: 96, phases: { queueMs: 4, normalizeMs: 6, ttftMs: 96, streamMs: 212, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88.0, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false } }, ttftMs: 96, tps: 186.0 },
+    ];
     const allSteps = scenario === 'protocol-fallback'
       ? fallbackSteps
       : scenario === 'reasoning-starvation'
@@ -803,15 +984,21 @@ class VisualGateway {
             ? hedgeSteps
             : scenario === 'tool-json-repair'
               ? toolJsonSteps
-              : scenario === 'latency-spike'
-                ? [
-                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-                  ]
-                : scenario === 'full-cycle'
-                  ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps]
-                  : refusalSteps;
+              : scenario === 'loop-break'
+                ? loopBreakSteps
+                : scenario === 'stream-continue'
+                  ? streamContinueSteps
+                  : scenario === 'headroom-low'
+                    ? headroomLowSteps
+                    : scenario === 'latency-spike'
+                      ? [
+                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                        ]
+                      : scenario === 'full-cycle'
+                        ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps]
+                        : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -827,6 +1014,21 @@ class VisualGateway {
       this._demoTelemetry.hedgesWon += c.hedgesWon || 0;
       this._demoTelemetry.hedgesCancelled += c.hedgesCancelled || 0;
       this._demoTelemetry.toolJsonRepaired += c.toolJsonRepaired || 0;
+      this._demoTelemetry.loopsDetected += c.loopsDetected || 0;
+      this._demoTelemetry.loopsBroken += c.loopsBroken || 0;
+      this._demoTelemetry.streamContinuations += c.streamContinuations || 0;
+      this._demoTelemetry.continuationOverlapTrimmedChars += c.continuationOverlapTrimmedChars || 0;
+      this._demoTelemetry.headroomLowEvents += c.headroomLowEvents || 0;
+      if (step.routeHeadroom && step.routeHeadroom.routeId) {
+        this._demoTelemetry.routeHeadroom[step.routeHeadroom.routeId] = normalizeHeadroom(step.routeHeadroom.headroom);
+      }
+      if (step.waterfall && typeof step.waterfall === 'object') {
+        const wf = normalizeWaterfallEntry({ id: `demo-wf-${this._demoSeq}`, ts, ...step.waterfall });
+        if (wf) {
+          this._demoTelemetry.waterfall.push(wf);
+          if (this._demoTelemetry.waterfall.length > MAX_WATERFALL_ENTRIES) this._demoTelemetry.waterfall.shift();
+        }
+      }
       if (step.routeOutcome && step.routeOutcome.routeId && ROUTE_OUTCOME_VALUES.has(step.routeOutcome.outcome)) {
         const rid = step.routeOutcome.routeId;
         if (!this._demoTelemetry.routeOutcomes[rid]) this._demoTelemetry.routeOutcomes[rid] = [];
@@ -853,7 +1055,7 @@ class VisualGateway {
         healEvents: step.type === 'telemetry:update' ? 0 : 1,
       });
       if (this._demoTelemetry.throughputHistory.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.throughputHistory.shift();
-      const { counters: _ignored, routeOutcome: _ignoredOutcome, ...rest } = step;
+      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, ...rest } = step;
       const event = this.scrubPayload({ seq: this._demoSeq, ts, demo: true, ...rest });
       this._demoTelemetry.events.push(event);
       if (this._demoTelemetry.events.length > MAX_RECENT_EVENTS) this._demoTelemetry.events.shift();
@@ -1150,4 +1352,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeCircuits, normalizeCacheByProvider, filterTraces };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };

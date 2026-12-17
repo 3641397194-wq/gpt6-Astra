@@ -261,11 +261,11 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(snap.telemetry.circuits.routes[0].ttftEwmaMs, 108.5);
   assert.equal(snap.telemetry.circuits.routes[0].recentOutcomes.length, 12);
 
-  // export-diagnostics IPC action returns sanitized v5.3 bundle with zero leaks
+  // export-diagnostics IPC action returns sanitized v5.4 bundle with zero leaks
   const diag = await gateway.execute('export-diagnostics');
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.3.0');
+  assert.equal(diag.schemaVersion, '5.4.0');
   assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
   assert.equal(diag.metrics.contextCompactions, 2);
   assert.equal(diag.metrics.toolJsonRepaired, 4);
@@ -291,23 +291,34 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(quoted.posix, 'ENOENT: no such file or directory, open "[local-path]"');
   assert.equal(quoted.win, 'ENOENT: no such file or directory, open "[local-path]"');
 
-  // v5.2/v5.3 selfHeal toggles sync to kernel
-  const updated = await gateway.execute('self-heal-set', { enableContextCompaction: false, autoCacheBreakpoints: true, contextBudgetTokens: 16384 });
+  // v5.2/v5.3/v5.4 selfHeal toggles sync to kernel
+  const updated = await gateway.execute('self-heal-set', { enableContextCompaction: false, autoCacheBreakpoints: true, enableLoopBreaker: false, enableAutoContinue: false, maxContinuations: 5, contextBudgetTokens: 16384 });
   assert.equal(updated.selfHeal.enableContextCompaction, false);
   assert.equal(updated.selfHeal.autoCacheBreakpoints, true);
+  assert.equal(updated.selfHeal.enableLoopBreaker, false);
+  assert.equal(updated.selfHeal.enableAutoContinue, false);
+  assert.equal(updated.selfHeal.maxContinuations, 2);
   assert.equal(updated.selfHeal.contextBudgetTokens, 16384);
   assert.equal(kernelSelfHeal.autoCacheBreakpoints, true);
+  assert.equal(kernelSelfHeal.maxContinuations, 2);
   assert.equal(kernelSelfHeal.contextBudgetTokens, 16384);
 
-  // v5.2/v5.3 demo scenarios emit v5.3 events
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'full-cycle']) {
+  // v5.2/v5.3/v5.4 demo scenarios emit v5.4 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'full-cycle']) {
     const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
     assert.equal(res.ok, true);
     assert.equal(res.scenario, sc);
   }
-  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired']) {
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low']) {
     assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
   }
+  const v54Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom' });
+  assert.equal(v54Traces.ok, true);
+  assert.ok(v54Traces.countsByGroup.loop >= 2);
+  assert.ok(v54Traces.countsByGroup.continue >= 1);
+  assert.ok(v54Traces.countsByGroup.headroom >= 1);
+  assert.ok(Array.isArray(v54Traces.waterfall) && v54Traces.waterfall.length >= 3);
+  assert.ok(Array.isArray(v54Traces.routeHeadroom));
   const reset = await gateway.execute('demo-self-heal', { scenario: 'reset' });
   assert.equal(reset.telemetry.demoActive, false);
   assert.ok(events.some(e => e.type === 'demo_reset'));
@@ -444,7 +455,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const diag = await diagRes.json();
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.3.0');
+  assert.equal(diag.schemaVersion, '5.4.0');
   assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
   assert.equal(JSON.stringify(diag).includes(home), false);
   assert.equal(JSON.stringify(diag).includes('/Users/alice'), false);
@@ -495,10 +506,17 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('scenario === "context-compact"'), 'main.js must handle context-compact demo scenario');
   assert.ok(mainSrc.includes('scenario === "hedge-race"'), 'main.js must handle hedge-race demo scenario');
   assert.ok(mainSrc.includes('scenario === "tool-json-repair"'), 'main.js must handle tool-json-repair demo scenario');
+  assert.ok(mainSrc.includes('scenario === "loop-break"'), 'main.js must handle loop-break demo scenario');
+  assert.ok(mainSrc.includes('scenario === "stream-continue"'), 'main.js must handle stream-continue demo scenario');
+  assert.ok(mainSrc.includes('scenario === "headroom-low"'), 'main.js must handle headroom-low demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
   assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
   assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
   assert.ok(mainSrc.includes('autoCacheBreakpoints'), 'main.js must preserve v5.3 autoCacheBreakpoints');
+  assert.ok(mainSrc.includes('enableLoopBreaker'), 'main.js must preserve v5.4 enableLoopBreaker');
+  assert.ok(mainSrc.includes('enableAutoContinue'), 'main.js must preserve v5.4 enableAutoContinue');
+  assert.ok(mainSrc.includes('maxContinuations'), 'main.js must preserve v5.4 maxContinuations');
+  assert.ok(mainSrc.includes('schemaVersion: "5.4.0"'), 'main.js diagnostics export must stamp schemaVersion 5.4.0');
   assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
   assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });
@@ -537,4 +555,14 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   assert.ok(after.metrics.cacheByProvider.anthropic.hitPct > 0);
   assert.ok(after.metrics.cacheByProvider.gemini.hitPct > 0);
   assert.ok(after.metrics.cacheByProvider.deepseek.hitPct > 0);
+
+  // Triggering v5.4 loop-break + headroom-low on idle kernel populates waterfall and route headroom cleanly
+  gateway.triggerDemoSelfHeal({ scenario: 'loop-break', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'headroom-low', instant: true });
+  const v54 = gateway.telemetry([]);
+  assert.equal(v54.metrics.loopsDetected, 1);
+  assert.equal(v54.metrics.loopsBroken, 1);
+  assert.equal(v54.metrics.headroomLowEvents, 1);
+  assert.equal(v54.omni.waterfall.length, 2);
+  assert.equal(v54.circuits.routes[0].headroom.status, 'low');
 });

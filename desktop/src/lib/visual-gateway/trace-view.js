@@ -479,7 +479,7 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v5.3',
+    schema: 'coldcoffee-telemetry-v5.4',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
@@ -554,6 +554,88 @@ function normalizeRecentOutcomes(raw) {
   });
 }
 
+function normalizeHeadroom(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ratio: null, pct: null, remainingRequests: null, limitRequests: null, remainingTokens: null, limitTokens: null, resetInMs: 0, status: 'unknown' };
+  }
+  const remReq = Number.isFinite(raw.remainingRequests) ? Math.max(0, Math.round(raw.remainingRequests)) : null;
+  const limReq = Number.isFinite(raw.limitRequests) && raw.limitRequests > 0 ? Math.round(raw.limitRequests) : null;
+  const remTok = Number.isFinite(raw.remainingTokens) ? Math.max(0, Math.round(raw.remainingTokens)) : null;
+  const limTok = Number.isFinite(raw.limitTokens) && raw.limitTokens > 0 ? Math.round(raw.limitTokens) : null;
+  const explicitRatio = Number.isFinite(raw.ratio) ? Math.min(1, Math.max(0, raw.ratio)) : null;
+  const reqRatio = remReq !== null && limReq ? Math.min(1, remReq / limReq) : null;
+  const tokRatio = remTok !== null && limTok ? Math.min(1, remTok / limTok) : null;
+  const ratios = [reqRatio, tokRatio].filter(v => v !== null);
+  const ratio = explicitRatio !== null ? explicitRatio : (ratios.length ? Math.min(...ratios) : null);
+  const pct = Number.isFinite(raw.pct) ? Math.round(Math.min(100, Math.max(0, raw.pct))) : (ratio !== null ? Math.round(ratio * 100) : null);
+  const resetInMs = Math.max(0, Math.round(count(raw.resetInMs)));
+  const rawStatus = String(raw.status || '').trim().toLowerCase();
+  const status = ['ok', 'low', 'critical', 'unknown'].includes(rawStatus)
+    ? rawStatus
+    : (pct === null ? 'unknown' : pct < 10 ? 'critical' : pct < 25 ? 'low' : 'ok');
+  return { ratio, pct, remainingRequests: remReq, limitRequests: limReq, remainingTokens: remTok, limitTokens: limTok, resetInMs, status };
+}
+
+function waterfallView(rawWaterfall, routes = []) {
+  const src = list(rawWaterfall);
+  if (src.length) {
+    return src.slice(-20).map((row, idx) => {
+      const p = row?.phases && typeof row.phases === 'object' ? row.phases : {};
+      const f = row?.flags && typeof row.flags === 'object' ? row.flags : {};
+      const totalMs = Math.max(1, Math.round(count(row?.totalMs || row?.latencyMs || row?.ms || 120)));
+      const ttftMs = Math.round(count(row?.ttftMs ?? p.ttftMs));
+      return {
+        id: scrubDiagString(row?.id || `wf-${idx + 1}`).slice(0, 40),
+        ts: Number.isFinite(Number(row?.ts)) ? Number(row.ts) : Date.now(),
+        routeId: scrubDiagString(row?.routeId || 'relay-primary').slice(0, 48),
+        model: scrubDiagString(row?.model || 'gpt-6.3-astra').slice(0, 64),
+        protocol: scrubDiagString(row?.protocol || '/v1/responses').slice(0, 32),
+        status: Math.round(count(row?.status || 200)),
+        totalMs,
+        ttftMs,
+        phases: {
+          queueMs: Math.round(count(p.queueMs)),
+          normalizeMs: Math.round(count(p.normalizeMs)),
+          ttftMs: Math.round(count(p.ttftMs ?? ttftMs)),
+          streamMs: Math.round(count(p.streamMs)),
+          healMs: Math.round(count(p.healMs)),
+          toolRepairMs: Math.round(count(p.toolRepairMs)),
+          continueMs: Math.round(count(p.continueMs)),
+        },
+        cacheHitPct: Number.isFinite(Number(row?.cacheHitPct)) ? Math.round(Math.min(100, Math.max(0, Number(row.cacheHitPct)))) : null,
+        flags: {
+          healed: Boolean(f.healed),
+          loopBroken: Boolean(f.loopBroken),
+          toolRepaired: Boolean(f.toolRepaired),
+          continued: Boolean(f.continued),
+          cacheHit: Boolean(f.cacheHit),
+          hedged: Boolean(f.hedged),
+        },
+      };
+    });
+  }
+  return list(routes).slice(-20).map((r, idx) => {
+    const totalMs = Math.max(1, Math.round(count(r?.ms || 120)));
+    const ttftMs = Math.round(count(r?.ttft || r?.live?.ttftMs || Math.round(totalMs * 0.35)));
+    const streamMs = Math.max(1, totalMs - ttftMs);
+    const healed = count(r?.omni?.shield?.selfHealsSucceeded) > 0;
+    const cachePct = typeof r?.live?.cacheRatio === 'number' ? Math.round(r.live.cacheRatio * 100) : null;
+    return {
+      id: scrubDiagString(r?.id || `rt-${idx + 1}`).slice(0, 40),
+      ts: Date.now(),
+      routeId: scrubDiagString(r?.actualProvider || r?.provider || 'relay').slice(0, 48),
+      model: scrubDiagString(r?.actualModel || r?.model || 'gpt-6.3-astra').slice(0, 64),
+      protocol: '/v1/responses',
+      status: Math.round(count(r?.status || 200)),
+      totalMs,
+      ttftMs,
+      phases: { queueMs: Math.round(count(r?.queued || 6)), normalizeMs: 4, ttftMs, streamMs, healMs: healed ? 28 : 0, toolRepairMs: 0, continueMs: 0 },
+      cacheHitPct: cachePct,
+      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false },
+    };
+  });
+}
+
 function routeHealthView(circuitsSnapshot) {
   const rawRoutes = list(circuitsSnapshot?.routes || circuitsSnapshot);
   return rawRoutes.slice(0, 12).map((r, idx) => ({
@@ -563,6 +645,7 @@ function routeHealthView(circuitsSnapshot) {
     maxInFlight: Math.max(1, Math.round(count(r?.maxInFlight || r?.concurrencyLimit || 8))),
     ewmaMs: Math.round(count(r?.ewmaMs ?? r?.ewmaLatencyMs ?? r?.avgLatencyMs)),
     recentOutcomes: normalizeRecentOutcomes(r?.recentOutcomes),
+    headroom: normalizeHeadroom(r?.headroom),
   }));
 }
 
@@ -572,7 +655,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -695,6 +778,12 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const hedgesWon = count(km?.hedgesWon);
   const hedgesCancelled = count(km?.hedgesCancelled);
   const toolJsonRepaired = count(km?.toolJsonRepaired);
+  const loopsDetected = count(km?.loopsDetected);
+  const loopsBroken = count(km?.loopsBroken);
+  const streamContinuations = count(km?.streamContinuations);
+  const continuationOverlapTrimmedChars = count(km?.continuationOverlapTrimmedChars);
+  const headroomLowEvents = count(km?.headroomLowEvents);
+  const waterfall = waterfallView(km?.waterfall || km?.omni?.waterfall, recent);
   const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
   const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
   const aggCached = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].cachedTokens, 0);
@@ -730,7 +819,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     ? 'HEALING'
     : protocolFallbacks > 0
       ? 'FALLBACK'
-      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0 || toolJsonRepaired > 0
+      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0 || toolJsonRepaired > 0 || loopsBroken > 0 || streamContinuations > 0
         ? 'RECOVERED'
         : 'ARMED';
   const mergedShield = {
@@ -746,6 +835,11 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     hedgesWon,
     hedgesCancelled,
     toolJsonRepaired,
+    loopsDetected,
+    loopsBroken,
+    streamContinuations,
+    continuationOverlapTrimmedChars,
+    headroomLowEvents,
     shieldState,
   };
   return {
@@ -780,8 +874,14 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     hedgesWon,
     hedgesCancelled,
     toolJsonRepaired,
+    loopsDetected,
+    loopsBroken,
+    streamContinuations,
+    continuationOverlapTrimmedChars,
+    headroomLowEvents,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
+    waterfall,
     pipelineHealth: {
       client: active.length > 0 ? 'ACTIVE' : rows.length > 0 ? 'DONE' : 'STANDBY',
       kernelShield: shieldState,
@@ -804,9 +904,10 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
         cacheByProvider,
       },
       shield: mergedShield,
+      waterfall,
       agentPods,
     },
   };
 }
 
-module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory, routeHealthView, sanitizeDiagnosticBundle, normalizeCacheByProvider };
+module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory, routeHealthView, waterfallView, normalizeHeadroom, sanitizeDiagnosticBundle, normalizeCacheByProvider };

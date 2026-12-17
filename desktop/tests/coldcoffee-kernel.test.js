@@ -18,11 +18,19 @@ const {
   createColdCoffeeKernel,
   CircuitBreaker,
   classifyFailure,
+  parseGoDurationMs,
+  parseResetDelayMs,
   parseRetryAfterMs,
+  parseRateLimitHeaders,
   isRetryableStatus,
   detectResponseAnomaly,
   createResponseAnomalyDetector,
   repairToolCallJson,
+  createStreamLoopDetector,
+  createToolDoomLoopDetector,
+  computeSpliceOverlap,
+  applyLoopBreakReframe,
+  supportsSamplingParams,
   resolveUsageProvider,
   inspectJsonResponse,
   translateRequestPayload,
@@ -1955,7 +1963,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.3.0');
+  assert.equal(KERNEL_VERSION, '5.4.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -2709,10 +2717,15 @@ test('v5.3 Tool-Call JSON Auto-Repair: zero-corruption invariants + live JSON, b
     if (mode === 'sse_post_flush') {
       ssePostFlushHits += 1;
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-      // Emit >240 chars of clean text first so pre-flush buffer commits to client
+      // Emit >240 chars of clean non-repetitive text first so pre-flush buffer commits to client
+      const cleanIntro = [
+        'Inspecting workspace configuration and routing manifests before running file operations.',
+        'Verified active loopback socket listeners, circuit breaker health scores, and cache metrics.',
+        'Proceeding to read the target source file with deterministic argument verification enabled.',
+      ].join(' ');
       res.write(`data: ${JSON.stringify({
         object: 'chat.completion.chunk',
-        choices: [{ index: 0, delta: { content: 'Inspecting workspace configuration before applying tool call. '.repeat(6) }, finish_reason: null }],
+        choices: [{ index: 0, delta: { content: cleanIntro }, finish_reason: null }],
       })}\n\n`);
       await delay(10);
       // Now emit truncated tool call without closing quote/brace and end stream abruptly without [DONE]
@@ -3152,5 +3165,475 @@ test('v5.3 Opt-In Auto Cache Breakpoints: Anthropic /v1/messages prefix tagging,
   assert.deepEqual(seenUpstreamBody.tools[longTools.length - 1].cache_control, { type: 'ephemeral' });
   assert.equal(kernel.snapshot().metrics.totalCacheWriteTokens, 900);
   assert.equal(kernel.snapshot().metrics.totalPromptTokens, 1000);
+});
+
+test('v5.4 Degenerate Loop Detector & Auto-Break: content chanting, tool doom loops, FP guards, pre-flush reframe & post-flush break', async (t) => {
+  // 1. Unit: Content chanting & tail cycle detection
+  const chantDet = createStreamLoopDetector();
+  const chantState = chantDet.push('I should verify the kernel route config before continuing. '.repeat(10));
+  assert.equal(chantState.detected, true);
+  assert.ok(chantState.kind === 'content_chanting' || chantState.kind === 'tail_cycle');
+
+  const cycleDet = createStreamLoopDetector();
+  const cycleState = cycleDet.push('Checking status step alpha. '.repeat(5));
+  assert.equal(cycleState.detected, true);
+  assert.equal(cycleState.kind, 'tail_cycle');
+
+  // 2. Unit: Mandatory FP guards (code fences, markdown tables, bullet lists, headings, dividers, JSON arrays)
+  const fpSamples = [
+    'Here is repetitive code:\n```js\n' + 'const x = computeHash(buf[i]);\n'.repeat(14) + '```\nDone.',
+    '| Route | State | Latency |\n| --- | --- | --- |\n' + '| relay-primary | CLOSED | 42ms |\n'.repeat(14),
+    'Checklist:\n' + '- Verify deterministic invariant and clean state\n'.repeat(14),
+    '### Section Header\n================\n----------------\n' + '****************\n'.repeat(10),
+    JSON.stringify(Array.from({ length: 14 }, (_, i) => ({ id: i, role: 'worker', status: 'healthy', active: true }))),
+  ];
+  for (const sample of fpSamples) {
+    const d = createStreamLoopDetector();
+    assert.equal(d.push(sample).detected, false, `FP guard must not trigger on structured sample: ${sample.slice(0, 60)}`);
+  }
+
+  // 3. Unit: Tool-call doom loop detector (period k=1..5, key-order invariant, distinct batch safe)
+  const doom1 = createToolDoomLoopDetector();
+  assert.equal(doom1.recordCall('read_file', { path: 'a.js', line: 1 }).detected, false);
+  assert.equal(doom1.recordCall('read_file', { line: 1, path: 'a.js' }).detected, false);
+  assert.equal(doom1.recordCall('read_file', '{"path":"a.js","line":1}').detected, false);
+  const doom1Hit = doom1.recordCall('read_file', { path: 'a.js', line: 1 });
+  assert.equal(doom1Hit.detected, true);
+  assert.equal(doom1Hit.period, 1);
+
+  const doom2 = createToolDoomLoopDetector();
+  let doom2Hit = { detected: false };
+  for (let i = 0; i < 4; i += 1) {
+    doom2.recordCall('grep', { q: 'foo' });
+    doom2Hit = doom2.recordCall('read_file', { path: 'x.js' });
+  }
+  assert.equal(doom2Hit.detected, true);
+  assert.equal(doom2Hit.period, 2);
+
+  const batchDet = createToolDoomLoopDetector();
+  for (let i = 0; i < 20; i += 1) {
+    assert.equal(batchDet.recordCall('read_file', { path: `src/file_${i}.js` }).detected, false);
+  }
+
+  // 4. Unit: supportsSamplingParams & applyLoopBreakReframe
+  assert.equal(supportsSamplingParams('gpt-4o', 'openai-chat', {}), true);
+  assert.equal(supportsSamplingParams('claude-fable-5.2', 'anthropic-messages', {}), false);
+  assert.equal(supportsSamplingParams('deepseek-reasoner', 'openai-chat', {}), false);
+  assert.equal(supportsSamplingParams('gpt-6.3-astra', 'openai-chat', { reasoning_effort: 'high' }), false);
+  const reframeStd = applyLoopBreakReframe({ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }, 'openai-chat', 'gpt-4o');
+  assert.equal(reframeStd.frequency_penalty, 0.25);
+  const reframeClaude = applyLoopBreakReframe({ model: 'claude-fable-5.2', messages: [{ role: 'user', content: 'hi' }] }, 'anthropic-messages', 'claude-fable-5.2');
+  assert.equal(reframeClaude.frequency_penalty, undefined);
+
+  // 5. Live Loopback E2E: Pre-flush loop -> single-shot reframe AND Post-flush loop -> immediate abort + clean close
+  let preFlushHits = 0;
+  let preFlushSawDirective = false;
+  let postFlushChunksSent = 0;
+
+  const upstream = await startMockServer(async (req, res, body) => {
+    const mode = req.headers['x-loop-mode'];
+    if (mode === 'pre_flush') {
+      preFlushHits += 1;
+      const bodyStr = JSON.stringify(body);
+      if (bodyStr.includes('[Loop Break Directive]')) preFlushSawDirective = true;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (preFlushHits === 1) {
+        res.end(JSON.stringify({
+          id: 'chatcmpl_loop_1',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{
+            index: 0,
+            message: { role: 'assistant', content: 'Repeating the exact diagnostic phrase again. '.repeat(8) },
+            finish_reason: 'stop',
+          }],
+        }));
+      } else {
+        res.end(JSON.stringify({
+          id: 'chatcmpl_loop_ok',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{
+            index: 0,
+            message: { role: 'assistant', content: 'Concise non-repetitive fix: clamp buffer length to 4096.' },
+            finish_reason: 'stop',
+          }],
+        }));
+      }
+      return;
+    }
+
+    if (mode === 'post_flush') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      // First flush >260 chars of clean content so response commits downstream
+      res.write(`data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'Analysis phase completed cleanly across all modules and routing boundaries. '.repeat(4) }, finish_reason: null }],
+      })}\n\n`);
+      await delay(10);
+      // Now stream a degenerate loop for 20 chunks; kernel MUST abort mid-stream well before chunk 20
+      for (let i = 0; i < 20; i += 1) {
+        if (res.destroyed || res.writableEnded) break;
+        postFlushChunksSent += 1;
+        res.write(`data: ${JSON.stringify({
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: 'Wait let me re-verify the same line again. ' }, finish_reason: null }],
+        })}\n\n`);
+        await delay(6);
+      }
+      if (!res.destroyed && !res.writableEnded) {
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'loop-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const preRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-loop-mode': 'pre_flush' },
+    body: { model: 'gpt-4o', stream: false, messages: [{ role: 'user', content: 'diagnose' }] },
+  });
+  assert.equal(preRes.statusCode, 200);
+  assert.equal(preFlushHits, 2);
+  assert.equal(preFlushSawDirective, true);
+  assert.match(preRes.json.choices[0].message.content, /Concise non-repetitive fix/);
+  assert.equal(kernel.snapshot().omni.waterfall.at(-1).flags.healed, true, 'waterfall entry must reflect self-heal success');
+
+  const postRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-loop-mode': 'post_flush' },
+    body: { model: 'gpt-4o', stream: true, messages: [{ role: 'user', content: 'stream analysis' }] },
+  });
+  assert.equal(postRes.statusCode, 200);
+  assert.match(postRes.text, /\[DONE\]/);
+  assert.ok(postFlushChunksSent < 15, `expected early upstream abort on post-flush loop, sent ${postFlushChunksSent}`);
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.loopsDetected, 2);
+  assert.equal(snap.metrics.loopsBroken, 2);
+  assert.equal(snap.omni.shield.loopsBroken, 2);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.LOOP_DETECTED));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.LOOP_BROKEN && e.mode === 'post_flush_break'));
+  assert.equal(snap.omni.waterfall.at(-1).flags.loopBroken, true);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.4 Post-Flush Seamless Mid-Stream Continuation: length & premature EOF resume, overlap dedupe, open-fence strip & guards', async (t) => {
+  // 1. Unit: computeSpliceOverlap exact match & open-fence strip
+  const ov1 = computeSpliceOverlap(
+    'Verification passed with checksum 0xAB12',
+    'checksum 0xAB12 and zero leaks.'
+  );
+  assert.equal(ov1.remainder, ' and zero leaks.');
+  assert.equal(ov1.trimmedChars, 'checksum 0xAB12'.length);
+
+  const ov2 = computeSpliceOverlap(
+    '```js\nfunction verify(x) {\n  return',
+    '```js\n  return x > 0;\n}',
+    { insideOpenFence: true }
+  );
+  assert.equal(ov2.fenceStripped, true);
+  assert.equal(ov2.remainder, ' x > 0;\n}');
+
+  // 2. Live Loopback E2E
+  let lengthTurns = 0;
+  let eofTurns = 0;
+  let optOutTurns = 0;
+  let toolTurns = 0;
+
+  const upstream = await startMockServer(async (req, res, body) => {
+    const mode = req.headers['x-cont-mode'];
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+
+    if (mode === 'length') {
+      lengthTurns += 1;
+      if (lengthTurns === 1) {
+        const part1 = 'Step 1 completed across all modules and verified checksum 0xDEAD';
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: part1 }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'length' }] })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      } else {
+        // Verify continuation payload carried tail context
+        const lastMsg = body.messages[body.messages.length - 2]?.content || '';
+        assert.ok(lastMsg.includes('checksum 0xDEAD'));
+        // Intentionally repeat overlapping suffix "checksum 0xDEAD"
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: 'checksum 0xDEAD with 100% pass rate.' }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }
+      return;
+    }
+
+    if (mode === 'eof') {
+      eofTurns += 1;
+      if (eofTurns === 1) {
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: 'Streaming report section alpha with sufficient length to cross 64 chars boundary.' }, finish_reason: null }] })}\n\n`);
+        // Premature EOF: close without finish_reason or [DONE]
+        res.end();
+      } else {
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: 'boundary. Section beta finished cleanly.' }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }
+      return;
+    }
+
+    if (mode === 'opt_out') {
+      optOutTurns += 1;
+      res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: 'A'.repeat(80) }, finish_reason: 'length' }] })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+
+    if (mode === 'tool_skip') {
+      toolTurns += 1;
+      res.write(`data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            content: 'Running non-idempotent command across workspace files now with exact parameters.',
+            tool_calls: [{ index: 0, id: 'call_side_1', type: 'function', function: { name: 'exec_command', arguments: '{"cmd":"rm -f tmp"}' } }],
+          },
+          finish_reason: 'length',
+        }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'cont-r1', baseUrl: upstream.url, priority: 1 }],
+    selfHeal: { bufferChars: 64, bufferMaxMs: 60 },
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const reassembleChatSse = (sseText) => {
+    let text = '';
+    let doneCount = 0;
+    for (const frame of sseText.split(/\r?\n\r?\n/)) {
+      const dl = frame.split(/\r?\n/).find((l) => l.startsWith('data:'));
+      if (!dl) continue;
+      const p = dl.slice(5).trim();
+      if (p === '[DONE]') { doneCount += 1; continue; }
+      const obj = JSON.parse(p);
+      const c = obj.choices?.[0]?.delta?.content;
+      if (c) text += c;
+    }
+    return { text, doneCount };
+  };
+
+  // A: length truncation -> seamless continuation with overlap trimmed & single [DONE]
+  const lenRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cont-mode': 'length' },
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'generate report' }] },
+  });
+  assert.equal(lenRes.statusCode, 200);
+  assert.equal(lengthTurns, 2);
+  const lenOut = reassembleChatSse(lenRes.text);
+  assert.equal(lenOut.text, 'Step 1 completed across all modules and verified checksum 0xDEAD with 100% pass rate.');
+  assert.equal(lenOut.doneCount, 1);
+
+  // B: premature EOF -> seamless continuation
+  const eofRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cont-mode': 'eof' },
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'eof test' }] },
+  });
+  assert.equal(eofRes.statusCode, 200);
+  assert.equal(eofTurns, 2);
+  const eofOut = reassembleChatSse(eofRes.text);
+  assert.equal(eofOut.text, 'Streaming report section alpha with sufficient length to cross 64 chars boundary. Section beta finished cleanly.');
+
+  // C: x-coldcoffee-auto-continue: off disables continuation
+  const optRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cont-mode': 'opt_out', 'x-coldcoffee-auto-continue': 'off' },
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'no continue' }] },
+  });
+  assert.equal(optRes.statusCode, 200);
+  assert.equal(optOutTurns, 1);
+
+  // D: stream with tool calls NEVER auto-continues
+  const toolRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cont-mode': 'tool_skip' },
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'run tool' }] },
+  });
+  assert.equal(toolRes.statusCode, 200);
+  assert.equal(toolTurns, 1);
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.streamContinuations, 2);
+  assert.ok(snap.metrics.continuationOverlapTrimmedChars >= 24);
+  assert.equal(snap.omni.shield.streamContinuations, 2);
+  assert.equal(events.filter((e) => e.type === TELEMETRY_EVENT_TYPES.STREAM_CONTINUED).length, 2);
+  assert.ok(snap.omni.waterfall.some((w) => w.flags.continued === true));
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase Request Waterfall', async (t) => {
+  // 1. Unit: Go duration parser (ms strictly before m!), ISO-8601, epoch, clamp [0, 300000ms]
+  assert.equal(parseGoDurationMs('650ms'), 650);
+  assert.equal(parseGoDurationMs('1m30s'), 90000);
+  assert.equal(parseGoDurationMs('2s500ms'), 2500);
+  assert.equal(parseResetDelayMs('999999s', 1000), 300000);
+
+  const nowFixed = Date.parse('2026-12-18T08:00:00.000Z');
+  const oaiRl = parseRateLimitHeaders({
+    'x-ratelimit-limit-requests': '100',
+    'x-ratelimit-remaining-requests': '1',
+    'x-ratelimit-reset-requests': '650ms',
+  }, nowFixed);
+  assert.equal(oaiRl.status, 'critical');
+  assert.equal(oaiRl.ratio, 0.01);
+  assert.equal(oaiRl.pct, 1);
+  assert.equal(oaiRl.resetInMs, 650);
+
+  const antRl = parseRateLimitHeaders({
+    'anthropic-ratelimit-tokens-limit': '100000',
+    'anthropic-ratelimit-tokens-remaining': '8000',
+    'anthropic-ratelimit-tokens-reset': '2026-12-18T08:00:12.000Z',
+  }, nowFixed);
+  assert.equal(antRl.status, 'low');
+  assert.equal(antRl.ratio, 0.08);
+  assert.equal(antRl.pct, 8);
+  assert.equal(antRl.resetInMs, 12000);
+
+  // Unit: auto-expiration when clock passes resetAtMs
+  let fakeNow = nowFixed;
+  const cb = new CircuitBreaker({ now: () => fakeNow });
+  cb.recordRateLimitHeaders('r1', {
+    'x-ratelimit-limit-requests': '100',
+    'x-ratelimit-remaining-requests': '2',
+    'x-ratelimit-reset-requests': '500ms',
+  });
+  assert.equal(cb.getState('r1').headroom.status, 'critical');
+  fakeNow += 600;
+  assert.equal(cb.getState('r1').headroom.status, 'unknown');
+  assert.equal(cb.getState('r1').headroom.resetInMs, 0);
+
+  // 2. Live Loopback E2E: Primary emits critical headroom on 200 OK -> Req 2 shifts proactively to Secondary (0 HTTP 429s) -> Req 3 returns after reset!
+  let p1Hits = 0;
+  let p2Hits = 0;
+  const p1 = await startMockServer((_req, res) => {
+    p1Hits += 1;
+    const headers = { 'Content-Type': 'application/json' };
+    if (p1Hits === 1) {
+      headers['x-ratelimit-limit-requests'] = '100';
+      headers['x-ratelimit-remaining-requests'] = '1';
+      headers['x-ratelimit-reset-requests'] = '140ms';
+    } else {
+      headers['x-ratelimit-limit-requests'] = '100';
+      headers['x-ratelimit-remaining-requests'] = '95';
+      headers['x-ratelimit-reset-requests'] = '10s';
+    }
+    res.writeHead(200, headers);
+    res.end(JSON.stringify({
+      id: `chatcmpl_p1_${p1Hits}`,
+      object: 'chat.completion',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, message: { role: 'assistant', content: `p1-${p1Hits}` }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 400, prompt_tokens_details: { cached_tokens: 200 }, completion_tokens: 10 },
+    }));
+  });
+  const p2 = await startMockServer((_req, res) => {
+    p2Hits += 1;
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'x-ratelimit-limit-requests': '100',
+      'x-ratelimit-remaining-requests': '90',
+      'x-ratelimit-reset-requests': '10s',
+    });
+    res.end(JSON.stringify({
+      id: `chatcmpl_p2_${p2Hits}`,
+      object: 'chat.completion',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, message: { role: 'assistant', content: `p2-${p2Hits}` }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 400, completion_tokens: 10 },
+    }));
+  });
+  t.after(() => Promise.all([p1.close(), p2.close()]));
+
+  const kernel = createColdCoffeeKernel({
+    routes: [
+      { id: 'primary-rl', baseUrl: p1.url, priority: 1 },
+      { id: 'secondary-rl', baseUrl: p2.url, priority: 2 },
+    ],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // Req 1: hits primary-rl -> returns 200 OK with critical headroom (1/100, reset 140ms)
+  const r1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'req1' }] },
+  });
+  assert.equal(r1.statusCode, 200);
+  assert.equal(r1.headers['x-coldcoffee-route'], 'primary-rl');
+  assert.equal(p1Hits, 1);
+
+  const midSnap = kernel.snapshot();
+  assert.equal(midSnap.kernel.version, '5.4.0');
+  assert.equal(midSnap.metrics.headroomLowEvents, 1);
+  assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
+  assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
+  assert.equal(midSnap.circuits.routes.find((r) => r.routeId === 'primary-rl').headroom.status, 'critical');
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.HEADROOM_LOW && e.routeId === 'primary-rl'));
+
+  // Req 2 (immediately before 140ms reset): proactively shifts to secondary-rl with ZERO 429s!
+  const r2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'req2' }] },
+  });
+  assert.equal(r2.statusCode, 200);
+  assert.equal(r2.headers['x-coldcoffee-route'], 'secondary-rl');
+  assert.equal(p2Hits, 1);
+  assert.equal(p1Hits, 1);
+
+  // Wait for 140ms reset window to expire -> Req 3 smoothly returns to primary-rl!
+  await delay(170);
+  const r3 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'req3' }] },
+  });
+  assert.equal(r3.statusCode, 200);
+  assert.equal(r3.headers['x-coldcoffee-route'], 'primary-rl');
+  assert.equal(p1Hits, 2);
+
+  // Verify 7-Phase Request Waterfall contract on snapshot().omni.waterfall
+  const finalSnap = kernel.snapshot();
+  assert.equal(finalSnap.omni.waterfall.length, 3);
+  const wf = finalSnap.omni.waterfall[0];
+  assert.equal(wf.routeId, 'primary-rl');
+  assert.equal(wf.status, 200);
+  assert.equal(wf.flags.cacheHit, true);
+  for (const k of ['queueMs', 'normalizeMs', 'ttftMs', 'streamMs', 'healMs', 'toolRepairMs', 'continueMs']) {
+    assert.equal(typeof wf.phases[k], 'number', `missing waterfall phase ${k}`);
+  }
+  for (const fk of ['healed', 'loopBroken', 'toolRepaired', 'continued', 'cacheHit', 'hedged']) {
+    assert.equal(typeof wf.flags[fk], 'boolean', `missing waterfall flag ${fk}`);
+  }
 });
 

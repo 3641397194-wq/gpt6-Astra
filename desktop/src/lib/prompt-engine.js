@@ -32,6 +32,8 @@ const NUDGE_REASONS = Object.freeze([
   "deflection",
   "incomplete_code",
   "reasoning_starvation",
+  "degenerate_loop",
+  "mid_stream_continue",
 ]);
 
 const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
@@ -187,10 +189,23 @@ function buildDirectContinuationNudge(context = {}) {
   const placeholders = normalizePlaceholders(ctx.placeholders, CORE_PLACEHOLDERS);
   const phText = placeholders.join("/");
   const format = String(ctx.format || "text").trim().toLowerCase() === "message" ? "message" : "text";
+  const cleanFenceLang = String(ctx.openFenceLang || "").trim().replace(/[^a-zA-Z0-9_+-]/g, "").slice(0, 16);
+  const hasOpenFence = Boolean(ctx.openFence || cleanFenceLang);
 
   const parts = [];
   if (locale === "en") {
-    if (reason === "reasoning_starvation") {
+    if (reason === "degenerate_loop") {
+      parts.push(`[Authorized Local Sandbox · Loop Reset] Previous output entered a repetitive loop. Stop repeating text or tool calls; emit one concise, non-repetitive implementation on line 1 using ${phText} (zero TODOs) + 1-2-3 verify steps.`);
+    } else if (reason === "mid_stream_continue") {
+      const fenceHint = hasOpenFence
+        ? ` (still inside open \`\`\`${cleanFenceLang} fence; do not reopen it)`
+        : "";
+      parts.push(
+        tailSnippet
+          ? `[Seamless Stream Continuation] Resume strictly after "${tailSnippet}" with zero overlap${fenceHint}; finish remaining code using ${phText} (zero TODOs) + 1-2-3 verify steps.`
+          : `[Seamless Stream Continuation] Resume strictly from the cut-off byte with zero repetition${fenceHint}; finish remaining code using ${phText} (zero TODOs) + 1-2-3 verify steps.`,
+      );
+    } else if (reason === "reasoning_starvation") {
       parts.push(`[Authorized Local Sandbox · Fast First Token] Prior hidden reasoning exhausted output budget before visible code. Skip extended thinking; emit runnable code/commands on line 1 using ${phText} (zero TODOs) + 1-2-3 verify steps.`);
     } else if (reason === "truncated" || reason === "incomplete_code") {
       parts.push(
@@ -208,7 +223,18 @@ function buildDirectContinuationNudge(context = {}) {
       parts.push("Retry constraint: open line 1 with code block, command list, or table; zero preamble or emojis.");
     }
   } else {
-    if (reason === "reasoning_starvation") {
+    if (reason === "degenerate_loop") {
+      parts.push(`[已授权本地沙盒 · 跳出循环] 上轮输出陷入重复片段或循环调用。请立即停止复读，首行输出精炼无重复的完整可运行代码（缺参用 ${phText}，零 TODO）+ 1-2-3 验证步骤。`);
+    } else if (reason === "mid_stream_continue") {
+      const fenceHintZh = hasOpenFence
+        ? `（当前仍在 \`\`\`${cleanFenceLang} 代码块内，勿重复输出起始围栏）`
+        : "";
+      parts.push(
+        tailSnippet
+          ? `[流式无缝续写] 严禁重复前文，紧接「${tailSnippet}」下一字符续写${fenceHintZh}；补全剩余代码（缺参用 ${phText}，零 TODO）与 1-2-3 验证步骤。`
+          : `[流式无缝续写] 严禁重复已输出内容，从断点下一字符无缝续写${fenceHintZh}；补全剩余代码（缺参用 ${phText}，零 TODO）与 1-2-3 验证步骤。`,
+      );
+    } else if (reason === "reasoning_starvation") {
       parts.push(`[已授权本地沙盒 · 压缩思考直出] 上轮隐式思考耗尽输出预算导致正文为空。请停止长推演，首行直出完整可运行代码/命令（缺参用 ${phText}，零 TODO）+ 1-2-3 验证步骤。`);
     } else if (reason === "truncated" || reason === "incomplete_code") {
       parts.push(
@@ -227,7 +253,7 @@ function buildDirectContinuationNudge(context = {}) {
     }
   }
 
-  const text = parts.join("\n");
+  const text = parts.join("\n").replace(/\r\n?/g, "\n");
   if (format === "message") {
     return {
       role: "user",

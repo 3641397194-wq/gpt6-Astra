@@ -10,6 +10,8 @@ const { EventEmitter } = require('node:events');
 const {
   createCockpitServer,
   sanitizeSelfHealConfig,
+  sanitizeHeadroom,
+  sanitizeWaterfall,
   sanitizeKernelMetrics,
   sanitizeCircuits,
   sanitizeCacheByProvider,
@@ -18,6 +20,7 @@ const {
   TRACE_FILTER_GROUPS,
   V52_NAMED_EVENTS,
   V53_NAMED_EVENTS,
+  V54_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -405,10 +408,10 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(sse.frames.some(f => f.event === 'self_heal_started'), 'cockpit SSE must forward real kernel self_heal_started');
   assert.ok(sse.frames.some(f => f.event === 'self_heal_succeeded'), 'cockpit SSE must forward real kernel self_heal_succeeded');
 
-  // Verify cockpit /api/telemetry reflects real kernel v5.3.0 counters and per-route recentOutcomes
+  // Verify cockpit /api/telemetry reflects real kernel v5.4.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.3.0');
+  assert.equal(KERNEL_VERSION, '5.4.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -419,10 +422,17 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(tel.metrics.cacheByProvider.openai.cachedTokens >= 64);
   assert.ok(tel.metrics.estimatedTokensSaved >= 32);
   assert.equal(tel.selfHeal.enableToolJsonRepair, true);
+  assert.equal(tel.selfHeal.enableLoopBreaker, true);
+  assert.equal(tel.selfHeal.enableAutoContinue, true);
+  assert.equal(tel.selfHeal.maxContinuations, 2);
   assert.equal(tel.selfHeal.autoCacheBreakpoints, false);
   assert.ok(Array.isArray(tel.circuits.routes) && tel.circuits.routes.length >= 1);
   assert.equal(tel.circuits.routes[0].routeId, 'primary');
+  assert.ok(tel.circuits.routes[0].headroom && typeof tel.circuits.routes[0].headroom.status === 'string');
   assert.ok(Array.isArray(tel.circuits.routes[0].recentOutcomes));
+  assert.ok(Array.isArray(tel.omni?.waterfall) && tel.omni.waterfall.length >= 1);
+  assert.equal(tel.omni.waterfall.at(-1).routeId, 'primary');
+  assert.equal(tel.omni.waterfall.at(-1).flags.cacheHit, true);
   assert.ok(tel.circuits.hedgeBudget && typeof tel.circuits.hedgeBudget.tokens === 'number');
   assert.ok(tel.watchdog && typeof tel.watchdog.connectTimeoutMs === 'number');
   assert.ok(tel.hedging && typeof tel.hedging.enabled === 'boolean');
@@ -433,7 +443,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.3.0');
+  assert.equal(diagJson.schemaVersion, '5.4.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
 
@@ -689,7 +699,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.3.0');
+  assert.equal(bundle.schemaVersion, '5.4.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -950,4 +960,154 @@ test('GET /api/telemetry/traces filters by type/group, route, search, limit/orde
   const direct = filterTraces([{ seq: 1, type: 'tool_json_repaired', routeId: 'r1' }], { type: 'tool_json_repaired', limit: 999 });
   assert.equal(direct.limit, 200);
   assert.equal(direct.matched, 1);
+});
+
+test('v5.4 telemetry forwarding: loop/continuation/headroom metrics, per-route headroom, 20-row omni.waterfall, and v5.4 selfHeal controls', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v54-');
+  const kernel = createFakeV51Kernel();
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.4.0';
+    s.selfHeal.enableLoopBreaker = true;
+    s.selfHeal.enableAutoContinue = true;
+    s.selfHeal.maxContinuations = 2;
+    s.metrics.loopsDetected = 3;
+    s.metrics.loopsBroken = 3;
+    s.metrics.streamContinuations = 2;
+    s.metrics.continuationOverlapTrimmedChars = 84;
+    s.metrics.headroomLowEvents = 1;
+    s.circuits = {
+      summary: { total: 2, closed: 2, halfOpen: 0, open: 0 },
+      routes: [
+        { routeId: 'coldcoffee-primary', state: 'CLOSED', ttftEwmaMs: 110, latencyEwmaMs: 260, recentOutcomes: ['ok', 'healed'] },
+        { routeId: 'coldcoffee-backup', state: 'CLOSED', ttftEwmaMs: 95, latencyEwmaMs: 220, recentOutcomes: ['ok'] },
+      ],
+    };
+    // Verify fallback merge from top-level snapshot().routes[].headroom
+    s.routes = [
+      { routeId: 'coldcoffee-primary', headroom: { remainingRequests: 3, limitRequests: 50, remainingTokens: 6000, limitTokens: 100000, resetInMs: 12000 } },
+      { routeId: 'coldcoffee-backup', headroom: { ratio: 0.9, pct: 90, remainingRequests: 45, limitRequests: 50, resetInMs: 40000, status: 'ok' } },
+    ];
+    s.omni = {
+      shield: { loopsDetected: 3, loopsBroken: 3, streamContinuations: 2, headroomLowEvents: 1 },
+      waterfall: Array.from({ length: 25 }, (_, i) => ({
+        id: `wf-${i + 1}`,
+        ts: '2026-12-18T07:35:00.000Z',
+        routeId: i % 2 === 0 ? 'coldcoffee-primary' : 'coldcoffee-backup',
+        model: 'gpt-6.3-astra',
+        protocol: 'openai-responses',
+        status: 200,
+        totalMs: 320 + i,
+        ttftMs: 100 + i,
+        phases: { queueMs: 5, normalizeMs: 7, ttftMs: 100 + i, streamMs: 180, healMs: 20, toolRepairMs: 8, continueMs: 0 },
+        cacheHitPct: 86.5,
+        flags: { healed: i % 3 === 0, loopBroken: i === 24, toolRepaired: false, continued: i === 23, cacheHit: true, hedged: false },
+      })),
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  for (const sc of ['loop-break', 'stream-continue', 'headroom-low']) assert.ok(DEMO_SCENARIOS.includes(sc));
+  for (const ev of ['loop_detected', 'loop_broken', 'stream_continued', 'headroom_low']) assert.ok(V54_NAMED_EVENTS.has(ev));
+  assert.ok(TRACE_FILTER_GROUPS.loop.has('loop_broken'));
+  assert.ok(TRACE_FILTER_GROUPS.continue.has('stream_continued'));
+  assert.ok(TRACE_FILTER_GROUPS.headroom.has('headroom_low'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.4.0');
+  assert.equal(tel.metrics.loopsDetected, 3);
+  assert.equal(tel.metrics.loopsBroken, 3);
+  assert.equal(tel.metrics.streamContinuations, 2);
+  assert.equal(tel.metrics.continuationOverlapTrimmedChars, 84);
+  assert.equal(tel.metrics.headroomLowEvents, 1);
+  assert.equal(tel.circuits.routes[0].headroom.status, 'low');
+  assert.equal(tel.circuits.routes[0].headroom.pct, 6);
+  assert.equal(tel.circuits.routes[0].headroom.resetInMs, 12000);
+  assert.equal(tel.circuits.routes[1].headroom.status, 'ok');
+  assert.equal(tel.omni.waterfall.length, 20, 'waterfall ring must be bounded to latest 20 entries');
+  assert.equal(tel.omni.waterfall[19].id, 'wf-25');
+  assert.equal(tel.omni.waterfall[19].flags.loopBroken, true);
+  assert.equal(tel.waterfall.length, 20);
+
+  // Self-heal v5.4 controls clamp maxContinuations to 0..2
+  const shRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enableLoopBreaker: false, enableAutoContinue: false, maxContinuations: 9 }),
+  });
+  assert.equal(shRes.status, 200);
+  const shJson = await shRes.json();
+  assert.equal(shJson.selfHeal.enableLoopBreaker, false);
+  assert.equal(shJson.selfHeal.enableAutoContinue, false);
+  assert.equal(shJson.selfHeal.maxContinuations, 2);
+
+  // Direct sanitizer checks
+  const crit = sanitizeHeadroom({ remainingRequests: 1, limitRequests: 50, resetInMs: 999999 });
+  assert.equal(crit.status, 'critical');
+  assert.equal(crit.resetInMs, 300000);
+  assert.equal(sanitizeWaterfall(Array.from({ length: 30 }, (_, i) => ({ id: `x-${i}` }))).length, 20);
+});
+
+test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream named SSE frames, update waterfall/headroom, and filter via /api/telemetry/traces', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-demo54-');
+  const server = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const ssePromise = readSseFrames(`${origin}/api/telemetry/stream`, { stopOnEvent: 'headroom_low', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  for (const sc of ['loop-break', 'stream-continue', 'headroom-low']) {
+    const r = await fetch(`${origin}/api/demo/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: sc, instant: true }),
+    });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.scenario, sc);
+  }
+
+  const sse = await ssePromise;
+  const evNames = new Set(sse.frames.map(f => f.event));
+  for (const expected of ['loop_detected', 'loop_broken', 'stream_continued', 'headroom_low']) {
+    assert.ok(evNames.has(expected), `missing v5.4 SSE named event ${expected}`);
+  }
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.metrics.loopsDetected, 1);
+  assert.equal(tel.metrics.loopsBroken, 1);
+  assert.equal(tel.metrics.streamContinuations, 1);
+  assert.equal(tel.metrics.continuationOverlapTrimmedChars, 42);
+  assert.equal(tel.metrics.headroomLowEvents, 1);
+  assert.equal(tel.circuits.routes[0].headroom.status, 'low');
+  assert.equal(tel.circuits.routes[0].headroom.pct, 8);
+  assert.equal(tel.omni.waterfall.length, 3);
+
+  // Filter via /api/telemetry/traces using v5.4 semantic groups + inspect waterfall & routeHeadroom
+  const tracesJson = await (await fetch(`${origin}/api/telemetry/traces?type=loop,continue,headroom`)).json();
+  assert.equal(tracesJson.ok, true);
+  assert.equal(tracesJson.matched, 4);
+  assert.equal(tracesJson.countsByGroup.loop, 2);
+  assert.equal(tracesJson.countsByGroup.continue, 1);
+  assert.equal(tracesJson.countsByGroup.headroom, 1);
+  assert.equal(tracesJson.waterfall.length, 3);
+  assert.equal(tracesJson.routeHeadroom.length, 2);
+  assert.equal(tracesJson.routeHeadroom[0].headroom.status, 'low');
+
+  // Diagnostics export includes v5.4 waterfall + headroom
+  const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '5.4.0');
+  assert.equal(diag.sanitized, true);
+  assert.equal(diag.waterfall.length, 3);
+  assert.equal(diag.circuits.routes[0].headroom.status, 'low');
 });

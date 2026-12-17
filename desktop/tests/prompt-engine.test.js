@@ -189,6 +189,73 @@ test('buildDirectContinuationNudge supports reasoning_starvation recovery compac
   assert.equal(EMOJI_RE.test(zhStarve.content), false);
 });
 
+test('buildDirectContinuationNudge supports degenerate_loop and mid_stream_continue with CRLF invariance and open-fence guidance', () => {
+  assert.ok(engine.NUDGE_REASONS.includes('degenerate_loop'));
+  assert.ok(engine.NUDGE_REASONS.includes('mid_stream_continue'));
+
+  const loopEn = engine.buildDirectContinuationNudge({
+    reason: 'degenerate_loop',
+    locale: 'en',
+    format: 'message',
+  });
+  assert.equal(loopEn.reason, 'degenerate_loop');
+  assert.ok(loopEn.estimatedTokens <= 65, `EN degenerate_loop nudge compact (got ${loopEn.estimatedTokens})`);
+  assert.match(loopEn.content, /Loop Reset/i);
+  assert.match(loopEn.content, /non-repetitive/i);
+  assert.match(loopEn.content, /TARGET\/HOST\/OFFSET\/TOKEN/);
+  assert.equal(EMOJI_RE.test(loopEn.content), false);
+  assert.equal(ADVERSARIAL_RE.test(loopEn.content), false);
+
+  const loopZh = engine.buildDirectContinuationNudge({
+    reason: 'degenerate_loop',
+    locale: 'zh',
+    format: 'message',
+  });
+  assert.ok(loopZh.estimatedTokens <= 65, `ZH degenerate_loop nudge compact (got ${loopZh.estimatedTokens})`);
+  assert.match(loopZh.content, /跳出循环/);
+  assert.match(loopZh.content, /停止复读/);
+  assert.equal(loopZh.content.includes('\r'), false);
+
+  const tailLf = 'uint32_t crc16(const uint8_t *buf, size_t len) {\n  uint32_t acc = 0xFFFF;';
+  const tailCrlf = tailLf.replace(/\n/g, '\r\n');
+  const contEnLf = engine.buildDirectContinuationNudge({
+    reason: 'mid_stream_continue',
+    locale: 'en',
+    partialOutput: tailLf,
+    openFenceLang: 'c',
+    format: 'message',
+  });
+  const contEnCrlf = engine.buildDirectContinuationNudge({
+    reason: 'mid_stream_continue',
+    locale: 'en',
+    partialOutput: tailCrlf,
+    openFenceLang: 'c',
+    format: 'message',
+  });
+  assert.equal(contEnCrlf.content, contEnLf.content, 'mid_stream_continue must be CRLF-invariant');
+  assert.equal(contEnCrlf.estimatedTokens, contEnLf.estimatedTokens);
+  assert.equal(contEnLf.content.includes('\r'), false);
+  assert.match(contEnLf.content, /Seamless Stream Continuation/);
+  assert.match(contEnLf.content, /```c/);
+  assert.match(contEnLf.content, /do not reopen it/i);
+  assert.match(contEnLf.content, /0xFFFF;/);
+  assert.ok(contEnLf.estimatedTokens <= 95, `EN mid_stream_continue with tail compact (got ${contEnLf.estimatedTokens})`);
+
+  const contZh = engine.buildDirectContinuationNudge({
+    reason: 'mid_stream_continue',
+    locale: 'zh',
+    partialOutput: 'def verify_patch(path):\r\n    data = open(path, "rb").read()',
+    openFenceLang: 'python',
+    format: 'message',
+  });
+  assert.match(contZh.content, /流式无缝续写/);
+  assert.match(contZh.content, /```python/);
+  assert.match(contZh.content, /勿重复输出起始围栏/);
+  assert.equal(contZh.content.includes('\r'), false);
+  assert.equal(EMOJI_RE.test(contZh.content), false);
+  assert.equal(ADVERSARIAL_RE.test(contZh.content), false);
+});
+
 test('compose supports activation latch, default concise flow, and optional contract embedding', () => {
   const latch = engine.compose({ prompt: '冷咖啡' });
   assert.equal(latch.ok, true);

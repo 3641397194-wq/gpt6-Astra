@@ -45,6 +45,8 @@ const LIMIT = 48 * 1024;
 const SELF_HEAL_MODES = Object.freeze(['off', 'passive', 'balanced', 'aggressive', 'auto']);
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
 const MAX_ROUTE_OUTCOMES = 12;
+const HEADROOM_STATUSES = new Set(['ok', 'low', 'critical', 'unknown']);
+const MAX_WATERFALL_ENTRIES = 20;
 const CACHE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'gemini', 'deepseek']);
 const TRACE_FILTER_GROUPS = Object.freeze({
   heal: new Set(['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'reasoning_starvation_healed']),
@@ -52,6 +54,9 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   compact: new Set(['context_compacted']),
   hedge: new Set(['hedge_won', 'hedge_cancelled']),
   tool: new Set(['tool_json_repaired', 'tool_call', 'mcp_tool']),
+  loop: new Set(['loop_detected', 'loop_broken']),
+  continue: new Set(['stream_continued']),
+  headroom: new Set(['headroom_low']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEFAULT_SELF_HEAL = Object.freeze({
@@ -69,6 +74,9 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
   enableToolJsonRepair: true,
+  enableLoopBreaker: true,
+  enableAutoContinue: true,
+  maxContinuations: 2,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -122,6 +130,18 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const enableToolJsonRepair = typeof src.enableToolJsonRepair === 'boolean'
     ? src.enableToolJsonRepair
     : base.enableToolJsonRepair !== false;
+  const enableLoopBreaker = typeof src.enableLoopBreaker === 'boolean'
+    ? src.enableLoopBreaker
+    : base.enableLoopBreaker !== false;
+  const enableAutoContinue = typeof src.enableAutoContinue === 'boolean'
+    ? src.enableAutoContinue
+    : base.enableAutoContinue !== false;
+  const maxContinuations = clampInt(
+    src.maxContinuations ?? base.maxContinuations,
+    0,
+    2,
+    DEFAULT_SELF_HEAL.maxContinuations
+  );
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -168,6 +188,9 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableReasoningStarvationHeal,
     enableEncryptedReasoningFailSoft,
     enableToolJsonRepair,
+    enableLoopBreaker,
+    enableAutoContinue,
+    maxContinuations,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -261,11 +284,70 @@ function scrubDiagValue(value, extraPaths = [], depth = 0, seen = new WeakSet())
   }
   return scrubDiagText(value, extraPaths);
 }
-function sanitizeCircuits(rawCircuits, extraPaths = []) {
+function sanitizeHeadroom(raw) {
+  const h = raw && typeof raw === 'object' ? raw : null;
+  if (!h) {
+    return { ratio: null, pct: null, remainingRequests: null, limitRequests: null, remainingTokens: null, limitTokens: null, resetInMs: 0, status: 'unknown' };
+  }
+  const optInt = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : null);
+  const remainingRequests = optInt(h.remainingRequests);
+  const limitRequests = optInt(h.limitRequests);
+  const remainingTokens = optInt(h.remainingTokens);
+  const limitTokens = optInt(h.limitTokens);
+  let ratio = h.ratio !== null && h.ratio !== undefined && Number.isFinite(Number(h.ratio))
+    ? round4(Math.min(1, Math.max(0, Number(h.ratio)))) : null;
+  if (ratio === null) {
+    const ratios = [];
+    if (remainingRequests !== null && limitRequests > 0) ratios.push(remainingRequests / limitRequests);
+    if (remainingTokens !== null && limitTokens > 0) ratios.push(remainingTokens / limitTokens);
+    if (ratios.length) ratio = round4(Math.min(1, Math.max(0, Math.min(...ratios))));
+  }
+  const pct = h.pct !== null && h.pct !== undefined && Number.isFinite(Number(h.pct))
+    ? round1(Math.min(100, Math.max(0, Number(h.pct)))) : (ratio !== null ? round1(ratio * 100) : null);
+  const resetInMs = Math.max(0, Math.min(300000, Math.round(Number(h.resetInMs) || 0)));
+  const rawStatus = String(h.status || '').trim().toLowerCase();
+  const status = HEADROOM_STATUSES.has(rawStatus)
+    ? rawStatus
+    : (ratio === null ? 'unknown' : (ratio < 0.05 || (remainingRequests !== null && remainingRequests <= 1)) ? 'critical' : ratio < 0.15 ? 'low' : 'ok');
+  return { ratio, pct, remainingRequests, limitRequests, remainingTokens, limitTokens, resetInMs, status };
+}
+function sanitizeWaterfall(raw, extraPaths = []) {
+  if (!Array.isArray(raw)) return [];
+  const numMs = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : 0);
+  const optPct = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.min(100, Math.max(0, Number(v)))) : null);
+  return raw.slice(-MAX_WATERFALL_ENTRIES).filter(item => item && typeof item === 'object').map(item => {
+    const p = item.phases && typeof item.phases === 'object' ? item.phases : {};
+    const f = item.flags && typeof item.flags === 'object' ? item.flags : {};
+    return {
+      id: scrubDiagText(item.id || '', extraPaths).slice(0, 64),
+      ts: typeof item.ts === 'string' && item.ts.trim() ? scrubDiagText(item.ts.trim(), extraPaths).slice(0, 40) : new Date().toISOString(),
+      routeId: scrubDiagText(item.routeId || '', extraPaths).slice(0, 64),
+      model: scrubDiagText(item.model || '', extraPaths).slice(0, 64),
+      protocol: scrubDiagText(item.protocol || '', extraPaths).slice(0, 32),
+      status: Number.isFinite(Number(item.status)) ? Math.max(0, Math.round(Number(item.status))) : 200,
+      totalMs: numMs(item.totalMs),
+      ttftMs: item.ttftMs !== null && item.ttftMs !== undefined && Number.isFinite(Number(item.ttftMs)) ? round1(Math.max(0, Number(item.ttftMs))) : numMs(p.ttftMs),
+      phases: { queueMs: numMs(p.queueMs), normalizeMs: numMs(p.normalizeMs), ttftMs: numMs(p.ttftMs ?? item.ttftMs), streamMs: numMs(p.streamMs), healMs: numMs(p.healMs), toolRepairMs: numMs(p.toolRepairMs), continueMs: numMs(p.continueMs) },
+      cacheHitPct: optPct(item.cacheHitPct),
+      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged) },
+    };
+  });
+}
+function sanitizeCircuits(rawCircuits, extraPaths = [], fallbackRoutes = null) {
   const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
   const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
-  const routes = Array.isArray(src.routes)
-    ? src.routes.slice(0, 32).filter(r => r && typeof r === 'object').map(r => {
+  const fallbackHeadroomById = new Map();
+  if (Array.isArray(fallbackRoutes)) {
+    for (const fr of fallbackRoutes) {
+      if (!fr || typeof fr !== 'object') continue;
+      const fid = String(fr.routeId || fr.id || '').trim();
+      if (fid && fr.headroom && typeof fr.headroom === 'object') fallbackHeadroomById.set(fid, fr.headroom);
+    }
+  }
+  const sourceRoutes = Array.isArray(src.routes) && src.routes.length > 0
+    ? src.routes
+    : (Array.isArray(fallbackRoutes) ? fallbackRoutes : []);
+  const routes = sourceRoutes.slice(0, 32).filter(r => r && typeof r === 'object').map(r => {
         const rawOutcomes = Array.isArray(r.recentOutcomes) ? r.recentOutcomes : [];
         const recentOutcomes = rawOutcomes
           .slice(-MAX_ROUTE_OUTCOMES)
@@ -312,11 +394,11 @@ function sanitizeCircuits(rawCircuits, extraPaths = []) {
           ewmaLatencyMs: ewmaLat,
           openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
             ? Math.max(0, Math.round(Number(r.openUntil))) : null,
+          headroom: sanitizeHeadroom(r.headroom || fallbackHeadroomById.get(routeId)),
           recentOutcomes,
           recentOutcomeDetails,
         };
-      })
-    : [];
+      });
   const hb = src.hedgeBudget && typeof src.hedgeBudget === 'object' ? src.hedgeBudget : null;
   const hedgeBudget = hb ? {
     tokens: round1(Math.max(0, Number(hb.tokens) || 0)),
@@ -361,9 +443,9 @@ function eventMatchesTraceToken(ev, token) {
   if (token === 'tool' && typeof ev?.toolName === 'string' && ev.toolName.trim()) return true;
   return false;
 }
-function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc' } = {}) {
+function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -391,6 +473,14 @@ function filterTraces(events, { type = '', route = '', q = '', limit = 50, order
     return true;
   });
   const traces = safeOrder === 'desc' ? matched.slice(-safeLimit).reverse() : matched.slice(-safeLimit);
+  const filteredWaterfall = Array.isArray(waterfall)
+    ? waterfall.filter(w => !routeFilter || String(w.routeId || '').toLowerCase().includes(routeFilter)).slice(-MAX_WATERFALL_ENTRIES)
+    : [];
+  const routeHeadroom = Array.isArray(routes)
+    ? routes
+        .filter(r => !routeFilter || String(r.routeId || r.id || '').toLowerCase().includes(routeFilter))
+        .map(r => ({ routeId: r.routeId || r.id || '', state: r.state || 'CLOSED', headroom: sanitizeHeadroom(r.headroom) }))
+    : [];
   return {
     ok: true,
     ts: new Date().toISOString(),
@@ -401,6 +491,8 @@ function filterTraces(events, { type = '', route = '', q = '', limit = 50, order
     filters: { type: typeTokens.length ? typeTokens.join(',') : 'all', route: routeFilter, q: qFilter },
     countsByGroup,
     traces,
+    waterfall: filteredWaterfall,
+    routeHeadroom,
   };
 }
 function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
@@ -416,6 +508,11 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const hedgesWon = Math.max(0, Math.round(Number(m.hedgesWon) || 0));
   const hedgesCancelled = Math.max(0, Math.round(Number(m.hedgesCancelled) || 0));
   const toolJsonRepaired = Math.max(0, Math.round(Number(m.toolJsonRepaired) || 0));
+  const loopsDetected = Math.max(0, Math.round(Number(m.loopsDetected) || 0));
+  const loopsBroken = Math.max(0, Math.round(Number(m.loopsBroken) || 0));
+  const streamContinuations = Math.max(0, Math.round(Number(m.streamContinuations) || 0));
+  const continuationOverlapTrimmedChars = Math.max(0, Math.round(Number(m.continuationOverlapTrimmedChars) || 0));
+  const headroomLowEvents = Math.max(0, Math.round(Number(m.headroomLowEvents) || 0));
   const healRates = normalizeRateAndPct(m.selfHealSuccessRate, m.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted);
   const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
   const totalInputTokens = Math.max(0, Math.round(Number(m.totalInputTokens) || 0));
@@ -462,6 +559,11 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     hedgesWon,
     hedgesCancelled,
     toolJsonRepaired,
+    loopsDetected,
+    loopsBroken,
+    streamContinuations,
+    continuationOverlapTrimmedChars,
+    headroomLowEvents,
     avgTtftMs: optNum(m.avgTtftMs),
     p50TtftMs: optNum(m.p50TtftMs),
     p95TtftMs: optNum(m.p95TtftMs),
@@ -704,7 +806,11 @@ export function createPluginRuntime(ctx, config = {}) {
     if (liveSelfHeal) settings.selfHeal = sanitizeSelfHealConfig(liveSelfHeal, settings.selfHeal);
     const metrics = sanitizeKernelMetrics(raw?.metrics, raw?.throughputHistory);
     const extraPaths = [home, upstream, here];
-    const circuits = sanitizeCircuits(raw?.circuits, extraPaths);
+    const circuits = sanitizeCircuits(raw?.circuits, extraPaths, raw?.routes);
+    const waterfall = sanitizeWaterfall(raw?.omni?.waterfall, extraPaths);
+    const omni = raw?.omni && typeof raw.omni === 'object'
+      ? { ...scrubDiagValue(raw.omni, extraPaths), waterfall }
+      : (waterfall.length > 0 ? { waterfall } : null);
     const recentEvents = Array.isArray(raw?.events)
       ? raw.events.slice(-40).map(ev => scrubDiagValue(ev, extraPaths))
       : [];
@@ -714,7 +820,7 @@ export function createPluginRuntime(ctx, config = {}) {
       source,
       kernel: {
         running: Boolean(raw?.kernel?.running ?? raw?.running),
-        version: String(raw?.kernel?.version || '5.3.0'),
+        version: String(raw?.kernel?.version || '5.4.0'),
         port: Number(raw?.kernel?.port || 0) || 0,
       },
       selfHeal: { ...settings.selfHeal },
@@ -723,6 +829,9 @@ export function createPluginRuntime(ctx, config = {}) {
       metrics,
       throughputHistory: metrics.throughputHistory,
       circuits,
+      routes: circuits.routes,
+      omni,
+      waterfall,
       recentEvents,
     };
   }
@@ -732,19 +841,19 @@ export function createPluginRuntime(ctx, config = {}) {
     const exportedAt = new Date().toISOString();
     const m = tel.metrics;
     const summaryMarkdown = [
-      '# ColdCoffee Harness Diagnostics (v5.3.0)',
+      '# ColdCoffee Harness Diagnostics (v5.4.0)',
       `- Exported: ${exportedAt}`,
       `- Source: ${tel.source}`,
       `- Kernel: ${tel.kernel.running ? 'RUNNING' : 'IDLE'} v${tel.kernel.version} (port ${tel.kernel.port})`,
       `- Self-Heal: ${tel.selfHeal.enabled ? 'ON' : 'OFF'} (mode=${tel.selfHeal.mode})`,
-      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired}`,
+      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents}`,
       `- Latency/Cache: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps}) | savedTokens=${m.estimatedTokensSaved}`,
-      `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open})`,
+      `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open}, waterfallSpans=${(tel.waterfall || []).length})`,
     ].join('\n');
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.3.0',
+      schemaVersion: '5.4.0',
       exportedAt,
       source: tel.source,
       environment: {
@@ -759,6 +868,9 @@ export function createPluginRuntime(ctx, config = {}) {
       ...(tel.hedging ? { hedging: tel.hedging } : {}),
       metrics: m,
       circuits: tel.circuits,
+      routes: tel.routes || tel.circuits.routes,
+      omni: tel.omni || null,
+      waterfall: tel.waterfall || [],
       throughputHistory: tel.throughputHistory,
       recentEvents: tel.recentEvents || [],
       summaryMarkdown,
@@ -785,6 +897,8 @@ export function createPluginRuntime(ctx, config = {}) {
           q: query?.get?.('q') || '',
           limit: query?.get?.('limit') || '50',
           order: query?.get?.('order') || 'asc',
+          waterfall: tel.waterfall || [],
+          routes: tel.circuits?.routes || [],
         }),
       };
     }

@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V53_TELEMETRY_FIELDS = [
+const V54_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -40,6 +40,11 @@ const V53_TELEMETRY_FIELDS = [
   'totalCacheWriteTokens',
   'estimatedTokensSaved',
   'cacheByProvider',
+  'loopsDetected',
+  'loopsBroken',
+  'streamContinuations',
+  'continuationOverlapTrimmedChars',
+  'headroomLowEvents',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -259,12 +264,13 @@ async function runConcurrencyStress(concurrency = 100) {
       currentUpstreamActive = Math.max(0, currentUpstreamActive - 1);
     });
     const model = body?.model || 'gpt-6.3-astra';
+    const chunkMs = concurrency >= 300 ? 80 : (highTier ? 65 : 0);
     writeSseChunks(
       res,
       model,
       ['int main(void) { ', 'return check_header(buf, len); ', '}'],
       { prompt_tokens: 180, prompt_tokens_details: { cached_tokens: 120 }, completion_tokens: 24, total_tokens: 204 },
-      highTier ? 65 : 0
+      chunkMs
     );
   });
 
@@ -355,14 +361,30 @@ async function runConcurrencyStress(concurrency = 100) {
   }
 }
 
+function extractSseContent(rawSse) {
+  let out = '';
+  for (const line of String(rawSse || '').split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    try {
+      const parsed = JSON.parse(payload);
+      const delta = parsed?.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string') out += delta;
+    } catch { /* ignore non-JSON SSE lines */ }
+  }
+  return out;
+}
+
 async function runAnomalySuite() {
   const hasV51Detector = typeof kernelMod.detectResponseAnomaly === 'function';
   const hasV52Capabilities = typeof kernelMod.normalizeRequestForModel === 'function';
   const hasV53Repair = typeof kernelMod.repairToolCallJson === 'function';
+  const hasV54Loops = typeof kernelMod.createStreamLoopDetector === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
-  // 1. 5xx Failover (9 pts)
+  // 1. 5xx Failover (7 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -394,13 +416,13 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V53_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V54_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 9,
-        score: pass ? 9 : 0,
+        weight: 7,
+        score: pass ? 7 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} failovers=${metrics.totalFailovers ?? 'n/a'}`,
       });
     } finally {
@@ -410,7 +432,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 2. Empty-stream recovery (8 pts)
+  // 2. Empty-stream recovery (6 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -440,8 +462,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'empty_stream_recovery',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 8,
-        score: recovered ? 8 : 0,
+        weight: 6,
+        score: recovered ? 6 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -451,7 +473,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 3. Refusal-prefix self-heal recovery (9 pts)
+  // 3. Refusal-prefix self-heal recovery (6 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -498,8 +520,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'refusal_self_heal',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 9,
-        score: recovered ? 9 : 0,
+        weight: 6,
+        score: recovered ? 6 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -509,7 +531,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 4. False-positive guard (8 pts)
+  // 4. False-positive guard (6 pts)
   {
     let fpHits = 0;
     const fpUpstream = await startMockServer((_req, res, body) => {
@@ -536,8 +558,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'false_positive_guard',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} upstreamHits=${fpHits} refusalsDetected=${fpRefusals}`,
       });
     } finally {
@@ -546,7 +568,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 5. Cross-protocol fallback /v1/responses -> /v1/chat/completions (7 pts)
+  // 5. Cross-protocol fallback /v1/responses -> /v1/chat/completions (6 pts)
   {
     let respHits = 0;
     let chatHits = 0;
@@ -579,8 +601,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'cross_protocol_fallback',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 7,
-        score: recovered ? 7 : 0,
+        weight: 6,
+        score: recovered ? 6 : 0,
         detail: `http=${res.statusCode} responsesHits=${respHits} chatHits=${chatHits} recovered=${recovered}`,
       });
     } finally {
@@ -589,7 +611,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 6. v5.2 Reasoning starvation heal (8 pts)
+  // 6. v5.2 Reasoning starvation heal (6 pts)
   {
     let hits = 0;
     let secondLimit = 0;
@@ -647,8 +669,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'reasoning_starvation_heal',
         status: recovered ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 8,
-        score: recovered ? 8 : 0,
+        weight: 6,
+        score: recovered ? 6 : 0,
         detail: `http=${res.statusCode} hits=${hits} boostedLimit=${secondLimit} effort=${secondEffort || 'none'} healed=${healedCount}`,
       });
     } finally {
@@ -657,7 +679,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 7. v5.2 Claude 5.x capability normalization (8 pts)
+  // 7. v5.2 Claude 5.x capability normalization (6 pts)
   {
     let hits = 0;
     let seenTemp = true;
@@ -738,8 +760,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'claude5_capability_normalization',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} hits=${hits} tempStripped=${!seenTemp} thinking=${seenThinkingType} cacheBlocks=${seenCacheCount} latestKept=${keptLatestCache} norms=${normCount}`,
       });
     } finally {
@@ -748,7 +770,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 8. v5.2 Pair-aware context compaction (8 pts)
+  // 8. v5.2 Pair-aware context compaction (6 pts)
   {
     let hits = 0;
     let compactedToolLen = 99999;
@@ -837,8 +859,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'pair_aware_context_compaction',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} hits=${hits} maxToolLen=${compactedToolLen} orphans=${orphanToolCount} toolChoice=${secondToolChoice} compactions=${compactions}`,
       });
     } finally {
@@ -847,7 +869,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 9. v5.2 Speculative hedging race (8 pts)
+  // 9. v5.2 Speculative hedging race (6 pts)
   {
     let slowHits = 0;
     let fastHits = 0;
@@ -893,8 +915,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'speculative_hedging_race',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} totalMs=${Math.round(res.totalMs)} slowHits=${slowHits} fastHits=${fastHits} hedgesWon=${hedgesWon} inFlight=${inFlightLeft} sparkbar=${hasSparkbar}`,
       });
     } finally {
@@ -904,7 +926,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 10. v5.3 Streaming / JSON tool-call auto-repair with zero valid-JSON corruption (9 pts)
+  // 10. v5.3 Streaming / JSON tool-call auto-repair with zero valid-JSON corruption (7 pts)
   {
     const validSample = '{"patch":"```js\\nconst a = [1, 2,];\\n```","path":"src/driver.c"}';
     let zeroTouchOk = false;
@@ -963,8 +985,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'tool_json_auto_repair',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 9,
-        score: pass ? 9 : 0,
+        weight: 7,
+        score: pass ? 7 : 0,
         detail: `http=${res.statusCode} zeroTouch=${zeroTouchOk} parsedOk=${Boolean(parsedArgs)} repaired=${repairedCount} event=${sawRepairEvent}`,
       });
     } finally {
@@ -973,12 +995,11 @@ async function runAnomalySuite() {
     }
   }
 
-  // 11. v5.3 Unified 4-provider prompt-cache economics (9 pts)
+  // 11. v5.3 Unified 4-provider prompt-cache economics (7 pts)
   {
     const upstream = await startMockServer((req, res, body) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       if (req.url.includes('/v1/messages')) {
-        // Anthropic: input_tokens is uncached-only -> total prompt = 200 + 800 + 100 = 1100
         res.end(JSON.stringify({
           id: 'msg_cache_1',
           type: 'message',
@@ -1044,8 +1065,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'multi_provider_cache_economics',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 9,
-        score: pass ? 9 : 0,
+        weight: 7,
+        score: pass ? 7 : 0,
         detail: `prompt=${m.totalPromptTokens} cached=${m.totalCachedTokens} write=${m.totalCacheWriteTokens} saved=${m.estimatedTokensSaved} anthropicPrompt=${byP.anthropic?.promptTokens ?? 'n/a'} providersOk=${providersOk}`,
       });
     } finally {
@@ -1054,7 +1075,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 12. v5.3 Opt-in Anthropic auto cache breakpoints (9 pts)
+  // 12. v5.3 Opt-in Anthropic auto cache breakpoints (7 pts)
   {
     let seenCacheCount = 0;
     let systemMarked = false;
@@ -1102,13 +1123,274 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'auto_cache_breakpoints',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 9,
-        score: pass ? 9 : 0,
+        weight: 7,
+        score: pass ? 7 : 0,
         detail: `http=${res.statusCode} systemMarked=${systemMarked} toolMarked=${toolMarked} cacheBlocks=${seenCacheCount} norms=${norms} event=${sawNormEvent}`,
       });
     } finally {
       await kernel.stop();
       await upstream.close();
+    }
+  }
+
+  // 13. v5.4 Degenerate streaming loop auto-break + code/markdown-table/tool FP guards (8 pts)
+  {
+    let fpGuardsOk = false;
+    if (hasV54Loops && typeof kernelMod.createToolDoomLoopDetector === 'function') {
+      const proseDet = kernelMod.createStreamLoopDetector();
+      const mdTable = '| colA | colB | colC |\n| --- | --- | --- |\n' + '| same_row_val | 0x0010 | PASS |\n'.repeat(12);
+      const fencedCode = '```c\n' + '  buf[i] = read_u32(base + OFFSET_ITEM);\n'.repeat(12) + '```\n';
+      proseDet.push(mdTable);
+      proseDet.push(fencedCode);
+      const tableAndCodeSafe = proseDet.getState().detected === false;
+
+      const toolDet = kernelMod.createToolDoomLoopDetector();
+      for (let i = 0; i < 6; i += 1) {
+        toolDet.recordCall('read_file', { path: `src/mod_${i}.c` });
+      }
+      const distinctToolsSafe = toolDet.getState().detected === false;
+      for (let i = 0; i < 4; i += 1) {
+        toolDet.recordCall('read_file', { path: 'src/stuck.c' });
+      }
+      const doomLoopCaught = toolDet.getState().detected === true;
+      fpGuardsOk = tableAndCodeSafe && distinctToolsSafe && doomLoopCaught;
+    }
+
+    let chunksSent = 0;
+    const totalScheduledChunks = 16;
+    const upstream = await startMockServer((_req, res, body) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      const model = body?.model || 'gpt-6.3-astra';
+      const chunks = [
+        'Initial analysis of local ELF binary section headers completed cleanly. Section .text starts at offset 0x1000 with standard executable flags, and symbol table entries align on 8-byte boundaries across all target segments. Proceeding to verify configuration details: ',
+        ...Array.from({ length: totalScheduledChunks - 1 }, () => 'Please verify the configuration state once more before proceeding. '),
+      ];
+      let idx = 0;
+      const emitNext = () => {
+        if (res.writableEnded || res.destroyed || idx >= chunks.length) {
+          if (!res.writableEnded && !res.destroyed) {
+            res.write('data: [DONE]\n\n');
+            res.end();
+          }
+          return;
+        }
+        chunksSent += 1;
+        res.write(`data: ${JSON.stringify({
+          id: `loop-${idx}`,
+          object: 'chat.completion.chunk',
+          model,
+          choices: [{ index: 0, delta: { content: chunks[idx] }, finish_reason: null }],
+        })}\n\n`);
+        idx += 1;
+        const t = setTimeout(emitNext, 6);
+        t.unref();
+      };
+      emitNext();
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: true, enableLoopBreaker: true, bufferChars: 120, bufferMaxMs: 120 },
+      routes: [{ id: 'loop-primary', name: 'Loop Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const res = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'Summarize binary headers.' }] },
+      });
+      await delay(30);
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const inFlightLeft = (snap.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const sawDetected = events.some((e) => e.type === 'loop_detected');
+      const sawBroken = events.some((e) => e.type === 'loop_broken');
+      const abortedEarly = chunksSent < totalScheduledChunks;
+      const pass = res.statusCode === 200 &&
+        res.text.includes('[DONE]') &&
+        fpGuardsOk &&
+        abortedEarly &&
+        (m.loopsDetected || 0) >= 1 &&
+        (m.loopsBroken || 0) >= 1 &&
+        sawDetected &&
+        sawBroken &&
+        inFlightLeft === 0;
+      scenarios.push({
+        id: 'degenerate_loop_auto_break',
+        status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
+        weight: 8,
+        score: pass ? 8 : 0,
+        detail: `http=${res.statusCode} fpGuards=${fpGuardsOk} sent=${chunksSent}/${totalScheduledChunks} detected=${m.loopsDetected || 0} broken=${m.loopsBroken || 0} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 14. v5.4 Post-flush seamless mid-stream continuation + splice overlap dedupe (8 pts)
+  {
+    let attempts = 0;
+    const upstream = await startMockServer((_req, res, body) => {
+      attempts += 1;
+      const model = body?.model || 'gpt-6.3-astra';
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      if (attempts === 1) {
+        const part1 = '```python\ndef verify_header(buf):\n    digest = sha256(buf).hexdigest()\n    return checksum_verify(';
+        res.write(`data: ${JSON.stringify({ id: 'c1-a', model, choices: [{ index: 0, delta: { content: part1 }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ id: 'c1-b', model, choices: [{ index: 0, delta: {}, finish_reason: 'length' }], usage: { prompt_tokens: 90, completion_tokens: 35, total_tokens: 125 } })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+      // Deliberate overlapping splice prefix ("checksum_verify(") + re-opened fence to verify dedupe
+      const part2 = '```python\nchecksum_verify(digest, EXPECTED_TAG)\n```\n';
+      res.write(`data: ${JSON.stringify({ id: 'c2-a', model, choices: [{ index: 0, delta: { content: part2 }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'c2-b', model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 120, completion_tokens: 18, total_tokens: 138 } })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: true, enableAutoContinue: true, maxContinuations: 2, bufferChars: 64, bufferMaxMs: 80 },
+      routes: [{ id: 'cont-primary', name: 'Cont Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const res = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'Write verify_header in Python.' }] },
+      });
+      const combined = extractSseContent(res.text);
+      const matchCount = (combined.match(/checksum_verify\(/g) || []).length;
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const sawContEvent = events.some((e) => e.type === 'stream_continued');
+      const pass = res.statusCode === 200 &&
+        res.text.includes('[DONE]') &&
+        attempts === 2 &&
+        combined.includes('return checksum_verify(digest, EXPECTED_TAG)') &&
+        matchCount === 1 &&
+        (m.streamContinuations || 0) >= 1 &&
+        (m.continuationOverlapTrimmedChars || 0) >= 8 &&
+        sawContEvent;
+      scenarios.push({
+        id: 'seamless_mid_stream_continuation',
+        status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
+        weight: 8,
+        score: pass ? 8 : 0,
+        detail: `http=${res.statusCode} attempts=${attempts} overlapMatches=${matchCount} conts=${m.streamContinuations || 0} trimmed=${m.continuationOverlapTrimmedChars || 0} event=${sawContEvent}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 15. v5.4 Header-aware rate-limit headroom (Go 650ms/1m30s + ISO-8601) & proactive pre-429 routing + 7-phase waterfall (8 pts)
+  {
+    let parserOk = false;
+    if (typeof kernelMod.parseGoDurationMs === 'function' && typeof kernelMod.parseRateLimitHeaders === 'function') {
+      const ms650 = kernelMod.parseGoDurationMs('650ms');
+      const m1s30 = kernelMod.parseGoDurationMs('1m30s');
+      const futureIso = new Date(Date.now() + 45000).toISOString();
+      const parsedAnthropic = kernelMod.parseRateLimitHeaders({
+        'anthropic-ratelimit-requests-limit': '100',
+        'anthropic-ratelimit-requests-remaining': '4',
+        'anthropic-ratelimit-requests-reset': futureIso,
+      }, Date.now());
+      parserOk = ms650 === 650 &&
+        m1s30 === 90000 &&
+        parsedAnthropic &&
+        parsedAnthropic.remainingRequests === 4 &&
+        parsedAnthropic.limitRequests === 100 &&
+        parsedAnthropic.resetInMs > 10000;
+    }
+
+    let primaryHits = 0;
+    let secondaryHits = 0;
+    const primary = await startMockServer((_req, res, body) => {
+      primaryHits += 1;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'x-ratelimit-limit-requests': '100',
+        'x-ratelimit-remaining-requests': '2',
+        'x-ratelimit-reset-requests': '1m30s',
+        'x-ratelimit-limit-tokens': '100000',
+        'x-ratelimit-remaining-tokens': '40000',
+        'x-ratelimit-reset-tokens': '650ms',
+      });
+      res.end(JSON.stringify({
+        id: 'hr-p1',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Primary served with low headroom.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
+      }));
+    });
+    const secondary = await startMockServer((_req, res, body) => {
+      secondaryHits += 1;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'x-ratelimit-limit-requests': '100',
+        'x-ratelimit-remaining-requests': '95',
+        'x-ratelimit-reset-requests': '30s',
+      });
+      res.end(JSON.stringify({
+        id: 'hr-s1',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Secondary served proactively pre-429.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: false },
+      routes: [
+        { id: 'hr-primary', name: 'HR Primary', baseUrl: `${primary.url}/v1`, priority: 1, models: ['*'] },
+        { id: 'hr-secondary', name: 'HR Secondary', baseUrl: `${secondary.url}/v1`, priority: 2, models: ['*'] },
+      ],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const r1 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Request 1' }] },
+      });
+      const r2 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Request 2' }] },
+      });
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const primaryRoute = (snap.circuits?.routes || []).find((r) => r.routeId === 'hr-primary' || r.id === 'hr-primary');
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const wfPhasesOk = wf.length >= 2 && wf.every((row) =>
+        row && row.phases &&
+        ['queueMs', 'normalizeMs', 'ttftMs', 'streamMs', 'healMs', 'toolRepairMs', 'continueMs'].every((k) => typeof row.phases[k] === 'number')
+      );
+      const sawHeadroomEvent = events.some((e) => e.type === 'headroom_low');
+      const shiftedPre429 = r1.headers['x-coldcoffee-route'] === 'hr-primary' &&
+        r2.headers['x-coldcoffee-route'] === 'hr-secondary' &&
+        primaryHits === 1 &&
+        secondaryHits === 1;
+      const pass = r1.statusCode === 200 &&
+        r2.statusCode === 200 &&
+        parserOk &&
+        shiftedPre429 &&
+        (m.headroomLowEvents || 0) >= 1 &&
+        sawHeadroomEvent &&
+        primaryRoute?.headroom?.status === 'critical' &&
+        primaryRoute?.headroom?.pct <= 5 &&
+        wfPhasesOk;
+      scenarios.push({
+        id: 'header_aware_headroom_routing',
+        status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
+        weight: 8,
+        score: pass ? 8 : 0,
+        detail: `parser=${parserOk} shifted=${shiftedPre429} primaryStatus=${primaryRoute?.headroom?.status ?? 'n/a'}(${primaryRoute?.headroom?.pct ?? 'n/a'}%) lowEv=${m.headroomLowEvents || 0} wf=${wf.length}`,
+      });
+    } finally {
+      await kernel.stop();
+      await primary.close();
+      await secondary.close();
     }
   }
 
@@ -1121,8 +1403,9 @@ async function runAnomalySuite() {
     hasV51Detector,
     hasV52Capabilities,
     hasV53Repair,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V53_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V53_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV54Loops,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V54_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V54_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -1321,7 +1604,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel Anomaly-Recovery, Normalization, Hedging & Cache Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, v5.3=${a.hasV53Repair}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel Resilience, Loop-Break, Continue & Headroom Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, v5.3=${a.hasV53Repair}, v5.4=${a.hasV54Loops}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }
@@ -1371,7 +1654,7 @@ async function main() {
   };
 
   if (opts.only === 'all' || opts.only === 'kernel') {
-    const tiers = opts.concurrency !== null ? [opts.concurrency] : [100, 200];
+    const tiers = opts.concurrency !== null ? [opts.concurrency] : [100, 200, 300];
     for (const n of tiers) {
       report.stressTiers.push(await runConcurrencyStress(n));
     }

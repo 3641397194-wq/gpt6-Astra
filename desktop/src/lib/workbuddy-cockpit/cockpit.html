@@ -877,11 +877,12 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   body[data-theme="v5-light"] .ck-rchip,body[data-theme="v5-light"] .ck-relay-chip{background:#f3effc;border-color:#c4b5fd;color:#1e1635}
   body[data-theme="v5-light"] .ck-rchip.cb,body[data-theme="v5-light"] .ck-relay-syn-pill{background:#d1fae5;border-color:#047857;color:#065f46}
   body[data-theme="v5-light"] .ck-relay-cta-copy{background:#cffafe;border-color:#0e7490;color:#164e63}
-  body[data-theme="v5-light"] .tnode .tnode-badge,body[data-theme="v5-light"] .tnode[data-state] .tnode-badge,body[data-theme="v5-light"] .ck-sk-src,body[data-theme="v5-light"] .ck-sk-card[data-status="LOCKED"] .ck-sk-st{background:#ede9fe;border-color:#a78bfa;color:#4c1d95}
-  body[data-theme="v5-light"] .tnode[data-state="done"] .tnode-badge,body[data-theme="v5-light"] .ck-node-cb,body[data-theme="v5-light"] .ck-sk-st,body[data-theme="v5-light"] .ck-sk-card[data-status="DONE"] .ck-sk-st,body[data-theme="v5-light"] .ck-mcp-st,body[data-theme="v5-light"] .ck-mcp-calls{background:#d1fae5;border-color:#047857;color:#065f46}
-  body[data-theme="v5-light"] .ck-sk-card[data-status="RUNNING"] .ck-sk-st{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .tnode .tnode-badge,body[data-theme="v5-light"] .tnode[data-state] .tnode-badge,body[data-theme="v5-light"] .ck-sk-src,body[data-theme="v5-light"] .ck-sk-card[data-status="LOCKED"] .ck-sk-st,body[data-theme="v5-light"] .ck-pod-skill,body[data-theme="v5-light"] .phase-tag,body[data-theme="v5-light"] .ck-op[data-op="PATCH"]{background:#ede9fe;border-color:#a78bfa;color:#4c1d95}
+  body[data-theme="v5-light"] .tnode[data-state="done"] .tnode-badge,body[data-theme="v5-light"] .ck-node-cb,body[data-theme="v5-light"] .ck-sk-st,body[data-theme="v5-light"] .ck-sk-card[data-status="DONE"] .ck-sk-st,body[data-theme="v5-light"] .ck-mcp-st,body[data-theme="v5-light"] .ck-mcp-calls,body[data-theme="v5-light"] .ck-op[data-op="VERIFY"],body[data-theme="v5-light"] .phase-tag[data-p="VERIFIED"]{background:#d1fae5;border-color:#047857;color:#065f46}
+  body[data-theme="v5-light"] .ck-sk-card[data-status="RUNNING"] .ck-sk-st,body[data-theme="v5-light"] .ck-sk-src[data-src="MCP"],body[data-theme="v5-light"] .ck-op[data-op="EXEC"],body[data-theme="v5-light"] .phase-tag[data-p="TOOL_EXEC"]{background:#ffe4e6;border-color:#be123c;color:#9f1239}
   body[data-theme="v5-light"] .tnode[data-state="tool_call"] .tnode-badge{background:#ffe4e6;border-color:#be123c;color:#9f1239}
-  body[data-theme="v5-light"] .tnode[data-state="streaming"] .tnode-badge{background:#cffafe;border-color:#0e7490;color:#164e63}
+  body[data-theme="v5-light"] .tnode[data-state="streaming"] .tnode-badge,body[data-theme="v5-light"] .ck-sk-src[data-src="REA"],body[data-theme="v5-light"] .ck-op,body[data-theme="v5-light"] .phase-tag[data-p="STREAMING"]{background:#cffafe;border-color:#0e7490;color:#164e63}
+  body[data-theme="v5-light"] .phase-tag[data-p="RETRY"],body[data-theme="v5-light"] .phase-tag[data-p="ERROR"]{background:#fef3c7;border-color:#b45309;color:#78350f}
   body[data-theme="v5-light"] .ck-shield-strip .ck-chip{background:#ffffff;border-color:#c4b5fd;color:#161126}
   body[data-theme="v5-light"] .ck-shield-strip .ck-chip.model{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
   body[data-theme="v5-light"] .ck-shield-strip .ck-chip.effort{background:#ffe4e6;border-color:#be123c;color:#9f1239}
@@ -917,7 +918,68 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   body[data-theme="v5-light"] .ck-cmd-cat[data-cat="DIAGNOSTICS"]{background:#d1fae5;border-color:#10b981;color:#065f46}
   body[data-theme="v5-light"] .ck-cmd-cat[data-cat="THEME"]{background:#fae8ff;border-color:#d946ef;color:#86198f}
   body[data-theme="v5-light"] .toast{background:#161126;border-color:#6d28d9;color:#ffffff}
-  @media(max-width:560px){.ck-cache-prov-grid{grid-template-columns:minmax(0,1fr)}.ck-cmd-item{grid-template-columns:64px minmax(0,1fr)}.ck-cmd-kbd{display:none}}
+  .ck-v52-pill.loop{border-color:rgba(244,63,94,.52);background:rgba(244,63,94,.14)}.ck-v52-pill.loop b{color:#fda4af}
+  .ck-v52-pill.cont{border-color:rgba(34,211,238,.48);background:rgba(34,211,238,.12)}.ck-v52-pill.cont b{color:#67e8f9}
+  .ck-v52-pill.hr{border-color:rgba(245,158,11,.52);background:rgba(245,158,11,.14)}.ck-v52-pill.hr b{color:#fde68a}
+  .ck-drawer-kind[data-kind="loop"]{border-color:rgba(244,63,94,.62);background:rgba(244,63,94,.20);color:#fecdd3}
+  .ck-drawer-kind[data-kind="continued"]{border-color:rgba(34,211,238,.56);background:rgba(34,211,238,.18);color:#a5f3fc}
+  .ck-drawer-kind[data-kind="headroom"]{border-color:rgba(245,158,11,.62);background:rgba(245,158,11,.20);color:#fde68a}
+  .ck-rl-hr-wrap{margin-top:5px;display:flex;flex-direction:column;gap:2.5px;width:100%}
+  .ck-rl-hr-meta{display:flex;align-items:center;justify-content:space-between;gap:4px;font:700 8.5px/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}
+  .ck-rl-hr-meta small{font-size:8px;color:var(--dim)}
+  .ck-rl-hr-wrap[data-hr="low"] .ck-rl-hr-meta,.ck-rl-hr-wrap[data-hr="low"] .ck-rl-hr-meta small{color:#fbbf24}
+  .ck-rl-hr-wrap[data-hr="critical"] .ck-rl-hr-meta,.ck-rl-hr-wrap[data-hr="critical"] .ck-rl-hr-meta small{color:#fb7185}
+  .ck-rl-hr-svg{display:block;width:100%;height:7px}
+  .ck-rl-hr-track{fill:rgba(168,85,247,.16)}.ck-rl-hr-rpm{fill:#22d3ee}.ck-rl-hr-tpm{fill:#a855f7}
+  .ck-rl-hr-rpm[data-hr="low"],.ck-rl-hr-tpm[data-hr="low"]{fill:#f59e0b}
+  .ck-rl-hr-rpm[data-hr="critical"],.ck-rl-hr-tpm[data-hr="critical"]{fill:#f43f5e;animation:ck-hr-pulse 1.15s ease-in-out infinite}
+  @keyframes ck-hr-pulse{0%,100%{opacity:1}50%{opacity:.38}}
+  .ck-wf-panel{margin-top:11px;contain:layout paint}
+  .ck-wf-head{flex-wrap:wrap;gap:6px 10px}
+  .ck-wf-legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:700 9px/1.1 var(--mono);color:var(--muted)}
+  .ck-wf-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .ck-wf-legend i{width:7px;height:7px;border-radius:2px;display:inline-block}
+  .ck-wf-legend i.q{background:#64748b}.ck-wf-legend i.n{background:#a855f7}.ck-wf-legend i.t{background:#f59e0b}.ck-wf-legend i.s{background:#22d3ee}.ck-wf-legend i.h{background:#f43f5e}.ck-wf-legend i.r{background:#e879f9}.ck-wf-legend i.c{background:#10b981}
+  .ck-wf-ruler{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:224px minmax(0,1fr) 54px;align-items:center;gap:10px;padding:5px 8px;margin-bottom:5px;border-radius:7px;border:1px solid rgba(168,85,247,.22);background:rgba(11,8,22,.94);font:700 9px/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+  .ck-wf-ticks{display:flex;align-items:center;justify-content:space-between;min-width:0}
+  .ck-wf-col-dur{text-align:right}
+  .ck-wf-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:216px;overflow-y:auto;contain:layout paint}
+  .ck-wf-item{display:grid;grid-template-columns:224px minmax(0,1fr) 54px;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;border:1px solid rgba(168,85,247,.18);background:rgba(10,8,20,.88);cursor:pointer;transition:border-color .14s ease,background .14s ease}
+  .ck-wf-item:hover,.ck-wf-item:focus-visible{border-color:rgba(34,211,238,.62);background:rgba(24,16,44,.94);outline:none}
+  .ck-wf-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .ck-wf-model{font:700 10px/1.2 var(--mono);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ck-wf-flags{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+  .ck-wff{font-style:normal;padding:1px 5px;border-radius:999px;font:700 8px/1.2 var(--mono);border:1px solid rgba(168,85,247,.34);color:#e9d5ff;background:rgba(168,85,247,.16)}
+  .ck-wff.loop,.ck-wff.heal{border-color:rgba(244,63,94,.56);background:rgba(244,63,94,.18);color:#fecdd3}
+  .ck-wff.tool,.ck-wff.cont{border-color:rgba(232,121,249,.56);background:rgba(232,121,249,.18);color:#f5d0fe}
+  .ck-wff.cache{border-color:rgba(16,185,129,.52);background:rgba(16,185,129,.16);color:#6ee7b7}
+  .ck-wff.hedge{border-color:rgba(34,211,238,.56);background:rgba(34,211,238,.16);color:#67e8f9}
+  .ck-wf-svg{display:block;width:100%;height:10px}
+  .ck-wfs-bg{fill:rgba(168,85,247,.12)}.ck-wfs-q{fill:#64748b}.ck-wfs-n{fill:#a855f7}.ck-wfs-t{fill:#f59e0b}.ck-wfs-s{fill:#22d3ee}.ck-wfs-h{fill:#f43f5e}.ck-wfs-r{fill:#e879f9}.ck-wfs-c{fill:#c084fc}.ck-wfs-cache{fill:#10b981}
+  .ck-wf-dur{font:700 10px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--cyan);text-align:right;white-space:nowrap}
+  body[data-theme="v5-light"] .ck-wf-ruler{background:#f3effc;border-color:#c4b5fd;color:#4c4563}
+  body[data-theme="v5-light"] .ck-wf-item{background:#f8f6fd;border-color:#d8cdf8}
+  body[data-theme="v5-light"] .ck-wf-item:hover{background:#ede9fe;border-color:#6d28d9}
+  body[data-theme="v5-light"] .ck-wf-model{color:#161126}
+  body[data-theme="v5-light"] .ck-wf-dur{color:#0e7490}
+  body[data-theme="v5-light"] .ck-wfs-bg,body[data-theme="v5-light"] .ck-rl-hr-track{fill:rgba(109,40,217,.14)}
+  body[data-theme="v5-light"] .ck-wfs-s,body[data-theme="v5-light"] .ck-rl-hr-rpm{fill:#0e7490}
+  body[data-theme="v5-light"] .ck-wfs-n,body[data-theme="v5-light"] .ck-rl-hr-tpm{fill:#6d28d9}
+  body[data-theme="v5-light"] .ck-wfs-t,body[data-theme="v5-light"] .ck-rl-hr-rpm[data-hr="low"],body[data-theme="v5-light"] .ck-rl-hr-tpm[data-hr="low"]{fill:#b45309}
+  body[data-theme="v5-light"] .ck-wfs-h,body[data-theme="v5-light"] .ck-rl-hr-rpm[data-hr="critical"],body[data-theme="v5-light"] .ck-rl-hr-tpm[data-hr="critical"]{fill:#be123c}
+  body[data-theme="v5-light"] .ck-wfs-cache{fill:#047857}
+  body[data-theme="v5-light"] .ck-rl-hr-wrap[data-hr="low"] .ck-rl-hr-meta,body[data-theme="v5-light"] .ck-rl-hr-wrap[data-hr="low"] .ck-rl-hr-meta small{color:#92400e}
+  body[data-theme="v5-light"] .ck-rl-hr-wrap[data-hr="critical"] .ck-rl-hr-meta,body[data-theme="v5-light"] .ck-rl-hr-wrap[data-hr="critical"] .ck-rl-hr-meta small{color:#9f1239}
+  body[data-theme="v5-light"] .ck-v52-pill.loop b{color:#be123c}
+  body[data-theme="v5-light"] .ck-v52-pill.cont b{color:#0e7490}
+  body[data-theme="v5-light"] .ck-v52-pill.hr b{color:#92400e}
+  body[data-theme="v5-light"] .ck-wff{background:#ede9fe;border-color:#a78bfa;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-wff.loop,body[data-theme="v5-light"] .ck-wff.heal{background:#ffe4e6;border-color:#fb7185;color:#9f1239}
+  body[data-theme="v5-light"] .ck-wff.tool,body[data-theme="v5-light"] .ck-wff.cont{background:#fae8ff;border-color:#d946ef;color:#86198f}
+  body[data-theme="v5-light"] .ck-wff.cache{background:#d1fae5;border-color:#10b981;color:#065f46}
+  body[data-theme="v5-light"] .ck-wff.hedge{background:#cffafe;border-color:#22d3ee;color:#0e7490}
+  @media(max-width:820px){.ck-wf-ruler,.ck-wf-item{grid-template-columns:150px minmax(0,1fr) 48px}}
+  @media(max-width:560px){.ck-cache-prov-grid{grid-template-columns:minmax(0,1fr)}.ck-cmd-item{grid-template-columns:64px minmax(0,1fr)}.ck-cmd-kbd{display:none}.ck-wf-ruler{display:none}.ck-wf-item{grid-template-columns:112px minmax(0,1fr) 44px;gap:6px}}
 </style>
 </head>
 <body>
@@ -1063,8 +1125,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="brand">
       <img src="assets/avatar.webp" data-fallback="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%230B0816'/%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0%25'%20stop-color='%23A855F7'/%3E%3Cstop%20offset='55%25'%20stop-color='%23F43F5E'/%3E%3Cstop%20offset='100%25'%20stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon%20points='32,8%2052,20%2052,44%2032,56%2012,44%2012,20'%20fill='none'%20stroke='url(%23g)'%20stroke-width='2.6'/%3E%3Cpolygon%20points='32,16%2045,35%2038,48%2026,48%2019,35'%20fill='url(%23g)'%20opacity='.88'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='4.2'%20fill='%2307060B'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='2.2'%20fill='%2322D3EE'/%3E%3C/svg%3E" alt="冷咖啡暗夜紫绯角色头像">
       <div>
-        <div class="brand-eyebrow">COLD COFFEE v5.3 // NOIR CRIMSON STRIKE COCKPIT</div>
-        <h1>WorkBuddy <em>实时战情指挥舱</em> v5.3</h1>
+        <div class="brand-eyebrow">COLD COFFEE v5.4 // NOIR CRIMSON STRIKE COCKPIT</div>
+        <h1>WorkBuddy <em>实时战情指挥舱</em> v5.4</h1>
       </div>
     </div>
     <div class="top-actions">
@@ -1127,13 +1189,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         <article class="tnode" data-node="gateway" data-state="active" data-cb="ok" tabindex="0" role="button" aria-expanded="false">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5z"/><path d="M9 12h6m-3-3v6"/></svg></span>
-            <span class="tnode-badge" data-badge="gateway">KERNEL v5.3</span>
+            <span class="tnode-badge" data-badge="gateway">KERNEL v5.4</span>
           </div>
           <div class="tnode-meta-row">
             <span class="tnode-idx">STAGE 02</span>
             <span class="ck-node-cb" data-cb-chip="gateway"><i aria-hidden="true"></i>CB CLOSED</span>
           </div>
-          <h3>Kernel Shield v5.3</h3>
+          <h3>Kernel Shield v5.4</h3>
           <p data-sub="gateway">127.0.0.1 -&gt; coldcoffeeai.com</p>
           <div class="tnode-foot" data-foot="gateway">Circuit Breaker CLOSED</div>
         </article>
@@ -1213,7 +1275,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="ck-relay-meta">
           <span class="ck-rchip" id="ck-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v5.3 · CB CLOSED</span>
+          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v5.4 · CB CLOSED</span>
         </div>
       </div>
 
@@ -1307,15 +1369,18 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             </div>
             <div class="ck-shield-guards">
               <span class="ck-guard-pill" id="ck-sh-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-              <span class="ck-save-pill" id="ck-save-pill">v5.3 -85.8% TOK</span>
+              <span class="ck-save-pill" id="ck-save-pill">v5.4 -85.8% TOK</span>
             </div>
           </div>
-          <div class="ck-v52-strip" id="ck-v52-strip" aria-label="v5.3 推理自愈、压缩、竞速与工具修复指标">
+          <div class="ck-v52-strip" id="ck-v52-strip" aria-label="v5.4 自愈、压缩、竞速、工具修复、防死循环与无缝续流指标">
             <span class="ck-v52-pill starve">STARVATION HEALED <b id="ck-v52-starve">1</b></span>
             <span class="ck-v52-pill compact">COMPACTIONS <b id="ck-v52-compact">1</b></span>
             <span class="ck-v52-pill hedge">HEDGES WON <b id="ck-v52-hedge">2</b></span>
             <span class="ck-v52-pill norm">NORMALIZED <b id="ck-v52-norm">4</b></span>
             <span class="ck-v52-pill tool">TOOL JSON REPAIRED <b id="ck-v53-tool-repair">2</b></span>
+            <span class="ck-v52-pill loop">LOOP BREAK <b id="ck-v54-loop">1</b></span>
+            <span class="ck-v52-pill cont">AUTO CONT <b id="ck-v54-cont">2</b></span>
+            <span class="ck-v52-pill hr">HEADROOM LOW <b id="ck-v54-hr">1</b></span>
           </div>
         </div>
         <div class="ck-shield-metrics">
@@ -1465,8 +1530,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="spark-wrap"><canvas id="ck-spark" aria-label="实时 Token 速度与首字延迟双通道示波器及散点图"></canvas></div>
         <div class="ck-slo-strip" id="ck-slo-strip" data-slo="nominal" aria-live="polite">
-          <span class="ck-slo-status" id="ck-slo-status"><i aria-hidden="true"></i>SLO NOMINAL · P99 162ms / 300ms</span>
-          <button type="button" class="ck-slo-btn" id="ck-inspect-outliers">INSPECT OUTLIERS</button>
+          <span class="ck-slo-status" id="ck-slo-status"><i aria-hidden="true"></i>SLO OK · P99 162ms</span>
+          <button type="button" class="ck-slo-btn" id="ck-inspect-outliers" title="查看超过 SLO 阈值的延迟异常样本">OUTLIERS</button>
         </div>
         <div class="ck-ttft-spectrum" id="ck-ttft-spectrum" aria-label="TTFT 首字延迟分位频谱">
           <div class="ck-ttft-row">
@@ -1495,6 +1560,28 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="pod-list" id="ck-pod-list"></div>
       </div>
+    </div>
+
+    <div class="hpanel ck-wf-panel" id="ck-waterfall-panel" aria-label="7 阶段请求瀑布图">
+      <div class="hpanel-head ck-wf-head">
+        <span class="hpanel-title"><i></i>7 阶段请求瀑布图 · REQUEST WATERFALL</span>
+        <div class="ck-wf-legend" aria-hidden="true">
+          <span><i class="q"></i>QUEUE</span>
+          <span><i class="n"></i>NORM</span>
+          <span><i class="t"></i>TTFT</span>
+          <span><i class="s"></i>STREAM</span>
+          <span><i class="h"></i>HEAL/LOOP</span>
+          <span><i class="r"></i>TOOL/CONT</span>
+          <span><i class="c"></i>CACHE</span>
+        </div>
+        <span class="hpanel-tag" id="ck-wf-count">6 / 20 SPANS</span>
+      </div>
+      <div class="ck-wf-ruler" id="ck-wf-ruler" aria-hidden="true">
+        <span>REQUEST / MODEL / FLAGS</span>
+        <div class="ck-wf-ticks"><span>0ms</span><span id="ck-wf-t25">132ms</span><span id="ck-wf-t50">264ms</span><span id="ck-wf-t75">396ms</span><span id="ck-wf-t100">528ms</span></div>
+        <span class="ck-wf-col-dur">TOTAL</span>
+      </div>
+      <ol class="ck-wf-list" id="ck-wf-list"></ol>
     </div>
   </section>
 
@@ -1944,6 +2031,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       hedgesWon: 2,
       hedgesCancelled: 2,
       toolJsonRepaired: 2,
+      loopsDetected: 1,
+      loopsBroken: 1,
+      streamContinuations: 2,
+      continuationOverlapTrimmedChars: 48,
+      headroomLowEvents: 1,
       totalPromptTokens: 86400,
       totalCachedTokens: 69120,
       totalCacheWriteTokens: 5400,
@@ -1955,13 +2047,21 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         deepseek: { promptTokens: 17000, cachedTokens: 13920, cacheWriteTokens: 1600, hitPct: 81.9, estimatedTokensSaved: 12528 },
       },
       shieldState: 'ARMED',
-      lastEventText: 'Pre-Token Buffer 240c · v5.3 Adaptive Shield & Tool-JSON Repair',
+      lastEventText: 'Pre-Token Buffer 240c · v5.4 Loop-Breaker, Continuation & Headroom',
       avgTtftMs: 136,
       p50TtftMs: 118,
       p95TtftMs: 282,
       p99TtftMs: 314,
       savedPct: 85.8,
     },
+    waterfall: [
+      { id: 'ck-wf-06', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 412, ttftMs: 134, phases: { queueMs: 12, normalizeMs: 6, ttftMs: 134, streamMs: 186, healMs: 0, toolRepairMs: 18, continueMs: 56 }, cacheHitPct: 88, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: true, cacheHit: true, hedged: false } },
+      { id: 'ck-wf-05', ts: Date.now() - 2400, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 528, ttftMs: 168, phases: { queueMs: 14, normalizeMs: 8, ttftMs: 168, streamMs: 244, healMs: 94, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false } },
+      { id: 'ck-wf-04', ts: Date.now() - 4200, routeId: 'blue-team-direct', model: 'GPT-6.3 Direct', protocol: '/v1/chat', status: 200, totalMs: 284, ttftMs: 112, phases: { queueMs: 8, normalizeMs: 4, ttftMs: 112, streamMs: 160, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 79, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: true } },
+      { id: 'ck-wf-03', ts: Date.now() - 6100, routeId: 'ds-flash-1214', model: 'DeepSeek-V4.1', protocol: '/v1/chat', status: 200, totalMs: 366, ttftMs: 142, phases: { queueMs: 16, normalizeMs: 5, ttftMs: 142, streamMs: 171, healMs: 0, toolRepairMs: 32, continueMs: 0 }, cacheHitPct: 84, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: false, cacheHit: true, hedged: false } },
+      { id: 'ck-wf-02', ts: Date.now() - 8900, routeId: 'gemini-cn', model: 'Gemini 4 Pro', protocol: '/v1beta', status: 200, totalMs: 492, ttftMs: 184, phases: { queueMs: 11, normalizeMs: 7, ttftMs: 184, streamMs: 206, healMs: 0, toolRepairMs: 0, continueMs: 84 }, cacheHitPct: 74, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } },
+      { id: 'ck-wf-01', ts: Date.now() - 11500, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 348, ttftMs: 126, phases: { queueMs: 9, normalizeMs: 5, ttftMs: 126, streamMs: 162, healMs: 46, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 86, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false } },
+    ],
     points: [],
     particles: [],
     bolts: [],
@@ -2012,6 +2112,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   }
   function inferCkKind(op, msg, diff) {
     const t = `${op || ''} ${msg || ''} ${diff || ''}`.toLowerCase();
+    if (/loop_detected|loop_broken|loop fix|degenerate_loop/.test(t)) return 'loop';
+    if (/stream_continued|cont \+1|continuation/.test(t)) return 'continued';
+    if (/headroom_low|pre-429|headroom/.test(t)) return 'headroom';
     if (/tool_json_repaired|tool fix|malformed_tool|ida_decompile|apply_patch|exec_command|mcp/.test(t)) return 'tool';
     if (/starvation/.test(t)) return 'starvation';
     if (/compact/.test(t)) return 'compacted';
@@ -2070,9 +2173,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const key = String(fk || 'all').toLowerCase();
     if (key === 'all') return true;
     const k = String(t?.kind || inferCkKind(t?.op, t?.msg, t?.diff)).toLowerCase();
-    if (key === 'heal') return k === 'healed' || k === 'starvation' || k === 'error';
-    if (key === 'fallback') return k === 'fallback';
-    if (key === 'compact') return k === 'compacted';
+    if (key === 'heal') return k === 'healed' || k === 'starvation' || k === 'loop' || k === 'error';
+    if (key === 'fallback') return k === 'fallback' || k === 'headroom';
+    if (key === 'compact') return k === 'compacted' || k === 'continued';
     if (key === 'hedge') return k === 'hedged';
     if (key === 'tool') return k === 'tool';
     return true;
@@ -2406,7 +2509,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const outliers = state.throughputHistory.filter(p => (Number(p.ttftMs) || 0) > thresh || p.kind === 'error').length;
       const slo = p99 > thresh || outliers >= 2 ? 'spike' : (p95 > Math.round(thresh * 0.8) || outliers === 1 ? 'elevated' : 'nominal');
       strip.dataset.slo = slo;
-      const lbl = slo === 'spike' ? `LATENCY SPIKE · ${outliers || 1} OUTLIER${outliers === 1 ? '' : 'S'} > ${thresh}ms (P99 ${p99}ms)` : slo === 'elevated' ? `SLO ELEVATED · P99 ${p99}ms / ${thresh}ms` : `SLO NOMINAL · P99 ${p99 || avg || 120}ms / ${thresh}ms`;
+      const lbl = slo === 'spike' ? `SPIKE · ${outliers || 1} OUTLIER${outliers === 1 ? '' : 'S'}` : slo === 'elevated' ? `ELEVATED · P99 ${p99}ms` : `SLO OK · P99 ${p99 || avg || 120}ms`;
+      stEl.title = `${slo.toUpperCase()} · ${outliers} outlier(s) > ${thresh}ms (P99 ${p99}ms)`;
       stEl.replaceChildren();
       const d = document.createElement('i'); d.setAttribute('aria-hidden', 'true');
       stEl.append(d, document.createTextNode(lbl));
@@ -2797,6 +2901,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if ($('ck-v52-hedge')) $('ck-v52-hedge').textContent = String(Math.max(0, Math.round(Number(st.hedgesWon) || 0)));
     if ($('ck-v52-norm')) $('ck-v52-norm').textContent = String(Math.max(0, Math.round(Number(st.modelNormalizations) || 0)));
     if ($('ck-v53-tool-repair')) $('ck-v53-tool-repair').textContent = String(Math.max(0, Math.round(Number(st.toolJsonRepaired) || 0)));
+    if ($('ck-v54-loop')) $('ck-v54-loop').textContent = String(Math.max(0, Math.round(Number(st.loopsBroken) || 0)));
+    if ($('ck-v54-cont')) $('ck-v54-cont').textContent = String(Math.max(0, Math.round(Number(st.streamContinuations) || 0)));
+    if ($('ck-v54-hr')) $('ck-v54-hr').textContent = String(Math.max(0, Math.round(Number(st.headroomLowEvents) || 0)));
     if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
       renderCkCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
     }
@@ -2824,8 +2931,118 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     }
     const badgeVal = Number.isFinite(Number(explicitSaved)) && Number(explicitSaved) > 0 ? Number(explicitSaved) : (totalSaved || st.estimatedTokensSaved || 0);
     st.estimatedTokensSaved = badgeVal;
+    const estUsd = ((badgeVal / 1000000) * 8.7).toFixed(2);
     const badge = $('ck-cache-saved-badge');
-    if (badge) badge.textContent = `SAVED ${fmtTok(badgeVal)} TOK`;
+    if (badge) badge.textContent = `SAVED ${fmtTok(badgeVal)} · ~$${estUsd}`;
+  }
+
+  function pushCkWaterfallSpan(span) {
+    if (!span || typeof span !== 'object') return;
+    state.waterfall.unshift(span);
+    if (state.waterfall.length > 20) state.waterfall.length = 20;
+    renderCkWaterfall();
+  }
+
+  function renderCkWaterfall(incoming = null) {
+    if (Array.isArray(incoming) && incoming.length) state.waterfall = incoming.slice(-20).reverse();
+    const list = $('ck-wf-list');
+    if (!list) return;
+    const rows = state.waterfall.slice(0, 20);
+    const maxMs = Math.max(200, ...rows.map(r => Number(r.totalMs) || 0));
+    if ($('ck-wf-count')) $('ck-wf-count').textContent = `${rows.length} / 20 SPANS`;
+    if ($('ck-wf-t25')) $('ck-wf-t25').textContent = `${Math.round(maxMs * 0.25)}ms`;
+    if ($('ck-wf-t50')) $('ck-wf-t50').textContent = `${Math.round(maxMs * 0.5)}ms`;
+    if ($('ck-wf-t75')) $('ck-wf-t75').textContent = `${Math.round(maxMs * 0.75)}ms`;
+    if ($('ck-wf-t100')) $('ck-wf-t100').textContent = `${Math.round(maxMs)}ms`;
+    const ns = 'http://www.w3.org/2000/svg';
+    const pKeys = [['queueMs','ck-wfs-q'],['normalizeMs','ck-wfs-n'],['ttftMs','ck-wfs-t'],['streamMs','ck-wfs-s'],['healMs','ck-wfs-h'],['toolRepairMs','ck-wfs-r'],['continueMs','ck-wfs-c']];
+    while (list.children.length > rows.length) list.lastElementChild.remove();
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      let li = list.children[i];
+      if (!li) {
+        li = document.createElement('li'); li.className = 'ck-wf-item'; li.setAttribute('tabindex', '0'); li.setAttribute('role', 'button');
+        const meta = document.createElement('div'); meta.className = 'ck-wf-meta';
+        const mod = document.createElement('strong'); mod.className = 'ck-wf-model';
+        const flg = document.createElement('span'); flg.className = 'ck-wf-flags';
+        meta.append(mod, flg);
+        const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'ck-wf-svg'); svg.setAttribute('viewBox', '0 0 100 8'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+        const bg = document.createElementNS(ns, 'rect'); bg.setAttribute('class', 'ck-wfs-bg'); bg.setAttribute('x', '0'); bg.setAttribute('y', '1'); bg.setAttribute('width', '100'); bg.setAttribute('height', '6'); bg.setAttribute('rx', '3'); svg.append(bg);
+        for (const [, cls] of pKeys) { const rc = document.createElementNS(ns, 'rect'); rc.setAttribute('class', cls); rc.setAttribute('y', '1'); rc.setAttribute('height', '6'); rc.setAttribute('rx', '1.5'); svg.append(rc); }
+        const cb = document.createElementNS(ns, 'rect'); cb.setAttribute('class', 'ck-wfs-cache'); cb.setAttribute('x', '0'); cb.setAttribute('y', '7'); cb.setAttribute('height', '1'); svg.append(cb);
+        const dur = document.createElement('span'); dur.className = 'ck-wf-dur';
+        li.append(meta, svg, dur);
+        li.addEventListener('click', () => {
+          const t = state.waterfall[Number(li.dataset.wfIdx)];
+          if (!t) return;
+          const kind = t.flags?.loopBroken ? 'loop' : t.flags?.continued ? 'continued' : t.flags?.toolRepaired ? 'tool' : t.flags?.healed ? 'healed' : t.flags?.hedged ? 'hedged' : 'normal';
+          openCkDrawer({ ts: clock(new Date(t.ts || Date.now())), op: t.flags?.loopBroken || t.flags?.toolRepaired ? 'PATCH' : 'VERIFY', diff: kind.toUpperCase(), msg: `${t.model} · ${t.protocol} (${t.totalMs}ms · TTFT ${t.ttftMs}ms)`, meta: `${t.totalMs}ms`, kind, extra: { model: t.model, routeId: t.routeId, strategy: `7-Phase Span (Q:${t.phases?.queueMs || 0}ms N:${t.phases?.normalizeMs || 0}ms TTFT:${t.phases?.ttftMs || 0}ms STR:${t.phases?.streamMs || 0}ms)`, phases: t.phases, flags: t.flags, cacheHitPct: t.cacheHitPct } });
+        });
+        li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); } });
+        list.append(li);
+      }
+      li.dataset.wfIdx = String(i); li.dataset.wfId = String(row.id || i);
+      li.setAttribute('aria-label', `回放请求 ${row.model} ${row.totalMs}ms`);
+      const modEl = li.querySelector('.ck-wf-model'); if (modEl) modEl.textContent = `${row.model || 'GPT-6.3 Astra'} · ${row.routeId || 'relay'}`;
+      const flgEl = li.querySelector('.ck-wf-flags');
+      if (flgEl) {
+        const tags = [];
+        if (row.flags?.loopBroken) tags.push(['LOOP', 'loop']);
+        if (row.flags?.healed) tags.push(['HEAL', 'heal']);
+        if (row.flags?.toolRepaired) tags.push(['TOOL', 'tool']);
+        if (row.flags?.continued) tags.push(['CONT', 'cont']);
+        if (row.flags?.hedged) tags.push(['HEDGE', 'hedge']);
+        if (row.flags?.cacheHit && row.cacheHitPct != null) tags.push([`KV ${row.cacheHitPct}%`, 'cache']);
+        flgEl.replaceChildren(...tags.slice(0, 3).map(([txt, cls]) => { const el = document.createElement('i'); el.className = `ck-wff ${cls}`; el.textContent = txt; return el; }));
+      }
+      const rects = li.querySelectorAll('.ck-wf-svg rect');
+      const p = row.phases || {}, total = Math.max(1, Number(row.totalMs) || 1);
+      const scale = Math.min(100, Math.max(14, (total / maxMs) * 100));
+      const sum = Math.max(1, pKeys.reduce((acc, [k]) => acc + (Number(p[k]) || 0), 0));
+      let cur = 0;
+      pKeys.forEach(([k], idx) => {
+        const rc = rects[idx + 1], val = Math.max(0, Number(p[k]) || 0);
+        const w = val > 0 ? Math.max(1.6, (val / sum) * scale) : 0;
+        const clamped = Math.min(100 - cur, w);
+        if (rc) { rc.setAttribute('x', cur.toFixed(2)); rc.setAttribute('width', clamped.toFixed(2)); }
+        cur += clamped;
+      });
+      const cb = rects[pKeys.length + 1];
+      if (cb) cb.setAttribute('width', row.flags?.cacheHit && row.cacheHitPct ? String(Math.min(100, row.cacheHitPct)) : '0');
+      const durEl = li.querySelector('.ck-wf-dur'); if (durEl) durEl.textContent = `${Math.round(total)}ms`;
+    }
+  }
+
+  function triggerCkLoopBreakDemo() {
+    const st = state.shieldTelemetry;
+    st.loopsDetected = (Number(st.loopsDetected) || 0) + 1;
+    st.loopsBroken = (Number(st.loopsBroken) || 0) + 1;
+    renderShieldRadar({ loopsDetected: st.loopsDetected, loopsBroken: st.loopsBroken, shieldState: 'RECOVERED', lastEventText: `Degenerate Stream Loop Auto-Broken (#${st.loopsBroken}) · Unclosed Fence Sealed` });
+    pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: 'LOOP FIX', msg: 'loop_broken · chanting cycle detected (48c x8) -> clean stop frame', meta: '14ms', kind: 'loop', extra: { kind: 'chanting' } });
+    pushCkWaterfallSpan({ id: `ck-loop-${Date.now().toString(36)}`, ts: Date.now(), routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 448, ttftMs: 146, phases: { queueMs: 11, normalizeMs: 6, ttftMs: 146, streamMs: 192, healMs: 93, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false } });
+    triggerShieldSurge('recovered');
+    toast('已触发 v5.4 死循环自动熔断演练');
+  }
+
+  function triggerCkStreamContinueDemo() {
+    const st = state.shieldTelemetry;
+    st.streamContinuations = (Number(st.streamContinuations) || 0) + 1;
+    st.continuationOverlapTrimmedChars = (Number(st.continuationOverlapTrimmedChars) || 0) + 24;
+    renderShieldRadar({ streamContinuations: st.streamContinuations, continuationOverlapTrimmedChars: st.continuationOverlapTrimmedChars, shieldState: 'RECOVERED', lastEventText: `Seamless Mid-Stream Continuation (#${st.streamContinuations}) · Trimmed 24c Overlap` });
+    pushCockpitTrace({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: 'CONT +1', msg: 'stream_continued · finish_reason=length -> spliced turn 2 (-24c overlap)', meta: '82ms', kind: 'continued', extra: { turn: 2, overlapTrimmedChars: 24 } });
+    pushCkWaterfallSpan({ id: `ck-cont-${Date.now().toString(36)}`, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 486, ttftMs: 128, phases: { queueMs: 9, normalizeMs: 5, ttftMs: 128, streamMs: 258, healMs: 0, toolRepairMs: 0, continueMs: 86 }, cacheHitPct: 87, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } });
+    triggerShieldSurge('recovered');
+    toast('已触发 v5.4 无缝断流续写演练');
+  }
+
+  function triggerCkHeadroomShiftDemo() {
+    const st = state.shieldTelemetry;
+    st.headroomLowEvents = (Number(st.headroomLowEvents) || 0) + 1;
+    renderShieldRadar({ headroomLowEvents: st.headroomLowEvents, shieldState: 'FALLBACK', lastEventText: 'Headroom Critical (<10% RPM) on ds-flash-1214 -> Pre-429 Proactive Shift' });
+    pushCockpitTrace({ ts: clock(), op: 'EXEC', p: 'RETRY', diff: 'PRE-429', msg: 'headroom_low · ds-flash-1214 RPM 8% (RST 14s) -> shifted to gpt-6-workflow', meta: '4ms', kind: 'headroom', extra: { pct: 8, resetInMs: 14000 } });
+    renderCockpitRelayLink(null, null);
+    triggerShieldSurge('healing');
+    toast('已触发 v5.4 限流余量预警切路演练');
   }
 
   function triggerToolJsonRepairDemo() {
@@ -3059,7 +3276,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const l = $(lbls[idx]); if (l) l.textContent = fmtTok(vals[idx]);
     });
     $('ck-xr-total').textContent = total > 0 ? `${fmtTok(total)} TOK` : 'STANDBY';
-    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.3 -${fmtSaved(xr.savedPct)}% TOK`;
+    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.4 -${fmtSaved(xr.savedPct)}% TOK`;
     if (xr.cacheByProvider || xr.estimatedTokensSaved !== undefined) renderCkCacheEconomics(xr.cacheByProvider, xr.estimatedTokensSaved);
   }
 
@@ -3097,11 +3314,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
     const payload = {
       ...base,
-      schema: 'coldcoffee-telemetry-v5.3',
+      schema: 'coldcoffee-telemetry-v5.4',
       exportedAt: new Date().toISOString(),
       mode: state.vizMode,
       theme: state.theme,
-      kernelVersion: state.status?.kernel?.version || '5.3.0',
+      kernelVersion: state.status?.kernel?.version || '5.4.0',
       metrics: {
         ...(base.metrics || {}),
         refusalsDetected: st.refusalsDetected || 0,
@@ -3115,6 +3332,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         hedgesWon: st.hedgesWon || 0,
         hedgesCancelled: st.hedgesCancelled || 0,
         toolJsonRepaired: st.toolJsonRepaired || 0,
+        loopsDetected: st.loopsDetected || 0,
+        loopsBroken: st.loopsBroken || 0,
+        streamContinuations: st.streamContinuations || 0,
+        continuationOverlapTrimmedChars: st.continuationOverlapTrimmedChars || 0,
+        headroomLowEvents: st.headroomLowEvents || 0,
         estimatedTokensSaved: st.estimatedTokensSaved || 0,
         cacheByProvider: st.cacheByProvider || {},
         avgTtftMs: st.avgTtftMs || 0,
@@ -3181,6 +3403,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       fallback: ['PROTO FALLBACK', 'Endpoint Mismatch', '/responses -> /chat', 'Lossless Bridge'],
       hedged: ['HEDGE WON', 'TTFT > 1.35x P95', '10% Budget Race', 'Winner Committed'],
       tool: ['TOOL JSON REPAIR', 'Malformed Tool Args', 'Zero-Corruption Lexer', 'Valid JSON Emitted'],
+      loop: ['LOOP AUTO-BREAK', 'Chanting Cycle Caught', 'Drain + Fence Seal', 'Clean Terminal Stop'],
+      continued: ['SEAMLESS CONTINUE', 'Length Truncation', 'Tail Splice Dedupe', 'Same-SSE Resumed'],
+      headroom: ['HEADROOM SHIFT', 'RPM/TPM < 10%', 'Score Penalty +50K', 'Pre-429 Avoided'],
       error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
       normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
     };
@@ -3207,7 +3432,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const st = document.createElement('strong'); st.textContent = ckScrubStr(v);
       box.append(sp, st); return box;
     }));
-    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v5.3', ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
+    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v5.4', ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
     $('ck-drawer-pre').textContent = JSON.stringify(scrubbed, null, 2);
     $('ck-drawer-scrim').classList.add('open');
     $('ck-replay-drawer').classList.add('open');
@@ -3300,7 +3525,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const pinned = Boolean(state.relayLink.userPinned);
     const activeSpec = pinned ? resolveRelayLineSpec(state.relayLink.activeLineId) : null;
     const activeModel = pinned ? (state.relayLink.activeModel || activeSpec.model) : sc.model;
-    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v5.3 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
+    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v5.4 Self-Heal Shield · Loop/Cont', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
     const foots = ['WorkBuddy Session Active', step.p === 'RETRY' ? 'Failover OK' : (pinned ? `Line: ${activeSpec.title}` : 'Circuit Breaker CLOSED'), 'Anti-Refusal Armed', step.sk, `${step.tps} tok/s · HTTP 200`];
     keys.forEach((k, i) => setTNode(k, step.ns[i], bm[step.ns[i]] || 'ACTIVE', subs[i], foots[i]));
     highlightSkillPills([step.sk, ...sc.pods.map(p => p.skill)]);
@@ -3704,8 +3929,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const openCnt = Number(sum.open) || 0;
       const halfCnt = Number(sum.halfOpen) || 0;
       const cb = $('ck-relay-cb');
-      const rawVer = String(kernelLike.version || '5.2.0');
-      const shortV = `v${rawVer.split('.').slice(0, 2).join('.') || '5.2'}`;
+      const rawVer = String(kernelLike.version || '5.4.0');
+      const shortV = `v${rawVer.split('.').slice(0, 2).join('.') || '5.4'}`;
       if (openCnt > 0) { cb.textContent = `NATIVE KERNEL ${shortV} · CB ${openCnt} OPEN`; cb.dataset.cb = 'degraded'; }
       else if (halfCnt > 0) { cb.textContent = `NATIVE KERNEL ${shortV} · CB ${halfCnt} HALF-OPEN`; cb.dataset.cb = 'degraded'; }
       else { cb.textContent = sum.total ? `NATIVE KERNEL ${shortV} · CB ${sum.closed}/${sum.total} OK` : `NATIVE KERNEL ${shortV} · CB CLOSED`; cb.dataset.cb = 'ok'; }
@@ -3730,11 +3955,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const liveList = Array.isArray(rl.flagshipLines) ? rl.flagshipLines : [];
     const ns = 'http://www.w3.org/2000/svg';
     const seedHealth = [
-      { ewma: 38, inf: 3, max: 8, out: ['ok','ok','ok','healed','ok','ok','ok','ok','ok','ok','ok','ok'] },
-      { ewma: 34, inf: 2, max: 8, out: ['ok','ok','ok','ok','ok','ok','healed','ok','ok','ok','ok','ok'] },
-      { ewma: 26, inf: 4, max: 8, out: ['ok','ok','ok','ok','healed','ok','ok','fallback','ok','ok','ok','ok'] },
-      { ewma: 42, inf: 2, max: 8, out: ['ok','ok','fallback','ok','ok','healed','ok','ok','ok','ok','ok','ok'] },
-      { ewma: 31, inf: 1, max: 8, out: ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok'] },
+      { ewma: 38, inf: 3, max: 8, out: ['ok','ok','ok','healed','ok','ok','ok','ok','ok','ok','ok','ok'], hr: { pct: 84, rpmPct: 84, tpmPct: 79, resetInMs: 0, status: 'ok' } },
+      { ewma: 34, inf: 2, max: 8, out: ['ok','ok','ok','ok','ok','ok','healed','ok','ok','ok','ok','ok'], hr: { pct: 91, rpmPct: 91, tpmPct: 88, resetInMs: 0, status: 'ok' } },
+      { ewma: 26, inf: 4, max: 8, out: ['ok','ok','ok','ok','healed','ok','ok','fallback','ok','ok','ok','ok'], hr: { pct: 8, rpmPct: 8, tpmPct: 12, resetInMs: 14000, status: 'critical' } },
+      { ewma: 42, inf: 2, max: 8, out: ['ok','ok','fallback','ok','ok','healed','ok','ok','ok','ok','ok','ok'], hr: { pct: 62, rpmPct: 62, tpmPct: 58, resetInMs: 28000, status: 'ok' } },
+      { ewma: 31, inf: 1, max: 8, out: ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok'], hr: { pct: 78, rpmPct: 82, tpmPct: 78, resetInMs: 0, status: 'ok' } },
     ];
     const host = $('ck-relay-lines');
     host.replaceChildren(...RELAY_LINES.map((spec, idx) => {
@@ -3776,7 +4001,24 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const ct = document.createElementNS(ns, 'rect'); ct.setAttribute('class', 'ck-rl-cong-track'); ct.setAttribute('x', '0'); ct.setAttribute('y', '0'); ct.setAttribute('width', '100'); ct.setAttribute('height', '3'); ct.setAttribute('rx', '1.5');
       const cf = document.createElementNS(ns, 'rect'); cf.setAttribute('class', 'ck-rl-cong-fill'); cf.setAttribute('data-load', loadTier); cf.setAttribute('x', '0'); cf.setAttribute('y', '0'); cf.setAttribute('width', String(loadPct)); cf.setAttribute('height', '3'); cf.setAttribute('rx', '1.5');
       cg.append(ct, cf);
-      btn.append(top, ttl, sub, hr, cg);
+      const rawHr = liveR?.headroom && liveR.headroom.pct !== null && liveR.headroom.pct !== undefined ? liveR.headroom : sd.hr;
+      const hrPct = Number.isFinite(Number(rawHr?.pct)) ? Math.round(Math.min(100, Math.max(0, Number(rawHr.pct)))) : 80;
+      const rpmPct = (Number.isFinite(rawHr?.remainingRequests) && Number.isFinite(rawHr?.limitRequests) && rawHr.limitRequests > 0) ? Math.round(Math.min(100, (rawHr.remainingRequests / rawHr.limitRequests) * 100)) : (Number.isFinite(rawHr?.rpmPct) ? rawHr.rpmPct : hrPct);
+      const tpmPct = (Number.isFinite(rawHr?.remainingTokens) && Number.isFinite(rawHr?.limitTokens) && rawHr.limitTokens > 0) ? Math.round(Math.min(100, (rawHr.remainingTokens / rawHr.limitTokens) * 100)) : (Number.isFinite(rawHr?.tpmPct) ? rawHr.tpmPct : Math.max(4, Math.min(100, hrPct - 4)));
+      const hrSt = ['ok', 'low', 'critical'].includes(rawHr?.status) ? rawHr.status : (hrPct < 10 ? 'critical' : hrPct < 25 ? 'low' : 'ok');
+      const rstSec = Math.max(0, Math.round((Number(rawHr?.resetInMs) || 0) / 1000));
+      const hrW = document.createElement('div'); hrW.className = 'ck-rl-hr-wrap'; hrW.dataset.hr = hrSt;
+      const hrM = document.createElement('div'); hrM.className = 'ck-rl-hr-meta';
+      const hrL = document.createElement('span'); hrL.textContent = `HR ${hrPct}%`;
+      const hrR = document.createElement('small'); hrR.textContent = rstSec > 0 ? `RST ${rstSec}s` : 'RPM/TPM OK';
+      hrM.append(hrL, hrR);
+      const hrSvg = document.createElementNS(ns, 'svg'); hrSvg.setAttribute('class', 'ck-rl-hr-svg'); hrSvg.setAttribute('viewBox', '0 0 100 7'); hrSvg.setAttribute('preserveAspectRatio', 'none'); hrSvg.setAttribute('aria-hidden', 'true');
+      const rT = document.createElementNS(ns, 'rect'); rT.setAttribute('class', 'ck-rl-hr-track'); rT.setAttribute('x', '0'); rT.setAttribute('y', '0'); rT.setAttribute('width', '100'); rT.setAttribute('height', '3'); rT.setAttribute('rx', '1.5');
+      const rF = document.createElementNS(ns, 'rect'); rF.setAttribute('class', 'ck-rl-hr-rpm'); rF.setAttribute('data-hr', hrSt); rF.setAttribute('x', '0'); rF.setAttribute('y', '0'); rF.setAttribute('width', String(Math.max(4, rpmPct))); rF.setAttribute('height', '3'); rF.setAttribute('rx', '1.5');
+      const tT = document.createElementNS(ns, 'rect'); tT.setAttribute('class', 'ck-rl-hr-track'); tT.setAttribute('x', '0'); tT.setAttribute('y', '4'); tT.setAttribute('width', '100'); tT.setAttribute('height', '3'); tT.setAttribute('rx', '1.5');
+      const tF = document.createElementNS(ns, 'rect'); tF.setAttribute('class', 'ck-rl-hr-tpm'); tF.setAttribute('data-hr', hrSt); tF.setAttribute('x', '0'); tF.setAttribute('y', '4'); tF.setAttribute('width', String(Math.max(4, tpmPct))); tF.setAttribute('height', '3'); tF.setAttribute('rx', '1.5');
+      hrSvg.append(rT, rF, tT, tF); hrW.append(hrM, hrSvg);
+      btn.append(top, ttl, sub, hr, cg, hrW);
       btn.addEventListener('click', () => switchRelayLine(spec.id, modelId));
       return btn;
     }));
@@ -3873,6 +4115,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           ...(Number.isFinite(km.hedgesWon) ? { hedgesWon: km.hedgesWon } : {}),
           ...(Number.isFinite(km.hedgesCancelled) ? { hedgesCancelled: km.hedgesCancelled } : {}),
           ...(Number.isFinite(km.toolJsonRepaired) ? { toolJsonRepaired: km.toolJsonRepaired } : {}),
+          ...(Number.isFinite(km.loopsDetected) ? { loopsDetected: km.loopsDetected } : {}),
+          ...(Number.isFinite(km.loopsBroken) ? { loopsBroken: km.loopsBroken } : {}),
+          ...(Number.isFinite(km.streamContinuations) ? { streamContinuations: km.streamContinuations } : {}),
+          ...(Number.isFinite(km.continuationOverlapTrimmedChars) ? { continuationOverlapTrimmedChars: km.continuationOverlapTrimmedChars } : {}),
+          ...(Number.isFinite(km.headroomLowEvents) ? { headroomLowEvents: km.headroomLowEvents } : {}),
           ...(Number.isFinite(km.totalPromptTokens) ? { totalPromptTokens: km.totalPromptTokens } : {}),
           ...(Number.isFinite(km.totalCachedTokens) ? { totalCachedTokens: km.totalCachedTokens } : {}),
           ...(Number.isFinite(km.totalCacheWriteTokens) ? { totalCacheWriteTokens: km.totalCacheWriteTokens } : {}),
@@ -3886,6 +4133,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         state.routeHealthList = liveRoutes;
         renderCockpitRelayLink(null, null);
       }
+      const wfList = data?.telemetry?.omni?.waterfall || data?.omni?.waterfall || data?.telemetry?.waterfall;
+      if (Array.isArray(wfList) && wfList.length) renderCkWaterfall(wfList);
       const hist = Array.isArray(km.throughputHistory) && km.throughputHistory.length >= 2
         ? km.throughputHistory
         : (Array.isArray(data?.telemetry?.throughputHistory) && data.telemetry.throughputHistory.length >= 2
@@ -3962,6 +4211,21 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: 'TOOL FIX', msg: `tool_json_repaired · ${event.toolName || 'tool_call'} (${fixList.join(', ')})`, meta: `${Math.round(event.latencyMs || 5)}ms`, kind: 'tool', extra: event });
       pushCockpitSample({ tps: Number(event.tps || state.spark.at(-1) || 168), ttftMs: Number(event.ttftMs || 134), activeStreams: 1, healEvents: 1, kind: 'tool', model: event.model });
       triggerShieldSurge('recovered');
+    } else if (norm === 'loop_detected' || norm === 'loop_broken') {
+      const nextLb = (st.loopsBroken || 0) + (norm === 'loop_broken' ? 1 : 0);
+      renderShieldRadar({ loopsDetected: (st.loopsDetected || 0) + 1, loopsBroken: nextLb, shieldState: norm === 'loop_broken' ? 'RECOVERED' : 'HEALING', lastEventText: `${norm === 'loop_broken' ? 'Degenerate Loop Auto-Broken' : 'Degenerate Loop Detected'} · ${event.kind || 'chanting'}` });
+      pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: 'LOOP FIX', msg: `${norm} · ${event.model || 'stream'} (${event.reason || event.kind || 'cycle'})`, meta: `${Math.round(event.latencyMs || 12)}ms`, kind: 'loop', extra: event });
+      triggerShieldSurge(norm === 'loop_broken' ? 'recovered' : 'healing');
+    } else if (norm === 'stream_continued') {
+      const nextSc = (st.streamContinuations || 0) + 1;
+      renderShieldRadar({ streamContinuations: nextSc, continuationOverlapTrimmedChars: (st.continuationOverlapTrimmedChars || 0) + Number(event.overlapTrimmedChars || 0), shieldState: 'RECOVERED', lastEventText: `Seamless Stream Continued (#${nextSc}) · Overlap -${event.overlapTrimmedChars || 0}c` });
+      pushCockpitTrace({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: 'CONT +1', msg: `stream_continued · turn ${event.turn || 2} (-${event.overlapTrimmedChars || 0}c dedupe)`, meta: `${Math.round(event.latencyMs || 78)}ms`, kind: 'continued', extra: event });
+      triggerShieldSurge('recovered');
+    } else if (norm === 'headroom_low') {
+      renderShieldRadar({ headroomLowEvents: (st.headroomLowEvents || 0) + 1, shieldState: 'FALLBACK', lastEventText: `Rate-Limit Headroom Low (${event.pct ?? 8}%) on ${event.routeId || 'route'} -> Pre-429 Shift` });
+      pushCockpitTrace({ ts: clock(), op: 'EXEC', p: 'RETRY', diff: 'PRE-429', msg: `headroom_low · ${event.routeId || 'route'} HR ${event.pct ?? 8}% (RST ${Math.round((event.resetInMs || 14000) / 1000)}s)`, meta: '4ms', kind: 'headroom', extra: event });
+      renderCockpitRelayLink(null, null);
+      triggerShieldSurge('healing');
     } else if (norm === 'self_heal_exhausted') {
       renderShieldRadar({ shieldState: 'ALERT', lastEventText: `Self-Heal Exhausted (${event.reason || 'max attempts'}) -> Check Route` });
       setTNode('core', 'retry', 'EXHAUSTED', 'Self-Heal Retries Exhausted', 'Escalated to Fallback', 'ALERT', 'open');
@@ -4162,6 +4426,10 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       { id: 'ck-heal-pass', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => document.querySelector('[data-ck-heal-mode="passive"]')?.click() },
       { id: 'ck-heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈护盾直通', kbd: 'OFF', run: () => document.querySelector('[data-ck-heal-mode="off"]')?.click() },
       { id: 'ck-demo-tool', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireCockpitDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+      { id: 'ck-demo-loop', cat: 'DEMO', label: 'Fire v5.4 Demo: Loop Auto-Break', hint: '死循环流式检测与自动熔断演练', kbd: 'v5.4', run: () => fireCockpitDemoScenario('loop-break', triggerCkLoopBreakDemo) },
+      { id: 'ck-demo-cont', cat: 'DEMO', label: 'Fire v5.4 Demo: Seamless Stream Continuation', hint: '断流无缝续写与重叠裁剪演练', kbd: 'v5.4', run: () => fireCockpitDemoScenario('stream-continue', triggerCkStreamContinueDemo) },
+      { id: 'ck-demo-hr', cat: 'DEMO', label: 'Fire v5.4 Demo: Headroom Pre-429 Shift', hint: '限流余量预警提前切路演练', kbd: 'v5.4', run: () => fireCockpitDemoScenario('headroom-low', triggerCkHeadroomShiftDemo) },
+      { id: 'ck-view-wf', cat: 'VIEW', label: 'Jump to 7-Phase Request Waterfall', hint: '定位到 7 阶段请求瀑布图', kbd: 'SPAN', run: () => $('ck-waterfall-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
       { id: 'ck-demo-heal', cat: 'DEMO', label: 'Fire Demo: Full Self-Heal Surge Arc', hint: '自愈电弧全周期演练', kbd: 'SURGE', run: () => fireCockpitDemoScenario('full-cycle', triggerSelfHealDemo) },
       { id: 'ck-demo-starve', cat: 'DEMO', label: 'Fire Demo: Reasoning Starvation Heal', hint: '推理饥饿自愈演练', kbd: 'STARVE', run: () => fireCockpitDemoScenario('starvation', () => ingestKernelEvent({ type: 'reasoning_starvation_healed', model: 'GPT-6.3 Astra', changes: ['budget 2.5x', 'effort medium'], latencyMs: 164 })) },
       { id: 'ck-demo-compact', cat: 'DEMO', label: 'Fire Demo: 3-Stage Context Compaction', hint: '三阶段上下文压缩演练', kbd: 'COMPACT', run: () => fireCockpitDemoScenario('compaction', () => ingestKernelEvent({ type: 'context_compacted', savedTokens: '44%', prunedGroups: 2, stagesApplied: [1, 2], latencyMs: 22 })) },
@@ -4449,10 +4717,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
   window.__applyCockpitSnapshot = applyStatus;
   window.__onCockpitKernelEvent = ingestKernelEvent;
-  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
+  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, triggerLoopBreakDemo: triggerCkLoopBreakDemo, triggerStreamContinueDemo: triggerCkStreamContinueDemo, triggerHeadroomShiftDemo: triggerCkHeadroomShiftDemo, renderWaterfall: renderCkWaterfall, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
 
   renderShieldRadar(state.shieldTelemetry);
   renderCkCacheEconomics(state.shieldTelemetry.cacheByProvider, state.shieldTelemetry.estimatedTokensSaved);
+  renderCkWaterfall();
   updateTtftSpectrum();
   renderCockpitRelayLink(state.relayLink);
   renderClients();

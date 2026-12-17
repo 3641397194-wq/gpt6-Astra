@@ -57,20 +57,228 @@ const ENCRYPTED_REASONING_FIELD_PATTERN =
 const ENCRYPTED_REASONING_ERR_PATTERN =
   /(?:invalid|could\s+not\s+be\s+verified|could\s+not\s+be\s+decrypted|failed\s+to\s+verify|missing\s+recognized\s+prefix|does\s+not\s+support|doesn't\s+support|unrecognized|malformed)/i;
 
-function parseRetryAfterMs(headers = null, maxMs = 60000) {
-  if (!headers || typeof headers !== 'object') return null;
-  const raw = headers['retry-after'] ?? headers['Retry-After'];
-  if (raw === undefined || raw === null || raw === '') return null;
-  const num = Number(raw);
-  if (Number.isFinite(num) && num >= 0) {
-    return Math.min(maxMs, Math.round(num * 1000));
+const MAX_RATE_LIMIT_DELAY_MS = 300000;
+
+function parseGoDurationMs(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Match multi-char units (ms, us, ns) strictly BEFORE single-char units (m, s)
+  const tokenRe = /(\d+(?:\.\d+)?)\s*(ms|us|µs|ns|h|m|s)/gi;
+  let totalMs = 0;
+  let consumed = '';
+  let match;
+  while ((match = tokenRe.exec(trimmed)) !== null) {
+    const val = Number(match[1]);
+    if (!Number.isFinite(val) || val < 0) return null;
+    const unit = match[2].toLowerCase();
+    if (unit === 'ms') totalMs += val;
+    else if (unit === 'us' || unit === 'µs') totalMs += val / 1000;
+    else if (unit === 'ns') totalMs += val / 1e6;
+    else if (unit === 'h') totalMs += val * 3600000;
+    else if (unit === 'm') totalMs += val * 60000;
+    else if (unit === 's') totalMs += val * 1000;
+    consumed += match[0];
   }
-  const parsedDate = Date.parse(String(raw));
+  if (!consumed) return null;
+  // Ensure no unparsed non-whitespace garbage remains
+  if (consumed.replace(/\s+/g, '').toLowerCase() !== trimmed.replace(/\s+/g, '').toLowerCase()) {
+    return null;
+  }
+  return Math.round(totalMs);
+}
+
+function parseResetDelayMs(raw, nowMs = Date.now(), maxMs = MAX_RATE_LIMIT_DELAY_MS, { unit = 'auto' } = {}) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  const clamp = (ms) => Math.max(0, Math.min(maxMs, Math.round(ms)));
+
+  if (unit === 'ms') {
+    const n = Number(str);
+    return Number.isFinite(n) && n >= 0 ? clamp(n) : null;
+  }
+
+  // Go-style duration (e.g. "650ms", "1m30s", "12s", "1h2m3.5s")
+  const goMs = parseGoDurationMs(str);
+  if (goMs !== null) {
+    return clamp(goMs);
+  }
+
+  // Plain numeric (relative seconds, Unix epoch seconds, or Unix epoch ms)
+  const num = Number(str);
+  if (Number.isFinite(num) && num >= 0) {
+    if (num >= 1e12) {
+      return clamp(num - nowMs);
+    }
+    if (num >= 1e9) {
+      return clamp(num * 1000 - nowMs);
+    }
+    return clamp(num * 1000);
+  }
+
+  // ISO-8601 / RFC 3339 / HTTP-date
+  const parsedDate = Date.parse(str);
   if (Number.isFinite(parsedDate)) {
-    const delta = parsedDate - Date.now();
-    return delta > 0 ? Math.min(maxMs, delta) : 0;
+    return clamp(parsedDate - nowMs);
   }
   return null;
+}
+
+function normalizeHeadersLower(headers) {
+  const map = {};
+  if (!headers || typeof headers !== 'object') return map;
+  for (const [k, v] of Object.entries(headers)) {
+    if (v === undefined || v === null) continue;
+    map[String(k).toLowerCase()] = Array.isArray(v) ? String(v[0] ?? '') : String(v);
+  }
+  return map;
+}
+
+function parseRetryAfterMs(headers = null, maxMs = MAX_RATE_LIMIT_DELAY_MS, nowMs = Date.now()) {
+  if (!headers || typeof headers !== 'object') return null;
+  const h = normalizeHeadersLower(headers);
+  if (h['retry-after-ms'] !== undefined && h['retry-after-ms'] !== '') {
+    const ms = parseResetDelayMs(h['retry-after-ms'], nowMs, maxMs, { unit: 'ms' });
+    if (ms !== null) return ms;
+  }
+  if (h['retry-after'] !== undefined && h['retry-after'] !== '') {
+    const ms = parseResetDelayMs(h['retry-after'], nowMs, maxMs);
+    if (ms !== null) return ms;
+  }
+  for (const key of ['x-ratelimit-reset-requests', 'anthropic-ratelimit-requests-reset', 'x-ratelimit-reset-tokens', 'anthropic-ratelimit-tokens-reset']) {
+    if (h[key] !== undefined && h[key] !== '') {
+      const ms = parseResetDelayMs(h[key], nowMs, maxMs);
+      if (ms !== null) return ms;
+    }
+  }
+  return null;
+}
+
+function parseRateLimitHeaders(headers = null, nowMs = Date.now(), maxMs = MAX_RATE_LIMIT_DELAY_MS) {
+  const h = normalizeHeadersLower(headers);
+  const toNonNegInt = (v) => {
+    if (v === undefined || v === null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  };
+
+  const retryAfterMs = h['retry-after-ms'] !== undefined && h['retry-after-ms'] !== ''
+    ? parseResetDelayMs(h['retry-after-ms'], nowMs, maxMs, { unit: 'ms' })
+    : (h['retry-after'] !== undefined && h['retry-after'] !== ''
+      ? parseResetDelayMs(h['retry-after'], nowMs, maxMs)
+      : null);
+
+  // Requests bucket (OpenAI + Anthropic + standard)
+  const limitRequests = toNonNegInt(
+    h['x-ratelimit-limit-requests'] ??
+    h['anthropic-ratelimit-requests-limit'] ??
+    h['ratelimit-limit']
+  );
+  const remainingRequests = toNonNegInt(
+    h['x-ratelimit-remaining-requests'] ??
+    h['anthropic-ratelimit-requests-remaining'] ??
+    h['ratelimit-remaining']
+  );
+  const resetReqMs = parseResetDelayMs(
+    h['x-ratelimit-reset-requests'] ??
+    h['anthropic-ratelimit-requests-reset'] ??
+    h['ratelimit-reset'],
+    nowMs,
+    maxMs
+  );
+
+  // Tokens buckets: pick the tightest token ratio among total / input / output token headers
+  const tokenCandidates = [
+    {
+      limit: toNonNegInt(h['x-ratelimit-limit-tokens'] ?? h['anthropic-ratelimit-tokens-limit']),
+      remaining: toNonNegInt(h['x-ratelimit-remaining-tokens'] ?? h['anthropic-ratelimit-tokens-remaining']),
+      resetMs: parseResetDelayMs(h['x-ratelimit-reset-tokens'] ?? h['anthropic-ratelimit-tokens-reset'], nowMs, maxMs),
+    },
+    {
+      limit: toNonNegInt(h['anthropic-ratelimit-input-tokens-limit']),
+      remaining: toNonNegInt(h['anthropic-ratelimit-input-tokens-remaining']),
+      resetMs: parseResetDelayMs(h['anthropic-ratelimit-input-tokens-reset'], nowMs, maxMs),
+    },
+    {
+      limit: toNonNegInt(h['anthropic-ratelimit-output-tokens-limit']),
+      remaining: toNonNegInt(h['anthropic-ratelimit-output-tokens-remaining']),
+      resetMs: parseResetDelayMs(h['anthropic-ratelimit-output-tokens-reset'], nowMs, maxMs),
+    },
+  ].filter((c) => c.limit !== null || c.remaining !== null || c.resetMs !== null);
+
+  let limitTokens = null;
+  let remainingTokens = null;
+  let resetTokMs = null;
+  let tightestTokRatio = Infinity;
+  for (const cand of tokenCandidates) {
+    const r = cand.limit > 0 && cand.remaining !== null
+      ? Math.max(0, Math.min(1, cand.remaining / cand.limit))
+      : (cand.remaining === 0 ? 0 : 1);
+    if (r < tightestTokRatio || (limitTokens === null && remainingTokens === null)) {
+      tightestTokRatio = r;
+      limitTokens = cand.limit;
+      remainingTokens = cand.remaining;
+      resetTokMs = cand.resetMs;
+    }
+  }
+
+  const hasAny =
+    limitRequests !== null ||
+    remainingRequests !== null ||
+    limitTokens !== null ||
+    remainingTokens !== null ||
+    resetReqMs !== null ||
+    resetTokMs !== null ||
+    retryAfterMs !== null;
+
+  if (!hasAny) {
+    return null;
+  }
+
+  const reqRatio = limitRequests > 0 && remainingRequests !== null
+    ? Math.max(0, Math.min(1, remainingRequests / limitRequests))
+    : (remainingRequests === 0 ? 0 : null);
+  const tokRatio = limitTokens > 0 && remainingTokens !== null
+    ? Math.max(0, Math.min(1, remainingTokens / limitTokens))
+    : (remainingTokens === 0 ? 0 : null);
+
+  let ratio = null;
+  if (reqRatio !== null && tokRatio !== null) ratio = round4(Math.min(reqRatio, tokRatio));
+  else if (reqRatio !== null) ratio = round4(reqRatio);
+  else if (tokRatio !== null) ratio = round4(tokRatio);
+
+  const pct = ratio !== null ? round1(ratio * 100) : null;
+  const resetDelays = [resetReqMs, resetTokMs, retryAfterMs].filter((v) => v !== null && v > 0);
+  const resetInMs = resetDelays.length > 0
+    ? Math.min(maxMs, Math.max(...resetDelays))
+    : 15000; // default TTL so stale headroom readings expire naturally
+
+  let status = 'unknown';
+  if (
+    (ratio !== null && ratio < 0.05) ||
+    (remainingRequests !== null && remainingRequests <= 1) ||
+    (remainingTokens !== null && remainingTokens <= 0)
+  ) {
+    status = 'critical';
+  } else if (ratio !== null && ratio < 0.15) {
+    status = 'low';
+  } else if (ratio !== null || remainingRequests !== null || remainingTokens !== null) {
+    status = 'ok';
+  }
+
+  return {
+    ratio,
+    pct,
+    remainingRequests,
+    limitRequests,
+    remainingTokens,
+    limitTokens,
+    resetInMs,
+    resetAtMs: nowMs + resetInMs,
+    retryAfterMs,
+    status,
+  };
 }
 
 function classifyFailure(status, bodySnippet = '', err = null) {
@@ -226,10 +434,54 @@ class CircuitBreaker {
         recentOutcomes: [],
         recentOutcomeDetails: [],
         transitions: [],
+        headroom: null,
       };
       this._records.set(id, rec);
     }
     return rec;
+  }
+
+  _projectHeadroom(rec, nowMs = this.now()) {
+    const hr = rec?.headroom;
+    if (!hr || (hr.resetAtMs > 0 && nowMs >= hr.resetAtMs)) {
+      if (rec) rec.headroom = null;
+      return {
+        ratio: null,
+        pct: null,
+        remainingRequests: null,
+        limitRequests: null,
+        remainingTokens: null,
+        limitTokens: null,
+        resetInMs: 0,
+        status: 'unknown',
+      };
+    }
+    return {
+      ratio: hr.ratio,
+      pct: hr.pct,
+      remainingRequests: hr.remainingRequests,
+      limitRequests: hr.limitRequests,
+      remainingTokens: hr.remainingTokens,
+      limitTokens: hr.limitTokens,
+      resetInMs: Math.max(0, Math.round(hr.resetAtMs - nowMs)),
+      status: hr.status,
+    };
+  }
+
+  recordRateLimitHeaders(routeId, headers) {
+    const rec = this._ensure(routeId);
+    const nowMs = this.now();
+    const parsed = parseRateLimitHeaders(headers, nowMs);
+    if (!parsed) {
+      return { updated: false, isLow: false, headroom: this._projectHeadroom(rec, nowMs) };
+    }
+    rec.headroom = parsed;
+    const projected = this._projectHeadroom(rec, nowMs);
+    const isLow =
+      projected.status === 'critical' ||
+      (projected.ratio !== null && projected.ratio < 0.10) ||
+      (projected.remainingRequests !== null && projected.remainingRequests <= 1);
+    return { updated: true, isLow, headroom: projected };
   }
 
   _pushOutcome(rec, outcome, ttftMs = null) {
@@ -316,6 +568,7 @@ class CircuitBreaker {
       selfHealCount: rec.selfHealCount,
       recentOutcomes: [...rec.recentOutcomes],
       recentOutcomeDetails: rec.recentOutcomeDetails.map((d) => ({ ...d })),
+      headroom: this._projectHeadroom(rec, nowMs),
     };
   }
 
@@ -489,7 +742,23 @@ class CircuitBreaker {
     const refusalPenalty = Math.min(240, (rec.refusalCount || 0) * 30);
     const errorTerm = rec.consecutiveFailures * 500 + errorRate * 400 + rec.errorCount * 10 + refusalPenalty;
     const halfOpenTieBreaker = rec.state === STATES.HALF_OPEN ? 40 : 0;
-    return round1(ttftTerm + errorTerm + halfOpenTieBreaker);
+    let score = ttftTerm + errorTerm + halfOpenTieBreaker;
+
+    // Header-aware rate-limit headroom proactive penalty (pre-429 shifting)
+    const hr = rec.headroom;
+    if (hr && hr.status !== 'unknown') {
+      const isCritical =
+        hr.status === 'critical' ||
+        (hr.ratio !== null && hr.ratio < 0.05) ||
+        (hr.remainingRequests !== null && hr.remainingRequests <= 1) ||
+        (hr.remainingTokens !== null && hr.remainingTokens <= 0);
+      if (isCritical) {
+        score += 50000;
+      } else if (hr.ratio !== null && hr.ratio < 0.15) {
+        score *= 2.5;
+      }
+    }
+    return round1(score);
   }
 
   selectCandidates(routes = [], model = '', { includeOpen = false, excludeRouteIds = null } = {}) {
@@ -514,18 +783,28 @@ class CircuitBreaker {
       const metrics = this._project(rec);
       const explicitPriority = Number.isFinite(Number(route.priority)) ? Number(route.priority) : 100;
       const score = this.healthScore(route, metrics);
+      const hr = metrics.headroom;
+      const isCriticalHeadroom = Boolean(
+        hr &&
+        (hr.status === 'critical' ||
+          (hr.ratio !== null && hr.ratio < 0.05) ||
+          (hr.remainingRequests !== null && hr.remainingRequests <= 1) ||
+          (hr.remainingTokens !== null && hr.remainingTokens <= 0))
+      );
       eligible.push({
         route,
         index,
         explicitPriority,
         score,
         isOpen: rec.state === STATES.OPEN,
+        isCriticalHeadroom,
         metrics,
       });
     });
 
     eligible.sort((a, b) => {
       if (a.isOpen !== b.isOpen) return a.isOpen ? 1 : -1;
+      if (a.isCriticalHeadroom !== b.isCriticalHeadroom) return a.isCriticalHeadroom ? 1 : -1;
       if (a.explicitPriority !== b.explicitPriority) return a.explicitPriority - b.explicitPriority;
       if (a.score !== b.score) return a.score - b.score;
       return a.index - b.index;
@@ -593,7 +872,11 @@ module.exports = {
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
   RETRYABLE_STATUS_CODES,
+  MAX_RATE_LIMIT_DELAY_MS,
+  parseGoDurationMs,
+  parseResetDelayMs,
   parseRetryAfterMs,
+  parseRateLimitHeaders,
   classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,

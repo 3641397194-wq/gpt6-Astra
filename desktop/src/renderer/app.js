@@ -293,6 +293,8 @@ const telemetryState = {
   compactions: 1,
   hedges: 2,
   toolJsonRepaired: 2,
+  loopsBroken: 1,
+  streamContinuations: 2,
   estimatedTokensSaved: 48200,
   chartMode: 'waveform',
 };
@@ -394,7 +396,7 @@ document.getElementById('stThemeBtn')?.addEventListener('click', (e) => {
 document.getElementById('stExportDiag')?.addEventListener('click', async () => {
   const payload = {
     sanitized: true,
-    schema: 'coldcoffee-renderer-v5.3',
+    schema: 'coldcoffee-renderer-v5.4',
     exportedAt: new Date().toISOString(),
     metrics: {
       selfHealsSucceeded: telemetryState.healed,
@@ -403,12 +405,14 @@ document.getElementById('stExportDiag')?.addEventListener('click', async () => {
       contextCompactions: telemetryState.compactions,
       hedgesWon: telemetryState.hedges,
       toolJsonRepaired: telemetryState.toolJsonRepaired,
+      loopsBroken: telemetryState.loopsBroken,
+      streamContinuations: telemetryState.streamContinuations,
       estimatedTokensSaved: telemetryState.estimatedTokensSaved,
       p99TtftMs: Math.max(...telemetryState.ttftSeries),
     },
   };
   try { await navigator.clipboard.writeText(JSON.stringify(payload, null, 2)); } catch {}
-  toast('已脱敏 v5.3 诊断遥测 JSON 已复制');
+  toast('已脱敏 v5.4 诊断遥测 JSON 已复制');
 });
 
 document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
@@ -434,7 +438,7 @@ document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
   const healedEl = document.getElementById('stHealed');
   if (healedEl) healedEl.textContent = `${telemetryState.healed} / ${telemetryState.attempted} · STRV ${telemetryState.starvations}`;
   drawRendererOscilloscope();
-  log(`Kernel v5.3 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
+  log(`Kernel v5.4 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
   toast('防拒答自愈电弧已触发');
 });
 

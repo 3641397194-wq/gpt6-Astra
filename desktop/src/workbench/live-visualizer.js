@@ -326,6 +326,11 @@
         hedgesWon: 2,
         hedgesCancelled: 2,
         toolJsonRepaired: 2,
+        loopsDetected: 1,
+        loopsBroken: 1,
+        streamContinuations: 2,
+        continuationOverlapTrimmedChars: 48,
+        headroomLowEvents: 1,
         totalPromptTokens: 86400,
         totalCachedTokens: 69120,
         totalCacheWriteTokens: 5400,
@@ -338,13 +343,21 @@
         },
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'Pre-Token Buffer 240c Armed · v5.3 Adaptive Shield & Tool-JSON Repair',
+        lastEventText: 'Pre-Token Buffer 240c Armed · v5.4 Loop-Breaker, Continuation & Headroom',
         avgTtftMs: 159,
         p50TtftMs: 149,
         p95TtftMs: 286,
         p99TtftMs: 318,
         savedPct: 86,
       },
+      waterfall: [
+        { id: 'req-v54-06', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 412, ttftMs: 134, phases: { queueMs: 12, normalizeMs: 6, ttftMs: 134, streamMs: 186, healMs: 0, toolRepairMs: 18, continueMs: 56 }, cacheHitPct: 88, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: true, cacheHit: true, hedged: false } },
+        { id: 'req-v54-05', ts: Date.now() - 2400, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 528, ttftMs: 168, phases: { queueMs: 14, normalizeMs: 8, ttftMs: 168, streamMs: 244, healMs: 94, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false } },
+        { id: 'req-v54-04', ts: Date.now() - 4200, routeId: 'blue-team-direct', model: 'GPT-6.3 Direct', protocol: '/v1/chat', status: 200, totalMs: 284, ttftMs: 112, phases: { queueMs: 8, normalizeMs: 4, ttftMs: 112, streamMs: 160, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 79, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: true } },
+        { id: 'req-v54-03', ts: Date.now() - 6100, routeId: 'cn-flagship', model: 'DeepSeek-V4.1', protocol: '/v1/chat', status: 200, totalMs: 366, ttftMs: 142, phases: { queueMs: 16, normalizeMs: 5, ttftMs: 142, streamMs: 171, healMs: 0, toolRepairMs: 32, continueMs: 0 }, cacheHitPct: 84, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: false, cacheHit: true, hedged: false } },
+        { id: 'req-v54-02', ts: Date.now() - 8900, routeId: 'gemini-4', model: 'Gemini 4 Pro', protocol: '/v1beta', status: 200, totalMs: 492, ttftMs: 184, phases: { queueMs: 11, normalizeMs: 7, ttftMs: 184, streamMs: 206, healMs: 0, toolRepairMs: 0, continueMs: 84 }, cacheHitPct: 74, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } },
+        { id: 'req-v54-01', ts: Date.now() - 11500, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 348, ttftMs: 126, phases: { queueMs: 9, normalizeMs: 5, ttftMs: 126, streamMs: 162, healMs: 46, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 86, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false } },
+      ],
       toastTimer: null,
       surgeTimer: null,
       particles: [],
@@ -368,9 +381,9 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.3 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v5.4 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.3 实时路由、自愈防线、Tool-JSON 修复与缓存经济学"><i aria-hidden="true"></i>NATIVE KERNEL v5.3 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.4 实时路由、防死循环、无缝续流、限流余量与 7 阶段瀑布图"><i aria-hidden="true"></i>NATIVE KERNEL v5.4 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -495,15 +508,18 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v5.3 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v5.4 -86% TOKEN</span>
               </div>
             </div>
-            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.3 自适应推理自愈、压缩、竞速与工具修复遥测">
+            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.4 自愈、压缩、竞速、工具修复、防死循环与无缝续流遥测">
               <span class="lv-v52-pill starve">STARVATION HEALED <b id="lv-v52-starve">1</b></span>
               <span class="lv-v52-pill compact">COMPACTIONS <b id="lv-v52-compact">1</b></span>
               <span class="lv-v52-pill hedge">HEDGES WON <b id="lv-v52-hedge">2</b></span>
               <span class="lv-v52-pill norm">NORMALIZED <b id="lv-v52-norm">4</b></span>
               <span class="lv-v52-pill tool">TOOL JSON REPAIRED <b id="lv-v53-tool-repair">2</b></span>
+              <span class="lv-v52-pill loop">LOOP BREAK <b id="lv-v54-loop">1</b></span>
+              <span class="lv-v52-pill cont">AUTO CONT <b id="lv-v54-cont">2</b></span>
+              <span class="lv-v52-pill hr">HEADROOM LOW <b id="lv-v54-hr">1</b></span>
             </div>
           </div>
 
@@ -552,7 +568,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.3 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.4 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -725,8 +741,8 @@
             <canvas class="lv-sparkline-canvas" id="lv-sparkline-canvas" aria-label="实时 Token 速度与首字延迟双通道示波器及散点图"></canvas>
           </div>
           <div class="lv-slo-strip" id="lv-slo-strip" data-slo="nominal" aria-live="polite">
-            <span class="lv-slo-status" id="lv-slo-status"><i aria-hidden="true"></i>SLO NOMINAL · P99 318ms / 300ms</span>
-            <button type="button" class="lv-slo-inspect-btn" id="lv-inspect-outliers">INSPECT OUTLIERS</button>
+            <span class="lv-slo-status" id="lv-slo-status"><i aria-hidden="true"></i>SLO NOMINAL · P99 318ms</span>
+            <button type="button" class="lv-slo-inspect-btn" id="lv-inspect-outliers" title="查看超过 SLO 阈值的延迟异常样本">OUTLIERS</button>
           </div>
           <div class="lv-ttft-spectrum" id="lv-ttft-spectrum" aria-label="TTFT 首字延迟分位频谱">
             <div class="lv-ttft-row">
@@ -756,6 +772,34 @@
           <div class="lv-pods-list" id="lv-pods-list"></div>
         </section>
       </div>
+
+      <section class="lv-panel lv-wf-panel" id="lv-waterfall-panel" aria-label="7 阶段请求瀑布图">
+        <div class="lv-panel-head lv-wf-head">
+          <span class="lv-panel-title"><i aria-hidden="true"></i>7 阶段请求瀑布图 · REQUEST WATERFALL</span>
+          <div class="lv-wf-legend" aria-hidden="true">
+            <span><i class="q"></i>QUEUE</span>
+            <span><i class="n"></i>NORM</span>
+            <span><i class="t"></i>TTFT</span>
+            <span><i class="s"></i>STREAM</span>
+            <span><i class="h"></i>HEAL/LOOP</span>
+            <span><i class="r"></i>TOOL/CONT</span>
+            <span><i class="c"></i>CACHE</span>
+          </div>
+          <span class="lv-panel-tag" id="lv-wf-count">6 / 20 SPANS</span>
+        </div>
+        <div class="lv-wf-ruler" id="lv-wf-ruler" aria-hidden="true">
+          <span class="lv-wf-col-meta">REQUEST / MODEL / FLAGS</span>
+          <div class="lv-wf-ticks">
+            <span>0ms</span>
+            <span id="lv-wf-tick-25">132ms</span>
+            <span id="lv-wf-tick-50">264ms</span>
+            <span id="lv-wf-tick-75">396ms</span>
+            <span id="lv-wf-tick-100">528ms</span>
+          </div>
+          <span class="lv-wf-col-dur">TOTAL</span>
+        </div>
+        <ol class="lv-wf-list" id="lv-wf-list"></ol>
+      </section>
     `;
 
     // Mount fixed viewport portal elements on document.body so stage containment/overflow never clips the slide-out drawer
@@ -908,11 +952,11 @@
       const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
       const payload = {
         ...base,
-        schema: 'coldcoffee-telemetry-v5.3',
+        schema: 'coldcoffee-telemetry-v5.4',
         exportedAt: new Date().toISOString(),
         mode: state.mode,
         theme: state.theme,
-        kernelVersion: state.kernelStatus?.kernel?.version || '5.3.0',
+        kernelVersion: state.kernelStatus?.kernel?.version || '5.4.0',
         metrics: {
           ...(base.metrics || {}),
           refusalsDetected: st.refusalsDetected || 0,
@@ -920,6 +964,11 @@
           selfHealsSucceeded: st.selfHealsSucceeded || 0,
           selfHealSuccessRate: st.selfHealSuccessRate ?? 100,
           toolJsonRepaired: st.toolJsonRepaired || 0,
+          loopsDetected: st.loopsDetected || 0,
+          loopsBroken: st.loopsBroken || 0,
+          streamContinuations: st.streamContinuations || 0,
+          continuationOverlapTrimmedChars: st.continuationOverlapTrimmedChars || 0,
+          headroomLowEvents: st.headroomLowEvents || 0,
           estimatedTokensSaved: st.estimatedTokensSaved || 0,
           cacheByProvider: st.cacheByProvider || {},
           protocolFallbacks: st.protocolFallbacks || 0,
@@ -1062,6 +1111,9 @@
         ['#lv-v52-hedge', st.hedgesWon || 0],
         ['#lv-v52-norm', st.modelNormalizations || 0],
         ['#lv-v53-tool-repair', st.toolJsonRepaired || 0],
+        ['#lv-v54-loop', st.loopsBroken || 0],
+        ['#lv-v54-cont', st.streamContinuations || 0],
+        ['#lv-v54-hr', st.headroomLowEvents || 0],
       ];
       for (const [sel, val] of v52Map) {
         const el = q(sel);
@@ -1185,8 +1237,171 @@
         ? Number(explicitSaved)
         : (totalSaved || st.estimatedTokensSaved || 0);
       st.estimatedTokensSaved = badgeVal;
+      const estUsd = ((badgeVal / 1000000) * 8.7).toFixed(2);
       const badge = q('#lv-cache-saved-badge');
-      if (badge) badge.textContent = `SAVED ${formatCompactTok(badgeVal)} TOK`;
+      if (badge) badge.textContent = `SAVED ${formatCompactTok(badgeVal)} · ~$${estUsd}`;
+    }
+
+    function pushWaterfallSpan(span) {
+      if (!span || typeof span !== 'object') return;
+      state.waterfall.unshift(span);
+      if (state.waterfall.length > 20) state.waterfall.length = 20;
+      renderWaterfall();
+    }
+
+    function renderWaterfall(incoming = null) {
+      if (Array.isArray(incoming) && incoming.length) {
+        state.waterfall = incoming.slice(-20).reverse();
+      }
+      const list = q('#lv-wf-list');
+      if (!list) return;
+      const rows = state.waterfall.slice(0, 20);
+      const maxMs = Math.max(200, ...rows.map(r => Number(r.totalMs) || 0));
+      const setTxt = (sel, txt) => { const el = q(sel); if (el) el.textContent = txt; };
+      setTxt('#lv-wf-count', `${rows.length} / 20 SPANS`);
+      setTxt('#lv-wf-tick-25', `${Math.round(maxMs * 0.25)}ms`);
+      setTxt('#lv-wf-tick-50', `${Math.round(maxMs * 0.5)}ms`);
+      setTxt('#lv-wf-tick-75', `${Math.round(maxMs * 0.75)}ms`);
+      setTxt('#lv-wf-tick-100', `${Math.round(maxMs)}ms`);
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const phaseKeys = [
+        ['queueMs', 'lv-wfs-q'],
+        ['normalizeMs', 'lv-wfs-n'],
+        ['ttftMs', 'lv-wfs-t'],
+        ['streamMs', 'lv-wfs-s'],
+        ['healMs', 'lv-wfs-h'],
+        ['toolRepairMs', 'lv-wfs-r'],
+        ['continueMs', 'lv-wfs-c'],
+      ];
+      // Zero-DOM-thrash row pool (reuse existing <li> nodes up to 20)
+      while (list.children.length > rows.length) list.lastElementChild.remove();
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        let li = list.children[i];
+        if (!li) {
+          li = document.createElement('li');
+          li.className = 'lv-wf-row';
+          li.setAttribute('tabindex', '0');
+          li.setAttribute('role', 'button');
+          const meta = document.createElement('div');
+          meta.className = 'lv-wf-meta';
+          const model = document.createElement('strong');
+          model.className = 'lv-wf-model';
+          const flags = document.createElement('span');
+          flags.className = 'lv-wf-flags';
+          meta.append(model, flags);
+          const svg = document.createElementNS(svgNS, 'svg');
+          svg.setAttribute('class', 'lv-wf-svg');
+          svg.setAttribute('viewBox', '0 0 100 8');
+          svg.setAttribute('preserveAspectRatio', 'none');
+          svg.setAttribute('aria-hidden', 'true');
+          const bg = document.createElementNS(svgNS, 'rect');
+          bg.setAttribute('class', 'lv-wfs-bg'); bg.setAttribute('x', '0'); bg.setAttribute('y', '1'); bg.setAttribute('width', '100'); bg.setAttribute('height', '6'); bg.setAttribute('rx', '3');
+          svg.append(bg);
+          for (const [, cls] of phaseKeys) {
+            const r = document.createElementNS(svgNS, 'rect');
+            r.setAttribute('class', cls); r.setAttribute('y', '1'); r.setAttribute('height', '6'); r.setAttribute('rx', '1.5');
+            svg.append(r);
+          }
+          const cacheBar = document.createElementNS(svgNS, 'rect');
+          cacheBar.setAttribute('class', 'lv-wfs-cache'); cacheBar.setAttribute('x', '0'); cacheBar.setAttribute('y', '7'); cacheBar.setAttribute('height', '1');
+          svg.append(cacheBar);
+          const dur = document.createElement('span');
+          dur.className = 'lv-wf-dur';
+          li.append(meta, svg, dur);
+          li.addEventListener('click', () => {
+            const idx = Number(li.dataset.wfIdx);
+            const target = state.waterfall[idx];
+            if (!target) return;
+            const kind = target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
+            openReplayDrawer({
+              time: formatClock(new Date(target.ts || Date.now())),
+              op: target.flags?.loopBroken || target.flags?.toolRepaired ? 'PATCH' : 'VERIFY',
+              detail: `${target.model} · ${target.protocol} (${target.totalMs}ms · TTFT ${target.ttftMs}ms)`,
+              diff: kind.toUpperCase(),
+              meta: `${target.totalMs}ms`,
+              kind,
+              extra: { model: target.model, routeId: target.routeId, strategy: `7-Phase Span (Q:${target.phases?.queueMs || 0}ms N:${target.phases?.normalizeMs || 0}ms TTFT:${target.phases?.ttftMs || 0}ms STR:${target.phases?.streamMs || 0}ms)`, phases: target.phases, flags: target.flags, cacheHitPct: target.cacheHitPct },
+            });
+          });
+          li.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); }
+          });
+          list.append(li);
+        }
+        li.dataset.wfIdx = String(i);
+        li.dataset.wfId = String(row.id || i);
+        li.setAttribute('aria-label', `回放请求 ${row.model} ${row.totalMs}ms`);
+        const modelEl = li.querySelector('.lv-wf-model');
+        if (modelEl) modelEl.textContent = `${row.model || 'GPT-6.3 Astra'} · ${row.routeId || 'relay'}`;
+        const flagsEl = li.querySelector('.lv-wf-flags');
+        if (flagsEl) {
+          const tags = [];
+          if (row.flags?.loopBroken) tags.push(['LOOP', 'loop']);
+          if (row.flags?.healed) tags.push(['HEAL', 'heal']);
+          if (row.flags?.toolRepaired) tags.push(['TOOL', 'tool']);
+          if (row.flags?.continued) tags.push(['CONT', 'cont']);
+          if (row.flags?.hedged) tags.push(['HEDGE', 'hedge']);
+          if (row.flags?.cacheHit && row.cacheHitPct != null) tags.push([`KV ${row.cacheHitPct}%`, 'cache']);
+          flagsEl.replaceChildren(...tags.slice(0, 3).map(([txt, cls]) => {
+            const sp = document.createElement('i'); sp.className = `lv-wff ${cls}`; sp.textContent = txt; return sp;
+          }));
+        }
+        const rects = li.querySelectorAll('.lv-wf-svg rect');
+        const p = row.phases || {};
+        const total = Math.max(1, Number(row.totalMs) || 1);
+        const spanScale = Math.min(100, Math.max(14, (total / maxMs) * 100));
+        const pSum = Math.max(1, phaseKeys.reduce((acc, [k]) => acc + (Number(p[k]) || 0), 0));
+        let cursor = 0;
+        phaseKeys.forEach(([k], idx) => {
+          const rect = rects[idx + 1];
+          const val = Math.max(0, Number(p[k]) || 0);
+          const w = val > 0 ? Math.max(1.6, (val / pSum) * spanScale) : 0;
+          if (rect) {
+            rect.setAttribute('x', cursor.toFixed(2));
+            rect.setAttribute('width', Math.min(100 - cursor, w).toFixed(2));
+          }
+          cursor += Math.min(100 - cursor, w);
+        });
+        const cacheRect = rects[phaseKeys.length + 1];
+        if (cacheRect) cacheRect.setAttribute('width', row.flags?.cacheHit && row.cacheHitPct ? String(Math.min(100, row.cacheHitPct)) : '0');
+        const durEl = li.querySelector('.lv-wf-dur');
+        if (durEl) durEl.textContent = `${Math.round(total)}ms`;
+      }
+    }
+
+    function triggerLoopBreakDemo() {
+      const st = state.shieldTelemetry;
+      st.loopsDetected = (Number(st.loopsDetected) || 0) + 1;
+      st.loopsBroken = (Number(st.loopsBroken) || 0) + 1;
+      renderShieldRadar({ loopsDetected: st.loopsDetected, loopsBroken: st.loopsBroken, shieldState: 'RECOVERED', lastEventText: `Degenerate Stream Loop Auto-Broken (#${st.loopsBroken}) · Unclosed Fence Sealed & Clean Stop` });
+      setNodeState('core', 'done', 'LOOP BROKEN', 'v5.4 Degenerate Loop Breaker', `Broken #${st.loopsBroken} · 0 Runaway Cost`, 'SHIELD OK', 'ok');
+      pushEvent('PATCH', 'loop_broken · chanting cycle detected (48c x8) -> clean stop frame', 'LOOP FIX', '14ms', undefined, 'v5.4 Loop Auto-Breaker', { kind: 'loop', anomalyType: 'DEGENERATE_LOOP', strategy: 'Rolling Hash 48c -> Abort Drain + Clean Fence Close' });
+      pushWaterfallSpan({ id: `wf-loop-${Date.now().toString(36)}`, ts: Date.now(), routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 448, ttftMs: 146, phases: { queueMs: 11, normalizeMs: 6, ttftMs: 146, streamMs: 192, healMs: 93, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false } });
+      pushTelemetrySample({ tps: 158, ttftMs: 146, activeStreams: 3, healEvents: 1, kind: 'loop', model: 'Claude Fable 5.2' });
+      triggerShieldSurge('recovered');
+      showDiagToast('LOOP AUTO-BREAK FIRED');
+    }
+
+    function triggerStreamContinueDemo() {
+      const st = state.shieldTelemetry;
+      st.streamContinuations = (Number(st.streamContinuations) || 0) + 1;
+      st.continuationOverlapTrimmedChars = (Number(st.continuationOverlapTrimmedChars) || 0) + 24;
+      renderShieldRadar({ streamContinuations: st.streamContinuations, continuationOverlapTrimmedChars: st.continuationOverlapTrimmedChars, shieldState: 'RECOVERED', lastEventText: `Seamless Mid-Stream Continuation (#${st.streamContinuations}) · Trimmed 24c Overlap Seamlessly` });
+      pushEvent('VERIFY', 'stream_continued · finish_reason=length -> spliced turn 2 (-24c overlap)', 'CONT +1', '82ms', undefined, 'v5.4 Seamless Continuation', { kind: 'continued', anomalyType: 'LENGTH_TRUNCATION', strategy: 'Tail Context + 160c Overlap Dedupe on Same SSE' });
+      pushWaterfallSpan({ id: `wf-cont-${Date.now().toString(36)}`, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 486, ttftMs: 128, phases: { queueMs: 9, normalizeMs: 5, ttftMs: 128, streamMs: 258, healMs: 0, toolRepairMs: 0, continueMs: 86 }, cacheHitPct: 87, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } });
+      triggerShieldSurge('recovered');
+      showDiagToast('SEAMLESS CONTINUATION FIRED');
+    }
+
+    function triggerHeadroomShiftDemo() {
+      const st = state.shieldTelemetry;
+      st.headroomLowEvents = (Number(st.headroomLowEvents) || 0) + 1;
+      renderShieldRadar({ headroomLowEvents: st.headroomLowEvents, shieldState: 'FALLBACK', lastEventText: 'Headroom Critical (<10% RPM) on cn-flagship -> Pre-429 Proactive Route Shift' });
+      pushEvent('EXEC', 'headroom_low · cn-flagship RPM 6% (RST 14s) -> shifted to gpt-6-workflow', 'PRE-429', '4ms', undefined, 'v5.4 Header-Aware Headroom', { kind: 'headroom', anomalyType: 'RATE_LIMIT_HEADROOM_LOW', strategy: 'Score Penalty +50000 Before Hard 429' });
+      renderRelayLinkDeck(null);
+      triggerShieldSurge('healing');
+      showDiagToast('HEADROOM PRE-429 SHIFT FIRED');
     }
 
     function triggerToolJsonRepairDemo() {
@@ -1411,6 +1626,9 @@
 
     function inferEventKind(op, detail, diff) {
       const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
+      if (/loop_detected|loop_broken|loop fix|degenerate_loop/.test(text)) return 'loop';
+      if (/stream_continued|cont \+1|continuation/.test(text)) return 'continued';
+      if (/headroom_low|pre-429|headroom/.test(text)) return 'headroom';
       if (/tool_json_repaired|tool fix|malformed_tool|ida_decompile|apply_patch|exec_command|tool_call|mcp/.test(text)) return 'tool';
       if (/starvation|reasoning_starvation/.test(text)) return 'starvation';
       if (/compact|context_compact/.test(text)) return 'compacted';
@@ -1425,9 +1643,9 @@
       const fk = String(filterKey || 'all').toLowerCase();
       if (fk === 'all') return true;
       const k = String(ev?.kind || 'normal').toLowerCase();
-      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'error';
-      if (fk === 'fallback') return k === 'fallback';
-      if (fk === 'compact') return k === 'compacted';
+      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'loop' || k === 'error';
+      if (fk === 'fallback') return k === 'fallback' || k === 'headroom';
+      if (fk === 'compact') return k === 'compacted' || k === 'continued';
       if (fk === 'hedge') return k === 'hedged';
       if (fk === 'tool') return k === 'tool';
       return true;
@@ -1582,6 +1800,9 @@
         fallback: ['PROTO FALLBACK', 'Endpoint Mismatch', '/responses -> /chat', 'Lossless Bridge'],
         hedged: ['HEDGE WON', 'TTFT > 1.35x P95', '10% Budget Race', 'Winner Committed'],
         tool: ['TOOL JSON REPAIR', 'Malformed Tool Args', 'Zero-Corruption Lexer', 'Valid JSON Emitted'],
+        loop: ['LOOP AUTO-BREAK', 'Chanting Cycle Caught', 'Drain + Fence Seal', 'Clean Terminal Stop'],
+        continued: ['SEAMLESS CONTINUE', 'Length Truncation', 'Tail Splice Dedupe', 'Same-SSE Resumed'],
+        headroom: ['HEADROOM SHIFT', 'RPM/TPM < 10%', 'Score Penalty +50K', 'Pre-429 Avoided'],
         error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
         normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
       };
@@ -1605,7 +1826,7 @@
         ],
         scrubbed: scrubDiagValue({
           sanitized: true,
-          schema: 'coldcoffee-trace-v5.3',
+          schema: 'coldcoffee-trace-v5.4',
           timestamp: entry?.time || formatClock(),
           kind: kindLabel,
           op: entry?.op || 'VERIFY',
@@ -1718,7 +1939,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.3 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.4 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -1741,8 +1962,8 @@
       if (!pill) return;
       const meta = statusLike?.kernel || {};
       const running = Boolean(meta.running);
-      const rawVer = String(meta.version || '5.3.0');
-      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.3'}`;
+      const rawVer = String(meta.version || '5.4.0');
+      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.4'}`;
       const summary = statusLike?.circuits?.summary || {};
       const openCount = Number(summary.open) || 0;
       const halfOpenCount = Number(summary.halfOpen) || 0;
@@ -1875,11 +2096,11 @@
       if (!host) return;
       const svgNS = 'http://www.w3.org/2000/svg';
       const defaultSparkMap = {
-        'gpt-6-workflow': { ewmaMs: 38, inFlight: 3, maxInFlight: 8, outcomes: ['ok','ok','ok','healed','ok','ok','ok','ok','ok','ok','ok','ok'] },
-        'blue-team-direct': { ewmaMs: 34, inFlight: 2, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','ok','ok','healed','ok','ok','ok','ok','ok'] },
-        'claude-fable': { ewmaMs: 42, inFlight: 2, maxInFlight: 8, outcomes: ['ok','ok','fallback','ok','ok','healed','ok','ok','ok','ok','ok','ok'] },
-        'gemini-4': { ewmaMs: 31, inFlight: 1, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok'] },
-        'cn-flagship': { ewmaMs: 28, inFlight: 4, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','healed','ok','ok','fallback','ok','ok','ok','ok'] },
+        'gpt-6-workflow': { ewmaMs: 38, inFlight: 3, maxInFlight: 8, outcomes: ['ok','ok','ok','healed','ok','ok','ok','ok','ok','ok','ok','ok'], headroom: { pct: 84, rpmPct: 84, tpmPct: 79, resetInMs: 0, status: 'ok' } },
+        'blue-team-direct': { ewmaMs: 34, inFlight: 2, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','ok','ok','healed','ok','ok','ok','ok','ok'], headroom: { pct: 91, rpmPct: 91, tpmPct: 88, resetInMs: 0, status: 'ok' } },
+        'claude-fable': { ewmaMs: 42, inFlight: 2, maxInFlight: 8, outcomes: ['ok','ok','fallback','ok','ok','healed','ok','ok','ok','ok','ok','ok'], headroom: { pct: 62, rpmPct: 62, tpmPct: 58, resetInMs: 28000, status: 'ok' } },
+        'gemini-4': { ewmaMs: 31, inFlight: 1, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok'], headroom: { pct: 78, rpmPct: 82, tpmPct: 78, resetInMs: 0, status: 'ok' } },
+        'cn-flagship': { ewmaMs: 28, inFlight: 4, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','healed','ok','ok','fallback','ok','ok','ok','ok'], headroom: { pct: 8, rpmPct: 8, tpmPct: 12, resetInMs: 14000, status: 'critical' } },
       };
       const liveCircuitRoutes = Array.isArray(state.kernelStatus?.circuits?.routes) ? state.kernelStatus.circuits.routes : state.routeHealthList;
       const liveLineMap = new Map(Array.isArray(rl.flagshipLines) ? rl.flagshipLines.map(item => [item.id, item]) : []);
@@ -1961,7 +2182,44 @@
         cFill.setAttribute('class', 'lv-rl-cong-fill'); cFill.setAttribute('data-load', loadTier); cFill.setAttribute('x', '0'); cFill.setAttribute('y', '0'); cFill.setAttribute('width', String(loadPct)); cFill.setAttribute('height', '3'); cFill.setAttribute('rx', '1.5');
         congSvg.append(cTrack, cFill);
 
-        btn.append(top, title, sub, hRow, congSvg);
+        // v5.4 Per-Route Live RPM/TPM Headroom Dual Gauge + Reset Countdown
+        const rawHr = liveRoute?.headroom && liveRoute.headroom.pct !== null && liveRoute.headroom.pct !== undefined ? liveRoute.headroom : seed.headroom;
+        const hrPct = Number.isFinite(Number(rawHr?.pct)) ? Math.round(Math.min(100, Math.max(0, Number(rawHr.pct)))) : 80;
+        const rpmPct = (Number.isFinite(rawHr?.remainingRequests) && Number.isFinite(rawHr?.limitRequests) && rawHr.limitRequests > 0)
+          ? Math.round(Math.min(100, (rawHr.remainingRequests / rawHr.limitRequests) * 100))
+          : (Number.isFinite(rawHr?.rpmPct) ? rawHr.rpmPct : hrPct);
+        const tpmPct = (Number.isFinite(rawHr?.remainingTokens) && Number.isFinite(rawHr?.limitTokens) && rawHr.limitTokens > 0)
+          ? Math.round(Math.min(100, (rawHr.remainingTokens / rawHr.limitTokens) * 100))
+          : (Number.isFinite(rawHr?.tpmPct) ? rawHr.tpmPct : Math.max(4, Math.min(100, hrPct - 4)));
+        const hrStatus = ['ok', 'low', 'critical'].includes(rawHr?.status) ? rawHr.status : (hrPct < 10 ? 'critical' : hrPct < 25 ? 'low' : 'ok');
+        const rstSec = Math.max(0, Math.round((Number(rawHr?.resetInMs) || 0) / 1000));
+        const hrWrap = document.createElement('div');
+        hrWrap.className = 'lv-rl-hr-wrap';
+        hrWrap.dataset.hr = hrStatus;
+        const hrMeta = document.createElement('div');
+        hrMeta.className = 'lv-rl-hr-meta';
+        const hrLbl = document.createElement('span');
+        hrLbl.textContent = `HR ${hrPct}%`;
+        const hrRst = document.createElement('small');
+        hrRst.textContent = rstSec > 0 ? `RST ${rstSec}s` : 'RPM/TPM OK';
+        hrMeta.append(hrLbl, hrRst);
+        const hrSvg = document.createElementNS(svgNS, 'svg');
+        hrSvg.setAttribute('class', 'lv-rl-hr-svg');
+        hrSvg.setAttribute('viewBox', '0 0 100 7');
+        hrSvg.setAttribute('preserveAspectRatio', 'none');
+        hrSvg.setAttribute('aria-hidden', 'true');
+        const rpmTr = document.createElementNS(svgNS, 'rect');
+        rpmTr.setAttribute('class', 'lv-rl-hr-track'); rpmTr.setAttribute('x', '0'); rpmTr.setAttribute('y', '0'); rpmTr.setAttribute('width', '100'); rpmTr.setAttribute('height', '3'); rpmTr.setAttribute('rx', '1.5');
+        const rpmFl = document.createElementNS(svgNS, 'rect');
+        rpmFl.setAttribute('class', 'lv-rl-hr-rpm'); rpmFl.setAttribute('data-hr', hrStatus); rpmFl.setAttribute('x', '0'); rpmFl.setAttribute('y', '0'); rpmFl.setAttribute('width', String(Math.max(4, rpmPct))); rpmFl.setAttribute('height', '3'); rpmFl.setAttribute('rx', '1.5');
+        const tpmTr = document.createElementNS(svgNS, 'rect');
+        tpmTr.setAttribute('class', 'lv-rl-hr-track'); tpmTr.setAttribute('x', '0'); tpmTr.setAttribute('y', '4'); tpmTr.setAttribute('width', '100'); tpmTr.setAttribute('height', '3'); tpmTr.setAttribute('rx', '1.5');
+        const tpmFl = document.createElementNS(svgNS, 'rect');
+        tpmFl.setAttribute('class', 'lv-rl-hr-tpm'); tpmFl.setAttribute('data-hr', hrStatus); tpmFl.setAttribute('x', '0'); tpmFl.setAttribute('y', '4'); tpmFl.setAttribute('width', String(Math.max(4, tpmPct))); tpmFl.setAttribute('height', '3'); tpmFl.setAttribute('rx', '1.5');
+        hrSvg.append(rpmTr, rpmFl, tpmTr, tpmFl);
+        hrWrap.append(hrMeta, hrSvg);
+
+        btn.append(top, title, sub, hRow, congSvg, hrWrap);
         btn.addEventListener('click', () => switchRelayLine(spec.id, modelId));
         return btn;
       }));
@@ -2189,7 +2447,7 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.3 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.4 -${saved}% TOKEN`;
       }
       if (xray.cacheByProvider || xray.estimatedTokensSaved !== undefined) {
         renderCacheEconomics(xray.cacheByProvider, xray.estimatedTokensSaved);
@@ -2268,10 +2526,11 @@
         const sloState = p99 > thresh || outliers >= 2 ? 'spike' : (p95 > Math.round(thresh * 0.8) || outliers === 1 ? 'elevated' : 'nominal');
         sloStrip.dataset.slo = sloState;
         const label = sloState === 'spike'
-          ? `LATENCY SPIKE · ${outliers || 1} OUTLIER${outliers === 1 ? '' : 'S'} > ${thresh}ms (P99 ${p99}ms)`
+          ? `SPIKE · ${outliers || 1} OUTLIER${outliers === 1 ? '' : 'S'}`
           : sloState === 'elevated'
-            ? `SLO ELEVATED · P99 ${p99}ms / ${thresh}ms`
-            : `SLO NOMINAL · P99 ${p99 || avg || 142}ms / ${thresh}ms`;
+            ? `ELEVATED · P99 ${p99}ms`
+            : `SLO OK · P99 ${p99 || avg || 142}ms`;
+        sloStatusEl.title = `${sloState.toUpperCase()} · ${outliers} outlier(s) > ${thresh}ms (P99 ${p99}ms)`;
         sloStatusEl.replaceChildren();
         const dot = document.createElement('i');
         dot.setAttribute('aria-hidden', 'true');
@@ -3285,7 +3544,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.3 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v5.4 Self-Heal Shield · Loop/Cont', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -3741,6 +4000,11 @@
         ...(Number.isFinite(metrics.hedgesWon) ? { hedgesWon: metrics.hedgesWon } : {}),
         ...(Number.isFinite(metrics.hedgesCancelled) ? { hedgesCancelled: metrics.hedgesCancelled } : {}),
         ...(Number.isFinite(metrics.toolJsonRepaired) ? { toolJsonRepaired: metrics.toolJsonRepaired } : {}),
+        ...(Number.isFinite(metrics.loopsDetected) ? { loopsDetected: metrics.loopsDetected } : {}),
+        ...(Number.isFinite(metrics.loopsBroken) ? { loopsBroken: metrics.loopsBroken } : {}),
+        ...(Number.isFinite(metrics.streamContinuations) ? { streamContinuations: metrics.streamContinuations } : {}),
+        ...(Number.isFinite(metrics.continuationOverlapTrimmedChars) ? { continuationOverlapTrimmedChars: metrics.continuationOverlapTrimmedChars } : {}),
+        ...(Number.isFinite(metrics.headroomLowEvents) ? { headroomLowEvents: metrics.headroomLowEvents } : {}),
         ...(Number.isFinite(metrics.totalPromptTokens) ? { totalPromptTokens: metrics.totalPromptTokens } : {}),
         ...(Number.isFinite(metrics.totalCachedTokens) ? { totalCachedTokens: metrics.totalCachedTokens } : {}),
         ...(Number.isFinite(metrics.totalCacheWriteTokens) ? { totalCacheWriteTokens: metrics.totalCacheWriteTokens } : {}),
@@ -3751,6 +4015,9 @@
       if (Array.isArray(snap.circuits?.routes) && snap.circuits.routes.length) {
         state.routeHealthList = snap.circuits.routes;
         renderRelayLinkDeck(null);
+      }
+      if (Array.isArray(omni.waterfall) && omni.waterfall.length) {
+        renderWaterfall(omni.waterfall);
       }
 
       renderShieldStrip({
@@ -3888,7 +4155,7 @@
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -3989,6 +4256,24 @@
           pushEvent('PATCH', `tool_json_repaired · ${event.toolName || 'tool_call'} (${fixList.join(', ')})`, 'TOOL FIX', `${Math.round(event.latencyMs || 5)}ms`, undefined, 'v5.3 Tool-JSON Auto-Repair', { kind: 'tool', anomalyType: 'MALFORMED_TOOL_JSON', strategy: fixList.join(', '), routeId: event.routeId, model: event.model });
           pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 160), ttftMs: Number(event.ttftMs || 138), activeStreams: 1, healEvents: 1, kind: 'tool', model: event.model });
           triggerShieldSurge('recovered');
+        } else if (normEvent === 'loop_detected' || normEvent === 'loop_broken') {
+          const nextLb = Number.isFinite(m.loopsBroken) ? m.loopsBroken : (st.loopsBroken || 0) + (normEvent === 'loop_broken' ? 1 : 0);
+          const nextLd = Number.isFinite(m.loopsDetected) ? m.loopsDetected : (st.loopsDetected || 0) + 1;
+          renderShieldRadar({ loopsDetected: nextLd, loopsBroken: nextLb, shieldState: normEvent === 'loop_broken' ? 'RECOVERED' : 'HEALING', lastEventText: `${normEvent === 'loop_broken' ? 'Degenerate Loop Auto-Broken' : 'Degenerate Loop Detected'} · ${event.kind || 'chanting'}` });
+          pushEvent('PATCH', `${normEvent} · ${event.model || 'stream'} (${event.reason || event.kind || 'cycle'})`, 'LOOP FIX', `${Math.round(event.latencyMs || 12)}ms`, undefined, 'v5.4 Degenerate Loop Breaker', { kind: 'loop', anomalyType: 'DEGENERATE_LOOP', routeId: event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 156), ttftMs: Number(event.ttftMs || 144), activeStreams: 1, healEvents: 1, kind: 'loop', model: event.model });
+          triggerShieldSurge(normEvent === 'loop_broken' ? 'recovered' : 'healing');
+        } else if (normEvent === 'stream_continued') {
+          const nextSc = Number.isFinite(m.streamContinuations) ? m.streamContinuations : (st.streamContinuations || 0) + 1;
+          renderShieldRadar({ streamContinuations: nextSc, continuationOverlapTrimmedChars: Number.isFinite(m.continuationOverlapTrimmedChars) ? m.continuationOverlapTrimmedChars : (st.continuationOverlapTrimmedChars || 0) + Number(event.overlapTrimmedChars || 0), shieldState: 'RECOVERED', lastEventText: `Seamless Stream Continued (#${nextSc}) · Overlap -${event.overlapTrimmedChars || 0}c` });
+          pushEvent('VERIFY', `stream_continued · turn ${event.turn || 2} (-${event.overlapTrimmedChars || 0}c dedupe)`, 'CONT +1', `${Math.round(event.latencyMs || 78)}ms`, undefined, 'v5.4 Mid-Stream Continuation', { kind: 'continued', anomalyType: 'LENGTH_TRUNCATION', routeId: event.routeId, model: event.model });
+          triggerShieldSurge('recovered');
+        } else if (normEvent === 'headroom_low') {
+          const nextHr = Number.isFinite(m.headroomLowEvents) ? m.headroomLowEvents : (st.headroomLowEvents || 0) + 1;
+          renderShieldRadar({ headroomLowEvents: nextHr, shieldState: 'FALLBACK', lastEventText: `Rate-Limit Headroom Low (${event.pct ?? 8}%) on ${event.routeId || 'route'} -> Pre-429 Shift` });
+          pushEvent('EXEC', `headroom_low · ${event.routeId || 'route'} HR ${event.pct ?? 8}% (RST ${Math.round((event.resetInMs || 14000) / 1000)}s)`, 'PRE-429', '4ms', undefined, 'v5.4 Header-Aware Headroom', { kind: 'headroom', anomalyType: 'RATE_LIMIT_HEADROOM_LOW', routeId: event.routeId, model: event.model });
+          renderRelayLinkDeck(null);
+          triggerShieldSurge('healing');
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
@@ -4086,6 +4371,10 @@
             ...(Number.isFinite(m.hedgesWon) ? { hedgesWon: m.hedgesWon } : {}),
             ...(Number.isFinite(m.hedgesCancelled) ? { hedgesCancelled: m.hedgesCancelled } : {}),
             ...(Number.isFinite(m.toolJsonRepaired) ? { toolJsonRepaired: m.toolJsonRepaired } : {}),
+            ...(Number.isFinite(m.loopsDetected) ? { loopsDetected: m.loopsDetected } : {}),
+            ...(Number.isFinite(m.loopsBroken) ? { loopsBroken: m.loopsBroken } : {}),
+            ...(Number.isFinite(m.streamContinuations) ? { streamContinuations: m.streamContinuations } : {}),
+            ...(Number.isFinite(m.headroomLowEvents) ? { headroomLowEvents: m.headroomLowEvents } : {}),
             ...(Number.isFinite(m.totalPromptTokens) ? { totalPromptTokens: m.totalPromptTokens } : {}),
             ...(Number.isFinite(m.totalCachedTokens) ? { totalCachedTokens: m.totalCachedTokens } : {}),
             ...(Number.isFinite(m.totalCacheWriteTokens) ? { totalCacheWriteTokens: m.totalCacheWriteTokens } : {}),
@@ -4098,6 +4387,8 @@
           state.routeHealthList = gwTel.routeHealth;
           renderRelayLinkDeck(null);
         }
+        const wfList = Array.isArray(gwTel.waterfall) && gwTel.waterfall.length ? gwTel.waterfall : gwTel.omni?.waterfall;
+        if (Array.isArray(wfList) && wfList.length) renderWaterfall(wfList);
         const hist = Array.isArray(gwTel.throughputHistory) && gwTel.throughputHistory.length ? gwTel.throughputHistory : m.throughputHistory;
         if (Array.isArray(hist) && hist.length >= 2) syncThroughputHistory(hist);
         if (Number.isFinite(m.avgTtftMs) || Number.isFinite(m.p95TtftMs) || Number.isFinite(m.p99TtftMs)) {
@@ -4312,6 +4603,10 @@
         { id: 'heal-passive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => { stage.querySelector('[data-heal-mode="passive"]')?.click(); } },
         { id: 'heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈直通', kbd: 'OFF', run: () => { stage.querySelector('[data-heal-mode="off"]')?.click(); } },
         { id: 'demo-tool-json', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireKernelDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+        { id: 'demo-loop-break', cat: 'DEMO', label: 'Fire v5.4 Demo: Loop Auto-Break', hint: '死循环流式检测与自动熔断演练', kbd: 'v5.4', run: () => fireKernelDemoScenario('loop-break', triggerLoopBreakDemo) },
+        { id: 'demo-stream-cont', cat: 'DEMO', label: 'Fire v5.4 Demo: Seamless Stream Continuation', hint: '断流无缝续写与重叠裁剪演练', kbd: 'v5.4', run: () => fireKernelDemoScenario('stream-continue', triggerStreamContinueDemo) },
+        { id: 'demo-headroom', cat: 'DEMO', label: 'Fire v5.4 Demo: Headroom Pre-429 Shift', hint: '限流余量预警提前切路演练', kbd: 'v5.4', run: () => fireKernelDemoScenario('headroom-low', triggerHeadroomShiftDemo) },
+        { id: 'view-waterfall', cat: 'VIEW', label: 'Jump to 7-Phase Request Waterfall', hint: '定位到 7 阶段请求瀑布图', kbd: 'SPAN', run: () => { q('#lv-waterfall-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } },
         { id: 'demo-full-heal', cat: 'DEMO', label: 'Fire Demo: Full Self-Heal Surge Arc', hint: '自愈电弧全周期演练', kbd: 'SURGE', run: () => fireKernelDemoScenario('full-cycle', triggerSelfHealDemo) },
         { id: 'demo-starvation', cat: 'DEMO', label: 'Fire Demo: Reasoning Starvation Heal', hint: '推理饥饿自愈演练', kbd: 'STARVE', run: () => fireKernelDemoScenario('starvation', () => ingestKernelEvent({ type: 'reasoning_starvation_healed', model: 'GPT-6.3 Astra', boostedMaxTokens: '2.5x', nextEffort: 'medium', latencyMs: 168 })) },
         { id: 'demo-compaction', cat: 'DEMO', label: 'Fire Demo: 3-Stage Context Compaction', hint: '三阶段上下文压缩演练', kbd: 'COMPACT', run: () => fireKernelDemoScenario('compaction', () => ingestKernelEvent({ type: 'context_compacted', stage: 2, tokensSaved: '44%', model: 'Claude Fable 5.2', latencyMs: 22 })) },
@@ -4744,6 +5039,7 @@
     renderShieldRadar(state.shieldTelemetry);
     renderCacheEconomics(state.shieldTelemetry.cacheByProvider, state.shieldTelemetry.estimatedTokensSaved);
     renderRelayLinkDeck(state.relayLink);
+    renderWaterfall();
     setMode('demo', forcedDemo);
     requestAnimationFrame(() => {
       measureTopology();
@@ -4775,6 +5071,10 @@
       triggerSkillDemo,
       triggerSelfHealDemo,
       triggerToolJsonRepairDemo,
+      triggerLoopBreakDemo,
+      triggerStreamContinueDemo,
+      triggerHeadroomShiftDemo,
+      renderWaterfall,
       inspectNode: key => renderNodeDrilldown(key || null),
       replay: () => q('#lv-replay').click(),
       destroy,
