@@ -62,6 +62,15 @@ test('all 11 seat packs stay token-compact, deduplicated, emoji-free, and free o
       rendered.indexOf('完整带注释可运行代码/命令') < rendered.indexOf('生活类比'),
       `${row.seatId}: runnable code must precede optional analogy/ASCII diagram`,
     );
+    // Reasoning-budget & fast-first-token discipline present across all seats
+    assert.match(rendered, /推理预算与首字纪律/, `${row.seatId}: missing reasoning-budget discipline`);
+    // Cross-platform LF normalization: Windows CRLF checkouts must never inflate rendered output or tokens
+    assert.equal(rendered.includes('\r'), false, `${row.seatId}: renderPack must emit normalized LF`);
+    assert.equal(
+      engine.estimateCompactTokens(rendered.replace(/\n/g, '\r\n')),
+      row.renderedTokens,
+      `${row.seatId}: packStats token count must be CRLF-invariant`,
+    );
   }
 });
 

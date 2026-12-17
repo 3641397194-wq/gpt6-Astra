@@ -97,7 +97,7 @@
           </div>
         </section>
 
-        <section class="panel shield-telemetry-deck" id="telemetryDeck" data-shield-state="ARMED" aria-label="内核 v5.1 自愈护盾与实时示波遥测">
+        <section class="panel shield-telemetry-deck" id="telemetryDeck" data-shield-state="ARMED" aria-label="内核 v5.2 自愈护盾与实时示波遥测">
           <div class="st-head">
             <div class="st-left">
               <div class="st-radar" aria-hidden="true">
@@ -109,33 +109,39 @@
                 </svg>
               </div>
               <div>
-                <div class="eyebrow">KERNEL v5.1 // ANTI-REFUSAL SHIELD &amp; OSCILLOSCOPE</div>
+                <div class="eyebrow">KERNEL v5.2 // ADAPTIVE SHIELD &amp; SCATTER OSCILLOSCOPE</div>
                 <strong id="stHeadline">SHIELD ARMED · Pre-Token Buffer 240c Zero-Leak</strong>
               </div>
             </div>
             <div class="st-actions">
+              <div class="st-viz-switch" role="group" aria-label="波形与散点视图切换">
+                <button type="button" class="st-viz-btn" id="stVizWave" data-st-mode="waveform" aria-pressed="true">WAVEFORM</button>
+                <button type="button" class="st-viz-btn" id="stVizScatter" data-st-mode="scatter" aria-pressed="false">SCATTER</button>
+              </div>
               <span class="st-badge" id="stRateBadge">100% HEAL</span>
               <button type="button" class="st-surge-btn" id="stSurgeBtn">激发自愈电弧</button>
+              <button type="button" class="st-diag-btn" id="stExportDiag">EXPORT DIAG</button>
             </div>
           </div>
           <div class="st-pipeline" aria-label="4 阶段内核拓扑流水线">
             <span class="st-stage active"><b>01</b> CLIENT</span>
             <span class="st-arrow" aria-hidden="true">→</span>
-            <span class="st-stage active" id="stNodeShield"><b>02</b> KERNEL SHIELD</span>
+            <span class="st-stage active" id="stNodeShield"><b>02</b> KERNEL SHIELD v5.2</span>
             <span class="st-arrow" aria-hidden="true">→</span>
             <span class="st-stage active"><b>03</b> SKILL / MCP</span>
             <span class="st-arrow" aria-hidden="true">→</span>
             <span class="st-stage stream"><b>04</b> RELAY ROUTE</span>
+            <span class="st-slo-pill" id="stSloPill" data-slo="nominal"><i></i>SLO NOMINAL · P99 286ms / 300ms</span>
           </div>
           <div class="st-grid">
             <div class="st-osc-wrap">
-              <canvas id="stOscCanvas" aria-label="令牌速度与首字延迟示波器"></canvas>
+              <canvas id="stOscCanvas" aria-label="令牌速度与首字延迟示波器及散点图"></canvas>
             </div>
             <div class="st-kpis">
               <div class="st-kpi"><span>VELOCITY</span><strong id="stTps">168.4 tok/s</strong></div>
-              <div class="st-kpi"><span>P95 TTFT</span><strong id="stP95">162 ms</strong></div>
-              <div class="st-kpi"><span>SELF-HEALED</span><strong id="stHealed">2 / 2</strong></div>
-              <div class="st-kpi"><span>CACHE SAVED</span><strong id="stCache">86% · -85.8%</strong></div>
+              <div class="st-kpi"><span>P95 / P99 TTFT</span><strong id="stP95">162 / 286 ms</strong></div>
+              <div class="st-kpi"><span>SELF-HEALED</span><strong id="stHealed">2 / 2 · STRV 1</strong></div>
+              <div class="st-kpi"><span>COMPACT / HEDGE</span><strong id="stCache">CMP 1 · HDG 2</strong></div>
             </div>
           </div>
         </section>

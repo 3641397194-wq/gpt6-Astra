@@ -143,17 +143,173 @@ test('VisualGateway forwards v5.1 kernel telemetry, self-heal toggle/mode contro
   await gateway.stop();
 });
 
-test('harness-plugin exposes capability-gated /api/telemetry and /api/self-heal wired to kernel', async (t) => {
+test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and sanitized export-diagnostics', async (t) => {
+  const root = makeTempDir(t, 'cc-vg-v52-');
+  const events = [];
+  const fakeKey = 'sk-fixture-secret-v52-diag-999999999';
+  let kernelSelfHeal = {
+    enabled: true,
+    mode: 'balanced',
+    enableContextCompaction: true,
+    enableReasoningStarvationHeal: true,
+    enableModelNormalization: true,
+    enableEncryptedReasoningFailSoft: true,
+    contextBudgetTokens: 24000,
+  };
+  const fakeKernel = {
+    getSelfHeal: () => ({ ...kernelSelfHeal }),
+    setSelfHeal: (next) => { kernelSelfHeal = { ...kernelSelfHeal, ...next }; return { ...kernelSelfHeal }; },
+    snapshot: () => ({
+      kernel: { name: 'ColdCoffee Native Kernel', version: '5.2.0', running: true, host: '127.0.0.1', port: 14952, uptimeMs: 9900 },
+      circuits: {
+        summary: { total: 2, closed: 2, halfOpen: 0, open: 0 },
+        routes: [
+          {
+            routeId: 'coldcoffee-primary',
+            state: 'CLOSED',
+            ttftEwmaMs: 108.5,
+            latencyEwmaMs: 260.0,
+            inFlight: 1,
+            successCount: 15,
+            errorCount: 0,
+            refusalCount: 1,
+            selfHealCount: 3,
+            recentOutcomes: Array.from({ length: 15 }, (_, i) => (i % 3 === 0 ? 'healed' : 'ok')),
+          },
+        ],
+      },
+      metrics: {
+        totalRequests: 20,
+        refusalsDetected: 2,
+        selfHealsAttempted: 2,
+        selfHealsSucceeded: 2,
+        protocolFallbacks: 1,
+        reasoningStarvationsHealed: 3,
+        contextCompactions: 2,
+        modelNormalizations: 5,
+        hedgesWon: 1,
+        hedgesCancelled: 1,
+        avgTtftMs: 112.0,
+        p50TtftMs: 108.0,
+        p95TtftMs: 148.0,
+        p99TtftMs: 196.4,
+        cacheHitRate: 0.9,
+        cacheHitPct: 90,
+        currentTps: 185.0,
+        peakTps: 210.0,
+        throughputHistory: [{ ts: '2026-12-18T06:50:00.000Z', tps: 185.0, ttftMs: 112, activeStreams: 1, healEvents: 1 }],
+      },
+      events: [
+        {
+          seq: 1,
+          type: 'context_compacted',
+          detail: `secret ${fakeKey} in ${root}/vault.json`,
+          reason: 'ENOENT: no such file or directory, open "/Users/alice/config.json" and open "C:\\Users\\alice\\config.json"',
+          authorization: `Bearer ${fakeKey}`,
+        },
+      ],
+    }),
+    status() { return this.snapshot(); },
+  };
+
+  const gateway = new VisualGateway({
+    directory: path.join(root, 'gw'),
+    resources: path.join(root, 'res'),
+    home: path.join(root, 'customer'),
+    env: {},
+    port: 0,
+    getKernel: () => fakeKernel,
+    emit: (ev) => events.push(ev),
+  });
+  gateway.vault.put('coldcoffee', fakeKey, false);
+
+  const snap = await gateway.snapshot();
+  assert.equal(snap.telemetry.metrics.reasoningStarvationsHealed, 3);
+  assert.equal(snap.telemetry.metrics.contextCompactions, 2);
+  assert.equal(snap.telemetry.metrics.modelNormalizations, 5);
+  assert.equal(snap.telemetry.metrics.hedgesWon, 1);
+  assert.equal(snap.telemetry.metrics.hedgesCancelled, 1);
+  assert.equal(snap.telemetry.metrics.p99TtftMs, 196.4);
+  assert.equal(snap.telemetry.circuits.routes[0].routeId, 'coldcoffee-primary');
+  assert.equal(snap.telemetry.circuits.routes[0].ttftEwmaMs, 108.5);
+  assert.equal(snap.telemetry.circuits.routes[0].recentOutcomes.length, 12);
+
+  // export-diagnostics IPC action returns sanitized v5.2 bundle with zero leaks
+  const diag = await gateway.execute('export-diagnostics');
+  assert.equal(diag.ok, true);
+  assert.equal(diag.sanitized, true);
+  assert.equal(diag.schemaVersion, '5.2.0');
+  assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
+  assert.equal(diag.metrics.contextCompactions, 2);
+  const diagText = JSON.stringify(diag);
+  assert.equal(diagText.includes(fakeKey), false);
+  assert.equal(diagText.includes(gateway.bridge.token), false);
+  assert.equal(diagText.includes(gateway.engine.webKey), false);
+  assert.equal(diagText.includes(root), false);
+  assert.equal(diagText.includes('/Users/alice'), false);
+  assert.equal(diagText.includes('C:\\\\Users\\\\alice'), false);
+
+  // Regression #160: quoted POSIX and Windows paths must never corrupt JSON escape syntax
+  const quoted = gateway.scrubPayload({
+    posix: 'ENOENT: no such file or directory, open "/Users/alice/config.json"',
+    win: 'ENOENT: no such file or directory, open "C:\\Users\\alice\\config.json"',
+  });
+  assert.equal(quoted.posix, 'ENOENT: no such file or directory, open "[local-path]"');
+  assert.equal(quoted.win, 'ENOENT: no such file or directory, open "[local-path]"');
+
+  // v5.2 selfHeal toggles sync to kernel
+  const updated = await gateway.execute('self-heal-set', { enableContextCompaction: false, contextBudgetTokens: 16384 });
+  assert.equal(updated.selfHeal.enableContextCompaction, false);
+  assert.equal(updated.selfHeal.contextBudgetTokens, 16384);
+  assert.equal(kernelSelfHeal.contextBudgetTokens, 16384);
+
+  // v5.2 demo scenarios emit v5.2 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'full-cycle']) {
+    const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
+    assert.equal(res.ok, true);
+    assert.equal(res.scenario, sc);
+  }
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled']) {
+    assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
+  }
+  const reset = await gateway.execute('demo-self-heal', { scenario: 'reset' });
+  assert.equal(reset.telemetry.demoActive, false);
+  assert.ok(events.some(e => e.type === 'demo_reset'));
+
+  await gateway.stop();
+});
+
+test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, and /api/diagnostics/export wired to v5.2 kernel', async (t) => {
   const { createPluginRuntime } = await import(pathToFileURL(path.resolve(__dirname, '../src/lib/harness-plugin/index.mjs')).href);
-  const home = makeTempDir(t, 'cc-harness-v51-');
-  let selfHeal = { enabled: true, mode: 'balanced', bufferChars: 240, bufferMaxMs: 900, maxRetries: 2, crossProtocolFallback: true };
+  const home = makeTempDir(t, 'cc-harness-v52-');
+  const leakedSecret = 'sk-ant-harnessSecret123456789012';
+  let selfHeal = {
+    enabled: true,
+    mode: 'balanced',
+    bufferChars: 240,
+    bufferMaxMs: 900,
+    maxRetries: 2,
+    crossProtocolFallback: true,
+    enableContextCompaction: true,
+    enableReasoningStarvationHeal: true,
+    contextBudgetTokens: 24000,
+  };
   const fakeKernel = {
     getSelfHealConfig: () => ({ ...selfHeal }),
     setSelfHealConfig: (patch) => { selfHeal = { ...selfHeal, ...patch }; return { ...selfHeal }; },
     snapshot: () => ({
-      kernel: { running: true, version: '5.1.0', port: 14955 },
+      kernel: { running: true, version: '5.2.0', port: 14955 },
       selfHeal,
-      circuits: { summary: { total: 1, closed: 1, halfOpen: 0, open: 0 } },
+      circuits: {
+        summary: { total: 1, closed: 1, halfOpen: 0, open: 0 },
+        routes: [{
+          routeId: 'coldcoffee-primary',
+          state: 'CLOSED',
+          ttftEwmaMs: 112.0,
+          latencyEwmaMs: 240.0,
+          recentOutcomes: ['ok', 'healed', 'fallback'],
+        }],
+      },
       metrics: {
         totalRequests: 7,
         refusalsDetected: 1,
@@ -161,11 +317,22 @@ test('harness-plugin exposes capability-gated /api/telemetry and /api/self-heal 
         selfHealsSucceeded: 1,
         selfHealSuccessRate: 100,
         protocolFallbacks: 1,
+        reasoningStarvationsHealed: 2,
+        contextCompactions: 1,
+        modelNormalizations: 4,
+        hedgesWon: 1,
+        hedgesCancelled: 1,
         avgTtftMs: 112,
         p95TtftMs: 138,
+        p99TtftMs: 184,
         cacheHitRate: 85.4,
         throughputHistory: [{ ts: '2026-12-18T06:02:00.000Z', tps: 180.5, ttftMs: 112, activeStreams: 1, healEvents: 1 }],
       },
+      events: [{
+        seq: 1,
+        type: 'context_compacted',
+        note: `leak ${leakedSecret} at ${home}/file; ENOENT open "/Users/alice/config.json" and open "C:\\Users\\alice\\config.json"`,
+      }],
     }),
   };
 
@@ -186,9 +353,11 @@ test('harness-plugin exposes capability-gated /api/telemetry and /api/self-heal 
   const boot = rows.find(r => r.name === 'COLDCOFFEE_HARNESS').value;
   assert.equal(boot.telemetry, '/api/telemetry');
   assert.equal(boot.selfHeal, '/api/self-heal');
+  assert.equal(boot.diagnostics, '/api/diagnostics/export');
 
-  // Unauthenticated access rejected
+  // Unauthenticated access rejected on telemetry and diagnostics export
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry`)).status, 403);
+  assert.equal((await fetch(`${boot.apiBase}/api/diagnostics/export`)).status, 403);
 
   const headers = { 'X-ColdCoffee-Session': boot.token };
   const tel = await (await fetch(`${boot.apiBase}/api/telemetry`, { headers })).json();
@@ -196,19 +365,47 @@ test('harness-plugin exposes capability-gated /api/telemetry and /api/self-heal 
   assert.equal(tel.source, 'kernel');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.protocolFallbacks, 1);
+  assert.equal(tel.metrics.reasoningStarvationsHealed, 2);
+  assert.equal(tel.metrics.contextCompactions, 1);
+  assert.equal(tel.metrics.modelNormalizations, 4);
+  assert.equal(tel.metrics.hedgesWon, 1);
+  assert.equal(tel.metrics.hedgesCancelled, 1);
+  assert.equal(tel.metrics.p99TtftMs, 184);
+  assert.deepEqual(tel.circuits.routes[0].recentOutcomes, ['ok', 'healed', 'fallback']);
   assert.equal(tel.throughputHistory.length, 1);
+
+  const diagRes = await fetch(`${boot.apiBase}/api/diagnostics/export`, { headers });
+  assert.equal(diagRes.status, 200);
+  const diag = await diagRes.json();
+  assert.equal(diag.ok, true);
+  assert.equal(diag.sanitized, true);
+  assert.equal(diag.schemaVersion, '5.2.0');
+  assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
+  assert.equal(JSON.stringify(diag).includes(home), false);
+  assert.equal(JSON.stringify(diag).includes('/Users/alice'), false);
+  assert.equal(JSON.stringify(diag).includes('C:\\\\Users\\\\alice'), false);
+  assert.match(diag.recentEvents[0].note, /open "\[local-path\]" and open "\[local-path\]"/);
+
+  const diagMdRes = await fetch(`${boot.apiBase}/api/diagnostics/export?format=markdown&download=1`, { headers });
+  assert.equal(diagMdRes.status, 200);
+  assert.match(diagMdRes.headers.get('content-disposition') || '', /attachment; filename="coldcoffee-harness-diagnostics-.*\.md"/);
+  const diagMd = await diagMdRes.text();
+  assert.match(diagMd, /# ColdCoffee Harness Diagnostics/);
+  assert.equal(diagMd.includes(leakedSecret), false);
 
   const upd = await (await fetch(`${boot.apiBase}/api/self-heal`, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode: 'aggressive' }),
+    body: JSON.stringify({ mode: 'aggressive', enableContextCompaction: false, contextBudgetTokens: 16000 }),
   })).json();
   assert.equal(upd.ok, true);
   assert.equal(upd.selfHeal.mode, 'aggressive');
+  assert.equal(upd.selfHeal.enableContextCompaction, false);
+  assert.equal(upd.selfHeal.contextBudgetTokens, 16000);
   assert.equal(selfHeal.mode, 'aggressive');
 });
 
-test('main.js and preload.js wire v5.1 kernel snapshot, self-heal, and demo-inject IPC cleanly without emojis', () => {
+test('main.js and preload.js wire v5.2 kernel snapshot, self-heal, demo-inject, and diagnostics-export IPC cleanly without emojis', () => {
   const mainSrc = fs.readFileSync(path.resolve(__dirname, '../src/main.js'), 'utf8');
   const preloadSrc = fs.readFileSync(path.resolve(__dirname, '../src/preload.js'), 'utf8');
   const emojiRe = /\p{Emoji_Presentation}|[\u{1F000}-\u{1FAFF}]/u;
@@ -216,13 +413,21 @@ test('main.js and preload.js wire v5.1 kernel snapshot, self-heal, and demo-inje
   assert.equal(emojiRe.test(mainSrc), false, 'main.js must contain zero emojis');
   assert.equal(emojiRe.test(preloadSrc), false, 'preload.js must contain zero emojis');
 
-  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-demo-inject']) {
+  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export']) {
     assert.ok(mainSrc.includes(`"${ch}"`), `main.js missing IPC handler ${ch}`);
     assert.ok(preloadSrc.includes(`"${ch}"`), `preload.js missing IPC invoke ${ch}`);
   }
   assert.ok(preloadSrc.includes('getSelfHeal:'));
   assert.ok(preloadSrc.includes('setSelfHeal:'));
   assert.ok(preloadSrc.includes('injectDemo:'));
+  assert.ok(preloadSrc.includes('exportDiagnostics:'));
   assert.ok(mainSrc.includes('scenario === "full-cycle"'), 'main.js must explicitly handle full-cycle demo scenario');
+  assert.ok(mainSrc.includes('scenario === "reasoning-starvation"'), 'main.js must handle reasoning-starvation demo scenario');
+  assert.ok(mainSrc.includes('scenario === "context-compact"'), 'main.js must handle context-compact demo scenario');
+  assert.ok(mainSrc.includes('scenario === "hedge-race"'), 'main.js must handle hedge-race demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
+  assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
+  assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
+  assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
+  assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });

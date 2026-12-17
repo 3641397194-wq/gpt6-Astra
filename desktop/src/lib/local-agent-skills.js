@@ -251,7 +251,7 @@ function parseFrontmatter(raw) {
 function readSkillPack(id) {
   const profile = profileById(id);
   const file = path.join(PACKS_DIR, `${profile.id}.md`);
-  const raw = fs.readFileSync(file, 'utf8').replaceAll('{{ACTIVATION_REPLY}}', activationReply());
+  const raw = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').replaceAll('{{ACTIVATION_REPLY}}', activationReply());
   const { frontmatter, body } = parseFrontmatter(raw);
   return {
     id: profile.id,

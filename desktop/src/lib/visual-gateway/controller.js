@@ -21,9 +21,27 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableReframing: true,
   enableProtocolFallback: true,
   enableRouteFailover: true,
+  enableModelNormalization: true,
+  enableContextCompaction: true,
+  enableReasoningStarvationHeal: true,
+  enableEncryptedReasoningFailSoft: true,
+  contextBudgetTokens: 24000,
 });
 const MAX_HISTORY_SAMPLES = 60;
 const MAX_RECENT_EVENTS = 40;
+const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
+const MAX_ROUTE_OUTCOMES = 12;
+const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
+const DEMO_SCENARIOS = Object.freeze([
+  'refusal-heal',
+  'protocol-fallback',
+  'latency-spike',
+  'reasoning-starvation',
+  'context-compact',
+  'hedge-race',
+  'full-cycle',
+  'reset',
+]);
 
 function round1(value) {
   const n = Number(value);
@@ -40,11 +58,86 @@ function clampInt(value, min, max, fallback) {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
 }
 
-function computeP95(values) {
+function computePercentile(values, pct) {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1));
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * (pct / 100)) - 1));
   return round1(sorted[idx]);
+}
+
+function normalizeCircuits(rawCircuits) {
+  const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
+  const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
+  const routes = Array.isArray(src.routes)
+    ? src.routes.slice(0, 32).filter(r => r && typeof r === 'object').map(r => {
+        const rawOutcomes = Array.isArray(r.recentOutcomes) ? r.recentOutcomes : [];
+        const recentOutcomes = rawOutcomes
+          .slice(-MAX_ROUTE_OUTCOMES)
+          .map(o => String(o || '').trim().toLowerCase())
+          .filter(o => ROUTE_OUTCOME_VALUES.has(o));
+        const rawDetails = Array.isArray(r.recentOutcomeDetails) ? r.recentOutcomeDetails : [];
+        const recentOutcomeDetails = rawDetails
+          .slice(-MAX_ROUTE_OUTCOMES)
+          .filter(d => d && typeof d === 'object')
+          .map(d => {
+            const outcome = String(d.outcome || '').trim().toLowerCase();
+            return {
+              outcome: ROUTE_OUTCOME_VALUES.has(outcome) ? outcome : 'ok',
+              ttftMs: d.ttftMs !== null && d.ttftMs !== undefined && Number.isFinite(Number(d.ttftMs))
+                ? round1(Math.max(0, Number(d.ttftMs))) : null,
+              ts: typeof d.ts === 'string' && d.ts.trim() ? d.ts.trim().slice(0, 40) : null,
+            };
+          });
+        const rawTtft = r.ttftEwmaMs ?? r.ewmaTtftMs;
+        const ewmaTtft = rawTtft !== null && rawTtft !== undefined && Number.isFinite(Number(rawTtft))
+          ? round1(Math.max(0, Number(rawTtft))) : null;
+        const rawLat = r.latencyEwmaMs ?? r.ewmaLatencyMs;
+        const ewmaLat = rawLat !== null && rawLat !== undefined && Number.isFinite(Number(rawLat))
+          ? round1(Math.max(0, Number(rawLat))) : null;
+        const routeId = String(r.routeId || r.id || '').slice(0, 64);
+        const errorCount = Math.max(0, Math.round(Number(r.errorCount ?? r.failures) || 0));
+        return {
+          id: routeId,
+          routeId,
+          name: String(r.name || routeId).slice(0, 64),
+          state: String(r.state || 'CLOSED').slice(0, 16),
+          inFlight: Math.max(0, Math.round(Number(r.inFlight) || 0)),
+          successCount: Math.max(0, Math.round(Number(r.successCount) || 0)),
+          errorCount,
+          failures: Math.max(0, Math.round(Number(r.failures ?? r.errorCount) || 0)),
+          consecutiveFailures: Math.max(0, Math.round(Number(r.consecutiveFailures) || 0)),
+          trips: Math.max(0, Math.round(Number(r.trips) || 0)),
+          cooldownRemainingMs: Math.max(0, Math.round(Number(r.cooldownRemainingMs) || 0)),
+          refusalCount: Math.max(0, Math.round(Number(r.refusalCount) || 0)),
+          selfHealCount: Math.max(0, Math.round(Number(r.selfHealCount) || 0)),
+          ttftEwmaMs: ewmaTtft,
+          ewmaTtftMs: ewmaTtft,
+          latencyEwmaMs: ewmaLat,
+          ewmaLatencyMs: ewmaLat,
+          openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
+            ? Math.max(0, Math.round(Number(r.openUntil))) : null,
+          recentOutcomes,
+          recentOutcomeDetails,
+        };
+      })
+    : [];
+  const hb = src.hedgeBudget && typeof src.hedgeBudget === 'object' ? src.hedgeBudget : null;
+  const hedgeBudget = hb ? {
+    tokens: round1(Math.max(0, Number(hb.tokens) || 0)),
+    burst: round1(Math.max(0, Number(hb.burst) || 0)),
+    refillPerRequest: round4(Math.max(0, Number(hb.refillPerRequest) || 0)),
+    costPerHedge: round4(Math.max(0, Number(hb.costPerHedge) || 0)),
+  } : null;
+  return {
+    summary: {
+      total: Math.max(0, Number(summarySrc.total ?? routes.length) || 0),
+      closed: Math.max(0, Number(summarySrc.closed) || 0),
+      halfOpen: Math.max(0, Number(summarySrc.halfOpen) || 0),
+      open: Math.max(0, Number(summarySrc.open) || 0),
+    },
+    ...(hedgeBudget ? { hedgeBudget } : {}),
+    routes,
+  };
 }
 
 function inferSelfHealMode(cfg) {
@@ -70,6 +163,24 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     ? src.enableProtocolFallback
     : (typeof src.crossProtocolFallback === 'boolean' ? src.crossProtocolFallback : Boolean(base.enableProtocolFallback));
   let enableRouteFailover = typeof src.enableRouteFailover === 'boolean' ? src.enableRouteFailover : Boolean(base.enableRouteFailover);
+  const enableModelNormalization = typeof src.enableModelNormalization === 'boolean'
+    ? src.enableModelNormalization
+    : base.enableModelNormalization !== false;
+  const enableContextCompaction = typeof src.enableContextCompaction === 'boolean'
+    ? src.enableContextCompaction
+    : base.enableContextCompaction !== false;
+  const enableReasoningStarvationHeal = typeof src.enableReasoningStarvationHeal === 'boolean'
+    ? src.enableReasoningStarvationHeal
+    : base.enableReasoningStarvationHeal !== false;
+  const enableEncryptedReasoningFailSoft = typeof src.enableEncryptedReasoningFailSoft === 'boolean'
+    ? src.enableEncryptedReasoningFailSoft
+    : base.enableEncryptedReasoningFailSoft !== false;
+  const contextBudgetTokens = clampInt(
+    src.contextBudgetTokens ?? base.contextBudgetTokens,
+    1024,
+    2000000,
+    DEFAULT_SELF_HEAL.contextBudgetTokens
+  );
 
   if (explicitMode === 'off') {
     if (src.enabled === undefined) enabled = false;
@@ -111,6 +222,11 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableReframing,
     enableProtocolFallback,
     enableRouteFailover,
+    enableModelNormalization,
+    enableContextCompaction,
+    enableReasoningStarvationHeal,
+    enableEncryptedReasoningFailSoft,
+    contextBudgetTokens,
   };
 }
 
@@ -268,12 +384,33 @@ class VisualGateway {
     this.throughputHistory.push({ ts: new Date().toISOString(), tps, ttftMs, activeStreams, healEvents: 0 });
     if (this.throughputHistory.length > MAX_HISTORY_SAMPLES) this.throughputHistory.shift();
   }
-  scrubPayload(value) {
-    const raw = JSON.stringify(value);
-    const scrubbed = this.vault.scrub(raw)
+  scrubString(text) {
+    let out = this.vault.scrub(String(text ?? ''))
       .split(this.bridge.token).join('[本机凭据已隐藏]')
       .split(this.engine.webKey).join('[本机凭据已隐藏]');
-    return JSON.parse(scrubbed);
+    for (const p of [this.directory, this.resources, this.home]) {
+      if (typeof p === 'string' && p.length >= 3) {
+        out = out.split(p).join('[local-path]');
+        const winForm = p.replace(/\//g, '\\');
+        if (winForm !== p) out = out.split(winForm).join('[local-path]');
+      }
+    }
+    return out
+      .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted-key]')
+      .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[redacted]')
+      .replace(/\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|xoxb)[-_][A-Za-z0-9_-]{8,}\b/gi, '[redacted]')
+      .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
+      .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]')
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
+      .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt|opt|etc)\/)[^\s"'<>]+/g, '[local-path]');
+  }
+  scrubPayload(value) {
+    if (value === undefined) return undefined;
+    const serialized = JSON.stringify(value, (k, v) => {
+      if (k && SENSITIVE_KEY_RE.test(k)) return '[redacted]';
+      return typeof v === 'string' ? this.scrubString(v) : v;
+    });
+    return JSON.parse(serialized);
   }
   telemetry(routes = []) {
     const safeRoutes = Array.isArray(routes) ? routes : [];
@@ -300,6 +437,11 @@ class VisualGateway {
     const selfHealsSucceeded = Math.max(0, Math.round(Number(km?.selfHealsSucceeded || 0))) + (demo?.selfHealsSucceeded || 0);
     const selfHealsExhausted = Math.max(0, Math.round(Number(km?.selfHealsExhausted || 0)));
     const protocolFallbacks = Math.max(0, Math.round(Number(km?.protocolFallbacks || 0))) + (demo?.protocolFallbacks || 0);
+    const reasoningStarvationsHealed = Math.max(0, Math.round(Number(km?.reasoningStarvationsHealed || 0))) + (demo?.reasoningStarvationsHealed || 0);
+    const contextCompactions = Math.max(0, Math.round(Number(km?.contextCompactions || 0))) + (demo?.contextCompactions || 0);
+    const modelNormalizations = Math.max(0, Math.round(Number(km?.modelNormalizations || 0))) + (demo?.modelNormalizations || 0);
+    const hedgesWon = Math.max(0, Math.round(Number(km?.hedgesWon || 0))) + (demo?.hedgesWon || 0);
+    const hedgesCancelled = Math.max(0, Math.round(Number(km?.hedgesCancelled || 0))) + (demo?.hedgesCancelled || 0);
     const healRates = !demo
       ? normalizeRateAndPct(km?.selfHealSuccessRate, km?.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted)
       : normalizeRateAndPct(null, null, selfHealsSucceeded, selfHealsAttempted);
@@ -315,10 +457,13 @@ class VisualGateway {
       : (gwTtfts.length ? round1(gwTtfts.reduce((a, b) => a + b, 0) / gwTtfts.length) : (demo?.avgTtftMs ?? null));
     const p50TtftMs = km?.p50TtftMs !== null && km?.p50TtftMs !== undefined && Number.isFinite(Number(km.p50TtftMs))
       ? round1(Number(km.p50TtftMs))
-      : (gwTtfts.length ? computeP95(gwTtfts.slice().sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(gwTtfts.length * 0.5)))) : (demo?.avgTtftMs ?? null));
+      : (gwTtfts.length ? computePercentile(gwTtfts, 50) : (demo?.p50TtftMs ?? demo?.avgTtftMs ?? null));
     const p95TtftMs = km?.p95TtftMs !== null && km?.p95TtftMs !== undefined && Number.isFinite(Number(km.p95TtftMs))
       ? round1(Number(km.p95TtftMs))
-      : (gwTtfts.length ? computeP95(gwTtfts) : (demo?.p95TtftMs ?? null));
+      : (gwTtfts.length ? computePercentile(gwTtfts, 95) : (demo?.p95TtftMs ?? null));
+    const p99TtftMs = km?.p99TtftMs !== null && km?.p99TtftMs !== undefined && Number.isFinite(Number(km.p99TtftMs))
+      ? round1(Number(km.p99TtftMs))
+      : (gwTtfts.length ? computePercentile(gwTtfts, 99) : (demo?.p99TtftMs ?? p95TtftMs));
     const avgLatencyMs = km?.avgLatencyMs !== null && km?.avgLatencyMs !== undefined && Number.isFinite(Number(km.avgLatencyMs))
       ? round1(Number(km.avgLatencyMs))
       : (gwLatencies.length ? round1(gwLatencies.reduce((a, b) => a + b, 0) / gwLatencies.length) : null);
@@ -346,20 +491,55 @@ class VisualGateway {
       ...(Array.isArray(demo?.events) ? demo.events.slice(-MAX_RECENT_EVENTS) : []),
     ].slice(-MAX_RECENT_EVENTS);
 
+    let circuits = normalizeCircuits(kSnap?.circuits || kStatus?.circuits);
+    if (demo && circuits.routes.length === 0) {
+      circuits = normalizeCircuits({
+        summary: { total: 2, closed: 2, halfOpen: 0, open: 0 },
+        routes: [
+          {
+            id: 'coldcoffee-primary',
+            name: 'ColdCoffee Primary',
+            state: 'CLOSED',
+            inFlight: 1,
+            failures: 0,
+            refusalCount: demo.refusalsDetected,
+            selfHealCount: demo.selfHealsSucceeded + demo.reasoningStarvationsHealed,
+            ewmaTtftMs: demo.avgTtftMs || 114,
+            ewmaLatencyMs: 280,
+            recentOutcomes: demo.routeOutcomes?.['coldcoffee-primary'] || ['ok', 'healed'],
+          },
+          {
+            id: 'coldcoffee-backup',
+            name: 'ColdCoffee Backup',
+            state: 'CLOSED',
+            inFlight: 0,
+            failures: 0,
+            refusalCount: 0,
+            selfHealCount: demo.protocolFallbacks + demo.hedgesWon,
+            ewmaTtftMs: 98,
+            ewmaLatencyMs: 244,
+            recentOutcomes: demo.routeOutcomes?.['coldcoffee-backup'] || ['ok', 'fallback'],
+          },
+        ],
+      });
+    }
+
     const payload = {
       source: kernelActive ? 'kernel' : (demo ? 'demo' : 'gateway'),
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.1.0'),
+        version: String(kernelMeta.version || '5.2.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
         uptimeMs: Math.max(0, Number(kernelMeta.uptimeMs) || 0),
       } : null,
-      circuits: kSnap?.circuits || kStatus?.circuits || { summary: { total: 0, closed: 0, halfOpen: 0, open: 0 }, routes: [] },
+      circuits,
       omni: kSnap?.omni || kStatus?.omni || null,
       selfHeal: this.getSelfHealConfig(),
+      ...(kSnap?.watchdog || kStatus?.watchdog ? { watchdog: kSnap?.watchdog || kStatus?.watchdog } : {}),
+      ...(kSnap?.hedging || kStatus?.hedging ? { hedging: kSnap?.hedging || kStatus?.hedging } : {}),
       metrics: {
         totalRequests: Math.max(0, Math.round(Number(km?.totalRequests ?? safeRoutes.length) || 0)),
         activeSessions: Math.max(0, Math.round(Number(km?.activeSessions ?? safeRoutes.filter(r => !r.done).length) || 0)),
@@ -373,9 +553,15 @@ class VisualGateway {
         selfHealSuccessRate: healRates.rate,
         selfHealSuccessPct: healRates.pct,
         protocolFallbacks,
+        reasoningStarvationsHealed,
+        contextCompactions,
+        modelNormalizations,
+        hedgesWon,
+        hedgesCancelled,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
+        p99TtftMs,
         avgLatencyMs,
         currentTps,
         peakTps,
@@ -389,6 +575,32 @@ class VisualGateway {
     };
     return this.scrubPayload(payload);
   }
+  exportDiagnostics() {
+    const tel = this.telemetry([]);
+    const st = this.status();
+    return this.scrubPayload({
+      ok: true,
+      sanitized: true,
+      schemaVersion: '5.2.0',
+      exportedAt: new Date().toISOString(),
+      source: tel.source,
+      environment: {
+        platform: process.platform,
+        arch: process.arch,
+        nodeVersion: process.version,
+      },
+      engine: st.engine,
+      providersCount: st.providers.length,
+      kernel: tel.kernel,
+      selfHeal: tel.selfHeal,
+      ...(tel.watchdog ? { watchdog: tel.watchdog } : {}),
+      ...(tel.hedging ? { hedging: tel.hedging } : {}),
+      metrics: tel.metrics,
+      circuits: tel.circuits,
+      throughputHistory: tel.throughputHistory,
+      recentEvents: tel.recentEvents,
+    });
+  }
   clearDemoTimers() {
     for (const timer of this._demoTimers) clearTimeout(timer);
     this._demoTimers.clear();
@@ -397,40 +609,71 @@ class VisualGateway {
     const scenario = typeof input.scenario === 'string' && input.scenario.trim()
       ? input.scenario.trim().toLowerCase()
       : 'refusal-heal';
-    if (!['refusal-heal', 'protocol-fallback', 'latency-spike', 'full-cycle', 'reset'].includes(scenario)) {
+    if (!DEMO_SCENARIOS.includes(scenario)) {
       throw new Error('未知演示场景');
     }
     if (scenario === 'reset') {
       this.clearDemoTimers();
       this._demoTelemetry = null;
+      this.emit({ type: 'demo_reset', demo: true, ts: new Date().toISOString() });
       return { ok: true, scenario: 'reset', telemetry: this.telemetry([]) };
     }
     if (!this._demoTelemetry) {
       this._demoTelemetry = {
         refusalsDetected: 0, selfHealsAttempted: 0, selfHealsSucceeded: 0, protocolFallbacks: 0,
-        ttftSamples: [], avgTtftMs: null, p95TtftMs: null, currentTps: 0, peakTps: 0,
-        cacheHitRate: 86.4, throughputHistory: [], events: [],
+        reasoningStarvationsHealed: 0, contextCompactions: 0, modelNormalizations: 0, hedgesWon: 0, hedgesCancelled: 0,
+        ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
+        cacheHitRate: 86.4, throughputHistory: [],
+        routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
+        events: [],
       };
     }
     const model = String(input.model || 'gpt-6.3-astra').slice(0, 64);
-    const steps = scenario === 'protocol-fallback' ? [
-      { type: 'refusal_detected', anomalyType: 'soft_refusal', routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', counters: { refusalsDetected: 1 }, ttftMs: 146, tps: 122.0 },
-      { type: 'self_heal_started', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', counters: { selfHealsAttempted: 1 }, ttftMs: 132, tps: 140.5 },
-      { type: 'protocol_fallback', fromProtocol: 'openai-responses', toProtocol: 'openai-chat', fromEndpoint: '/v1/responses', toEndpoint: '/v1/chat/completions', attempt: 1, routeId: 'coldcoffee-backup', model, counters: { protocolFallbacks: 1 }, ttftMs: 120, tps: 162.4 },
-      { type: 'self_heal_succeeded', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempts: 2, routeId: 'coldcoffee-backup', model, protocol: 'openai-chat', counters: { selfHealsSucceeded: 1 }, ttftMs: 114, tps: 178.2 },
-    ] : scenario === 'latency-spike' ? [
-      { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-      { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-      { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-    ] : [
+    const refusalSteps = [
       { type: 'refusal_detected', anomalyType: 'hard_refusal', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { refusalsDetected: 1 }, ttftMs: 150, tps: 118.4 },
       { type: 'self_heal_started', trigger: 'hard_refusal', strategy: 'engineering_reframe', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { selfHealsAttempted: 1 }, ttftMs: 128, tps: 148.0 },
-      { type: 'self_heal_succeeded', trigger: 'hard_refusal', strategy: 'engineering_reframe', attempts: 1, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { selfHealsSucceeded: 1 }, ttftMs: 110, tps: 184.6 },
+      { type: 'self_heal_succeeded', trigger: 'hard_refusal', strategy: 'engineering_reframe', attempts: 1, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, ttftMs: 110, tps: 184.6 },
     ];
-    const allSteps = scenario === 'full-cycle' ? [
-      ...steps,
-      { type: 'protocol_fallback', fromProtocol: 'openai-responses', toProtocol: 'openai-chat', fromEndpoint: '/v1/responses', toEndpoint: '/v1/chat/completions', attempt: 2, routeId: 'coldcoffee-backup', model, counters: { protocolFallbacks: 1 }, ttftMs: 122, tps: 171.2 },
-    ] : steps;
+    const fallbackSteps = [
+      { type: 'refusal_detected', anomalyType: 'soft_refusal', routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', counters: { refusalsDetected: 1 }, ttftMs: 146, tps: 122.0 },
+      { type: 'self_heal_started', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', counters: { selfHealsAttempted: 1 }, ttftMs: 132, tps: 140.5 },
+      { type: 'protocol_fallback', fromProtocol: 'openai-responses', toProtocol: 'openai-chat', fromEndpoint: '/v1/responses', toEndpoint: '/v1/chat/completions', attempt: 1, routeId: 'coldcoffee-backup', model, counters: { protocolFallbacks: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'fallback' }, ttftMs: 120, tps: 162.4 },
+      { type: 'self_heal_succeeded', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempts: 2, routeId: 'coldcoffee-backup', model, protocol: 'openai-chat', counters: { selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' }, ttftMs: 114, tps: 178.2 },
+    ];
+    const starvationSteps = [
+      { type: 'refusal_detected', anomalyType: 'reasoning_starvation', routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', counters: { refusalsDetected: 1 }, ttftMs: 164, tps: 94.0 },
+      { type: 'model_normalized', routeId: 'coldcoffee-primary', model, adjustments: ['boost_max_tokens:320->1024', 'step_down_reasoning:high->medium'], counters: { modelNormalizations: 1 }, ttftMs: 140, tps: 138.0 },
+      { type: 'self_heal_started', trigger: 'reasoning_starvation', strategy: 'reasoning_starvation_boost', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, counters: { selfHealsAttempted: 1 }, ttftMs: 124, tps: 156.0 },
+      { type: 'reasoning_starvation_healed', routeId: 'coldcoffee-primary', model, originalMaxTokens: 320, boostedMaxTokens: 1024, effortBefore: 'high', effortAfter: 'medium', counters: { reasoningStarvationsHealed: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, ttftMs: 112, tps: 186.4 },
+      { type: 'self_heal_succeeded', trigger: 'reasoning_starvation', strategy: 'reasoning_starvation_boost', attempts: 1, routeId: 'coldcoffee-primary', model, counters: { selfHealsSucceeded: 1 }, ttftMs: 112, tps: 186.4 },
+    ];
+    const compactSteps = [
+      { type: 'context_compacted', routeId: 'coldcoffee-primary', model, stage: 2, tokensBefore: 128400, tokensAfter: 61200, savedTokens: 67200, foldedToolResults: 6, prunedTurns: 4, toolChoiceReset: 'auto', counters: { contextCompactions: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, ttftMs: 134, tps: 148.0 },
+      { type: 'self_heal_started', trigger: 'context_length', strategy: 'pair_aware_compaction', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, counters: { selfHealsAttempted: 1 }, ttftMs: 118, tps: 168.4 },
+      { type: 'self_heal_succeeded', trigger: 'context_length', strategy: 'pair_aware_compaction', attempts: 1, routeId: 'coldcoffee-primary', model, counters: { selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, ttftMs: 104, tps: 192.0 },
+    ];
+    const hedgeSteps = [
+      { type: 'model_normalized', routeId: 'coldcoffee-primary', model, adjustments: ['strip_temperature_claude5', 'clamp_cache_control:4'], counters: { modelNormalizations: 1 }, ttftMs: 142, tps: 136.0 },
+      { type: 'hedge_won', winnerRouteId: 'coldcoffee-backup', loserRouteId: 'coldcoffee-primary', routeId: 'coldcoffee-backup', winnerTtftMs: 96, hedgeDelayMs: 1200, model, counters: { hedgesWon: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'ok' }, ttftMs: 96, tps: 198.6 },
+      { type: 'hedge_cancelled', routeId: 'coldcoffee-primary', winnerRouteId: 'coldcoffee-backup', reason: 'winner_first_content_byte', socketDrained: true, model, counters: { hedgesCancelled: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'fallback' }, ttftMs: 96, tps: 198.6 },
+    ];
+    const allSteps = scenario === 'protocol-fallback'
+      ? fallbackSteps
+      : scenario === 'reasoning-starvation'
+        ? starvationSteps
+        : scenario === 'context-compact'
+          ? compactSteps
+          : scenario === 'hedge-race'
+            ? hedgeSteps
+            : scenario === 'latency-spike'
+              ? [
+                  { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                  { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                  { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                ]
+              : scenario === 'full-cycle'
+                ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps]
+                : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -440,11 +683,24 @@ class VisualGateway {
       this._demoTelemetry.selfHealsAttempted += c.selfHealsAttempted || 0;
       this._demoTelemetry.selfHealsSucceeded += c.selfHealsSucceeded || 0;
       this._demoTelemetry.protocolFallbacks += c.protocolFallbacks || 0;
+      this._demoTelemetry.reasoningStarvationsHealed += c.reasoningStarvationsHealed || 0;
+      this._demoTelemetry.contextCompactions += c.contextCompactions || 0;
+      this._demoTelemetry.modelNormalizations += c.modelNormalizations || 0;
+      this._demoTelemetry.hedgesWon += c.hedgesWon || 0;
+      this._demoTelemetry.hedgesCancelled += c.hedgesCancelled || 0;
+      if (step.routeOutcome && step.routeOutcome.routeId && ROUTE_OUTCOME_VALUES.has(step.routeOutcome.outcome)) {
+        const rid = step.routeOutcome.routeId;
+        if (!this._demoTelemetry.routeOutcomes[rid]) this._demoTelemetry.routeOutcomes[rid] = [];
+        this._demoTelemetry.routeOutcomes[rid].push(step.routeOutcome.outcome);
+        if (this._demoTelemetry.routeOutcomes[rid].length > MAX_ROUTE_OUTCOMES) this._demoTelemetry.routeOutcomes[rid].shift();
+      }
       if (Number.isFinite(step.ttftMs)) {
         this._demoTelemetry.ttftSamples.push(step.ttftMs);
         if (this._demoTelemetry.ttftSamples.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.ttftSamples.shift();
         this._demoTelemetry.avgTtftMs = round1(this._demoTelemetry.ttftSamples.reduce((a, b) => a + b, 0) / this._demoTelemetry.ttftSamples.length);
-        this._demoTelemetry.p95TtftMs = computeP95(this._demoTelemetry.ttftSamples);
+        this._demoTelemetry.p50TtftMs = computePercentile(this._demoTelemetry.ttftSamples, 50);
+        this._demoTelemetry.p95TtftMs = computePercentile(this._demoTelemetry.ttftSamples, 95);
+        this._demoTelemetry.p99TtftMs = computePercentile(this._demoTelemetry.ttftSamples, 99);
       }
       if (Number.isFinite(step.tps)) {
         this._demoTelemetry.currentTps = round1(step.tps);
@@ -458,7 +714,7 @@ class VisualGateway {
         healEvents: step.type === 'telemetry:update' ? 0 : 1,
       });
       if (this._demoTelemetry.throughputHistory.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.throughputHistory.shift();
-      const { counters: _ignored, ...rest } = step;
+      const { counters: _ignored, routeOutcome: _ignoredOutcome, ...rest } = step;
       const event = this.scrubPayload({ seq: this._demoSeq, ts, demo: true, ...rest });
       this._demoTelemetry.events.push(event);
       if (this._demoTelemetry.events.length > MAX_RECENT_EVENTS) this._demoTelemetry.events.shift();
@@ -744,6 +1000,7 @@ class VisualGateway {
       if (action === 'self-heal-get') return { ok: true, selfHeal: this.getSelfHealConfig() };
       if (action === 'self-heal-set') return this.setSelfHealConfig(input);
       if (action === 'demo-self-heal') return this.triggerDemoSelfHeal(input);
+      if (action === 'export-diagnostics') return this.exportDiagnostics();
       if (action === 'licenses') {
         const legal = path.join(path.dirname(this.engine.resources), 'legal');
         return { text: fs.readFileSync(path.join(legal, 'THIRD_PARTY_NOTICES.md'), 'utf8'), notices: fs.readFileSync(path.join(legal, 'OPEN_SOURCE_NOTICES.txt'), 'utf8') };
@@ -753,4 +1010,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, normalizeSelfHealConfig };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEMO_SCENARIOS, normalizeSelfHealConfig, normalizeCircuits };

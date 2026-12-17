@@ -7,6 +7,7 @@ const {
   KERNEL_VERSION,
   STATES,
   FAILURE_CLASSES,
+  MODEL_FAMILIES,
   PHASES,
   ANOMALY_TYPES,
   REFUSAL_PATTERNS,
@@ -23,6 +24,14 @@ const {
   inspectJsonResponse,
   translateRequestPayload,
   translateJsonResponsePayload,
+  createSseProtocolTranslator,
+  resolveModelCapabilities,
+  clampAnthropicCacheControl,
+  normalizeRequestForModel,
+  normalizeGeminiContentlessCandidate,
+  compactContextPayload,
+  sanitizeToolPairing,
+  stripEncryptedReasoning,
   scrubText,
   scrubValue,
   scrubHeaders,
@@ -1785,5 +1794,781 @@ test('v5.1 Redteam Regressions #1-#5: abort/close inFlight zero-leak, Guard B ha
   assert.ok(largeRes.json, 'large JSON response must remain intact valid JSON');
   assert.equal(largeRes.json.choices[0].message.content.length, 12000);
   assert.equal(kLarge.circuitBreaker.getState('large-json').inFlight, 0);
+});
+
+test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek V4.1 & live /v1/messages normalization', async (t) => {
+  // 1) Claude 5.x adaptive-only, non-default temperature strip, keep-latest-4 cache_control, never synthesize thinking
+  const claude5Input = {
+    model: 'claude-haiku-5-5',
+    temperature: 0.2,
+    top_p: 0.9,
+    thinking: { type: 'enabled', budget_tokens: 4096 },
+    tools: [
+      { name: 't1', input_schema: {}, cache_control: { type: 'ephemeral' } },
+      { name: 't2', input_schema: {}, cache_control: { type: 'ephemeral' } },
+    ],
+    system: [
+      { type: 'text', text: 'sys1', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'sys2', cache_control: { type: 'ephemeral' } },
+    ],
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'm1', cache_control: { type: 'ephemeral' } }] },
+      { role: 'user', content: [{ type: 'text', text: 'm2', cache_control: { type: 'ephemeral' } }] },
+    ],
+  };
+  const normC5 = normalizeRequestForModel(claude5Input, { protocol: 'anthropic-messages', model: 'claude-haiku-5-5' });
+  assert.equal(normC5.capabilities.family, MODEL_FAMILIES.CLAUDE_5_ADAPTIVE);
+  assert.equal(normC5.normalized, true);
+  assert.equal(normC5.payload.temperature, undefined, 'non-default temperature must be stripped for Claude 5.x');
+  assert.equal(normC5.payload.top_p, undefined);
+  assert.deepEqual(normC5.payload.thinking, { type: 'adaptive' });
+  // Earliest 2 (tools[0], tools[1]) dropped; latest 4 (sys1, sys2, m1, m2) kept!
+  assert.equal(normC5.payload.tools[0].cache_control, undefined);
+  assert.equal(normC5.payload.tools[1].cache_control, undefined);
+  assert.deepEqual(normC5.payload.system[0].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(normC5.payload.system[1].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(normC5.payload.messages[0].content[0].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(normC5.payload.messages[1].content[0].cache_control, { type: 'ephemeral' });
+
+  // Effort-without-thinking invariant: NEVER synthesize thinking when caller sent output_config.effort alone
+  const effortOnly = normalizeRequestForModel(
+    { model: 'claude-fable-5.2', output_config: { effort: 'high' }, messages: [{ role: 'user', content: 'hi' }] },
+    { protocol: 'anthropic-messages' }
+  );
+  assert.equal(effortOnly.payload.thinking, undefined, 'must never synthesize thinking when only output_config.effort is sent');
+
+  // Legacy Claude 4.6 leaves thinking:{type:'enabled', budget_tokens} untouched
+  const legacyC4 = normalizeRequestForModel(
+    { model: 'claude-sonnet-4-6', temperature: 0.4, thinking: { type: 'enabled', budget_tokens: 2048 }, messages: [] },
+    { protocol: 'anthropic-messages' }
+  );
+  assert.equal(legacyC4.capabilities.family, MODEL_FAMILIES.CLAUDE_4_LEGACY);
+  assert.equal(legacyC4.payload.temperature, 0.4);
+  assert.deepEqual(legacyC4.payload.thinking, { type: 'enabled', budget_tokens: 2048 });
+
+  // 2) GPT-6.x: max_tokens -> max_completion_tokens (Chat), strip sampling when reasoning active, strip cache_control
+  const normGpt = normalizeRequestForModel(
+    {
+      model: 'gpt-6.3-astra',
+      max_tokens: 512,
+      temperature: 0.3,
+      top_p: 0.8,
+      logprobs: true,
+      reasoning_effort: 'high',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } }] }],
+    },
+    { protocol: 'openai-chat' }
+  );
+  assert.equal(normGpt.payload.max_tokens, undefined);
+  assert.equal(normGpt.payload.max_completion_tokens, 512);
+  assert.equal(normGpt.payload.temperature, undefined);
+  assert.equal(normGpt.payload.top_p, undefined);
+  assert.equal(normGpt.payload.logprobs, undefined);
+  assert.equal(normGpt.payload.messages[0].content[0].cache_control, undefined);
+
+  // 3) Gemini 4: thinkingBudget -> level, thoughtSignature preserved same-provider & stripped cross-provider
+  const gemIn = {
+    model: 'gemini-4',
+    thinkingBudget: 12000,
+    messages: [{ role: 'assistant', content: 'step', thoughtSignature: 'sig_abc' }],
+  };
+  const gemSame = normalizeRequestForModel(gemIn, { protocol: 'openai-chat', crossProvider: false });
+  assert.equal(gemSame.payload.thinkingBudget, undefined);
+  assert.equal(gemSame.payload.reasoning_effort, 'high');
+  assert.equal(gemSame.payload.messages[0].thoughtSignature, 'sig_abc');
+  const gemCross = normalizeRequestForModel(gemIn, { protocol: 'openai-chat', crossProvider: true });
+  assert.equal(gemCross.payload.messages[0].thoughtSignature, undefined);
+
+  // Gemini contentless MAX_TOKENS candidate mapper
+  const gemMapped = normalizeGeminiContentlessCandidate(
+    {
+      modelVersion: 'gemini-4',
+      candidates: [{ finishReason: 'MAX_TOKENS', content: { role: 'model', parts: [] } }],
+      usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 0, thoughtsTokenCount: 320 },
+    },
+    'gemini-4'
+  );
+  assert.ok(gemMapped);
+  assert.equal(gemMapped.choices[0].finish_reason, 'length');
+  assert.equal(gemMapped.usage.completion_tokens_details.reasoning_tokens, 320);
+
+  // 4) DeepSeek V4.1: strip historical reasoning_content before last user turn, keep active tool-loop reasoning_content
+  const dsNorm = normalizeRequestForModel(
+    {
+      model: 'deepseek-v4.1-flash-1214',
+      logprobs: true,
+      messages: [
+        { role: 'user', content: 'turn 1' },
+        { role: 'assistant', content: 'ans 1', reasoning_content: 'stale thinking' },
+        { role: 'user', content: 'turn 2' },
+        { role: 'assistant', content: null, reasoning_content: 'active loop thinking', tool_calls: [{ id: 'c1', function: { name: 'read_file', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: 'c1', content: 'ok' },
+      ],
+    },
+    { protocol: 'openai-chat' }
+  );
+  assert.equal(dsNorm.payload.logprobs, undefined);
+  assert.equal(dsNorm.payload.messages[1].reasoning_content, undefined, 'old turn reasoning_content must be stripped');
+  assert.equal(dsNorm.payload.messages[3].reasoning_content, 'active loop thinking', 'active turn reasoning_content must be preserved');
+
+  // 5) Live loopback verification on /v1/messages emitting model_normalized telemetry
+  let receivedBody = null;
+  const mockClaude = await startMockServer((_req, res, body) => {
+    receivedBody = body;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'msg_norm_1',
+      type: 'message',
+      model: 'claude-haiku-5-5',
+      content: [{ type: 'text', text: 'Normalized Claude 5 OK' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 100, output_tokens: 12 },
+    }));
+  });
+  t.after(() => mockClaude.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'claude-5', baseUrl: mockClaude.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+
+  const res = await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST',
+    body: {
+      model: 'claude-haiku-5-5',
+      temperature: 0.25,
+      thinking: { type: 'enabled', budget_tokens: 2048 },
+      messages: [{ role: 'user', content: 'ping' }],
+    },
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(receivedBody.temperature, undefined);
+  assert.deepEqual(receivedBody.thinking, { type: 'adaptive' });
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
+  assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
+  assert.equal(kernel.version, KERNEL_VERSION);
+  assert.equal(KERNEL_VERSION, '5.2.0');
+});
+
+test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
+  // Unit check: terse normal non-reasoning answer MUST NOT trigger starvation
+  assert.equal(detectResponseAnomaly('OK', { isFinal: true, finishReason: 'stop' }).detected, false);
+  const starvedUnit = detectResponseAnomaly('', { isFinal: true, hasReasoning: true, reasoningTokens: 320, finishReason: 'length' });
+  assert.equal(starvedUnit.detected, true);
+  assert.equal(starvedUnit.type, ANOMALY_TYPES.REASONING_STARVATION);
+
+  // Live loopback: DeepSeek / reasoning upstream returns 0-char content + reasoning_content when max_tokens <= 320
+  const seenLimits = [];
+  const seenEfforts = [];
+  const upstream = await startMockServer((_req, res, body) => {
+    const limit = Number(body.max_tokens || body.max_completion_tokens || 0);
+    seenLimits.push(limit);
+    seenEfforts.push(body.reasoning_effort || '');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    if (limit <= 320) {
+      res.write(`data: ${JSON.stringify({
+        id: 'chat_starved',
+        model: 'deepseek-v4.1-flash-1214',
+        choices: [{ index: 0, delta: { reasoning_content: 'Thinking deeply about architecture...' }, finish_reason: 'length' }],
+        usage: { prompt_tokens: 200, completion_tokens: 320, completion_tokens_details: { reasoning_tokens: 320 } },
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    res.write(`data: ${JSON.stringify({
+      id: 'chat_recovered',
+      model: 'deepseek-v4.1-flash-1214',
+      choices: [{ index: 0, delta: { content: 'const patch = 0x90; // recovered cleanly with boosted budget' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 220, completion_tokens: 48 },
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'ds-route', baseUrl: upstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+
+  const res = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: {
+      model: 'deepseek-v4.1-flash-1214',
+      stream: true,
+      max_tokens: 320,
+      reasoning_effort: 'high',
+      messages: [{ role: 'user', content: 'Provide patch constant.' }],
+    },
+  });
+
+  assert.equal(res.statusCode, 200);
+  assert.match(res.text, /const patch = 0x90/);
+  assert.equal(seenLimits.length, 2);
+  assert.equal(seenLimits[0], 320);
+  assert.ok(seenLimits[1] >= 1024, `expected boosted max_tokens >= 1024, got ${seenLimits[1]}`);
+  assert.equal(seenEfforts[1], 'medium', `expected effort stepped down high -> medium, got ${seenEfforts[1]}`);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.REASONING_STARVATION_HEALED));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SELF_HEAL_SUCCEEDED));
+  assert.equal(kernel.snapshot().metrics.reasoningStarvationsHealed, 1);
+  assert.equal(kernel.circuitBreaker.getState('ds-route').recentOutcomes.at(-1), 'healed');
+});
+
+test('v5.2 3-Stage Pair-Aware Context Compaction & ENCRYPTED_REASONING_REJECTED Fail-Soft Recovery', async (t) => {
+  // 1) Reactive CONTEXT_LENGTH compaction preserving atomic tool_call/tool_result pairs & downgrading tool_choice
+  let compactCalls = 0;
+  let compactedReqBody = null;
+  const ctxServer = await startMockServer((_req, res, body) => {
+    compactCalls += 1;
+    const size = JSON.stringify(body).length;
+    if (compactCalls === 1) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'maximum context length exceeded: prompt is too long' } }));
+      return;
+    }
+    compactedReqBody = body;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chat_compacted_ok',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, message: { role: 'assistant', content: `Compacted size=${size} OK` }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 400, completion_tokens: 15 },
+    }));
+  });
+  t.after(() => ctxServer.close());
+
+  const kCtx = createColdCoffeeKernel({
+    routes: [{ id: 'ctx-route', baseUrl: ctxServer.url, priority: 1 }],
+  });
+  await kCtx.start();
+  t.after(() => kCtx.stop());
+
+  const ctxEvents = [];
+  kCtx.onEvent((ev) => ctxEvents.push(ev));
+
+  const bigToolOutput = `Header from src/auth.js\n${'X'.repeat(3000)}\nFinal line OK`;
+  const longHistory = [
+    { role: 'system', content: 'System contract.' },
+    { role: 'user', content: 'Goal: audit src/auth.js' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_old_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"src/auth.js"}' } }] },
+    { role: 'tool', tool_call_id: 'call_old_1', content: bigToolOutput },
+    { role: 'assistant', content: 'Step 1 done.' },
+    { role: 'user', content: 'Next check src/router.js' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_mid_2', type: 'function', function: { name: 'read_file', arguments: '{"path":"src/router.js"}' } }] },
+    { role: 'tool', tool_call_id: 'call_mid_2', content: `Router output ${'Y'.repeat(2400)}` },
+    { role: 'user', content: 'Latest turn: summarize fix' },
+  ];
+
+  const ctxRes = await httpRequest(`${kCtx.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: false,
+      tool_choice: 'required',
+      messages: longHistory,
+    },
+  });
+  assert.equal(ctxRes.statusCode, 200);
+  assert.equal(compactCalls, 2);
+  assert.equal(compactedReqBody.tool_choice, 'auto', 'forced tool_choice must be downgraded to auto on compaction');
+  assert.equal(compactedReqBody.messages[0].role, 'system');
+  // Verify ZERO orphan role:tool messages remain
+  const activeCallIds = new Set();
+  for (const m of compactedReqBody.messages) {
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const tc of m.tool_calls) activeCallIds.add(tc.id);
+    }
+    if (m.role === 'tool') {
+      assert.ok(activeCallIds.has(m.tool_call_id), `orphan tool_call_id found: ${m.tool_call_id}`);
+    }
+  }
+  assert.ok(ctxEvents.some((e) => e.type === TELEMETRY_EVENT_TYPES.CONTEXT_COMPACTED));
+  assert.equal(kCtx.snapshot().metrics.contextCompactions, 1);
+
+  // 2) Cross-provider ENCRYPTED_REASONING_REJECTED 400 fail-soft strip + transparent retry
+  let encCalls = 0;
+  const encServer = await startMockServer((_req, res, body) => {
+    encCalls += 1;
+    const rawStr = JSON.stringify(body);
+    if (rawStr.includes('redacted_thinking') || rawStr.includes('encrypted_content')) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'invalid encrypted_content: could not be decrypted on this provider' } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'resp_stripped_ok',
+      object: 'response',
+      model: 'gpt-6.3-astra',
+      output_text: 'Encrypted reasoning fail-soft succeeded',
+      usage: { input_tokens: 50, output_tokens: 10 },
+    }));
+  });
+  t.after(() => encServer.close());
+
+  const kEnc = createColdCoffeeKernel({
+    routes: [{ id: 'enc-route', baseUrl: encServer.url, priority: 1 }],
+  });
+  await kEnc.start();
+  t.after(() => kEnc.stop());
+
+  const encRes = await httpRequest(`${kEnc.url}/v1/responses`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: false,
+      input: [
+        { type: 'reasoning', id: 'rs_foreign', encrypted_content: 'opaque_foreign_blob' },
+        { role: 'user', content: 'Continue task' },
+      ],
+    },
+  });
+  assert.equal(encRes.statusCode, 200);
+  assert.equal(encCalls, 2);
+  assert.equal(encRes.json.output_text, 'Encrypted reasoning fail-soft succeeded');
+  assert.equal(classifyFailure(400, 'invalid redacted_thinking signature could not be verified'), FAILURE_CLASSES.ENCRYPTED_REASONING_REJECTED);
+});
+
+test('v5.2 4-Stage Stream Watchdog (pre-flush firstContentToken failover + post-flush idle stall) & 12-slot recentOutcomes sparkbars', async (t) => {
+  // Stage 3 pre-flush watchdog: route A sends headers + : ping only, never content -> fails over cleanly to route B!
+  let stalledHits = 0;
+  let stalledHoldTimers = [];
+  const pingOnlyRoute = await startMockServer((_req, res) => {
+    stalledHits += 1;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(': keepalive ping\n\n');
+    const tmr = setTimeout(() => { if (!res.writableEnded) res.end(); }, 4000);
+    tmr.unref();
+    stalledHoldTimers.push(() => { clearTimeout(tmr); if (!res.destroyed) res.destroy(); });
+  });
+  t.after(() => {
+    stalledHoldTimers.forEach((fn) => fn());
+    return pingOnlyRoute.close();
+  });
+
+  const fastRoute = await startMockServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(`data: ${JSON.stringify({
+      id: 'chat_fast_wd',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, delta: { content: 'Watchdog failover delivered clean 200.' }, finish_reason: 'stop' }],
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  t.after(() => fastRoute.close());
+
+  const kernel = createColdCoffeeKernel({
+    watchdog: { firstContentTokenTimeoutMs: 110, interChunkIdleTimeoutMs: 120 },
+    routes: [
+      { id: 'wd-stalled', baseUrl: pingOnlyRoute.url, priority: 1 },
+      { id: 'wd-fast', baseUrl: fastRoute.url, priority: 2 },
+    ],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const wdRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'test watchdog' }] },
+  });
+  assert.equal(wdRes.statusCode, 200);
+  assert.equal(stalledHits, 1);
+  assert.equal(wdRes.headers['x-coldcoffee-route'], 'wd-fast');
+  assert.match(wdRes.text, /Watchdog failover delivered clean 200/);
+  assert.equal(kernel.circuitBreaker.getState('wd-stalled').inFlight, 0);
+  assert.equal(kernel.circuitBreaker.getState('wd-stalled').recentOutcomes.at(-1), 'error');
+  assert.equal(kernel.circuitBreaker.getState('wd-fast').recentOutcomes.at(-1), 'healed');
+
+  // Verify 12-slot cap on recentOutcomes sparkbar ring buffer
+  for (let i = 0; i < 15; i += 1) {
+    kernel.circuitBreaker.recordOutcome('wd-fast', i % 2 === 0 ? 'ok' : 'healed', { ttftMs: 40 + i });
+  }
+  const fastState = kernel.circuitBreaker.getState('wd-fast');
+  assert.equal(fastState.recentOutcomes.length, 12, 'recentOutcomes must be capped at 12 slots');
+
+  // Stage 4 post-flush idle watchdog: commits first 40 chars (> bufferChars=20) then stalls mid-stream
+  let postFlushTimers = [];
+  const midStallServer = await startMockServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(`data: ${JSON.stringify({
+      id: 'chat_mid_stall',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, delta: { content: 'Initial committed chunk exceeding buffer threshold.' } }],
+    })}\n\n`);
+    const tmr = setTimeout(() => { if (!res.writableEnded) res.end(); }, 4000);
+    tmr.unref();
+    postFlushTimers.push(() => { clearTimeout(tmr); if (!res.destroyed) res.destroy(); });
+  });
+  t.after(() => {
+    postFlushTimers.forEach((fn) => fn());
+    return midStallServer.close();
+  });
+
+  const kIdle = createColdCoffeeKernel({
+    selfHeal: { enabled: true, bufferChars: 20, bufferMaxMs: 50 },
+    watchdog: { firstContentTokenTimeoutMs: 500, interChunkIdleTimeoutMs: 110 },
+    routes: [{ id: 'mid-stall', baseUrl: midStallServer.url, priority: 1 }],
+  });
+  await kIdle.start();
+  t.after(() => kIdle.stop());
+
+  const idleRes = await httpRequest(`${kIdle.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'stall mid stream' }] },
+  });
+  assert.equal(idleRes.statusCode, 200);
+  assert.match(idleRes.text, /Initial committed chunk/);
+  assert.match(idleRes.text, /"type":"stream_stalled"/);
+  assert.equal(kIdle.circuitBreaker.getState('mid-stall').inFlight, 0);
+  assert.equal(kIdle.router._activeTimers.size, 0);
+});
+
+test('v5.2 Opt-In 10% Token-Bucket Speculative Hedging: winner commits, loser aborted/drained, budget prevents retry storms', async (t) => {
+  let primaryDelayMs = 280;
+  let primaryHits = 0;
+  let secondaryHits = 0;
+
+  const slowPrimary = await startMockServer((_req, res) => {
+    primaryHits += 1;
+    const tmr = setTimeout(() => {
+      if (res.destroyed || res.writableEnded) return;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`data: ${JSON.stringify({
+        id: 'chat_primary',
+        model: 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: { content: 'PRIMARY_FAST_RESPONSE' }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }, primaryDelayMs);
+    tmr.unref();
+    res.once('close', () => clearTimeout(tmr));
+  });
+  t.after(() => slowPrimary.close());
+
+  const fastSecondary = await startMockServer((_req, res) => {
+    secondaryHits += 1;
+    const tmr = setTimeout(() => {
+      if (res.destroyed || res.writableEnded) return;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`data: ${JSON.stringify({
+        id: 'chat_secondary',
+        model: 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: { content: 'HEDGE_WINNER_RESPONSE' }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }, 15);
+    tmr.unref();
+    res.once('close', () => clearTimeout(tmr));
+  });
+  t.after(() => fastSecondary.close());
+
+  const kernel = createColdCoffeeKernel({
+    hedging: { enabled: true, minHedgeMs: 55, maxHedgeMs: 75 },
+    hedgeBudgetBurst: 1,
+    hedgeBudgetRefill: 0.1,
+    hedgeBudgetCost: 1.0,
+    routes: [
+      { id: 'hedge-primary', baseUrl: slowPrimary.url, priority: 1 },
+      { id: 'hedge-secondary', baseUrl: fastSecondary.url, priority: 2 },
+    ],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+
+  // Request 1: Primary stalls 280ms -> Hedge launches at ~55ms -> Secondary wins in 15ms -> Primary aborted & drained!
+  const r1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'hedge race 1' }] },
+  });
+  assert.equal(r1.statusCode, 200);
+  assert.equal(r1.headers['x-coldcoffee-route'], 'hedge-secondary');
+  assert.match(String(r1.headers['x-coldcoffee-hedge']), /won;primary=hedge-primary;winner=hedge-secondary/);
+  assert.match(r1.text, /HEDGE_WINNER_RESPONSE/);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.HEDGE_WON));
+  assert.equal(kernel.snapshot().metrics.hedgesWon, 1);
+
+  await delay(30);
+  assert.equal(kernel.circuitBreaker.getState('hedge-primary').inFlight, 0, 'aborted primary loser must release inFlight');
+  assert.equal(kernel.circuitBreaker.getState('hedge-secondary').inFlight, 0);
+
+  // Request 2: Token bucket is now at 0.1 (< 1.0 cost) -> anti-storm suppresses secondary hedge even though primary is slow!
+  primaryDelayMs = 110;
+  const secBefore = secondaryHits;
+  const r2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'budget exhausted check' }] },
+  });
+  assert.equal(r2.statusCode, 200);
+  assert.equal(r2.headers['x-coldcoffee-route'], 'hedge-primary');
+  assert.equal(secondaryHits, secBefore, 'exhausted 10% token bucket must suppress speculative hedge');
+  assert.equal(kernel.circuitBreaker.getState('hedge-primary').inFlight, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.2 Bidirectional Anthropic /v1/messages <-> OpenAI /v1/responses SSE & empty tool_result hardening', () => {
+  // 1) Empty / unmapped tool_result serializes strictly to "" (never null) and strips cache_control
+  const a2r = translateRequestPayload(
+    {
+      model: 'claude-fable-5.2',
+      system: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }],
+      messages: [
+        { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'opaque' }, { type: 'tool_use', id: 'tu_1', name: 'read_file', input: { path: 'a.js' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: [] }, { type: 'tool_result', tool_use_id: 'tu_2', content: [{ type: 'document', source: {} }] }] },
+      ],
+    },
+    'anthropic-messages',
+    'openai-responses'
+  );
+  assert.equal(a2r.instructions, 'sys');
+  const outputs = a2r.input.filter((i) => i.type === 'function_call_output');
+  assert.equal(outputs.length, 2);
+  assert.strictEqual(outputs[0].output, '');
+  assert.strictEqual(outputs[1].output, '');
+  assert.ok(!JSON.stringify(a2r).includes('cache_control'));
+  assert.ok(!JSON.stringify(a2r).includes('redacted_thinking'));
+
+  // 2) Anthropic SSE -> Responses SSE: atomic redacted_thinking, thinking+signature_delta, cumulative output_tokens overwrite
+  const a2rSse = createSseProtocolTranslator('anthropic-messages', 'openai-responses', 'claude-fable-5.2');
+  const framesIn = [
+    'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1","model":"claude-fable-5.2","usage":{"input_tokens":100,"output_tokens":0}}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":""}}\n\n', // empty-data skipped
+    'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"enc_blob_1"}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"MUST_BE_IGNORED"}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Clean bridge output"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":35}}\n\n', // cumulative overwrite -> 35, NOT 55!
+    'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+  ];
+  const outBufs = [];
+  for (const f of framesIn) outBufs.push(...a2rSse.push(f));
+  outBufs.push(...a2rSse.finalize());
+  const outText = Buffer.concat(outBufs).toString('utf8');
+  assert.ok(!outText.includes('MUST_BE_IGNORED'), 'thinking_delta into redacted_thinking must be ignored');
+  assert.match(outText, /Clean bridge output/);
+  const compLine = outText.split('\n').find((l) => l.startsWith('data:') && l.includes('"type":"response.completed"'));
+  const compObj = JSON.parse(compLine.slice(5).trim());
+  assert.equal(compObj.response.usage.output_tokens, 35, 'cumulative output_tokens must overwrite (35), never sum (55)');
+
+  // 3) Responses SSE -> Anthropic SSE: tool_use starts with input:{}, streams input_json_delta, single message_delta
+  const r2aSse = createSseProtocolTranslator('openai-responses', 'anthropic-messages', 'claude-fable-5.2');
+  const rFrames = [
+    'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_a1","model":"claude-fable-5.2"}}\n\n',
+    'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":0,"item":{"id":"fc_1","call_id":"call_1","type":"function_call","name":"read_file"}}\n\n',
+    'event: response.function_call_arguments.delta\ndata: {"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\\"path\\":\\"a.js\\"}"}\n\n',
+    'event: response.function_call_arguments.done\ndata: {"type":"response.function_call_arguments.done","item_id":"fc_1","arguments":"{\\"path\\":\\"a.js\\"}"}\n\n',
+    'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_a1","model":"claude-fable-5.2","usage":{"input_tokens":50,"output_tokens":18}}}\n\n',
+  ];
+  const aOut = [];
+  for (const f of rFrames) aOut.push(...r2aSse.push(f));
+  aOut.push(...r2aSse.finalize());
+  const aText = Buffer.concat(aOut).toString('utf8');
+  assert.match(aText, /"type":"tool_use","id":"call_1","name":"read_file","input":\{\}/);
+  assert.match(aText, /"type":"input_json_delta"/);
+  const deltaCount = (aText.match(/event: message_delta/g) || []).length;
+  assert.equal(deltaCount, 1, `expected exactly 1 message_delta frame, got ${deltaCount}`);
+});
+
+test('v5.2 Redteam Regressions #158-1..5: hedge exhaustion zero-double-hit, active-stream hedge cancel, 400 compaction handoff, sanitizeToolPairing none/auto, Anthropic role alternation, parallel function_call grouping', async (t) => {
+  // Regression #2: sanitizeToolPairing must NOT corrupt Anthropic { type: 'none' } or { type: 'auto' }
+  const nonePayload = { tool_choice: { type: 'none' }, messages: [{ role: 'user', content: 'hi' }] };
+  assert.equal(sanitizeToolPairing(nonePayload, 'anthropic-messages'), 0);
+  assert.deepEqual(nonePayload.tool_choice, { type: 'none' });
+
+  const autoPayload = { tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: 'hi' }] };
+  assert.equal(sanitizeToolPairing(autoPayload, 'anthropic-messages'), 0);
+  assert.deepEqual(autoPayload.tool_choice, { type: 'auto' });
+
+  const forcedAnthropic = { tool_choice: { type: 'tool', name: 'read_file' }, messages: [{ role: 'user', content: 'hi' }] };
+  assert.equal(sanitizeToolPairing(forcedAnthropic, 'anthropic-messages'), 1);
+  assert.deepEqual(forcedAnthropic.tool_choice, { type: 'auto' });
+
+  // Regression #3: Anthropic compaction preserves strict alternating user/assistant roles (no consecutive user turns)
+  const anthCompacted = compactContextPayload(
+    {
+      model: 'claude-fable-5.2',
+      messages: [
+        { role: 'user', content: 'Goal: inspect src/a.js' },
+        { role: 'assistant', content: 'A1 ' + 'x'.repeat(800) },
+        { role: 'user', content: 'U2 ' + 'y'.repeat(800) },
+        { role: 'assistant', content: 'A2 ' + 'z'.repeat(800) },
+        { role: 'user', content: 'Latest U3' },
+      ],
+    },
+    { protocol: 'anthropic-messages', forcePrune: true, keepTailGroups: 2 }
+  );
+  assert.equal(anthCompacted.compacted, true);
+  const anthRoles = anthCompacted.payload.messages.map((m) => m.role);
+  for (let i = 1; i < anthRoles.length; i += 1) {
+    assert.notEqual(anthRoles[i], anthRoles[i - 1], `consecutive same-role Anthropic messages found: ${JSON.stringify(anthRoles)}`);
+  }
+
+  // Regression #4: groupResponsesInputAtomically keeps parallel [fc1, fc2, fco1, fco2] atomic (never splits fc1 from fco1)
+  const parallelCompact = compactContextPayload(
+    {
+      model: 'gpt-6.3-astra',
+      input: [
+        { role: 'user', content: 'Goal' },
+        { role: 'user', content: 'Filler ' + 'Q'.repeat(1200) },
+        { type: 'function_call', call_id: 'c1', name: 'read_file', arguments: '{"path":"a.js"}' },
+        { type: 'function_call', call_id: 'c2', name: 'read_file', arguments: '{"path":"b.js"}' },
+        { type: 'function_call_output', call_id: 'c1', output: 'out1' },
+        { type: 'function_call_output', call_id: 'c2', output: 'out2' },
+        { role: 'user', content: 'Final question' },
+      ],
+    },
+    { protocol: 'openai-responses', forcePrune: true, keepTailGroups: 2 }
+  );
+  const survivingFcIds = parallelCompact.payload.input
+    .filter((x) => x.type === 'function_call')
+    .map((x) => x.call_id);
+  const survivingFcoIds = parallelCompact.payload.input
+    .filter((x) => x.type === 'function_call_output')
+    .map((x) => x.call_id);
+  assert.deepEqual(survivingFcIds, ['c1', 'c2'], 'parallel function_call items must stay together atomically');
+  assert.deepEqual(survivingFcoIds, ['c1', 'c2'], 'parallel function_call_output items must stay paired');
+
+  // Regression #5: translateResponsesToAnthropicRequest coalesces parallel tool_use and tool_result into alternating roles
+  const r2aParallel = translateRequestPayload(
+    {
+      model: 'claude-fable-5.2',
+      input: [
+        { role: 'user', content: 'read both files' },
+        { type: 'function_call', call_id: 'c1', name: 'read_file', arguments: '{"path":"a.js"}' },
+        { type: 'function_call', call_id: 'c2', name: 'read_file', arguments: '{"path":"b.js"}' },
+        { type: 'function_call_output', call_id: 'c1', output: 'body-a' },
+        { type: 'function_call_output', call_id: 'c2', output: 'body-b' },
+      ],
+    },
+    'openai-responses',
+    'anthropic-messages'
+  );
+  assert.deepEqual(r2aParallel.messages.map((m) => m.role), ['user', 'assistant', 'user']);
+  assert.equal(r2aParallel.messages[1].content.length, 2);
+  assert.equal(r2aParallel.messages[2].content.length, 2);
+
+  // Regression #1a: When BOTH hedged routes return 503, kernel must NOT double-hit r1
+  let r1Hits = 0;
+  let r2Hits = 0;
+  const failR1 = await startMockServer((_req, res) => {
+    r1Hits += 1;
+    setTimeout(() => {
+      if (!res.destroyed && !res.writableEnded) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'r1 overloaded' } }));
+      }
+    }, 65);
+  });
+  const failR2 = await startMockServer((_req, res) => {
+    r2Hits += 1;
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'r2 overloaded' } }));
+  });
+  t.after(() => Promise.all([failR1.close(), failR2.close()]));
+
+  const kFail = createColdCoffeeKernel({
+    hedging: { enabled: true, minHedgeMs: 30, maxHedgeMs: 40 },
+    routes: [
+      { id: 'r1', baseUrl: failR1.url, priority: 1 },
+      { id: 'r2', baseUrl: failR2.url, priority: 2 },
+    ],
+  });
+  await kFail.start();
+  t.after(() => kFail.stop());
+
+  const failRes = await httpRequest(`${kFail.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'all fail' }] },
+  });
+  assert.equal(failRes.statusCode, 503);
+  assert.equal(r1Hits, 1, `r1 must NOT be hit twice after hedge exhaustion, got ${r1Hits}`);
+  assert.equal(r2Hits, 1, `r2 should be hit once, got ${r2Hits}`);
+  assert.equal(kFail.circuitBreaker.getState('r1').inFlight, 0);
+  assert.equal(kFail.circuitBreaker.getState('r2').inFlight, 0);
+
+  // Regression #1b: Primary streaming clean <240-char content cancels hedgeTimer (0 redundant secondary hits),
+  // AND CONTEXT_LENGTH 400 on hedged primary hands off cleanly to compaction without tripping breaker!
+  let streamPrimaryHits = 0;
+  let streamSecondaryHits = 0;
+  const activeStreamPrimary = await startMockServer(async (req, res, body) => {
+    streamPrimaryHits += 1;
+    if (req.headers['x-test-case'] === 'ctx400' && JSON.stringify(body).length > 1500) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'maximum context length exceeded' } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'First clean chunk ' } }] })}\n\n`);
+    await delay(80); // longer than hedgeDelayMs=40, but primary ALREADY emitted clean content!
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'and second chunk.' }, finish_reason: 'stop' }] })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  const standbySecondary = await startMockServer((_req, res) => {
+    streamSecondaryHits += 1;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'secondary' }, finish_reason: 'stop' }] })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  t.after(() => Promise.all([activeStreamPrimary.close(), standbySecondary.close()]));
+
+  const kStreamHedge = createColdCoffeeKernel({
+    hedging: { enabled: true, minHedgeMs: 40, maxHedgeMs: 50 },
+    selfHeal: { enabled: true, bufferChars: 240, bufferMaxMs: 60 },
+    routes: [
+      { id: 'p-stream', baseUrl: activeStreamPrimary.url, priority: 1 },
+      { id: 's-standby', baseUrl: standbySecondary.url, priority: 2 },
+    ],
+  });
+  await kStreamHedge.start();
+  t.after(() => kStreamHedge.stop());
+
+  const activeRes = await httpRequest(`${kStreamHedge.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'stream under 240' }] },
+  });
+  assert.equal(activeRes.statusCode, 200);
+  assert.equal(streamSecondaryHits, 0, 'actively streaming primary must cancel hedgeTimer without firing secondary');
+  assert.match(activeRes.text, /First clean chunk/);
+
+  // CONTEXT_LENGTH 400 under hedging enabled -> hands off to 3-stage compaction without tripping primary breaker
+  const ctxHedgeRes = await httpRequest(`${kStreamHedge.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-test-case': 'ctx400' },
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'goal' },
+        { role: 'assistant', content: null, tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: 'tc1', content: 'B'.repeat(2200) },
+        { role: 'user', content: 'latest' },
+      ],
+    },
+  });
+  assert.equal(ctxHedgeRes.statusCode, 200);
+  assert.equal(streamPrimaryHits, 3, `expected 1 active + 1 uncompacted 400 + 1 compacted 200 (zero double-hit), got ${streamPrimaryHits}`);
+  assert.equal(kStreamHedge.snapshot().metrics.contextCompactions, 1);
+  assert.equal(kStreamHedge.circuitBreaker.getState('p-stream').errorCount, 0, 'CONTEXT_LENGTH must not trip circuit breaker');
+  assert.equal(kStreamHedge.circuitBreaker.getState('p-stream').inFlight, 0);
+  assert.equal(kStreamHedge.circuitBreaker.getState('s-standby').inFlight, 0);
+  assert.equal(kStreamHedge.router._activeTimers.size, 0, 'all hedge and watchdog timers must be cleaned up');
 });
 

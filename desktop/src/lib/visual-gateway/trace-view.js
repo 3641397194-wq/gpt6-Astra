@@ -433,24 +433,118 @@ function normalizeRatePct(value) {
   return Math.round(Math.min(100, Math.max(0, pct)) * 10) / 10;
 }
 
-function summarizeTelemetryHistory(history = []) {
-  const points = list(history).slice(-60).map((item, idx) => ({
-    ts: Number.isFinite(item?.ts) ? item.ts : Date.now() - (60 - idx) * 1000,
-    tps: Math.round(count(item?.tps) * 10) / 10,
-    ttftMs: Math.round(count(item?.ttftMs ?? item?.ttft)),
-    activeStreams: Math.round(count(item?.activeStreams)),
-    healEvents: Math.round(count(item?.healEvents)),
+const DEFAULT_SLO_P99_MS = 300;
+const VALID_OUTCOMES = new Set(['ok', 'healed', 'fallback', 'error']);
+const DIAG_SENSITIVE_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|auth|cookie|credential|private[_-]?key|session[_-]?id|fingerprint)/i;
+
+function scrubDiagString(input) {
+  if (input === null || input === undefined) return '';
+  return String(input)
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted-key]')
+    .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[redacted]')
+    .replace(/\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|xoxb)[-_][A-Za-z0-9_-]{8,}\b/gi, '[redacted]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
+    .replace(/([?&](?:key|token|api_key|secret|password)=)[^\s&#"<>]+/gi, '$1[redacted]')
+    .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
+}
+
+function scrubDiagValue(value, depth = 0, seen = new WeakSet()) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return scrubDiagString(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 8) return '[truncated]';
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return '[circular]';
+    seen.add(value);
+    const out = value.slice(0, 120).map(item => scrubDiagValue(item, depth + 1, seen));
+    seen.delete(value);
+    return out;
+  }
+  if (typeof value === 'object') {
+    if (seen.has(value)) return '[circular]';
+    seen.add(value);
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = DIAG_SENSITIVE_KEY_RE.test(k) ? '[redacted]' : scrubDiagValue(v, depth + 1, seen);
+    }
+    seen.delete(value);
+    return out;
+  }
+  return scrubDiagString(value);
+}
+
+function sanitizeDiagnosticBundle(bundle = {}) {
+  const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
+  return {
+    sanitized: true,
+    schema: 'coldcoffee-telemetry-v5.2',
+    exportedAt: new Date().toISOString(),
+    ...clean,
+    sanitized: true,
+  };
+}
+
+function normalizeRecentOutcomes(raw) {
+  return list(raw).slice(-12).map(v => {
+    const s = String(v || '').trim().toLowerCase();
+    return VALID_OUTCOMES.has(s) ? s : 'ok';
+  });
+}
+
+function routeHealthView(circuitsSnapshot) {
+  const rawRoutes = list(circuitsSnapshot?.routes || circuitsSnapshot);
+  return rawRoutes.slice(0, 12).map((r, idx) => ({
+    id: scrubDiagString(r?.id || r?.routeId || `route-${idx + 1}`).slice(0, 48),
+    state: String(r?.state || 'CLOSED').toUpperCase(),
+    inFlight: Math.round(count(r?.inFlight)),
+    maxInFlight: Math.max(1, Math.round(count(r?.maxInFlight || r?.concurrencyLimit || 8))),
+    ewmaMs: Math.round(count(r?.ewmaMs ?? r?.ewmaLatencyMs ?? r?.avgLatencyMs)),
+    recentOutcomes: normalizeRecentOutcomes(r?.recentOutcomes),
   }));
+}
+
+function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P99_MS) {
+  const threshold = Math.max(50, Math.round(count(sloThresholdMs) || DEFAULT_SLO_P99_MS));
+  const points = list(history).slice(-120).map((item, idx) => {
+    const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
+    const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
+    const healEvents = Math.round(count(item?.healEvents));
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'error'].includes(rawKind)
+      ? rawKind
+      : (healEvents > 0 ? 'healed' : 'normal');
+    return {
+      ts: Number.isFinite(parsedTs) ? parsedTs : Date.now() - (60 - idx) * 1000,
+      tps: Math.round(count(item?.tps) * 10) / 10,
+      ttftMs: Math.round(count(item?.ttftMs ?? item?.ttft)),
+      activeStreams: Math.round(count(item?.activeStreams)),
+      healEvents,
+      kind,
+      model: item?.model ? scrubDiagString(item.model).slice(0, 64) : '',
+    };
+  });
   const ttfts = points.map(p => p.ttftMs).filter(v => v > 0);
   const tpsVals = points.map(p => p.tps).filter(v => v > 0);
   const avgTtftMs = ttfts.length ? Math.round(ttfts.reduce((a, b) => a + b, 0) / ttfts.length) : 0;
   const p50TtftMs = percentile(ttfts, 0.5);
   const p95TtftMs = percentile(ttfts, 0.95);
+  const p99TtftMs = percentile(ttfts, 0.99);
+  const outlierCount = points.filter(p => p.ttftMs > threshold || p.kind === 'error').length;
+  const sloStatus = p99TtftMs > threshold || outlierCount >= 2
+    ? 'LATENCY SPIKE'
+    : p95TtftMs > Math.round(threshold * 0.8) || outlierCount === 1
+      ? 'ELEVATED'
+      : 'NOMINAL';
   return {
     points,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
+    p99TtftMs,
+    sloThresholdMs: threshold,
+    sloStatus,
+    outlierCount,
     peakTps: tpsVals.length ? Math.max(...tpsVals) : 0,
     totalHealEvents: points.reduce((sum, p) => sum + p.healEvents, 0),
   };
@@ -534,6 +628,11 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const selfHealsAttempted = km && Number.isFinite(km.selfHealsAttempted) ? count(km.selfHealsAttempted) : routeHealsAttempted;
   const selfHealsSucceeded = km && Number.isFinite(km.selfHealsSucceeded) ? count(km.selfHealsSucceeded) : routeHealsSucceeded;
   const protocolFallbacks = km && Number.isFinite(km.protocolFallbacks) ? count(km.protocolFallbacks) : routeFallbacks;
+  const reasoningStarvationsHealed = count(km?.reasoningStarvationsHealed);
+  const contextCompactions = count(km?.contextCompactions);
+  const modelNormalizations = count(km?.modelNormalizations);
+  const hedgesWon = count(km?.hedgesWon);
+  const hedgesCancelled = count(km?.hedgesCancelled);
   const selfHealSuccessRate = km && Number.isFinite(km.selfHealSuccessRate)
     ? normalizeRatePct(km.selfHealSuccessRate)
     : (selfHealsAttempted > 0 ? Math.round((Math.min(selfHealsSucceeded, selfHealsAttempted) / selfHealsAttempted) * 1000) / 10 : 100);
@@ -545,19 +644,22 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
         ttftMs: r.ttft || r.live?.ttftMs || 0,
         activeStreams: r.done ? 0 : 1,
         healEvents: count(r.omni?.shield?.selfHealsAttempted) + count(r.omni?.shield?.protocolFallbacks),
+        kind: (r.status >= 400 || r.error) ? 'error' : count(r.omni?.shield?.protocolFallbacks) > 0 ? 'fallback' : count(r.omni?.shield?.selfHealsAttempted) > 0 ? 'healed' : 'normal',
+        model: r.actualModel || r.model || '',
       }));
   const histSummary = summarizeTelemetryHistory(rawHistory);
   const routeTtfts = recent.map(r => r.ttft || r.live?.ttftMs || 0).filter(v => v > 0);
   const avgTtftMs = km && Number.isFinite(km.avgTtftMs) ? Math.round(count(km.avgTtftMs)) : (histSummary.avgTtftMs || (routeTtfts.length ? Math.round(routeTtfts.reduce((a, b) => a + b, 0) / routeTtfts.length) : 0));
   const p50TtftMs = km && Number.isFinite(km.p50TtftMs) ? Math.round(count(km.p50TtftMs)) : (histSummary.p50TtftMs || percentile(routeTtfts, 0.5));
   const p95TtftMs = km && Number.isFinite(km.p95TtftMs) ? Math.round(count(km.p95TtftMs)) : (histSummary.p95TtftMs || percentile(routeTtfts, 0.95));
+  const p99TtftMs = km && Number.isFinite(km.p99TtftMs) ? Math.round(count(km.p99TtftMs)) : (histSummary.p99TtftMs || percentile(routeTtfts, 0.99));
   const currentTps = tpsList.length ? tpsList.at(-1) : count(km?.currentTps);
   const peakTps = Math.max(tpsList.length ? Math.max(...tpsList) : 0, count(km?.peakTps), histSummary.peakTps);
   const shieldState = active.some(r => r.omni?.shield?.shieldState === 'HEALING')
     ? 'HEALING'
     : protocolFallbacks > 0
       ? 'FALLBACK'
-      : selfHealsSucceeded > 0
+      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0
         ? 'RECOVERED'
         : 'ARMED';
   const mergedShield = {
@@ -567,6 +669,11 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     selfHealsSucceeded,
     selfHealSuccessRate,
     protocolFallbacks,
+    reasoningStarvationsHealed,
+    contextCompactions,
+    modelNormalizations,
+    hedgesWon,
+    hedgesCancelled,
     shieldState,
   };
   return {
@@ -578,6 +685,10 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
+    p99TtftMs,
+    sloThresholdMs: histSummary.sloThresholdMs,
+    sloStatus: histSummary.sloStatus,
+    outlierCount: histSummary.outlierCount,
     cacheRatio,
     cacheHitRate,
     tokensSaved,
@@ -586,7 +697,13 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     selfHealsSucceeded,
     selfHealSuccessRate,
     protocolFallbacks,
+    reasoningStarvationsHealed,
+    contextCompactions,
+    modelNormalizations,
+    hedgesWon,
+    hedgesCancelled,
     throughputHistory: histSummary.points,
+    routeHealth: routeHealthView(km?.circuits),
     pipelineHealth: {
       client: active.length > 0 ? 'ACTIVE' : rows.length > 0 ? 'DONE' : 'STANDBY',
       kernelShield: shieldState,
@@ -607,4 +724,4 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   };
 }
 
-module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory };
+module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory, routeHealthView, sanitizeDiagnosticBundle };

@@ -88,7 +88,7 @@
       ttftMs: 146,
       ctxLabel: '1M CTX',
       nodeStates: ['active', 'active', 'active', 'tool_call', 'streaming'],
-      nodeBadges: ['HOST LIVE', 'KERNEL v5.1', '0 REFUSAL', '105 SKILLS', 'STREAMING'],
+      nodeBadges: ['HOST LIVE', 'KERNEL v5.2', '0 REFUSAL', '105 SKILLS', 'STREAMING'],
       skills: [
         { id: 'cc-rs-reverse-engineering', src: 'v5.0', status: 'RUNNING', trigger: 'binary / pe64', hits: 7, ms: 94 },
         { id: 'cc-rea-reverse-engineer-anything', src: 'REA', status: 'LOCKED', trigger: 'rea_inspect', hits: 5, ms: 72 },
@@ -244,8 +244,13 @@
       selfHealsSucceeded: 2,
       selfHealSuccessRate: 100,
       protocolFallbacks: 1,
+      reasoningStarvationsHealed: 1,
+      contextCompactions: 1,
+      hedgesWon: 2,
       avgTtftMs: 132,
       p95TtftMs: 168,
+      p99TtftMs: 286,
+      recentOutcomes: ['ok', 'ok', 'ok', 'healed', 'ok', 'ok', 'fallback', 'ok', 'ok', 'ok', 'healed', 'ok'],
       history: [162, 174, 168, 186, 179, 194, 188, 198, 191, 204, 196, 198],
     },
     animations: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -505,8 +510,8 @@
 
     const nodes = [
       { idx: '01', title: 'DeepSeek Harness', sub: desktopProxy ? 'Desktop dsh-app' : 'Cordis Native Host', foot: state.activated ? 'Session Armed' : 'Ready to Activate', state: scen.nodeStates[0], badge: scen.nodeBadges[0] },
-      { idx: '02', title: 'ColdCoffee Kernel', sub: 'v5.1 · coldcoffeeai.com', foot: `RTT ${line.rttMs}ms · Direct`, state: scen.nodeStates[1], badge: scen.nodeBadges[1] },
-      { idx: '03', title: 'Anti-Refusal Core', sub: 'v5.1 Shield Engine', foot: '0 Refusal · Armed', state: scen.nodeStates[2], badge: scen.nodeBadges[2] },
+      { idx: '02', title: 'ColdCoffee Kernel', sub: 'v5.2 · coldcoffeeai.com', foot: `RTT ${line.rttMs}ms · Direct`, state: scen.nodeStates[1], badge: scen.nodeBadges[1] },
+      { idx: '03', title: 'Anti-Refusal Core', sub: 'v5.2 Shield Engine', foot: '0 Refusal · Armed', state: scen.nodeStates[2], badge: scen.nodeBadges[2] },
       { idx: '04', title: '105-Skill Radar', sub: `${skillCount} Skills · REA`, foot: state.activeSkillId, state: scen.nodeStates[3], badge: scen.nodeBadges[3] },
       { idx: '05', title: line.name, sub: line.model, foot: `${line.tps.toFixed(1)} tok/s · 1M`, state: scen.nodeStates[4], badge: scen.nodeBadges[4] },
     ];
@@ -534,7 +539,7 @@
       <div class="cc-omni-bar">
         <div class="cc-omni-title-wrap">
           <span class="cc-omni-beacon" aria-hidden="true"></span>
-          <h3 class="cc-omni-title">全维可视化实时拓扑 · Omni-HUD v5.1</h3>
+          <h3 class="cc-omni-title">全维可视化实时拓扑 · Omni-HUD v5.2</h3>
           <span class="cc-omni-tag">${state.online ? 'LIVE KERNEL' : 'TELEMETRY'} · ${escape(line.tag)}</span>
         </div>
         <div class="cc-omni-scenarios" role="group" aria-label="切换全维演练场景">
@@ -561,7 +566,11 @@
             <span class="cc-shield-pill" data-state="${escape(state.shieldState)}"><i aria-hidden="true"></i>SHIELD ${escape(state.shieldState)}</span>
             <span class="cc-shield-stat">REFUSAL <b>${sh.refusalsDetected}</b></span>
             <span class="cc-shield-stat">HEALED <b>${sh.selfHealsSucceeded}/${sh.selfHealsAttempted}</b></span>
-            <span class="cc-shield-stat">P95 <b>${sh.p95TtftMs}ms</b></span>
+            <span class="cc-shield-stat">P99 <b>${sh.p99TtftMs || sh.p95TtftMs}ms</b></span>
+            <span class="cc-shield-stat">STRV <b>${sh.reasoningStarvationsHealed || 0}</b></span>
+            <span class="cc-shield-stat">CMP <b>${sh.contextCompactions || 0}</b></span>
+            <span class="cc-shield-stat">HDG <b>${sh.hedgesWon || 0}</b></span>
+            <svg class="cc-route-spark12" viewBox="0 0 48 14" aria-label="12 槽位路由健康微条">${(sh.recentOutcomes || ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok']).slice(-12).map((o, i) => `<rect class="cc-rs12-${o === 'healed' ? 'heal' : o === 'fallback' ? 'fb' : o === 'error' ? 'err' : 'ok'}" x="${i * 4}" y="${14 - (o === 'error' ? 13 : o === 'healed' ? 11 : o === 'fallback' ? 10 : (6 + (i % 4)))}" width="2.6" height="${o === 'error' ? 13 : o === 'healed' ? 11 : o === 'fallback' ? 10 : (6 + (i % 4))}" rx="1"/>`).join('')}</svg>
           </div>
           <svg class="cc-shield-wave" viewBox="0 0 220 40" preserveAspectRatio="none" aria-label="实时令牌速度示波曲线">
             <defs>
@@ -581,6 +590,7 @@
             <span>${healRate}%</span>
           </div>
           <button type="button" class="cc-shield-surge-btn" data-action="shield-surge" title="触发防线自愈紫电演练">自愈电弧</button>
+          <button type="button" class="cc-shield-diag-btn" data-action="export-diag" title="导出已脱敏诊断遥测简报">DIAG</button>
         </div>
       </div>
 
@@ -1413,6 +1423,7 @@
       sh.selfHealsSucceeded += 1;
       sh.selfHealSuccessRate = Math.round((sh.selfHealsSucceeded / Math.max(1, sh.selfHealsAttempted)) * 1000) / 10;
       sh.history = [...sh.history.slice(-11), Math.round(currentRelayLine().tps + 10)];
+      sh.recentOutcomes = [...(sh.recentOutcomes || []).slice(-11), 'healed'];
       state.shieldState = 'RECOVERED';
       state.shieldSurging = true;
       state.liveOpsBoost = [{ op: 'VERIFY', detail: 'self_heal_succeeded · 240c buffer recovered HTTP 200', diff: 'HEALED +1' }];
@@ -1420,6 +1431,42 @@
       fireFullRelayPulse('#F43F5E');
       setTimeout(() => { state.shieldSurging = false; }, 850);
       toast('防拒答自愈护盾电弧已触发 · 100% 无感恢复');
+    }
+    else if (action === 'export-diag') {
+      const sh = state.shieldStats;
+      const scrub = (s) => String(s == null ? '' : s)
+        .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[redacted]')
+        .replace(/\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat)[-_][A-Za-z0-9_-]{8,}\b/gi, '[redacted]')
+        .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
+      let bundle = null;
+      const diagEndpoint = typeof config.diagnostics === 'string' ? config.diagnostics : '';
+      if (diagEndpoint && state.online) {
+        try {
+          const headers = config.sessionToken ? { 'X-ColdCoffee-Session': config.sessionToken } : {};
+          const res = await fetch(diagEndpoint, { headers, cache: 'no-store' });
+          if (res.ok) bundle = await res.json();
+        } catch (_) { /* client fallback */ }
+      }
+      const clean = {
+        sanitized: true,
+        schema: 'coldcoffee-harness-v5.2',
+        exportedAt: new Date().toISOString(),
+        relayLine: scrub(state.relayLineId),
+        shieldState: state.shieldState,
+        metrics: {
+          refusalsDetected: sh.refusalsDetected,
+          selfHealsSucceeded: sh.selfHealsSucceeded,
+          selfHealsAttempted: sh.selfHealsAttempted,
+          protocolFallbacks: sh.protocolFallbacks,
+          reasoningStarvationsHealed: sh.reasoningStarvationsHealed || 0,
+          contextCompactions: sh.contextCompactions || 0,
+          hedgesWon: sh.hedgesWon || 0,
+          p95TtftMs: sh.p95TtftMs,
+          p99TtftMs: sh.p99TtftMs || sh.p95TtftMs,
+        },
+        ...(bundle && typeof bundle === 'object' ? { serverSanitized: Boolean(bundle.sanitized) } : {}),
+      };
+      copy(JSON.stringify(clean, null, 2), '已脱敏 v5.2 诊断 JSON 已复制。');
     }
     else if (action === 'choose-workflow' || action === 'select-workflow') {
       state.workflow = button.dataset.workflow;

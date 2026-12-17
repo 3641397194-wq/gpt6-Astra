@@ -59,7 +59,7 @@
       shortIdx: 'STAGE 02B',
       stageLabel: 'SELF-HEAL ENGINE',
       title: 'Anti-Refusal Self-Heal',
-      sub: 'v5.1 Anomaly Buffer & Recovery Engine',
+      sub: 'v5.2 Adaptive Shield & Recovery Engine',
       foot: 'Direct Execution Armed',
       cb: 'SHIELD OK',
       icon: '<polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><path d="M12 22V12m9-5-9 5-9-5"/>',
@@ -272,32 +272,39 @@
       events: [],
       sparkline: [118, 124, 132, 129, 138, 145, 141, 152, 148, 160, 155, 166, 158, 171, 164, 156, 162, 169, 154, 148, 159, 165, 152, 149],
       throughputHistory: [
-        { ts: Date.now() - 23000, tps: 118, ttftMs: 182, activeStreams: 2, healEvents: 0 },
-        { ts: Date.now() - 22000, tps: 124, ttftMs: 176, activeStreams: 2, healEvents: 0 },
-        { ts: Date.now() - 21000, tps: 132, ttftMs: 168, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 20000, tps: 129, ttftMs: 174, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 19000, tps: 138, ttftMs: 162, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 18000, tps: 145, ttftMs: 158, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 17000, tps: 141, ttftMs: 194, activeStreams: 3, healEvents: 1 },
-        { ts: Date.now() - 16000, tps: 152, ttftMs: 151, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 15000, tps: 148, ttftMs: 156, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 14000, tps: 160, ttftMs: 144, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 13000, tps: 155, ttftMs: 149, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 12000, tps: 166, ttftMs: 138, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 11000, tps: 158, ttftMs: 146, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 10000, tps: 171, ttftMs: 134, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 9000, tps: 164, ttftMs: 142, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 8000, tps: 156, ttftMs: 186, activeStreams: 2, healEvents: 1 },
-        { ts: Date.now() - 7000, tps: 162, ttftMs: 140, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 6000, tps: 169, ttftMs: 136, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 5000, tps: 154, ttftMs: 150, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 4000, tps: 148, ttftMs: 154, activeStreams: 2, healEvents: 0 },
-        { ts: Date.now() - 3000, tps: 159, ttftMs: 142, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 2000, tps: 165, ttftMs: 139, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now() - 1000, tps: 152, ttftMs: 148, activeStreams: 3, healEvents: 0 },
-        { ts: Date.now(), tps: 164, ttftMs: 141, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 23000, tps: 118, ttftMs: 182, activeStreams: 2, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 22000, tps: 124, ttftMs: 176, activeStreams: 2, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 21000, tps: 132, ttftMs: 168, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'DeepSeek-V4.1' },
+        { ts: Date.now() - 20000, tps: 129, ttftMs: 174, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'Claude Fable 5.2' },
+        { ts: Date.now() - 19000, tps: 138, ttftMs: 162, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 18000, tps: 145, ttftMs: 158, activeStreams: 3, healEvents: 0, kind: 'hedged', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 17000, tps: 141, ttftMs: 286, activeStreams: 3, healEvents: 1, kind: 'healed', model: 'Claude Fable 5.2' },
+        { ts: Date.now() - 16000, tps: 152, ttftMs: 151, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 15000, tps: 148, ttftMs: 156, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'DeepSeek-V4.1' },
+        { ts: Date.now() - 14000, tps: 160, ttftMs: 144, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 13000, tps: 155, ttftMs: 149, activeStreams: 3, healEvents: 0, kind: 'compacted', model: 'Claude Fable 5.2' },
+        { ts: Date.now() - 12000, tps: 166, ttftMs: 138, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 11000, tps: 158, ttftMs: 146, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'Gemini 4' },
+        { ts: Date.now() - 10000, tps: 171, ttftMs: 134, activeStreams: 3, healEvents: 0, kind: 'hedged', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 9000, tps: 164, ttftMs: 142, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 8000, tps: 156, ttftMs: 318, activeStreams: 2, healEvents: 1, kind: 'fallback', model: 'Claude Fable 5.2' },
+        { ts: Date.now() - 7000, tps: 162, ttftMs: 140, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 6000, tps: 169, ttftMs: 136, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'DeepSeek-V4.1' },
+        { ts: Date.now() - 5000, tps: 154, ttftMs: 150, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 4000, tps: 148, ttftMs: 154, activeStreams: 2, healEvents: 0, kind: 'normal', model: 'Claude Fable 5.2' },
+        { ts: Date.now() - 3000, tps: 159, ttftMs: 142, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now() - 2000, tps: 165, ttftMs: 139, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'DeepSeek-V4.1' },
+        { ts: Date.now() - 1000, tps: 152, ttftMs: 148, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
+        { ts: Date.now(), tps: 164, ttftMs: 141, activeStreams: 3, healEvents: 0, kind: 'normal', model: 'GPT-6.3 Astra' },
       ],
       oscHoverIdx: -1,
+      vizChartMode: 'waveform',
+      sloThresholdMs: 300,
+      hmHoverIdx: -1,
+      drawerOpen: false,
+      drawerEventIdx: -1,
+      drawerEntry: null,
+      routeHealthList: [],
       selectedNodeKey: null,
       shieldTelemetry: {
         refusalsDetected: 2,
@@ -305,14 +312,21 @@
         selfHealsSucceeded: 2,
         selfHealSuccessRate: 100,
         protocolFallbacks: 1,
+        reasoningStarvationsHealed: 1,
+        contextCompactions: 1,
+        modelNormalizations: 4,
+        hedgesWon: 2,
+        hedgesCancelled: 2,
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'Pre-Token Buffer 240c Armed · 0 Leak',
-        avgTtftMs: 154,
+        lastEventText: 'Pre-Token Buffer 240c Armed · v5.2 Adaptive Shield',
+        avgTtftMs: 159,
         p50TtftMs: 149,
-        p95TtftMs: 186,
+        p95TtftMs: 286,
+        p99TtftMs: 318,
         savedPct: 86,
       },
+      toastTimer: null,
       surgeTimer: null,
       particles: [],
       bolts: [],
@@ -334,9 +348,9 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.1 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v5.2 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.1 实时路由、自愈防线与熔断状态"><i aria-hidden="true"></i>NATIVE KERNEL v5.1 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.2 实时路由、自愈防线与熔断状态"><i aria-hidden="true"></i>NATIVE KERNEL v5.2 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -350,6 +364,7 @@
             <button type="button" class="lv-mode-btn" data-lv-mode="demo" aria-pressed="true">实战演练模式</button>
           </div>
           <button type="button" class="lv-action-btn lv-surge-btn" id="lv-heal-surge" title="模拟触发一次拒答/5xx 自愈电弧演练">自愈电弧</button>
+          <button type="button" class="lv-action-btn lv-diag-btn" id="lv-export-diag" title="导出已脱敏诊断遥测 JSON 并复制 Markdown 简报">EXPORT DIAG</button>
           <button type="button" class="lv-action-btn" id="lv-replay">重播脉冲</button>
           <button type="button" class="lv-action-btn" id="lv-pause" aria-pressed="false">暂停动效</button>
         </div>
@@ -458,8 +473,14 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v5.1 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v5.2 -86% TOKEN</span>
               </div>
+            </div>
+            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.2 自适应推理自愈、压缩与竞速遥测">
+              <span class="lv-v52-pill starve">STARVATION HEALED <b id="lv-v52-starve">1</b></span>
+              <span class="lv-v52-pill compact">COMPACTIONS <b id="lv-v52-compact">1</b></span>
+              <span class="lv-v52-pill hedge">HEDGES WON <b id="lv-v52-hedge">2</b></span>
+              <span class="lv-v52-pill norm">NORMALIZED <b id="lv-v52-norm">4</b></span>
             </div>
           </div>
 
@@ -508,7 +529,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.1 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.2 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -549,6 +570,13 @@
           <div class="lv-panel-head">
             <span class="lv-panel-title"><i aria-hidden="true"></i>文件与操作热图 · WORKSPACE OPS</span>
             <span class="lv-panel-tag" id="lv-active-phase">TOOL_EXEC</span>
+          </div>
+          <div class="lv-heatmap-wrap" id="lv-heatmap-wrap" aria-label="60 槽位延迟与自愈事件热力微图">
+            <div class="lv-heatmap-head">
+              <span>LATENCY · HEAL · HEDGE HEATMAP (60-SLOT)</span>
+              <span class="lv-heatmap-readout" id="lv-heatmap-readout">CLICK CELL / TRACE TO REPLAY</span>
+            </div>
+            <canvas class="lv-heatmap-canvas" id="lv-heatmap-canvas" aria-label="60 槽位路由健康与延迟热力微图"></canvas>
           </div>
           <ol class="lv-timeline-list" id="lv-timeline-list"></ol>
         </section>
@@ -621,16 +649,25 @@
               <span class="lv-osc-key ttft"><i aria-hidden="true"></i>TTFT ms</span>
               <span class="lv-osc-key heal"><i aria-hidden="true"></i>HEAL</span>
             </span>
-            <span class="lv-osc-readout" id="lv-osc-readout">LIVE WAVE · 60pt</span>
+            <div class="lv-viz-toggle" role="group" aria-label="示波器与散点视图切换">
+              <button type="button" class="lv-viz-btn" id="lv-viz-wave" data-viz-chart="waveform" aria-pressed="true">WAVEFORM</button>
+              <button type="button" class="lv-viz-btn" id="lv-viz-scatter" data-viz-chart="scatter" aria-pressed="false">SCATTER</button>
+            </div>
+            <span class="lv-osc-readout" id="lv-osc-readout">LIVE WAVE · 24pt</span>
           </div>
           <div class="lv-sparkline-box" id="lv-sparkline-box">
-            <canvas class="lv-sparkline-canvas" id="lv-sparkline-canvas" aria-label="实时 Token 速度与首字延迟双通道示波器"></canvas>
+            <canvas class="lv-sparkline-canvas" id="lv-sparkline-canvas" aria-label="实时 Token 速度与首字延迟双通道示波器及散点图"></canvas>
+          </div>
+          <div class="lv-slo-strip" id="lv-slo-strip" data-slo="nominal" aria-live="polite">
+            <span class="lv-slo-status" id="lv-slo-status"><i aria-hidden="true"></i>SLO NOMINAL · P99 318ms / 300ms</span>
+            <button type="button" class="lv-slo-inspect-btn" id="lv-inspect-outliers">INSPECT OUTLIERS</button>
           </div>
           <div class="lv-ttft-spectrum" id="lv-ttft-spectrum" aria-label="TTFT 首字延迟分位频谱">
             <div class="lv-ttft-row">
-              <span>AVG <b id="lv-ttft-avg">154ms</b></span>
+              <span>AVG <b id="lv-ttft-avg">159ms</b></span>
               <span>P50 <b id="lv-ttft-p50">149ms</b></span>
-              <span>P95 <b id="lv-ttft-p95">186ms</b></span>
+              <span>P95 <b id="lv-ttft-p95">286ms</b></span>
+              <span>P99 <b id="lv-ttft-p99">318ms</b></span>
             </div>
             <svg class="lv-ttft-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
               <rect class="lv-ttft-bg" x="0" y="1" width="100" height="4" rx="2"/>
@@ -655,7 +692,55 @@
       </div>
     `;
 
-    const q = sel => stage.querySelector(sel);
+    // Mount fixed viewport portal elements on document.body so stage containment/overflow never clips the slide-out drawer
+    let portalHost = document.getElementById('lv-replay-portal');
+    if (portalHost) portalHost.remove();
+    portalHost = document.createElement('div');
+    portalHost.id = 'lv-replay-portal';
+    portalHost.className = 'lv-replay-portal';
+    portalHost.innerHTML = `
+      <div class="lv-drawer-scrim" id="lv-drawer-scrim" aria-hidden="true"></div>
+      <aside class="lv-replay-drawer" id="lv-replay-drawer" role="dialog" aria-modal="false" aria-label="恢复与压缩链路回放抽屉" aria-hidden="true">
+        <div class="lv-drawer-head">
+          <div>
+            <div class="lv-drawer-kicker">
+              <span class="lv-drawer-kind" id="lv-drawer-kind" data-kind="healed">SELF-HEAL</span>
+              <span id="lv-drawer-time">00:00:00.000</span>
+            </div>
+            <h3 id="lv-drawer-title">Recovery &amp; Compaction Replay</h3>
+          </div>
+          <div class="lv-drawer-nav">
+            <button type="button" class="lv-drawer-icon-btn" id="lv-drawer-prev" title="上一条事件 [k]">k</button>
+            <button type="button" class="lv-drawer-icon-btn" id="lv-drawer-next" title="下一条事件 [j]">j</button>
+            <button type="button" class="lv-drawer-icon-btn" id="lv-drawer-close" aria-label="关闭回放抽屉">ESC</button>
+          </div>
+        </div>
+        <div class="lv-drawer-body">
+          <div class="lv-ribbon-3step" id="lv-drawer-ribbon">
+            <div class="lv-rstep s1"><span>01 INTERCEPTED</span><strong id="lv-rs-1-title">Buffer Hold</strong><small id="lv-rs-1-ms">14ms</small></div>
+            <div class="lv-rstep s2"><span>02 STRATEGY FIRED</span><strong id="lv-rs-2-title">Self-Heal S1</strong><small id="lv-rs-2-ms">42ms</small></div>
+            <div class="lv-rstep s3"><span>03 DELIVERED</span><strong id="lv-rs-3-title">HTTP 200 OK</strong><small id="lv-rs-3-ms">128ms</small></div>
+          </div>
+          <div class="lv-drawer-grid" id="lv-drawer-grid"></div>
+          <div class="lv-drawer-json-wrap">
+            <div class="lv-drawer-json-head">
+              <span>SCRUBBED TRACE PAYLOAD</span>
+              <span>SANITIZED · 0 SECRETS</span>
+            </div>
+            <pre class="lv-drawer-pre" id="lv-drawer-pre">{}</pre>
+          </div>
+        </div>
+        <div class="lv-drawer-foot">
+          <button type="button" class="lv-drawer-btn surge" id="lv-drawer-replay">REPLAY SURGE</button>
+          <button type="button" class="lv-drawer-btn" id="lv-drawer-copy-json">COPY TRACE JSON</button>
+          <button type="button" class="lv-drawer-btn" id="lv-drawer-copy-md">COPY MD REPORT</button>
+        </div>
+      </aside>
+      <div class="lv-diag-toast" id="lv-diag-toast" role="status" aria-live="polite"></div>
+    `;
+    document.body.append(portalHost);
+
+    const q = sel => stage.querySelector(sel) || portalHost.querySelector(sel);
     const qAll = sel => [...stage.querySelectorAll(sel)];
     const shell = q('#lv-topology-shell');
     const railSvg = q('#lv-rail-svg');
@@ -663,10 +748,151 @@
     const beamCtx = beamCanvas.getContext('2d');
     const sparkCanvas = q('#lv-sparkline-canvas');
     const sparkCtx = sparkCanvas.getContext('2d');
+    const heatmapCanvas = q('#lv-heatmap-canvas');
+    const heatmapCtx = heatmapCanvas ? heatmapCanvas.getContext('2d') : null;
     const nodes = qAll('.lv-node');
     const RING_CIRCUMFERENCE = 2 * Math.PI * 32;
     const SAVED_RING_CIRCUMFERENCE = 2 * Math.PI * 24;
     const HEAL_RING_CIRCUMFERENCE = 2 * Math.PI * 24;
+
+    const DIAG_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|auth|cookie|credential|private[_-]?key|session[_-]?id|fingerprint)/i;
+    function scrubDiagString(input) {
+      if (input === null || input === undefined) return '';
+      return String(input)
+        .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted-key]')
+        .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[redacted]')
+        .replace(/\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|xoxb)[-_][A-Za-z0-9_-]{8,}\b/gi, '[redacted]')
+        .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
+        .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]')
+        .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
+        .replace(/([?&](?:key|token|api_key|secret|password)=)[^\s&#"<>]+/gi, '$1[redacted]')
+        .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
+    }
+
+    function scrubDiagValue(value, depth = 0, seen = new WeakSet()) {
+      if (value === null || value === undefined) return value;
+      if (typeof value === 'string') return scrubDiagString(value);
+      if (typeof value === 'number' || typeof value === 'boolean') return value;
+      if (depth >= 8) return '[truncated]';
+      if (Array.isArray(value)) {
+        if (seen.has(value)) return '[circular]';
+        seen.add(value);
+        const out = value.slice(0, 120).map(v => scrubDiagValue(v, depth + 1, seen));
+        seen.delete(value);
+        return out;
+      }
+      if (typeof value === 'object') {
+        if (seen.has(value)) return '[circular]';
+        seen.add(value);
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+          out[k] = DIAG_KEY_RE.test(k) ? '[redacted]' : scrubDiagValue(v, depth + 1, seen);
+        }
+        seen.delete(value);
+        return out;
+      }
+      return scrubDiagString(value);
+    }
+
+    function showDiagToast(msg) {
+      const el = q('#lv-diag-toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(state.toastTimer);
+      state.toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    async function copyPlainText(text, label) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showDiagToast(`${label} COPIED`);
+        return true;
+      } catch {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('aria-hidden', 'true');
+        area.className = 'lv-sr-copy';
+        document.body.append(area);
+        area.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch {}
+        area.remove();
+        showDiagToast(ok ? `${label} COPIED` : `${label} READY`);
+        return ok;
+      }
+    }
+
+    function buildSanitizedDiagBundle(serverBundle = null) {
+      const st = state.shieldTelemetry;
+      const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
+      const payload = {
+        ...base,
+        schema: 'coldcoffee-telemetry-v5.2',
+        exportedAt: new Date().toISOString(),
+        mode: state.mode,
+        kernelVersion: state.kernelStatus?.kernel?.version || '5.2.0',
+        metrics: {
+          ...(base.metrics || {}),
+          refusalsDetected: st.refusalsDetected || 0,
+          selfHealsAttempted: st.selfHealsAttempted || 0,
+          selfHealsSucceeded: st.selfHealsSucceeded || 0,
+          selfHealSuccessRate: st.selfHealSuccessRate ?? 100,
+          protocolFallbacks: st.protocolFallbacks || 0,
+          reasoningStarvationsHealed: st.reasoningStarvationsHealed || 0,
+          contextCompactions: st.contextCompactions || 0,
+          modelNormalizations: st.modelNormalizations || 0,
+          hedgesWon: st.hedgesWon || 0,
+          hedgesCancelled: st.hedgesCancelled || 0,
+          avgTtftMs: st.avgTtftMs || 0,
+          p50TtftMs: st.p50TtftMs || 0,
+          p95TtftMs: st.p95TtftMs || 0,
+          p99TtftMs: st.p99TtftMs || 0,
+          sloThresholdMs: state.sloThresholdMs,
+        },
+        routeHealth: state.routeHealthList.slice(0, 8),
+        throughputHistory: state.throughputHistory.slice(-60),
+        recentEvents: state.events.slice(0, 14),
+      };
+      return { ...scrubDiagValue(payload), sanitized: true };
+    }
+
+    function buildDiagMarkdown(bundle) {
+      const m = bundle.metrics || {};
+      return [
+        `### ColdCoffee Telemetry Diagnostic Report (${bundle.schema || 'v5.2'})`,
+        `- Exported: ${bundle.exportedAt} | Mode: ${bundle.mode} | Sanitized: true`,
+        `- Shield: Refusals=${m.refusalsDetected || 0}, Self-Healed=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} (${Math.round(m.selfHealSuccessRate ?? 100)}%), Fallbacks=${m.protocolFallbacks || 0}`,
+        `- v5.2 Engine: StarvationHealed=${m.reasoningStarvationsHealed || 0}, Compactions=${m.contextCompactions || 0}, HedgesWon=${m.hedgesWon || 0}, Normalized=${m.modelNormalizations || 0}`,
+        `- TTFT Spectrum: AVG=${m.avgTtftMs || 0}ms | P50=${m.p50TtftMs || 0}ms | P95=${m.p95TtftMs || 0}ms | P99=${m.p99TtftMs || 0}ms (SLO ${m.sloThresholdMs || 300}ms)`,
+      ].join('\n');
+    }
+
+    async function exportDiagnosticsBundle() {
+      let serverBundle = null;
+      try {
+        if (typeof window.coldbrew?.kernel?.exportDiagnostics === 'function') {
+          const res = await window.coldbrew.kernel.exportDiagnostics();
+          if (res && typeof res === 'object') serverBundle = res.bundle || res;
+        }
+      } catch {}
+      const clean = buildSanitizedDiagBundle(serverBundle);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const jsonText = JSON.stringify(clean, null, 2);
+      try {
+        const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `coldcoffee-telemetry-${stamp}.json`;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1200);
+      } catch {}
+      await copyPlainText(buildDiagMarkdown(clean), 'SANITIZED DIAG JSON + MD');
+      return clean;
+    }
 
     function normalizeEventName(rawType) {
       return String(rawType || '').trim().toLowerCase().replace(/^(?:session|kernel|shield):/, '');
@@ -746,6 +972,16 @@
       if (ringEl) {
         ringEl.setAttribute('stroke-dashoffset', String(HEAL_RING_CIRCUMFERENCE * (1 - rate / 100)));
       }
+      const v52Map = [
+        ['#lv-v52-starve', st.reasoningStarvationsHealed || 0],
+        ['#lv-v52-compact', st.contextCompactions || 0],
+        ['#lv-v52-hedge', st.hedgesWon || 0],
+        ['#lv-v52-norm', st.modelNormalizations || 0],
+      ];
+      for (const [sel, val] of v52Map) {
+        const el = q(sel);
+        if (el) el.textContent = String(Math.max(0, Math.round(Number(val) || 0)));
+      }
     }
 
     function triggerShieldSurge(stageKind = 'recovered', reasonText = '') {
@@ -794,7 +1030,7 @@
             ? 'Self-Heal Succeeded via /v1/responses -> /v1/chat/completions · Clean HTTP 200'
             : 'Self-Heal Succeeded (Strategy 1) · Clean HTTP 200 Delivered Zero-Drop',
         });
-        setNodeState('core', 'done', 'RECOVERED', 'v5.1 Self-Heal Shield · 0 Leak', `Recovered #${st.selfHealsSucceeded} · HTTP 200`, 'SHIELD OK', 'ok');
+        setNodeState('core', 'done', 'RECOVERED', 'v5.2 Self-Heal Shield · 0 Leak', `Recovered #${st.selfHealsSucceeded} · HTTP 200`, 'SHIELD OK', 'ok');
         pushEvent('VERIFY', usedFallback ? 'protocol_fallback /v1/responses -> /v1/chat/completions OK' : 'self_heal_succeeded · clean stream flushed to client', 'HEALED +1', '142ms', undefined, 'Self-Heal Recovery');
         const lastTps = Math.max(142, Number(state.sparkline.at(-1) || 156) + 12);
         pushTelemetrySample({
@@ -871,7 +1107,7 @@
         radar: [
           ['ACTIVE SKILL', foot],
           ['MCP BRIDGES', q('#lv-mcp-count')?.textContent || '4 BRIDGES'],
-          ['CONTEXT SAVED', q('#lv-save-pill')?.textContent || 'v5.1 -86% TOKEN'],
+          ['CONTEXT SAVED', q('#lv-save-pill')?.textContent || 'v5.2 -86% TOKEN'],
           ['SKILL MATCH', sub],
         ],
         upstream: [
@@ -953,26 +1189,42 @@
       return String(Math.round(n));
     }
 
-    function pushEvent(op, detail, diff, meta, customTime, metaTitle) {
+    function inferEventKind(op, detail, diff) {
+      const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
+      if (/starvation|reasoning_starvation/.test(text)) return 'starvation';
+      if (/compact|context_compact/.test(text)) return 'compacted';
+      if (/hedge/.test(text)) return 'hedged';
+      if (/fallback|bridge|protocol_fallback/.test(text)) return 'fallback';
+      if (/heal|refusal|surge|exhausted|retry/.test(text)) return 'healed';
+      if (/error|alert|502|503/.test(text)) return 'error';
+      return 'normal';
+    }
+
+    function pushEvent(op, detail, diff, meta, customTime, metaTitle, extra = null) {
       const nextOp = op || 'EXEC';
       const nextDiff = diff || '';
       const head = state.events[0];
       if (head && head.op === nextOp && head.detail === detail && head.diff === nextDiff) {
         head.time = customTime || formatClock();
         head.meta = meta;
+        if (extra && typeof extra === 'object') head.extra = { ...(head.extra || {}), ...extra };
         renderTimeline();
         return;
       }
       state.events.unshift({
+        id: `ev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         time: customTime || formatClock(),
         op: nextOp,
         detail,
         diff: nextDiff,
         meta,
         metaTitle: metaTitle || meta,
+        kind: extra?.kind || inferEventKind(nextOp, detail, nextDiff),
+        extra: extra && typeof extra === 'object' ? extra : {},
       });
       if (state.events.length > 14) state.events.length = 14;
       renderTimeline();
+      drawHeatmap();
     }
 
     function renderTimeline() {
@@ -984,9 +1236,13 @@
         list.replaceChildren(empty);
         return;
       }
-      list.replaceChildren(...state.events.slice(0, 6).map(ev => {
+      list.replaceChildren(...state.events.slice(0, 6).map((ev, idx) => {
         const li = document.createElement('li');
         li.className = 'lv-event';
+        li.dataset.kind = ev.kind || 'normal';
+        li.setAttribute('tabindex', '0');
+        li.setAttribute('role', 'button');
+        li.setAttribute('aria-label', `回放事件 ${ev.detail}`);
         const op = document.createElement('span');
         op.className = 'lv-op-badge';
         op.dataset.op = ev.op || 'EXEC';
@@ -994,7 +1250,7 @@
         const detail = document.createElement('span');
         detail.className = 'lv-event-detail';
         detail.textContent = ev.detail;
-        detail.title = `${ev.time} · ${ev.detail}`;
+        detail.title = `${ev.time} · ${ev.detail}（点击打开恢复回放抽屉）`;
         const diff = document.createElement('span');
         diff.className = 'lv-diff-pill';
         diff.textContent = ev.diff || 'OK';
@@ -1003,8 +1259,134 @@
         meta.textContent = ev.meta;
         meta.title = ev.metaTitle || ev.meta;
         li.append(op, detail, diff, meta);
+        li.addEventListener('click', () => openReplayDrawer(idx));
+        li.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openReplayDrawer(idx); }
+        });
         return li;
       }));
+    }
+
+    function buildDrawerPayload(entry) {
+      const kind = entry?.kind || 'normal';
+      const labels = {
+        healed: ['SELF-HEAL', 'Pre-Token Hold', 'Strategy Reframe', 'HTTP 200 Flushed'],
+        starvation: ['STARVATION HEAL', 'Empty Reasoning', '2.5x Budget + Effort-1', 'Code Emitted'],
+        compacted: ['COMPACTED', 'Context Overflow', '3-Stage Pair Prune', 'Window Recovered'],
+        fallback: ['PROTO FALLBACK', 'Endpoint Mismatch', '/responses -> /chat', 'Lossless Bridge'],
+        hedged: ['HEDGE WON', 'TTFT > 1.35x P95', '10% Budget Race', 'Winner Committed'],
+        error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
+        normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
+      };
+      const [kindLabel, s1, s2, s3] = labels[kind] || labels.normal;
+      const latNum = parseInt(String(entry?.meta || entry?.ttftMs || 120), 10) || 120;
+      return {
+        kind,
+        kindLabel,
+        steps: [
+          { title: s1, ms: `${Math.max(8, Math.round(latNum * 0.16))}ms` },
+          { title: s2, ms: `${Math.max(18, Math.round(latNum * 0.34))}ms` },
+          { title: s3, ms: `${latNum}ms` },
+        ],
+        cells: [
+          ['TRIGGER / ANOMALY', entry?.extra?.anomalyType || entry?.diff || kindLabel],
+          ['STRATEGY / BRIDGE', entry?.extra?.strategy || entry?.metaTitle || 'Adaptive v5.2 Engine'],
+          ['MODEL / ROUTE', `${entry?.extra?.model || state.relayLink.activeModel || 'gpt-6.3-astra'} · ${entry?.extra?.routeId || state.relayLink.host || 'coldcoffeeai.com'}`],
+          ['LATENCY / TTFT', `${entry?.meta || `${latNum}ms`} · P99 ${state.shieldTelemetry.p99TtftMs || 0}ms`],
+          ['COMPACTION / SAVINGS', entry?.extra?.compactionSummary || `Context Saved -${state.shieldTelemetry.savedPct || 86}% · 0 Leak`],
+          ['SECURITY AUDIT', 'SANITIZED · 0 SECRETS / 0 PATHS'],
+        ],
+        scrubbed: scrubDiagValue({
+          sanitized: true,
+          schema: 'coldcoffee-trace-v5.2',
+          timestamp: entry?.time || formatClock(),
+          kind: kindLabel,
+          op: entry?.op || 'VERIFY',
+          detail: entry?.detail || '',
+          diff: entry?.diff || 'OK',
+          latency: entry?.meta || `${latNum}ms`,
+          route: entry?.extra?.routeId || state.relayLink.host || 'coldcoffeeai.com',
+          model: entry?.extra?.model || state.relayLink.activeModel || 'gpt-6.3-astra',
+          strategy: entry?.extra?.strategy || s2,
+          shieldTotals: {
+            refusalsDetected: state.shieldTelemetry.refusalsDetected,
+            selfHealsSucceeded: state.shieldTelemetry.selfHealsSucceeded,
+            protocolFallbacks: state.shieldTelemetry.protocolFallbacks,
+            reasoningStarvationsHealed: state.shieldTelemetry.reasoningStarvationsHealed,
+            contextCompactions: state.shieldTelemetry.contextCompactions,
+            hedgesWon: state.shieldTelemetry.hedgesWon,
+          },
+        }),
+      };
+    }
+
+    function openReplayDrawer(target) {
+      let entry = null;
+      if (typeof target === 'number') {
+        if (!state.events.length) return;
+        const clamped = ((target % state.events.length) + state.events.length) % state.events.length;
+        state.drawerEventIdx = clamped;
+        entry = state.events[clamped];
+      } else if (target && typeof target === 'object') {
+        state.drawerEventIdx = -1;
+        entry = target;
+      }
+      if (!entry) return;
+      state.drawerEntry = entry;
+      state.drawerOpen = true;
+      const model = buildDrawerPayload(entry);
+      const kindEl = q('#lv-drawer-kind');
+      if (kindEl) { kindEl.textContent = model.kindLabel; kindEl.dataset.kind = model.kind; }
+      if (q('#lv-drawer-time')) q('#lv-drawer-time').textContent = entry.time || formatClock();
+      if (q('#lv-drawer-title')) q('#lv-drawer-title').textContent = scrubDiagString(entry.detail || model.kindLabel);
+      if (q('#lv-rs-1-title')) q('#lv-rs-1-title').textContent = model.steps[0].title;
+      if (q('#lv-rs-1-ms')) q('#lv-rs-1-ms').textContent = model.steps[0].ms;
+      if (q('#lv-rs-2-title')) q('#lv-rs-2-title').textContent = model.steps[1].title;
+      if (q('#lv-rs-2-ms')) q('#lv-rs-2-ms').textContent = model.steps[1].ms;
+      if (q('#lv-rs-3-title')) q('#lv-rs-3-title').textContent = model.steps[2].title;
+      if (q('#lv-rs-3-ms')) q('#lv-rs-3-ms').textContent = model.steps[2].ms;
+      const grid = q('#lv-drawer-grid');
+      if (grid) {
+        grid.replaceChildren(...model.cells.map(([k, v]) => {
+          const box = document.createElement('div');
+          box.className = 'lv-drawer-cell';
+          const sp = document.createElement('span'); sp.textContent = k;
+          const st = document.createElement('strong'); st.textContent = scrubDiagString(v);
+          box.append(sp, st);
+          return box;
+        }));
+      }
+      const pre = q('#lv-drawer-pre');
+      if (pre) pre.textContent = JSON.stringify(model.scrubbed, null, 2);
+      q('#lv-drawer-scrim')?.classList.add('open');
+      const drawer = q('#lv-replay-drawer');
+      if (drawer) { drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); }
+    }
+
+    function closeReplayDrawer() {
+      state.drawerOpen = false;
+      q('#lv-drawer-scrim')?.classList.remove('open');
+      const drawer = q('#lv-replay-drawer');
+      if (drawer) { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); }
+    }
+
+    function stepReplayDrawer(delta) {
+      if (!state.drawerOpen || !state.events.length) return;
+      const baseIdx = state.drawerEventIdx >= 0 ? state.drawerEventIdx : 0;
+      openReplayDrawer(baseIdx + delta);
+    }
+
+    function replayDrawerSurge() {
+      const kind = state.drawerEntry?.kind || 'healed';
+      const accent = kind === 'fallback' || kind === 'compacted' || kind === 'hedged' ? '#E879F9' : '#F43F5E';
+      spawnBurst(0, 2, '#A855F7', false);
+      spawnBurst(2, 4, accent, false);
+      spawnBurst(4, 0, '#22D3EE', true);
+      spawnLightning(0, 2, '#A855F7');
+      spawnLightning(2, 4, accent);
+      triggerShieldSurge(kind === 'error' ? 'alert' : 'recovered', `Replayed ${String(kind).toUpperCase()} Electric Arc across 5-Node Pipeline`);
+      ensureAnimation();
+      showDiagToast('REPLAY SURGE FIRED · 5-NODE ARC');
     }
 
     function renderShieldStrip(shield = {}) {
@@ -1027,7 +1409,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.1 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.2 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -1050,8 +1432,8 @@
       if (!pill) return;
       const meta = statusLike?.kernel || {};
       const running = Boolean(meta.running);
-      const rawVer = String(meta.version || '5.0.0');
-      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.0'}`;
+      const rawVer = String(meta.version || '5.2.0');
+      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.2'}`;
       const summary = statusLike?.circuits?.summary || {};
       const openCount = Number(summary.open) || 0;
       const halfOpenCount = Number(summary.halfOpen) || 0;
@@ -1164,7 +1546,7 @@
       if (synText) {
         synText.textContent = official
           ? `云端内置工作流 × 本机 ${skillsCount} 技能协同 · KV 缓存命中 · -${savedPct}% Token`
-          : `本机 ${skillsCount} 技能协同 · Native Kernel v5.0 路由保护`;
+          : `本机 ${skillsCount} 技能协同 · Native Kernel v5.2 路由保护`;
       }
       const synPill = q('#lv-relay-synergy-pill');
       if (synPill) {
@@ -1182,9 +1564,30 @@
 
       const host = q('#lv-relay-lines');
       if (!host) return;
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const defaultSparkMap = {
+        'gpt-6-workflow': { ewmaMs: 38, inFlight: 3, maxInFlight: 8, outcomes: ['ok','ok','ok','healed','ok','ok','ok','ok','ok','ok','ok','ok'] },
+        'blue-team-direct': { ewmaMs: 34, inFlight: 2, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','ok','ok','healed','ok','ok','ok','ok','ok'] },
+        'claude-fable': { ewmaMs: 42, inFlight: 2, maxInFlight: 8, outcomes: ['ok','ok','fallback','ok','ok','healed','ok','ok','ok','ok','ok','ok'] },
+        'gemini-4': { ewmaMs: 31, inFlight: 1, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok'] },
+        'cn-flagship': { ewmaMs: 28, inFlight: 4, maxInFlight: 8, outcomes: ['ok','ok','ok','ok','healed','ok','ok','fallback','ok','ok','ok','ok'] },
+      };
+      const liveCircuitRoutes = Array.isArray(state.kernelStatus?.circuits?.routes) ? state.kernelStatus.circuits.routes : state.routeHealthList;
       const liveLineMap = new Map(Array.isArray(rl.flagshipLines) ? rl.flagshipLines.map(item => [item.id, item]) : []);
-      host.replaceChildren(...RELAY_FLAGSHIP_LINES.map(spec => {
+      host.replaceChildren(...RELAY_FLAGSHIP_LINES.map((spec, specIdx) => {
         const liveInfo = liveLineMap.get(spec.id);
+        const liveRoute = liveCircuitRoutes[specIdx] || null;
+        const seed = defaultSparkMap[spec.id] || defaultSparkMap['gpt-6-workflow'];
+        const outcomes = Array.isArray(liveRoute?.recentOutcomes) && liveRoute.recentOutcomes.length
+          ? liveRoute.recentOutcomes.slice(-12)
+          : seed.outcomes;
+        const rawEwma = Number(liveRoute?.ttftEwmaMs ?? liveRoute?.ewmaTtftMs ?? liveRoute?.latencyEwmaMs ?? liveRoute?.ewmaLatencyMs ?? liveRoute?.ewmaMs);
+        const ewmaMs = Number.isFinite(rawEwma) && rawEwma > 0 ? Math.round(rawEwma) : (liveInfo?.rttMs || seed.ewmaMs);
+        const inFlight = Number.isFinite(liveRoute?.inFlight) ? liveRoute.inFlight : seed.inFlight;
+        const maxInFlight = Math.max(1, Number(liveRoute?.maxInFlight) || seed.maxInFlight);
+        const loadPct = Math.min(100, Math.max(8, Math.round((inFlight / maxInFlight) * 100)));
+        const loadTier = loadPct >= 75 ? 'high' : loadPct >= 45 ? 'mid' : 'low';
+
         const modelId = liveInfo?.models?.[0] || spec.model;
         const countTag = liveInfo?.count > 1 ? `${liveInfo.count} MODELS` : spec.tag;
         const pressed = rl.activeLineId === spec.id || (!rl.activeLineId && spec.id === 'gpt-6-workflow');
@@ -1214,7 +1617,42 @@
         sub.className = 'lv-rl-sub';
         sub.textContent = liveInfo?.models?.length ? liveInfo.models.slice(0, 2).join(' · ') : spec.sub;
 
-        btn.append(top, title, sub);
+        const hRow = document.createElement('div');
+        hRow.className = 'lv-rl-health-row';
+        const ewmaEl = document.createElement('span');
+        ewmaEl.className = 'lv-rl-ewma';
+        ewmaEl.textContent = `EWMA ${ewmaMs}ms · ${inFlight}/${maxInFlight}`;
+        const sbSvg = document.createElementNS(svgNS, 'svg');
+        sbSvg.setAttribute('class', 'lv-rl-sparkbar');
+        sbSvg.setAttribute('viewBox', '0 0 48 14');
+        sbSvg.setAttribute('aria-hidden', 'true');
+        const padded = outcomes.length < 12 ? [...Array(12 - outcomes.length).fill('ok'), ...outcomes] : outcomes.slice(-12);
+        padded.forEach((o, i) => {
+          const rect = document.createElementNS(svgNS, 'rect');
+          const cls = o === 'healed' ? 'lv-rl-bar-healed' : o === 'fallback' ? 'lv-rl-bar-fallback' : o === 'error' ? 'lv-rl-bar-error' : 'lv-rl-bar-ok';
+          const barH = o === 'error' ? 13 : o === 'healed' ? 11 : o === 'fallback' ? 10 : (6 + ((i + specIdx) % 4));
+          rect.setAttribute('class', cls);
+          rect.setAttribute('x', String(i * 4));
+          rect.setAttribute('y', String(14 - barH));
+          rect.setAttribute('width', '2.6');
+          rect.setAttribute('height', String(barH));
+          rect.setAttribute('rx', '1');
+          sbSvg.append(rect);
+        });
+        hRow.append(ewmaEl, sbSvg);
+
+        const congSvg = document.createElementNS(svgNS, 'svg');
+        congSvg.setAttribute('class', 'lv-rl-congestion');
+        congSvg.setAttribute('viewBox', '0 0 100 3');
+        congSvg.setAttribute('preserveAspectRatio', 'none');
+        congSvg.setAttribute('aria-hidden', 'true');
+        const cTrack = document.createElementNS(svgNS, 'rect');
+        cTrack.setAttribute('class', 'lv-rl-cong-track'); cTrack.setAttribute('x', '0'); cTrack.setAttribute('y', '0'); cTrack.setAttribute('width', '100'); cTrack.setAttribute('height', '3'); cTrack.setAttribute('rx', '1.5');
+        const cFill = document.createElementNS(svgNS, 'rect');
+        cFill.setAttribute('class', 'lv-rl-cong-fill'); cFill.setAttribute('data-load', loadTier); cFill.setAttribute('x', '0'); cFill.setAttribute('y', '0'); cFill.setAttribute('width', String(loadPct)); cFill.setAttribute('height', '3'); cFill.setAttribute('rx', '1.5');
+        congSvg.append(cTrack, cFill);
+
+        btn.append(top, title, sub, hRow, congSvg);
         btn.addEventListener('click', () => switchRelayLine(spec.id, modelId));
         return btn;
       }));
@@ -1442,7 +1880,7 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.1 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.2 -${saved}% TOKEN`;
       }
     }
 
@@ -1487,15 +1925,21 @@
       const p95 = Number.isFinite(explicit.p95TtftMs) && explicit.p95TtftMs > 0
         ? Math.round(explicit.p95TtftMs)
         : computePercentile(ttfts, 0.95);
+      const p99 = Number.isFinite(explicit.p99TtftMs) && explicit.p99TtftMs > 0
+        ? Math.round(explicit.p99TtftMs)
+        : computePercentile(ttfts, 0.99);
       state.shieldTelemetry.avgTtftMs = avg;
       state.shieldTelemetry.p50TtftMs = p50;
       state.shieldTelemetry.p95TtftMs = p95;
+      state.shieldTelemetry.p99TtftMs = p99;
       const avgEl = q('#lv-ttft-avg');
       const p50El = q('#lv-ttft-p50');
       const p95El = q('#lv-ttft-p95');
+      const p99El = q('#lv-ttft-p99');
       if (avgEl) avgEl.textContent = avg > 0 ? `${avg}ms` : '—';
       if (p50El) p50El.textContent = p50 > 0 ? `${p50}ms` : '—';
       if (p95El) p95El.textContent = p95 > 0 ? `${p95}ms` : '—';
+      if (p99El) p99El.textContent = p99 > 0 ? `${p99}ms` : '—';
       const maxScale = Math.max(400, p95 * 1.25);
       const w50 = p50 > 0 ? Math.min(82, Math.max(8, (p50 / maxScale) * 100)) : 28;
       const w95 = p95 > p50 ? Math.min(100 - w50, Math.max(6, ((p95 - p50) / maxScale) * 100)) : 12;
@@ -1503,6 +1947,24 @@
       const bar95 = q('#lv-ttft-bar-p95');
       if (bar50) { bar50.setAttribute('x', '0'); bar50.setAttribute('width', w50.toFixed(1)); }
       if (bar95) { bar95.setAttribute('x', w50.toFixed(1)); bar95.setAttribute('width', w95.toFixed(1)); }
+
+      const sloStrip = q('#lv-slo-strip');
+      const sloStatusEl = q('#lv-slo-status');
+      if (sloStrip && sloStatusEl) {
+        const thresh = state.sloThresholdMs || 300;
+        const outliers = state.throughputHistory.filter(p => (Number(p.ttftMs) || 0) > thresh || p.kind === 'error').length;
+        const sloState = p99 > thresh || outliers >= 2 ? 'spike' : (p95 > Math.round(thresh * 0.8) || outliers === 1 ? 'elevated' : 'nominal');
+        sloStrip.dataset.slo = sloState;
+        const label = sloState === 'spike'
+          ? `LATENCY SPIKE · ${outliers || 1} OUTLIER${outliers === 1 ? '' : 'S'} > ${thresh}ms (P99 ${p99}ms)`
+          : sloState === 'elevated'
+            ? `SLO ELEVATED · P99 ${p99}ms / ${thresh}ms`
+            : `SLO NOMINAL · P99 ${p99 || avg || 142}ms / ${thresh}ms`;
+        sloStatusEl.replaceChildren();
+        const dot = document.createElement('i');
+        dot.setAttribute('aria-hidden', 'true');
+        sloStatusEl.append(dot, document.createTextNode(label));
+      }
     }
 
     function renderPods(pods) {
@@ -1578,38 +2040,233 @@
       }));
     }
 
-    function pushTelemetrySample({ tps = 0, ttftMs = 0, activeStreams = 1, healEvents = 0, ts = Date.now() } = {}) {
+    function pushTelemetrySample({ tps = 0, ttftMs = 0, activeStreams = 1, healEvents = 0, kind = '', model = '', ts = Date.now() } = {}) {
       const cleanTps = Math.max(0, Number(tps) || 0);
       const cleanTtft = Math.max(0, Math.round(Number(ttftMs) || 0));
+      const cleanKind = kind || (healEvents > 0 ? 'healed' : 'normal');
       state.sparkline.push(cleanTps);
-      if (state.sparkline.length > 60) state.sparkline.shift();
+      if (state.sparkline.length > 120) state.sparkline.shift();
       state.throughputHistory.push({
         ts,
         tps: Math.round(cleanTps * 10) / 10,
         ttftMs: cleanTtft,
         activeStreams: Math.max(0, Math.round(Number(activeStreams) || 0)),
         healEvents: Math.max(0, Math.round(Number(healEvents) || 0)),
+        kind: cleanKind,
+        model: model || state.relayLink.activeModel || 'GPT-6.3 Astra',
       });
-      if (state.throughputHistory.length > 60) state.throughputHistory.shift();
+      if (state.throughputHistory.length > 120) state.throughputHistory.shift();
       updateTtftSpectrum();
       drawSparkline();
+      drawHeatmap();
     }
 
     function syncThroughputHistory(history) {
       if (!Array.isArray(history) || !history.length) return;
-      const normalized = history.slice(-60).map((item, idx) => {
+      const normalized = history.slice(-120).map((item, idx) => {
         const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
+        const heals = Math.max(0, Math.round(Number(item?.healEvents) || 0));
         return {
           ts: Number.isFinite(parsedTs) ? parsedTs : Date.now() - (history.length - idx) * 1000,
           tps: Math.max(0, Math.round((Number(item?.tps) || 0) * 10) / 10),
           ttftMs: Math.max(0, Math.round(Number(item?.ttftMs ?? item?.ttft) || 0)),
           activeStreams: Math.max(0, Math.round(Number(item?.activeStreams) || 0)),
-          healEvents: Math.max(0, Math.round(Number(item?.healEvents) || 0)),
+          healEvents: heals,
+          kind: item?.kind || (heals > 0 ? 'healed' : 'normal'),
+          model: item?.model || state.relayLink.activeModel || 'GPT-6.3 Astra',
         };
       });
       state.throughputHistory = normalized;
       state.sparkline = normalized.map(p => p.tps);
       updateTtftSpectrum();
+      drawSparkline();
+      drawHeatmap();
+    }
+
+    function drawHeatmap() {
+      if (!heatmapCanvas || !heatmapCtx) return;
+      const rect = heatmapCanvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      if (heatmapCanvas.width !== w * dpr || heatmapCanvas.height !== h * dpr) {
+        heatmapCanvas.width = w * dpr;
+        heatmapCanvas.height = h * dpr;
+      }
+      heatmapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      heatmapCtx.clearRect(0, 0, w, h);
+
+      const slots = 60;
+      const src = state.throughputHistory.slice(-slots);
+      const padLeft = 2;
+      const gap = 1;
+      const colW = Math.max(2, (w - padLeft * 2 - gap * (slots - 1)) / slots);
+      const laneH = Math.max(8, Math.floor((h - 6) / 3));
+      const thresh = state.sloThresholdMs || 300;
+
+      for (let i = 0; i < slots; i++) {
+        const sampleIdx = i - (slots - src.length);
+        const s = sampleIdx >= 0 ? src[sampleIdx] : null;
+        const x = padLeft + i * (colW + gap);
+        const isHover = state.hmHoverIdx === i;
+
+        if (!s) {
+          heatmapCtx.fillStyle = 'rgba(168, 85, 247, 0.08)';
+        } else if (s.ttftMs > thresh) {
+          heatmapCtx.fillStyle = '#F43F5E';
+        } else if (s.ttftMs > 220) {
+          heatmapCtx.fillStyle = '#F59E0B';
+        } else if (s.ttftMs > 160) {
+          heatmapCtx.fillStyle = '#A855F7';
+        } else {
+          heatmapCtx.fillStyle = '#22D3EE';
+        }
+        heatmapCtx.fillRect(x, 2, colW, laneH);
+
+        const isHeal = s && (s.healEvents > 0 || s.kind === 'healed' || s.kind === 'starvation' || s.kind === 'error');
+        heatmapCtx.fillStyle = isHeal ? (s.kind === 'error' ? '#FB7185' : '#F43F5E') : 'rgba(168, 85, 247, 0.10)';
+        heatmapCtx.fillRect(x, 4 + laneH, colW, laneH);
+
+        const isAux = s && (s.kind === 'fallback' || s.kind === 'compacted' || s.kind === 'hedged');
+        heatmapCtx.fillStyle = isAux ? (s.kind === 'hedged' ? '#22D3EE' : '#E879F9') : 'rgba(34, 211, 238, 0.08)';
+        heatmapCtx.fillRect(x, 6 + laneH * 2, colW, laneH);
+
+        if (isHover) {
+          heatmapCtx.strokeStyle = '#FFFFFF';
+          heatmapCtx.lineWidth = 1;
+          heatmapCtx.strokeRect(x - 0.5, 1, colW + 1, h - 2);
+        }
+      }
+
+      const hmReadout = q('#lv-heatmap-readout');
+      if (hmReadout) {
+        if (state.hmHoverIdx >= 0) {
+          const sampleIdx = state.hmHoverIdx - (slots - src.length);
+          const s = sampleIdx >= 0 ? src[sampleIdx] : null;
+          hmReadout.textContent = s
+            ? `SLOT #${state.hmHoverIdx + 1} · ${s.ttftMs}ms · ${Number(s.tps).toFixed(0)} t/s · ${String(s.kind || 'normal').toUpperCase()}`
+            : `SLOT #${state.hmHoverIdx + 1} · STANDBY`;
+        } else {
+          const healCnt = src.filter(s => s.healEvents > 0 || s.kind === 'healed' || s.kind === 'fallback').length;
+          hmReadout.textContent = `${src.length}/60 SLOTS · ${healCnt} EVENTS · CLICK TO REPLAY`;
+        }
+      }
+    }
+
+    function drawScatter() {
+      const rect = sparkCanvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      if (sparkCanvas.width !== w * dpr || sparkCanvas.height !== h * dpr) {
+        sparkCanvas.width = w * dpr;
+        sparkCanvas.height = h * dpr;
+      }
+      sparkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sparkCtx.clearRect(0, 0, w, h);
+
+      const samples = state.throughputHistory.slice(-120);
+      if (samples.length < 2) return;
+      const padX = 10;
+      const padY = 8;
+      const innerH = Math.max(12, h - padY * 2);
+      const minMs = 40;
+      const maxMs = Math.max(460, ...samples.map(s => Number(s.ttftMs) || 0)) * 1.15;
+      const logMin = Math.log1p(minMs);
+      const logMax = Math.log1p(maxMs);
+      const yForMs = ms => {
+        const clamped = Math.max(minMs, Math.min(maxMs, Number(ms) || minMs));
+        const norm = (Math.log1p(clamped) - logMin) / Math.max(0.001, logMax - logMin);
+        return h - padY - norm * innerH;
+      };
+
+      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.14)';
+      sparkCtx.lineWidth = 1;
+      for (const ratio of [0.25, 0.5, 0.75]) {
+        const gy = Math.round(h * ratio) + 0.5;
+        sparkCtx.beginPath(); sparkCtx.moveTo(0, gy); sparkCtx.lineTo(w, gy); sparkCtx.stroke();
+      }
+
+      const p50 = state.shieldTelemetry.p50TtftMs || computePercentile(samples.map(s => s.ttftMs), 0.5);
+      const p95 = state.shieldTelemetry.p95TtftMs || computePercentile(samples.map(s => s.ttftMs), 0.95);
+      const y50 = yForMs(p50);
+      const y95 = yForMs(p95);
+      sparkCtx.fillStyle = 'rgba(168, 85, 247, 0.14)';
+      sparkCtx.fillRect(padX, Math.min(y50, y95), w - padX * 2, Math.max(2, Math.abs(y50 - y95)));
+
+      sparkCtx.save();
+      sparkCtx.setLineDash([3, 4]);
+      sparkCtx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+      sparkCtx.beginPath(); sparkCtx.moveTo(padX, y50); sparkCtx.lineTo(w - padX, y50); sparkCtx.stroke();
+      const ySlo = yForMs(state.sloThresholdMs || 300);
+      sparkCtx.strokeStyle = 'rgba(244, 63, 94, 0.78)';
+      sparkCtx.setLineDash([5, 3]);
+      sparkCtx.beginPath(); sparkCtx.moveTo(padX, ySlo); sparkCtx.lineTo(w - padX, ySlo); sparkCtx.stroke();
+      sparkCtx.restore();
+      sparkCtx.fillStyle = 'rgba(254, 205, 211, 0.85)';
+      sparkCtx.font = '700 8.5px monospace';
+      sparkCtx.fillText(`SLO ${state.sloThresholdMs || 300}ms`, padX + 2, Math.max(10, ySlo - 3));
+
+      const stepX = (w - padX * 2) / Math.max(1, samples.length - 1);
+      const pts = samples.map((s, idx) => ({ x: padX + idx * stepX, y: yForMs(s.ttftMs || 120), s }));
+      for (let i = 0; i < pts.length; i++) {
+        const { x, y, s } = pts[i];
+        const k = s.kind || (s.healEvents > 0 ? 'healed' : 'normal');
+        const hovered = i === state.oscHoverIdx;
+        sparkCtx.save();
+        if (k === 'healed' || k === 'starvation') {
+          sparkCtx.fillStyle = 'rgba(244, 63, 94, 0.30)';
+          sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 9 : 6.5, 0, Math.PI * 2); sparkCtx.fill();
+          sparkCtx.fillStyle = '#F43F5E';
+          const r = hovered ? 5 : 3.8;
+          sparkCtx.beginPath();
+          sparkCtx.moveTo(x, y - r); sparkCtx.lineTo(x + r, y); sparkCtx.lineTo(x, y + r); sparkCtx.lineTo(x - r, y);
+          sparkCtx.closePath(); sparkCtx.fill();
+        } else if (k === 'fallback' || k === 'compacted' || k === 'hedged') {
+          sparkCtx.strokeStyle = 'rgba(232, 121, 249, 0.35)';
+          sparkCtx.lineWidth = 4;
+          sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 6 : 4.5, 0, Math.PI * 2); sparkCtx.stroke();
+          sparkCtx.strokeStyle = '#E879F9';
+          sparkCtx.lineWidth = 1.8;
+          sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 5.2 : 3.8, 0, Math.PI * 2); sparkCtx.stroke();
+        } else if (k === 'error') {
+          sparkCtx.strokeStyle = '#FB7185';
+          sparkCtx.lineWidth = 2;
+          const r = hovered ? 4.8 : 3.6;
+          sparkCtx.beginPath();
+          sparkCtx.moveTo(x - r, y - r); sparkCtx.lineTo(x + r, y + r);
+          sparkCtx.moveTo(x + r, y - r); sparkCtx.lineTo(x - r, y + r);
+          sparkCtx.stroke();
+        } else {
+          sparkCtx.fillStyle = 'rgba(34, 211, 238, 0.24)';
+          sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 7.5 : 5, 0, Math.PI * 2); sparkCtx.fill();
+          sparkCtx.fillStyle = hovered ? '#FFFFFF' : '#22D3EE';
+          sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 3.4 : 2.3, 0, Math.PI * 2); sparkCtx.fill();
+        }
+        sparkCtx.restore();
+      }
+
+      const readoutEl = q('#lv-osc-readout');
+      if (state.oscHoverIdx >= 0 && state.oscHoverIdx < pts.length) {
+        const pt = pts[state.oscHoverIdx];
+        sparkCtx.save();
+        sparkCtx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+        sparkCtx.setLineDash([3, 3]);
+        sparkCtx.beginPath(); sparkCtx.moveTo(pt.x, 0); sparkCtx.lineTo(pt.x, h); sparkCtx.stroke();
+        sparkCtx.restore();
+        if (readoutEl) readoutEl.textContent = `${pt.s.ttftMs}ms · ${Number(pt.s.tps).toFixed(0)} t/s · ${String(pt.s.kind || 'normal').toUpperCase()}`;
+      } else if (readoutEl) {
+        readoutEl.textContent = `SCATTER · ${samples.length}pt · CLICK DOT`;
+      }
+    }
+
+    function setVizChartMode(nextChart) {
+      state.vizChartMode = nextChart === 'scatter' ? 'scatter' : 'waveform';
+      for (const b of qAll('.lv-viz-btn')) {
+        b.setAttribute('aria-pressed', String(b.dataset.vizChart === state.vizChartMode));
+      }
       drawSparkline();
     }
 
@@ -1623,6 +2280,10 @@
     }
 
     function drawSparkline() {
+      if (state.vizChartMode === 'scatter') {
+        drawScatter();
+        return;
+      }
       const rect = sparkCanvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1901,6 +2562,7 @@
         railSvg.append(path);
       }
       drawSparkline();
+      drawHeatmap();
       if (state.reducedMotion || state.paused) drawBeams(performance.now(), true);
     }
 
@@ -2308,7 +2970,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.1 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v5.2 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -2518,7 +3180,7 @@
       if (!route) {
         setNodeState('client', 'idle', 'STANDBY', '等待 Codex 客户端连接', 'Codex CLI / Codex Desktop');
         setNodeState('gateway', (engine.running || kernelRunning) ? 'active' : 'idle', (engine.running || kernelRunning) ? 'READY' : 'OFFLINE', portText, kernelRunning ? 'Native Kernel v5.0 Active' : (engine.running ? 'Loopback Active' : '点击重连网关'));
-        setNodeState('core', 'active', 'ARMED', 'v5.1 Self-Heal Shield · Zero-Trigger', '等待第一条请求');
+        setNodeState('core', 'active', 'ARMED', 'v5.2 Self-Heal Shield · Zero-Trigger', '等待第一条请求');
         setNodeState('radar', 'idle', 'STANDBY', '106+ Skills Ready', 'live-workbench-telemetry');
         setNodeState('upstream', 'idle', 'STANDBY', '等待上游模型响应', '0 tok/s');
         highlightSkills(['live-workbench-telemetry']);
@@ -2561,7 +3223,7 @@
 
       setNodeState('client', nodeStateClient, !route.done ? 'ACTIVE' : 'DONE', clientLabel, `Req #${route.id} · ${route.demo ? 'Demo' : 'Live'}`);
       setNodeState('gateway', nodeStateGw, hadRetry ? 'RETRY' : (!route.done ? 'ACTIVE' : 'DONE'), portText, `${(route.tries || []).length || 1} 次尝试 · ${route.actualName || route.provider || 'Gateway'}`);
-      setNodeState('core', nodeStateCore, !route.done ? 'THINKING' : 'ARMED', 'v5.1 Self-Heal Shield · Zero-Trigger', promptTokens ? `Context ${promptTokens.toLocaleString('zh-CN')} tok` : 'Direct Execution');
+      setNodeState('core', nodeStateCore, !route.done ? 'THINKING' : 'ARMED', 'v5.2 Self-Heal Shield · Zero-Trigger', promptTokens ? `Context ${promptTokens.toLocaleString('zh-CN')} tok` : 'Direct Execution');
       setNodeState('radar', nodeStateRadar, tools.length ? 'TOOL_CALL' : 'MATCHED', tools.length ? `Tool: ${tools[0]}` : '106+ Skills Ready', skills[0]);
       setNodeState('upstream', nodeStateUp, !route.done ? 'STREAMING' : (ok ? 'DONE' : 'RETRY'), modelLabel, route.done ? `HTTP ${route.status || '—'} · ${route.ms || 0}ms` : `${route.bytes || 0} B streaming`);
 
@@ -2706,7 +3368,7 @@
       const topSkill = skillIds[0];
       const activeMcpCount = (omni.mcpTools || []).filter(m => m.status === 'ACTIVE' || m.status === 'DONE').length;
       const topTool = event?.tool || session?.activeTools?.[0] || primaryPod?.tool || 'stream_tap';
-      const portText = meta.running && meta.port ? `127.0.0.1:${meta.port}` : 'Native Kernel v5.1';
+      const portText = meta.running && meta.port ? `127.0.0.1:${meta.port}` : 'Native Kernel v5.2';
       const cbFoot = summary.open > 0
         ? `CB ${summary.open} OPEN · Failover`
         : summary.total > 0
@@ -2725,8 +3387,8 @@
       const cbShort = summary.open > 0 ? `CB ${summary.open} OPEN` : summary.halfOpen > 0 ? `CB ${summary.halfOpen} HALF` : (summary.total > 0 ? `CB ${summary.closed}/${summary.total}` : 'CB CLOSED');
 
       setNodeState('client', isError ? 'retry' : isDone ? 'done' : 'active', isError ? 'ERROR' : isDone ? 'DONE' : 'ACTIVE', clientLabel, `Active Tool: ${topTool}`, isError ? 'ERR' : 'LINK OK', isError ? 'open' : 'ok');
-      setNodeState('gateway', isRetry ? 'retry' : isDone ? 'done' : (meta.running ? 'active' : 'idle'), isRetry ? 'RETRY' : (meta.running ? 'KERNEL v5.1' : 'STANDBY'), portText, cbFoot, cbShort, cbHealth);
-      setNodeState('core', isDone ? 'done' : (phase === 'THINKING' ? 'thinking' : 'active'), isDone ? 'VERIFIED' : 'SHIELD', 'Native Kernel v5.1 · Anti-Refusal Shield', 'Pre-Token Buffer Armed', state.shieldTelemetry.shieldState || 'ARMED', state.shieldTelemetry.shieldState === 'HEALING' ? 'half-open' : 'ok');
+      setNodeState('gateway', isRetry ? 'retry' : isDone ? 'done' : (meta.running ? 'active' : 'idle'), isRetry ? 'RETRY' : (meta.running ? 'KERNEL v5.2' : 'STANDBY'), portText, cbFoot, cbShort, cbHealth);
+      setNodeState('core', isDone ? 'done' : (phase === 'THINKING' ? 'thinking' : 'active'), isDone ? 'VERIFIED' : 'SHIELD', 'Native Kernel v5.2 · Anti-Refusal Shield', 'Pre-Token Buffer Armed', state.shieldTelemetry.shieldState || 'ARMED', state.shieldTelemetry.shieldState === 'HEALING' ? 'half-open' : 'ok');
       setNodeState('radar', isTool ? 'tool_call' : isDone ? 'done' : 'active', isTool ? 'TOOL_CALL' : (activeSkills.length ? 'SKILL_HIT' : 'READY'), `Skill Hit: ${topSkill}`, `${activeSkills.length || 1} Skills · ${activeMcpCount} MCP`, `${activeMcpCount || 4} MCP`, 'ok');
       setNodeState('upstream', isError || isRetry ? 'retry' : isStreaming ? 'streaming' : isDone ? 'done' : 'active', isError ? 'ERROR' : isRetry ? 'FAILOVER' : isStreaming ? 'STREAMING' : isDone ? 'HTTP 200' : 'ACTIVE', modelLabel, `${tps.toFixed(1)} tok/s · ${session?.statusCode ? `HTTP ${session.statusCode}` : 'SSE LIVE'}`, isError ? 'DEGRADED' : 'ROUTE OK', isError ? 'open' : isRetry ? 'half-open' : 'ok');
 
@@ -2739,8 +3401,17 @@
         ...(Number.isFinite(metrics.selfHealsSucceeded) ? { selfHealsSucceeded: metrics.selfHealsSucceeded } : {}),
         ...(Number.isFinite(metrics.selfHealSuccessRate) ? { selfHealSuccessRate: normalizeRatePct(metrics.selfHealSuccessRate) } : {}),
         ...(Number.isFinite(metrics.protocolFallbacks) ? { protocolFallbacks: metrics.protocolFallbacks } : {}),
+        ...(Number.isFinite(metrics.reasoningStarvationsHealed) ? { reasoningStarvationsHealed: metrics.reasoningStarvationsHealed } : {}),
+        ...(Number.isFinite(metrics.contextCompactions) ? { contextCompactions: metrics.contextCompactions } : {}),
+        ...(Number.isFinite(metrics.modelNormalizations) ? { modelNormalizations: metrics.modelNormalizations } : {}),
+        ...(Number.isFinite(metrics.hedgesWon) ? { hedgesWon: metrics.hedgesWon } : {}),
+        ...(Number.isFinite(metrics.hedgesCancelled) ? { hedgesCancelled: metrics.hedgesCancelled } : {}),
       };
       if (Object.keys(shieldPatch).length) renderShieldRadar(shieldPatch);
+      if (Array.isArray(snap.circuits?.routes) && snap.circuits.routes.length) {
+        state.routeHealthList = snap.circuits.routes;
+        renderRelayLinkDeck(null);
+      }
 
       renderShieldStrip({
         client: clientLabel,
@@ -2810,6 +3481,11 @@
       state.kernelStatus = status;
       renderKernelPill(status);
       if (status.relayLink) renderRelayLinkDeck(status.relayLink);
+      const liveRoutes = state.kernelStatus?.circuits?.routes || status?.circuits?.routes;
+      if (Array.isArray(liveRoutes) && liveRoutes.length) {
+        state.routeHealthList = liveRoutes;
+        renderRelayLinkDeck(null);
+      }
       const hasTraffic = (Number(status.activeSessions) || 0) > 0 || (Number(status.metrics?.totalRequests) || 0) > 0;
       if (hasTraffic) {
         state.latestKernelSnapshot = status;
@@ -2860,19 +3536,19 @@
         if (state.mode === 'live') {
           pushEvent(event.to === 'OPEN' ? 'EXEC' : 'VERIFY', `circuit ${event.routeId || 'route'}: ${event.from || '?'} -> ${event.to || '?'}`, event.to || 'CB', 'CB', undefined, event.reason || 'Circuit Breaker');
         }
-        setNodeState('gateway', event.to === 'OPEN' ? 'retry' : 'active', event.to === 'OPEN' ? 'CB OPEN' : 'KERNEL v5.1', undefined, undefined, `CB ${event.to || 'OK'}`, event.to === 'OPEN' ? 'open' : event.to === 'HALF_OPEN' ? 'half-open' : 'ok');
+        setNodeState('gateway', event.to === 'OPEN' ? 'retry' : 'active', event.to === 'OPEN' ? 'CB OPEN' : 'KERNEL v5.2', undefined, undefined, `CB ${event.to || 'OK'}`, event.to === 'OPEN' ? 'open' : event.to === 'HALF_OPEN' ? 'half-open' : 'ok');
         spawnBurst(1, 4, event.to === 'OPEN' ? '#F59E0B' : '#10B981', false);
         return;
       }
 
-      // v5.1 Anti-Refusal Self-Heal & Protocol Fallback Live Events
+      // v5.1 / v5.2 Anti-Refusal Self-Heal, Starvation Heal, Compaction, Normalization & Hedging Live Events
       const normEvent = normalizeEventName(event.type);
       if (normEvent === 'self_heal_config') {
         const cfg = event.selfHeal || event;
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -2883,7 +3559,7 @@
             lastEventText: `Refusal Detected (${event.anomalyType || event.reason || 'policy_deflection'}) -> Holding Buffer`,
           });
           setNodeState('core', 'retry', 'INTERCEPT', 'Pre-Token Buffer Caught Anomaly', 'Escalating Self-Heal', 'SURGE', 'half-open');
-          pushEvent('EXEC', `refusal_detected · ${event.anomalyType || event.reason || 'prefix deflection'}`, 'SHIELD', `${Math.round(event.latencyMs || 14)}ms`, undefined, 'Anti-Refusal Detector');
+          pushEvent('EXEC', `refusal_detected · ${event.anomalyType || event.reason || 'prefix deflection'}`, 'SHIELD', `${Math.round(event.latencyMs || 14)}ms`, undefined, 'Anti-Refusal Detector', { kind: 'healed', anomalyType: event.anomalyType || 'refusal', routeId: event.routeId, model: event.model });
           triggerShieldSurge('healing');
         } else if (normEvent === 'self_heal_started') {
           renderShieldRadar({
@@ -2892,7 +3568,7 @@
             lastEventText: `Self-Heal Started · Strategy ${event.strategy || 1} (${event.routeId || 'best-healthy-route'})`,
           });
           setNodeState('core', 'retry', 'HEALING', `Strategy ${event.strategy || 1} Active`, 'Transparent Retry', 'HEALING', 'half-open');
-          pushEvent('EXEC', `self_heal_started · strategy ${event.strategy || 1} -> ${event.routeId || 'backup'}`, 'HEAL', `${Math.round(event.latencyMs || 22)}ms`, undefined, 'Self-Heal Engine');
+          pushEvent('EXEC', `self_heal_started · strategy ${event.strategy || 1} -> ${event.routeId || 'backup'}`, 'HEAL', `${Math.round(event.latencyMs || 22)}ms`, undefined, 'Self-Heal Engine', { kind: 'healed', strategy: String(event.strategy || 'reframe'), routeId: event.routeId, model: event.model });
           triggerShieldSurge('healing');
         } else if (normEvent === 'self_heal_succeeded') {
           const nextSucc = Number.isFinite(m.selfHealsSucceeded) ? m.selfHealsSucceeded : (st.selfHealsSucceeded || 0) + 1;
@@ -2904,9 +3580,9 @@
             shieldState: 'RECOVERED',
             lastEventText: `Self-Heal Succeeded (Strategy ${event.strategy || 1}) · Clean HTTP 200 Flushed`,
           });
-          setNodeState('core', 'done', 'RECOVERED', 'v5.1 Self-Heal Shield · Verified', `Recovered #${nextSucc}`, 'SHIELD OK', 'ok');
-          pushEvent('VERIFY', `self_heal_succeeded · ${event.strategy || 'reframe'} -> HTTP 200 (${event.routeId || 'relay'})`, 'HEALED +1', `${Math.round(event.latencyMs || 120)}ms`, undefined, 'Self-Heal Recovery');
-          pushTelemetrySample({ tps: Number(event.tps || m.currentTps || state.sparkline.at(-1) || 140), ttftMs: Number(event.ttftMs || m.avgTtftMs || 140), activeStreams: Number(m.activeSessions || 1), healEvents: 1 });
+          setNodeState('core', 'done', 'RECOVERED', 'v5.2 Self-Heal Shield · Verified', `Recovered #${nextSucc}`, 'SHIELD OK', 'ok');
+          pushEvent('VERIFY', `self_heal_succeeded · ${event.strategy || 'reframe'} -> HTTP 200 (${event.routeId || 'relay'})`, 'HEALED +1', `${Math.round(event.latencyMs || 120)}ms`, undefined, 'Self-Heal Recovery', { kind: 'healed', strategy: String(event.strategy || 'reframe'), routeId: event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || m.currentTps || state.sparkline.at(-1) || 140), ttftMs: Number(event.ttftMs || m.avgTtftMs || 140), activeStreams: Number(m.activeSessions || 1), healEvents: 1, kind: 'healed', model: event.model });
           triggerShieldSurge('recovered');
         } else if (normEvent === 'protocol_fallback') {
           const fromEp = event.fromEndpoint || event.fromProtocol || '/v1/responses';
@@ -2917,16 +3593,58 @@
             lastEventText: `Protocol Fallback · ${fromEp} -> ${toEp}`,
           });
           setNodeState('gateway', 'retry', 'FALLBACK', `${fromEp} -> ${toEp}`, 'Lossless Bridge Active', 'FALLBACK', 'half-open');
-          pushEvent('VERIFY', `protocol_fallback ${fromEp} -> ${toEp}`, 'BRIDGE', `${Math.round(event.latencyMs || 45)}ms`, undefined, 'Cross-Protocol Fallback');
-          pushTelemetrySample({ tps: Number(event.tps || m.currentTps || state.sparkline.at(-1) || 140), ttftMs: Number(event.ttftMs || m.avgTtftMs || 150), activeStreams: Number(m.activeSessions || 1), healEvents: 1 });
+          pushEvent('VERIFY', `protocol_fallback ${fromEp} -> ${toEp}`, 'BRIDGE', `${Math.round(event.latencyMs || 45)}ms`, undefined, 'Cross-Protocol Fallback', { kind: 'fallback', strategy: `${fromEp} -> ${toEp}`, routeId: event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || m.currentTps || state.sparkline.at(-1) || 140), ttftMs: Number(event.ttftMs || m.avgTtftMs || 150), activeStreams: Number(m.activeSessions || 1), healEvents: 1, kind: 'fallback', model: event.model });
           triggerShieldSurge('recovered');
+        } else if (normEvent === 'reasoning_starvation_healed') {
+          const nextStv = Number.isFinite(m.reasoningStarvationsHealed) ? m.reasoningStarvationsHealed : (st.reasoningStarvationsHealed || 0) + 1;
+          renderShieldRadar({
+            reasoningStarvationsHealed: nextStv,
+            shieldState: 'RECOVERED',
+            lastEventText: `Reasoning Starvation Healed · Budget ${event.boostedMaxTokens || '2.5x'} + Effort ${event.nextEffort || 'step-down'}`,
+          });
+          setNodeState('core', 'done', 'STARVE HEAL', 'v5.2 Reasoning Starvation Guard', `Recovered #${nextStv} · Code Emitted`, 'SHIELD OK', 'ok');
+          pushEvent('VERIFY', `reasoning_starvation_healed · ${event.model || 'reasoning'} budget ${event.boostedMaxTokens || '2.5x'}`, 'STARVE +1', `${Math.round(event.latencyMs || 168)}ms`, undefined, 'Reasoning Starvation Self-Heal', { kind: 'starvation', anomalyType: 'REASONING_STARVATION', strategy: `max_tokens=${event.boostedMaxTokens || '2.5x'} · effort=${event.nextEffort || 'medium'}`, model: event.model, routeId: event.routeId });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 162), ttftMs: Number(event.ttftMs || 264), activeStreams: 1, healEvents: 1, kind: 'healed', model: event.model });
+          triggerShieldSurge('recovered');
+        } else if (normEvent === 'context_compacted') {
+          const nextCmp = Number.isFinite(m.contextCompactions) ? m.contextCompactions : (st.contextCompactions || 0) + 1;
+          renderShieldRadar({
+            contextCompactions: nextCmp,
+            shieldState: 'RECOVERED',
+            lastEventText: `Context Compacted (Stage ${event.stage || 2}) · Reclaimed ${event.tokensSaved || event.savedChars || '42%'} Window`,
+          });
+          pushEvent('PATCH', `context_compacted · stage ${event.stage || 2} pair-aware prune (${event.tokensSaved || '42%'} saved)`, 'COMPACT', `${Math.round(event.latencyMs || 24)}ms`, undefined, '3-Stage Context Compaction', { kind: 'compacted', anomalyType: 'CONTEXT_LENGTH', strategy: `3-Stage Pair-Aware Compaction (Stage ${event.stage || 2})`, compactionSummary: `Saved ${event.tokensSaved || '42%'} tokens · tool_call pairing intact`, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 158), ttftMs: Number(event.ttftMs || 162), activeStreams: 1, healEvents: 0, kind: 'compacted', model: event.model });
+          triggerShieldSurge('recovered');
+        } else if (normEvent === 'model_normalized') {
+          renderShieldRadar({
+            modelNormalizations: Number.isFinite(m.modelNormalizations) ? m.modelNormalizations : (st.modelNormalizations || 0) + 1,
+            lastEventText: `Model Capability Normalized · ${event.model || 'frontier'} (${(event.changes || []).slice(0, 2).join(', ') || 'params aligned'})`,
+          });
+          pushEvent('READ', `model_normalized · ${event.model || 'claude-5'} (${(event.changes || ['strip temp']).join(', ')})`, 'NORM', '2ms', undefined, 'Capability Normalizer', { kind: 'normal', strategy: (event.changes || ['capability normalizer']).join(', '), model: event.model });
+        } else if (normEvent === 'hedge_won') {
+          const nextH = Number.isFinite(m.hedgesWon) ? m.hedgesWon : (st.hedgesWon || 0) + 1;
+          renderShieldRadar({
+            hedgesWon: nextH,
+            shieldState: 'RECOVERED',
+            lastEventText: `Speculative Hedge Won · ${event.winnerRouteId || 'backup'} beat primary (-${event.savedMs || 180}ms TTFT)`,
+          });
+          pushEvent('VERIFY', `hedge_won · ${event.winnerRouteId || 'backup'} (-${event.savedMs || 180}ms, loser drained)`, 'HEDGE', `${Math.round(event.ttftMs || 114)}ms`, undefined, '10% Budget Speculative Hedging', { kind: 'hedged', strategy: `Winner ${event.winnerRouteId || 'backup'} · Zero Double-Bill`, routeId: event.winnerRouteId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 176), ttftMs: Number(event.ttftMs || 114), activeStreams: 1, healEvents: 0, kind: 'hedged', model: event.model });
+          triggerShieldSurge('recovered');
+        } else if (normEvent === 'hedge_cancelled') {
+          renderShieldRadar({
+            hedgesCancelled: Number.isFinite(m.hedgesCancelled) ? m.hedgesCancelled : (st.hedgesCancelled || 0) + 1,
+          });
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
             lastEventText: `Self-Heal Exhausted · ${event.reason || 'all routes saturated'}`,
           });
           setNodeState('core', 'retry', 'EXHAUSTED', 'All Strategies Tried', 'Check Route Health', 'ALERT', 'open');
-          pushEvent('EXEC', `self_heal_exhausted · ${event.reason || 'upstream_unavailable'}`, 'ALERT', `${Math.round(event.latencyMs || 0)}ms`, undefined, 'Self-Heal Exhausted');
+          pushEvent('EXEC', `self_heal_exhausted · ${event.reason || 'upstream_unavailable'}`, 'ALERT', `${Math.round(event.latencyMs || 0)}ms`, undefined, 'Self-Heal Exhausted', { kind: 'error', anomalyType: 'EXHAUSTED', routeId: event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || 0), ttftMs: Number(event.ttftMs || 420), activeStreams: 0, healEvents: 1, kind: 'error', model: event.model });
           triggerShieldSurge('alert');
         }
         if (state.selectedNodeKey) renderNodeDrilldown(state.selectedNodeKey);
@@ -2997,7 +3715,10 @@
         const m = gwTel.metrics || gwTel;
         const hasLiveShield = (Number(m.refusalsDetected) || 0) > 0
           || (Number(m.selfHealsAttempted) || 0) > 0
-          || (Number(m.protocolFallbacks) || 0) > 0;
+          || (Number(m.protocolFallbacks) || 0) > 0
+          || (Number(m.reasoningStarvationsHealed) || 0) > 0
+          || (Number(m.contextCompactions) || 0) > 0
+          || (Number(m.hedgesWon) || 0) > 0;
         if (state.mode === 'live' || hasLiveShield) {
           const patch = {
             ...(Number.isFinite(m.refusalsDetected) ? { refusalsDetected: m.refusalsDetected } : {}),
@@ -3005,13 +3726,22 @@
             ...(Number.isFinite(m.selfHealsSucceeded) ? { selfHealsSucceeded: m.selfHealsSucceeded } : {}),
             ...(Number.isFinite(m.selfHealSuccessPct) ? { selfHealSuccessRate: m.selfHealSuccessPct } : Number.isFinite(m.selfHealSuccessRate) ? { selfHealSuccessRate: normalizeRatePct(m.selfHealSuccessRate) } : {}),
             ...(Number.isFinite(m.protocolFallbacks) ? { protocolFallbacks: m.protocolFallbacks } : {}),
+            ...(Number.isFinite(m.reasoningStarvationsHealed) ? { reasoningStarvationsHealed: m.reasoningStarvationsHealed } : {}),
+            ...(Number.isFinite(m.contextCompactions) ? { contextCompactions: m.contextCompactions } : {}),
+            ...(Number.isFinite(m.modelNormalizations) ? { modelNormalizations: m.modelNormalizations } : {}),
+            ...(Number.isFinite(m.hedgesWon) ? { hedgesWon: m.hedgesWon } : {}),
+            ...(Number.isFinite(m.hedgesCancelled) ? { hedgesCancelled: m.hedgesCancelled } : {}),
           };
           if (Object.keys(patch).length) renderShieldRadar(patch);
         }
+        if (Array.isArray(gwTel.routeHealth) && gwTel.routeHealth.length) {
+          state.routeHealthList = gwTel.routeHealth;
+          renderRelayLinkDeck(null);
+        }
         const hist = Array.isArray(gwTel.throughputHistory) && gwTel.throughputHistory.length ? gwTel.throughputHistory : m.throughputHistory;
         if (Array.isArray(hist) && hist.length >= 2) syncThroughputHistory(hist);
-        if (Number.isFinite(m.avgTtftMs) || Number.isFinite(m.p95TtftMs)) {
-          updateTtftSpectrum({ avgTtftMs: Number(m.avgTtftMs) || 0, p50TtftMs: Number(m.p50TtftMs) || 0, p95TtftMs: Number(m.p95TtftMs) || 0 });
+        if (Number.isFinite(m.avgTtftMs) || Number.isFinite(m.p95TtftMs) || Number.isFinite(m.p99TtftMs)) {
+          updateTtftSpectrum({ avgTtftMs: Number(m.avgTtftMs) || 0, p50TtftMs: Number(m.p50TtftMs) || 0, p95TtftMs: Number(m.p95TtftMs) || 0, p99TtftMs: Number(m.p99TtftMs) || 0 });
         }
       }
       const routes = snapshot?.routes || [];
@@ -3158,12 +3888,63 @@
       ensureAnimation();
     });
     q('#lv-drill-heal')?.addEventListener('click', triggerSelfHealDemo);
+    q('#lv-export-diag')?.addEventListener('click', () => { exportDiagnosticsBundle(); });
+    for (const btn of qAll('.lv-viz-btn')) {
+      btn.addEventListener('click', () => setVizChartMode(btn.dataset.vizChart));
+    }
+    q('#lv-inspect-outliers')?.addEventListener('click', () => {
+      setVizChartMode('scatter');
+      const samples = state.throughputHistory.slice(-120);
+      let worst = null;
+      for (const s of samples) {
+        if (!worst || (Number(s.ttftMs) || 0) > (Number(worst.ttftMs) || 0)) worst = s;
+      }
+      const matchIdx = state.events.findIndex(e => e.kind !== 'normal');
+      if (matchIdx >= 0) {
+        openReplayDrawer(matchIdx);
+      } else if (worst) {
+        openReplayDrawer({
+          time: formatClock(new Date(worst.ts || Date.now())),
+          op: 'VERIFY',
+          detail: `SLO Outlier · ${worst.model || 'GPT-6.3 Astra'} TTFT ${worst.ttftMs}ms (${worst.tps} tok/s)`,
+          diff: worst.ttftMs > state.sloThresholdMs ? 'OUTLIER' : 'PEAK',
+          meta: `${worst.ttftMs}ms`,
+          kind: worst.kind === 'normal' ? 'error' : worst.kind,
+          extra: { model: worst.model, anomalyType: `TTFT ${worst.ttftMs}ms > SLO ${state.sloThresholdMs}ms` },
+        });
+      }
+    });
+
+    q('#lv-drawer-close')?.addEventListener('click', closeReplayDrawer);
+    q('#lv-drawer-scrim')?.addEventListener('click', closeReplayDrawer);
+    q('#lv-drawer-prev')?.addEventListener('click', () => stepReplayDrawer(-1));
+    q('#lv-drawer-next')?.addEventListener('click', () => stepReplayDrawer(1));
+    q('#lv-drawer-replay')?.addEventListener('click', replayDrawerSurge);
+    q('#lv-drawer-copy-json')?.addEventListener('click', () => {
+      const pre = q('#lv-drawer-pre')?.textContent || '{}';
+      copyPlainText(pre, 'SCRUBBED TRACE JSON');
+    });
+    q('#lv-drawer-copy-md')?.addEventListener('click', () => {
+      copyPlainText(buildDiagMarkdown(buildSanitizedDiagBundle()), 'DIAG MARKDOWN REPORT');
+    });
+
     const onEscapeDrilldown = e => {
-      if (e.key === 'Escape' && state.selectedNodeKey) renderNodeDrilldown(null);
+      const tag = String(e.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+      if (e.key === 'Escape') {
+        if (state.drawerOpen) { closeReplayDrawer(); return; }
+        if (state.selectedNodeKey) renderNodeDrilldown(null);
+      } else if (state.drawerOpen && e.key === 'j') {
+        e.preventDefault();
+        stepReplayDrawer(1);
+      } else if (state.drawerOpen && e.key === 'k') {
+        e.preventDefault();
+        stepReplayDrawer(-1);
+      }
     };
     document.addEventListener('keydown', onEscapeDrilldown);
 
-    // Interactive Dual-Channel Oscilloscope Pointer Crosshair
+    // Interactive Dual-Channel Oscilloscope & Scatter Pointer Crosshair + Click Inspect
     const onOscMove = e => {
       const rect = sparkCanvas.getBoundingClientRect();
       if (!rect.width) return;
@@ -3181,8 +3962,59 @@
         drawSparkline();
       }
     };
+    const onOscClick = () => {
+      const samples = state.throughputHistory.slice(-120);
+      const idx = state.oscHoverIdx >= 0 && state.oscHoverIdx < samples.length ? state.oscHoverIdx : samples.length - 1;
+      const s = samples[idx];
+      if (!s) return;
+      openReplayDrawer({
+        time: formatClock(new Date(s.ts || Date.now())),
+        op: s.healEvents > 0 ? 'VERIFY' : 'READ',
+        detail: `${s.model || 'GPT-6.3 Astra'} · TTFT ${s.ttftMs}ms · ${Number(s.tps).toFixed(1)} tok/s`,
+        diff: String(s.kind || 'normal').toUpperCase(),
+        meta: `${s.ttftMs}ms`,
+        kind: s.kind || (s.healEvents > 0 ? 'healed' : 'normal'),
+        extra: { model: s.model, strategy: state.vizChartMode === 'scatter' ? 'Scatter Outlier Inspection' : 'Waveform Sample Inspection' },
+      });
+    };
     sparkCanvas.addEventListener('pointermove', onOscMove);
     sparkCanvas.addEventListener('pointerleave', onOscLeave);
+    sparkCanvas.addEventListener('click', onOscClick);
+
+    const onHmMove = e => {
+      if (!heatmapCanvas) return;
+      const rect = heatmapCanvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const idx = Math.max(0, Math.min(59, Math.floor(((e.clientX - rect.left) / rect.width) * 60)));
+      if (idx !== state.hmHoverIdx) {
+        state.hmHoverIdx = idx;
+        drawHeatmap();
+      }
+    };
+    const onHmLeave = () => {
+      if (state.hmHoverIdx !== -1) {
+        state.hmHoverIdx = -1;
+        drawHeatmap();
+      }
+    };
+    const onHmClick = () => {
+      const src = state.throughputHistory.slice(-60);
+      const sampleIdx = state.hmHoverIdx >= 0 ? state.hmHoverIdx - (60 - src.length) : src.length - 1;
+      const s = sampleIdx >= 0 && sampleIdx < src.length ? src[sampleIdx] : src.at(-1);
+      if (!s) { if (state.events.length) openReplayDrawer(0); return; }
+      openReplayDrawer({
+        time: formatClock(new Date(s.ts || Date.now())),
+        op: s.healEvents > 0 ? 'VERIFY' : 'EXEC',
+        detail: `Heatmap Slot · ${s.model || 'GPT-6.3 Astra'} · ${s.ttftMs}ms TTFT (${String(s.kind || 'normal').toUpperCase()})`,
+        diff: String(s.kind || 'normal').toUpperCase(),
+        meta: `${s.ttftMs}ms`,
+        kind: s.kind || 'normal',
+        extra: { model: s.model, strategy: '60-Slot Heatmap Minimap Drill-Down' },
+      });
+    };
+    heatmapCanvas?.addEventListener('pointermove', onHmMove);
+    heatmapCanvas?.addEventListener('pointerleave', onHmLeave);
+    heatmapCanvas?.addEventListener('click', onHmClick);
 
     // Listen to Visual Gateway, Native Kernel v5.0 & Skills Radar bridge events
     const onSnapshotEvent = e => ingestSnapshot(e.detail?.snapshot, e.detail?.route);
@@ -3235,6 +4067,7 @@
     const resizeObserver = new ResizeObserver(() => measureTopology());
     resizeObserver.observe(shell);
     resizeObserver.observe(sparkCanvas);
+    if (heatmapCanvas) resizeObserver.observe(heatmapCanvas);
 
     const visualPage = document.getElementById('page-visual');
     let pageObserver = null;
@@ -3267,7 +4100,13 @@
       document.removeEventListener('keydown', onEscapeDrilldown);
       sparkCanvas.removeEventListener('pointermove', onOscMove);
       sparkCanvas.removeEventListener('pointerleave', onOscLeave);
+      sparkCanvas.removeEventListener('click', onOscClick);
+      heatmapCanvas?.removeEventListener('pointermove', onHmMove);
+      heatmapCanvas?.removeEventListener('pointerleave', onHmLeave);
+      heatmapCanvas?.removeEventListener('click', onHmClick);
       clearTimeout(state.surgeTimer);
+      clearTimeout(state.toastTimer);
+      portalHost?.remove();
     }
     window.addEventListener('beforeunload', destroy, { once: true });
 
@@ -3277,6 +4116,7 @@
     setMode('demo', forcedDemo);
     requestAnimationFrame(() => {
       measureTopology();
+      drawHeatmap();
       spawnBurst(0, 4, '#A855F7', false);
       spawnBurst(2, 3, '#F43F5E', false);
       spawnBurst(4, 0, '#22D3EE', true);
@@ -3291,6 +4131,10 @@
       ingestRelayLink,
       switchRelayLine,
       setMode,
+      setVizChartMode,
+      openReplayDrawer,
+      closeReplayDrawer,
+      exportDiagnosticsBundle,
       setScenario: id => { if (SCENARIOS[id]) { state.customSkillCard = null; setMode('demo', true); seedDemoScenario(id); } },
       triggerSkillDemo,
       triggerSelfHealDemo,

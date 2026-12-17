@@ -113,6 +113,7 @@ const ANOMALY_TYPES = Object.freeze({
   HARD_REFUSAL: 'hard_refusal',
   SOFT_REFUSAL: 'soft_refusal',
   EMPTY_RESPONSE: 'empty_response',
+  REASONING_STARVATION: 'reasoning_starvation',
   TRUNCATED_STREAM: 'truncated_stream',
   BROKEN_TOOL_CALL: 'broken_tool_call',
 });
@@ -280,6 +281,9 @@ function detectResponseAnomaly(text, options = {}) {
   const hasToolCall = Boolean(options.hasToolCall);
   const hasBrokenToolCall = Boolean(options.hasBrokenToolCall);
   const hasReasoning = Boolean(options.hasReasoning);
+  const reasoningTokens = Math.max(0, Number(options.reasoningTokens) || 0);
+  const outputTokens = Math.max(0, Number(options.outputTokens) || 0);
+  const requestedMaxTokens = Math.max(0, Number(options.requestedMaxTokens) || 0);
   const finishReason = String(options.finishReason || '').toLowerCase();
   const malformedTrailingFrame = Boolean(options.malformedTrailingFrame);
 
@@ -321,7 +325,37 @@ function detectResponseAnomaly(text, options = {}) {
     };
   }
 
-  if (isFinal && trimmed.length === 0 && !hasToolCall && !hasReasoning) {
+  const isLengthTruncated =
+    finishReason === 'length' ||
+    finishReason === 'max_tokens' ||
+    finishReason === 'max_output_tokens';
+  const hitBudgetCap =
+    requestedMaxTokens > 0 &&
+    outputTokens >= Math.floor(requestedMaxTokens * 0.9);
+  const hasAnyReasoning = hasReasoning || reasoningTokens > 0;
+
+  // Reasoning starvation: reasoning/thinking consumed the output budget leaving zero or <16 visible truncated chars
+  if (
+    isFinal &&
+    !hasToolCall &&
+    (
+      (trimmed.length === 0 && (hasAnyReasoning || isLengthTruncated || hitBudgetCap)) ||
+      (trimmed.length > 0 && trimmed.length < 16 && isLengthTruncated && (hasAnyReasoning || hitBudgetCap))
+    )
+  ) {
+    return {
+      detected: true,
+      type: ANOMALY_TYPES.REASONING_STARVATION,
+      severity: 'high',
+      confidence: 0.97,
+      matchedRule: trimmed.length === 0 ? 'reasoning_starved_zero_visible_text' : 'reasoning_starved_truncated_prefix',
+      matchedSnippet: scrubText(trimmed.slice(0, 120)),
+      reason: `Reasoning consumed output budget leaving ${trimmed.length} visible chars (finish=${finishReason || 'unknown'}, reasoningTokens=${reasoningTokens})`,
+      guardBypassed: false,
+    };
+  }
+
+  if (isFinal && trimmed.length === 0 && !hasToolCall && !hasAnyReasoning) {
     return {
       detected: true,
       type: ANOMALY_TYPES.EMPTY_RESPONSE,
@@ -334,7 +368,7 @@ function detectResponseAnomaly(text, options = {}) {
     };
   }
 
-  if (isFinal && (malformedTrailingFrame || (finishReason === 'length' && hasUnclosedCodeFence(raw)))) {
+  if (isFinal && (malformedTrailingFrame || (isLengthTruncated && hasUnclosedCodeFence(raw)))) {
     return {
       detected: true,
       type: ANOMALY_TYPES.TRUNCATED_STREAM,
@@ -895,9 +929,13 @@ function inspectRequest({ method = 'POST', path = '/', headers = {}, body = null
     reasoningEffort = payload.reasoning.effort.trim().toUpperCase();
   } else if (typeof payload.reasoning_effort === 'string' && payload.reasoning_effort.trim()) {
     reasoningEffort = payload.reasoning_effort.trim().toUpperCase();
-  } else if (payload.thinking && payload.thinking.type === 'enabled') {
+  } else if (typeof payload.output_config?.effort === 'string' && payload.output_config.effort.trim()) {
+    reasoningEffort = payload.output_config.effort.trim().toUpperCase();
+  } else if (payload.thinking && (payload.thinking.type === 'enabled' || payload.thinking.type === 'adaptive')) {
     reasoningEffort = 'HIGH';
   }
+  const requestedMaxTokens =
+    Number(payload.max_output_tokens ?? payload.max_completion_tokens ?? payload.max_tokens ?? 0) || 0;
 
   const systemParts = [];
   const skillParts = [];
@@ -993,6 +1031,7 @@ function inspectRequest({ method = 'POST', path = '/', headers = {}, body = null
     model,
     stream,
     reasoningEffort,
+    requestedMaxTokens,
     declaredTools: declaredTools.slice(0, 32),
     activeSkills,
     skillIds: activeSkills.map((s) => s.id),
@@ -1481,7 +1520,18 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
           });
         } else if (block.type === 'thinking') {
           currentPhase = 'THINKING';
+          if (typeof block.thinking === 'string' && block.thinking) {
+            estimatedReasoningChars += block.thinking.length;
+            markFirstToken();
+          }
           emit('phase', { phase: 'THINKING', metrics: computeMetrics() });
+        } else if (block.type === 'redacted_thinking') {
+          if (typeof block.data === 'string' && block.data.length > 0) {
+            estimatedReasoningChars += block.data.length;
+            currentPhase = 'THINKING';
+            markFirstToken();
+            emit('phase', { phase: 'THINKING', metrics: computeMetrics() });
+          }
         } else if (block.type === 'text') {
           currentPhase = 'STREAMING';
           if (block.text) {
@@ -1507,6 +1557,9 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
           currentPhase = 'THINKING';
           markFirstToken();
           emit('chunk', { phase: 'THINKING', metrics: computeMetrics() });
+        } else if (delta.type === 'signature_delta') {
+          // Cryptographic thinking signature delta: keep phase THINKING without polluting visible outputText
+          currentPhase = 'THINKING';
         } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
           appendToolArgs(key, delta.partial_json);
           emit('chunk', { phase: 'TOOL_EXEC', metrics: computeMetrics() });
@@ -1647,7 +1700,10 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
       streamMode: !isFinal,
       hasToolCall: toolCounts.size > 0 || pendingCalls.size > 0,
       hasBrokenToolCall: brokenToolCalls > 0,
-      hasReasoning: estimatedReasoningChars > 0,
+      hasReasoning: estimatedReasoningChars > 0 || usage.reasoningTokens > 0,
+      reasoningTokens: usage.reasoningTokens,
+      outputTokens: usage.outputTokens,
+      requestedMaxTokens: initialContext?.requestedMaxTokens || 0,
       finishReason,
       sawDoneFrame,
       malformedTrailingFrame,
@@ -1678,6 +1734,10 @@ function inspectJsonResponse({ protocol = 'openai-responses', json = null, bytes
         if (block?.type === 'tool_use') {
           tap.push(`event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: idx, content_block: block })}\n\n`);
           tap.push(`event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: idx })}\n\n`);
+        } else if (block?.type === 'thinking' && block.thinking) {
+          tap.push(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: idx, delta: { type: 'thinking_delta', thinking: block.thinking } })}\n\n`);
+        } else if (block?.type === 'redacted_thinking' && block.data) {
+          tap.push(`event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: idx, content_block: block })}\n\n`);
         } else if (block?.type === 'text' && block.text) {
           tap.push(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: idx, delta: { type: 'text_delta', text: block.text } })}\n\n`);
         }
@@ -1692,6 +1752,7 @@ function inspectJsonResponse({ protocol = 'openai-responses', json = null, bytes
     } else if (Array.isArray(json.choices)) {
       const msg = json.choices[0]?.message || {};
       const delta = {};
+      if (msg.reasoning_content) delta.reasoning_content = msg.reasoning_content;
       if (msg.content) delta.content = msg.content;
       if (Array.isArray(msg.tool_calls)) {
         delta.tool_calls = msg.tool_calls.map((tc, idx) => ({ index: idx, id: tc.id, function: tc.function }));

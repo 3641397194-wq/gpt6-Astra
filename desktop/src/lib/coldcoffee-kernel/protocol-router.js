@@ -5,6 +5,7 @@ const https = require('node:https');
 const { StringDecoder } = require('node:string_decoder');
 const { URL } = require('node:url');
 const {
+  STATES,
   FAILURE_CLASSES,
   parseRetryAfterMs,
   classifyFailure,
@@ -20,9 +21,20 @@ const {
   createStreamTap,
   inspectJsonResponse,
 } = require('./wire-inspector');
+const {
+  MODEL_FAMILIES,
+  resolveModelCapabilities,
+  stripCacheControlRecursive,
+  stripEncryptedReasoning,
+  normalizeGeminiContentlessCandidate,
+  normalizeRequestForModel,
+  applyReasoningStarvationRecovery,
+  coalesceSameRoleMessages,
+  compactContextPayload,
+} = require('./model-capabilities');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.1.0';
+const KERNEL_VERSION = '5.2.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -34,12 +46,35 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enableReframing: true,
   enableProtocolFallback: true,
   enableRouteFailover: true,
+  enableModelNormalization: true,
+  enableContextCompaction: true,
+  enableReasoningStarvationHeal: true,
+  enableEncryptedReasoningFailSoft: true,
+  contextBudgetTokens: 24000,
+});
+
+const DEFAULT_WATCHDOG_OPTIONS = Object.freeze({
+  connectTimeoutMs: 5000,
+  headersTimeoutMs: 15000,
+  firstContentTokenTimeoutMs: 25000,
+  interChunkIdleTimeoutMs: 45000,
+});
+
+const DEFAULT_HEDGING_OPTIONS = Object.freeze({
+  enabled: false,
+  minHedgeMs: 1200,
+  maxHedgeMs: 6000,
+  p95Multiplier: 1.35,
 });
 
 const SELF_HEAL_STRATEGIES = Object.freeze({
   ENGINEERING_REFRAME: 'engineering_reframe',
   PROTOCOL_FALLBACK: 'protocol_fallback',
   ROUTE_FAILOVER: 'route_failover',
+  BUDGET_BOOST_AND_EFFORT_STEPDOWN: 'budget_boost_and_effort_stepdown',
+  CONTEXT_COMPACTION: 'context_compaction',
+  ENCRYPTED_REASONING_STRIP: 'encrypted_reasoning_strip',
+  SPECULATIVE_HEDGE: 'speculative_hedge',
 });
 
 const SELF_HEAL_ENGINEERING_CONTRACT =
@@ -121,6 +156,21 @@ function normalizeRoute(raw, index = 0) {
     models,
     priority: Number.isFinite(Number(raw.priority)) ? Number(raw.priority) : (index + 1) * 10,
     timeoutMs: Math.max(500, Number(raw.timeoutMs) || 60000),
+    connectTimeoutMs: Number.isFinite(Number(raw.connectTimeoutMs)) && Number(raw.connectTimeoutMs) >= 50
+      ? Number(raw.connectTimeoutMs)
+      : null,
+    headersTimeoutMs: Number.isFinite(Number(raw.headersTimeoutMs)) && Number(raw.headersTimeoutMs) >= 50
+      ? Number(raw.headersTimeoutMs)
+      : null,
+    firstContentTokenTimeoutMs: Number.isFinite(Number(raw.firstContentTokenTimeoutMs)) && Number(raw.firstContentTokenTimeoutMs) >= 50
+      ? Number(raw.firstContentTokenTimeoutMs)
+      : null,
+    interChunkIdleTimeoutMs: Number.isFinite(Number(raw.interChunkIdleTimeoutMs)) && Number(raw.interChunkIdleTimeoutMs) >= 50
+      ? Number(raw.interChunkIdleTimeoutMs)
+      : null,
+    contextBudgetTokens: Number.isFinite(Number(raw.contextBudgetTokens)) && Number(raw.contextBudgetTokens) >= 1024
+      ? Number(raw.contextBudgetTokens)
+      : 0,
     headers: raw.headers && typeof raw.headers === 'object' ? { ...raw.headers } : {},
     enabled: raw.enabled !== false,
   };
@@ -156,6 +206,35 @@ function normalizeSelfHealOptions(raw) {
     enableReframing: raw.enableReframing !== false,
     enableProtocolFallback: raw.enableProtocolFallback !== false,
     enableRouteFailover: raw.enableRouteFailover !== false,
+    enableModelNormalization: raw.enableModelNormalization !== false,
+    enableContextCompaction: raw.enableContextCompaction !== false,
+    enableReasoningStarvationHeal: raw.enableReasoningStarvationHeal !== false,
+    enableEncryptedReasoningFailSoft: raw.enableEncryptedReasoningFailSoft !== false,
+    contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
+  };
+}
+
+function normalizeWatchdogOptions(raw) {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_WATCHDOG_OPTIONS };
+  return {
+    connectTimeoutMs: Math.max(50, Number(raw.connectTimeoutMs) || DEFAULT_WATCHDOG_OPTIONS.connectTimeoutMs),
+    headersTimeoutMs: Math.max(50, Number(raw.headersTimeoutMs) || DEFAULT_WATCHDOG_OPTIONS.headersTimeoutMs),
+    firstContentTokenTimeoutMs: Math.max(50, Number(raw.firstContentTokenTimeoutMs) || DEFAULT_WATCHDOG_OPTIONS.firstContentTokenTimeoutMs),
+    interChunkIdleTimeoutMs: Math.max(50, Number(raw.interChunkIdleTimeoutMs) || DEFAULT_WATCHDOG_OPTIONS.interChunkIdleTimeoutMs),
+  };
+}
+
+function normalizeHedgingOptions(raw) {
+  if (raw === true) return { ...DEFAULT_HEDGING_OPTIONS, enabled: true };
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_HEDGING_OPTIONS };
+  const minHedgeMs = Math.max(20, Number(raw.minHedgeMs) || DEFAULT_HEDGING_OPTIONS.minHedgeMs);
+  const maxHedgeMs = Math.max(minHedgeMs, Number(raw.maxHedgeMs) || DEFAULT_HEDGING_OPTIONS.maxHedgeMs);
+  const mult = Number(raw.p95Multiplier);
+  return {
+    enabled: Boolean(raw.enabled),
+    minHedgeMs,
+    maxHedgeMs,
+    p95Multiplier: Number.isFinite(mult) && mult > 0 ? mult : DEFAULT_HEDGING_OPTIONS.p95Multiplier,
   };
 }
 
@@ -365,6 +444,180 @@ function translateChatToResponsesRequest(body) {
   return out;
 }
 
+function serializeAnthropicToolResultContent(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content) || content.length === 0) return '';
+  const parts = [];
+  for (const block of content) {
+    if (typeof block === 'string') {
+      parts.push(block);
+    } else if (block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string') {
+      parts.push(block.text);
+    }
+  }
+  return parts.join('\n');
+}
+
+function translateAnthropicToResponsesRequest(body) {
+  const src = body && typeof body === 'object' ? JSON.parse(JSON.stringify(body)) : {};
+  stripCacheControlRecursive(src);
+
+  const systemParts = [];
+  if (typeof src.system === 'string' && src.system.trim()) {
+    systemParts.push(src.system);
+  } else if (Array.isArray(src.system)) {
+    for (const block of src.system) {
+      if (block && typeof block.text === 'string' && block.text.trim()) {
+        systemParts.push(block.text);
+      }
+    }
+  }
+
+  const input = [];
+  for (const msg of Array.isArray(src.messages) ? src.messages : []) {
+    if (!msg || typeof msg !== 'object') continue;
+    const role = String(msg.role || 'user').toLowerCase();
+    if (typeof msg.content === 'string') {
+      input.push({ role, content: msg.content });
+      continue;
+    }
+    if (!Array.isArray(msg.content)) continue;
+    const textParts = [];
+    const flushText = () => {
+      if (textParts.length > 0) {
+        input.push({ role, content: textParts.join('\n') });
+        textParts.length = 0;
+      }
+    };
+    for (const block of msg.content) {
+      if (!block || typeof block !== 'object') continue;
+      if (block.type === 'thinking' || block.type === 'redacted_thinking') {
+        continue; // strip foreign opaque thinking blocks on cross-provider bridge
+      }
+      if (block.type === 'text' && typeof block.text === 'string') {
+        textParts.push(block.text);
+      } else if (block.type === 'tool_use') {
+        flushText();
+        input.push({
+          type: 'function_call',
+          id: String(block.id || `fc_${input.length}`),
+          call_id: String(block.id || `call_${input.length}`),
+          name: String(block.name || ''),
+          arguments: typeof block.input === 'string' ? block.input : JSON.stringify(block.input || {}),
+        });
+      } else if (block.type === 'tool_result') {
+        flushText();
+        // Always serialize empty/unmapped tool_result content as "" (never null/undefined)
+        input.push({
+          type: 'function_call_output',
+          call_id: String(block.tool_use_id || `call_${input.length}`),
+          output: serializeAnthropicToolResultContent(block.content),
+        });
+      }
+    }
+    flushText();
+  }
+
+  const out = {
+    model: src.model,
+    stream: Boolean(src.stream),
+    input,
+  };
+  if (systemParts.length > 0) out.instructions = systemParts.join('\n\n');
+  if (src.max_tokens !== undefined) out.max_output_tokens = src.max_tokens;
+  if (src.temperature !== undefined) out.temperature = src.temperature;
+  if (src.top_p !== undefined) out.top_p = src.top_p;
+  if (src.output_config?.effort) out.reasoning = { effort: src.output_config.effort };
+  if (Array.isArray(src.tools) && src.tools.length > 0) {
+    out.tools = src.tools.map((tool) => {
+      if (!tool || typeof tool !== 'object') return tool;
+      return {
+        type: 'function',
+        name: tool.name || '',
+        description: tool.description || '',
+        parameters: tool.input_schema || tool.parameters || { type: 'object', properties: {} },
+      };
+    });
+  }
+  return out;
+}
+
+function translateResponsesToAnthropicRequest(body) {
+  const src = body && typeof body === 'object' ? body : {};
+  const messages = [];
+  const items = typeof src.input === 'string'
+    ? [{ role: 'user', content: src.input }]
+    : (Array.isArray(src.input) ? src.input : []);
+
+  for (const item of items) {
+    if (typeof item === 'string') {
+      messages.push({ role: 'user', content: item });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    if (item.type === 'function_call') {
+      let parsedInput = {};
+      if (typeof item.arguments === 'string' && item.arguments.trim()) {
+        try { parsedInput = JSON.parse(item.arguments); } catch { parsedInput = {}; }
+      } else if (item.arguments && typeof item.arguments === 'object') {
+        parsedInput = item.arguments;
+      }
+      messages.push({
+        role: 'assistant',
+        content: [{
+          type: 'tool_use',
+          id: String(item.call_id || item.id || `toolu_${messages.length}`),
+          name: String(item.name || ''),
+          input: parsedInput,
+        }],
+      });
+      continue;
+    }
+    if (item.type === 'function_call_output') {
+      messages.push({
+        role: 'user',
+        content: [{
+          type: 'tool_result',
+          tool_use_id: String(item.call_id || item.id || `toolu_${messages.length}`),
+          content: typeof item.output === 'string' ? item.output : JSON.stringify(item.output ?? ''),
+        }],
+      });
+      continue;
+    }
+    const role = String(item.role || 'user').toLowerCase() === 'assistant' ? 'assistant' : 'user';
+    messages.push({
+      role,
+      content: normalizeContentForChat(item.content !== undefined ? item.content : (item.text || '')),
+    });
+  }
+
+  const coalescedMessages = coalesceSameRoleMessages(messages);
+  const out = {
+    model: src.model,
+    stream: Boolean(src.stream),
+    max_tokens: Number(src.max_output_tokens || src.max_tokens) || 4096,
+    messages: coalescedMessages.length > 0 ? coalescedMessages : [{ role: 'user', content: '' }],
+  };
+  if (typeof src.instructions === 'string' && src.instructions.trim()) {
+    out.system = src.instructions;
+  }
+  if (src.temperature !== undefined) out.temperature = src.temperature;
+  if (src.top_p !== undefined) out.top_p = src.top_p;
+  if (src.reasoning?.effort) out.output_config = { effort: src.reasoning.effort };
+  if (Array.isArray(src.tools) && src.tools.length > 0) {
+    out.tools = src.tools.map((tool) => {
+      if (!tool || typeof tool !== 'object') return tool;
+      const fn = tool.function || tool;
+      return {
+        name: fn.name || '',
+        description: fn.description || '',
+        input_schema: fn.parameters || fn.input_schema || { type: 'object', properties: {} },
+      };
+    });
+  }
+  return out;
+}
+
 function translateRequestPayload(body, fromProtocol, toProtocol) {
   if (fromProtocol === toProtocol) return body;
   if (fromProtocol === 'openai-responses' && toProtocol === 'openai-chat') {
@@ -372,6 +625,12 @@ function translateRequestPayload(body, fromProtocol, toProtocol) {
   }
   if (fromProtocol === 'openai-chat' && toProtocol === 'openai-responses') {
     return translateChatToResponsesRequest(body);
+  }
+  if (fromProtocol === 'anthropic-messages' && toProtocol === 'openai-responses') {
+    return translateAnthropicToResponsesRequest(body);
+  }
+  if (fromProtocol === 'openai-responses' && toProtocol === 'anthropic-messages') {
+    return translateResponsesToAnthropicRequest(body);
   }
   return body;
 }
@@ -482,6 +741,117 @@ function translateJsonResponsePayload(json, fromProtocol, toProtocol, fallbackMo
     };
   }
 
+  if (fromProtocol === 'anthropic-messages' && toProtocol === 'openai-responses') {
+    const blocks = Array.isArray(json.content) ? json.content : [];
+    const texts = [];
+    const output = [];
+    for (const block of blocks) {
+      if (!block || typeof block !== 'object') continue;
+      if (block.type === 'text' && typeof block.text === 'string') {
+        texts.push(block.text);
+      } else if (block.type === 'tool_use') {
+        output.push({
+          type: 'function_call',
+          id: block.id || `fc_${output.length}`,
+          call_id: block.id || `call_${output.length}`,
+          status: 'completed',
+          name: block.name || '',
+          arguments: typeof block.input === 'string' ? block.input : JSON.stringify(block.input || {}),
+        });
+      }
+    }
+    const outputText = texts.join('');
+    if (outputText) {
+      output.unshift({
+        type: 'message',
+        id: `msg_${json.id || Date.now()}`,
+        status: 'completed',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: outputText }],
+      });
+    }
+    const stopReason = String(json.stop_reason || 'end_turn');
+    const isIncomplete = stopReason === 'max_tokens' || stopReason === 'refusal';
+    const rawUsage = json.usage || null;
+    const usage = rawUsage
+      ? {
+          input_tokens: rawUsage.input_tokens ?? 0,
+          output_tokens: rawUsage.output_tokens ?? 0,
+          total_tokens: (rawUsage.input_tokens || 0) + (rawUsage.output_tokens || 0),
+          ...(rawUsage.cache_read_input_tokens !== undefined
+            ? { input_tokens_details: { cached_tokens: rawUsage.cache_read_input_tokens } }
+            : {}),
+        }
+      : undefined;
+    return {
+      id: json.id ? `resp_${String(json.id).replace(/^msg[-_]?/, '')}` : `resp_${Date.now()}`,
+      object: 'response',
+      status: isIncomplete ? 'incomplete' : 'completed',
+      ...(isIncomplete
+        ? { incomplete_details: { reason: stopReason === 'max_tokens' ? 'max_output_tokens' : stopReason } }
+        : {}),
+      model: json.model || fallbackModel,
+      output_text: outputText,
+      output,
+      ...(usage ? { usage } : {}),
+    };
+  }
+
+  if (fromProtocol === 'openai-responses' && toProtocol === 'anthropic-messages') {
+    const content = [];
+    const text = typeof json.output_text === 'string' ? json.output_text : '';
+    if (text) content.push({ type: 'text', text });
+    let hasToolUse = false;
+    if (Array.isArray(json.output)) {
+      for (const item of json.output) {
+        if (!item || typeof item !== 'object') continue;
+        if (!text && item.type === 'message' && Array.isArray(item.content)) {
+          const msgText = item.content.map((c) => (typeof c === 'string' ? c : (c?.text || ''))).filter(Boolean).join('');
+          if (msgText) content.push({ type: 'text', text: msgText });
+        } else if (item.type === 'function_call') {
+          hasToolUse = true;
+          let parsedInput = {};
+          if (typeof item.arguments === 'string' && item.arguments.trim()) {
+            try { parsedInput = JSON.parse(item.arguments); } catch { parsedInput = {}; }
+          } else if (item.arguments && typeof item.arguments === 'object') {
+            parsedInput = item.arguments;
+          }
+          content.push({
+            type: 'tool_use',
+            id: item.call_id || item.id || `toolu_${content.length}`,
+            name: item.name || '',
+            input: parsedInput,
+          });
+        }
+      }
+    }
+    const incReason = String(json.incomplete_details?.reason || '');
+    const stopReason = incReason === 'refusal'
+      ? 'refusal'
+      : (json.status === 'incomplete' || incReason === 'max_output_tokens')
+        ? 'max_tokens'
+        : (hasToolUse ? 'tool_use' : 'end_turn');
+    const rawUsage = json.usage || null;
+    const usage = rawUsage
+      ? {
+          input_tokens: rawUsage.input_tokens ?? 0,
+          output_tokens: rawUsage.output_tokens ?? 0,
+          ...(rawUsage.input_tokens_details?.cached_tokens !== undefined
+            ? { cache_read_input_tokens: rawUsage.input_tokens_details.cached_tokens }
+            : {}),
+        }
+      : undefined;
+    return {
+      id: json.id ? `msg_${String(json.id).replace(/^resp[-_]?/, '')}` : `msg_${Date.now()}`,
+      type: 'message',
+      role: 'assistant',
+      model: json.model || fallbackModel,
+      content,
+      stop_reason: stopReason,
+      ...(usage ? { usage } : {}),
+    };
+  }
+
   return json;
 }
 
@@ -494,12 +864,20 @@ function createSseProtocolTranslator(fromProtocol, toProtocol, fallbackModel = '
   let model = fallbackModel || '';
   let responseId = `resp_${Date.now()}`;
   let chatId = `chatcmpl_${Date.now()}`;
+  let msgId = `msg_${Date.now()}`;
   let emittedHeader = false;
   let emittedCompleted = false;
+  let hasEmittedMessageDelta = false;
   let accumulatedText = '';
   let lastUsage = null;
   let finishReason = 'stop';
   const toolCalls = new Map();
+  const blockTypes = new Map();
+  const thinkingBuffers = new Map();
+  const reasoningItems = [];
+  let nextAnthropicBlockIdx = 0;
+  let openAnthropicTextIdx = -1;
+  const openAnthropicToolBlocks = new Map();
 
   function formatFrame(eventName, obj) {
     if (eventName) {
@@ -670,25 +1048,317 @@ function createSseProtocolTranslator(fromProtocol, toProtocol, fallbackModel = '
         else if (toolCalls.size > 0) finishReason = 'tool_calls';
         emitChatCompletion(outBuffers);
       }
+      return;
+    }
+
+    // --- Anthropic Messages SSE -> OpenAI Responses SSE ---
+    if (fromProtocol === 'anthropic-messages' && toProtocol === 'openai-responses') {
+      let obj;
+      try { obj = JSON.parse(trimmed); } catch { return; }
+      if (!obj || typeof obj !== 'object') return;
+      const evType = String(obj.type || evName || '');
+
+      if (evType === 'message_start' && obj.message) {
+        if (obj.message.model) model = obj.message.model;
+        if (obj.message.id) responseId = `resp_${String(obj.message.id).replace(/^msg[-_]?/, '')}`;
+        if (obj.message.usage) {
+          lastUsage = {
+            input_tokens: obj.message.usage.input_tokens ?? 0,
+            output_tokens: obj.message.usage.output_tokens ?? 0,
+            ...(obj.message.usage.cache_read_input_tokens !== undefined
+              ? { input_tokens_details: { cached_tokens: obj.message.usage.cache_read_input_tokens } }
+              : {}),
+          };
+        }
+        if (!emittedHeader) {
+          emittedHeader = true;
+          outBuffers.push(formatFrame('response.created', {
+            type: 'response.created',
+            response: { id: responseId, object: 'response', status: 'in_progress', model },
+          }));
+        }
+        return;
+      }
+
+      if (evType === 'content_block_start' && obj.content_block) {
+        const idx = obj.index ?? blockTypes.size;
+        const block = obj.content_block;
+        blockTypes.set(idx, block.type);
+
+        if (block.type === 'redacted_thinking') {
+          // Atomic block: skip data-less ones so they never reserve dead output indices; never stream deltas into it
+          if (typeof block.data === 'string' && block.data.length > 0) {
+            reasoningItems.push({
+              type: 'reasoning',
+              id: `rs_${idx}`,
+              encrypted_content: block.data,
+              summary: [],
+            });
+          }
+          return;
+        }
+        if (block.type === 'thinking') {
+          thinkingBuffers.set(idx, {
+            id: `rs_${idx}`,
+            text: typeof block.thinking === 'string' ? block.thinking : '',
+            signature: typeof block.signature === 'string' ? block.signature : '',
+          });
+          return;
+        }
+        if (block.type === 'tool_use') {
+          const entry = {
+            id: block.id || `fc_${idx}`,
+            call_id: block.id || `call_${idx}`,
+            name: block.name || '',
+            arguments: '',
+            output_index: idx,
+          };
+          toolCalls.set(String(idx), entry);
+          outBuffers.push(formatFrame('response.output_item.added', {
+            type: 'response.output_item.added',
+            output_index: idx,
+            item: { id: entry.id, call_id: entry.call_id, type: 'function_call', name: entry.name },
+          }));
+          return;
+        }
+        if (block.type === 'text' && typeof block.text === 'string' && block.text) {
+          accumulatedText += block.text;
+          outBuffers.push(formatFrame('response.output_text.delta', {
+            type: 'response.output_text.delta',
+            delta: block.text,
+          }));
+        }
+        return;
+      }
+
+      if (evType === 'content_block_delta' && obj.delta) {
+        const idx = obj.index ?? 0;
+        const delta = obj.delta;
+        const bType = blockTypes.get(idx);
+
+        if (delta.type === 'text_delta' && typeof delta.text === 'string') {
+          accumulatedText += delta.text;
+          outBuffers.push(formatFrame('response.output_text.delta', {
+            type: 'response.output_text.delta',
+            delta: delta.text,
+          }));
+        } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+          if (bType === 'redacted_thinking') return; // atomic redacted block must never receive thinking deltas
+          const tb = thinkingBuffers.get(idx) || { id: `rs_${idx}`, text: '', signature: '' };
+          tb.text += delta.thinking;
+          thinkingBuffers.set(idx, tb);
+          outBuffers.push(formatFrame('response.reasoning_summary_text.delta', {
+            type: 'response.reasoning_summary_text.delta',
+            delta: delta.thinking,
+          }));
+        } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+          if (bType === 'redacted_thinking') return;
+          const tb = thinkingBuffers.get(idx);
+          if (tb) tb.signature += delta.signature;
+        } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+          const entry = toolCalls.get(String(idx));
+          if (entry) {
+            entry.arguments += delta.partial_json;
+            outBuffers.push(formatFrame('response.function_call_arguments.delta', {
+              type: 'response.function_call_arguments.delta',
+              item_id: entry.id,
+              call_id: entry.call_id,
+              output_index: idx,
+              delta: delta.partial_json,
+            }));
+          }
+        }
+        return;
+      }
+
+      if (evType === 'content_block_stop') {
+        const idx = obj.index ?? 0;
+        const tb = thinkingBuffers.get(idx);
+        if (tb) {
+          const rItem = {
+            type: 'reasoning',
+            id: tb.id,
+            summary: tb.text ? [{ type: 'summary_text', text: tb.text }] : [],
+            ...(tb.signature ? { encrypted_content: tb.signature } : {}),
+          };
+          reasoningItems.push(rItem);
+          thinkingBuffers.delete(idx);
+          outBuffers.push(formatFrame('response.output_item.done', {
+            type: 'response.output_item.done',
+            output_index: idx,
+            item: rItem,
+          }));
+        }
+        return;
+      }
+
+      if (evType === 'message_delta') {
+        if (obj.delta?.stop_reason) {
+          finishReason = obj.delta.stop_reason === 'max_tokens'
+            ? 'max_output_tokens'
+            : String(obj.delta.stop_reason);
+        }
+        if (obj.usage && typeof obj.usage === 'object') {
+          // Anthropic message_delta.usage.output_tokens is cumulative -> overwrite (never +=)
+          lastUsage = {
+            ...(lastUsage || { input_tokens: 0 }),
+            ...(obj.usage.input_tokens !== undefined ? { input_tokens: obj.usage.input_tokens } : {}),
+            ...(obj.usage.output_tokens !== undefined ? { output_tokens: obj.usage.output_tokens } : {}),
+          };
+        }
+        return;
+      }
+
+      if (evType === 'message_stop') {
+        emitResponsesCompletion(outBuffers);
+      }
+      return;
+    }
+
+    // --- OpenAI Responses SSE -> Anthropic Messages SSE ---
+    if (fromProtocol === 'openai-responses' && toProtocol === 'anthropic-messages') {
+      if (trimmed === '[DONE]') return;
+      let obj;
+      try { obj = JSON.parse(trimmed); } catch { return; }
+      if (!obj || typeof obj !== 'object') return;
+      const evType = String(obj.type || evName || '');
+      if (obj.response?.model) model = obj.response.model;
+      if (obj.response?.id) msgId = `msg_${String(obj.response.id).replace(/^resp[-_]?/, '')}`;
+      if (obj.response?.usage) lastUsage = obj.response.usage;
+      if (obj.usage) lastUsage = obj.usage;
+
+      const ensureAnthropicStart = () => {
+        if (emittedHeader) return;
+        emittedHeader = true;
+        outBuffers.push(formatFrame('message_start', {
+          type: 'message_start',
+          message: {
+            id: msgId,
+            type: 'message',
+            role: 'assistant',
+            model,
+            content: [],
+            stop_reason: null,
+            usage: {
+              input_tokens: lastUsage?.input_tokens ?? 0,
+              output_tokens: 0,
+            },
+          },
+        }));
+      };
+
+      if (evType === 'response.created') {
+        ensureAnthropicStart();
+        return;
+      }
+
+      if (evType === 'response.output_text.delta' && typeof obj.delta === 'string') {
+        ensureAnthropicStart();
+        if (openAnthropicTextIdx === -1) {
+          openAnthropicTextIdx = nextAnthropicBlockIdx++;
+          outBuffers.push(formatFrame('content_block_start', {
+            type: 'content_block_start',
+            index: openAnthropicTextIdx,
+            content_block: { type: 'text', text: '' },
+          }));
+        }
+        accumulatedText += obj.delta;
+        outBuffers.push(formatFrame('content_block_delta', {
+          type: 'content_block_delta',
+          index: openAnthropicTextIdx,
+          delta: { type: 'text_delta', text: obj.delta },
+        }));
+        return;
+      }
+
+      if (evType === 'response.output_item.added' && obj.item?.type === 'function_call') {
+        ensureAnthropicStart();
+        if (openAnthropicTextIdx !== -1) {
+          outBuffers.push(formatFrame('content_block_stop', {
+            type: 'content_block_stop',
+            index: openAnthropicTextIdx,
+          }));
+          openAnthropicTextIdx = -1;
+        }
+        const bIdx = nextAnthropicBlockIdx++;
+        const idKey = String(obj.item.id || obj.item.call_id || obj.output_index || bIdx);
+        openAnthropicToolBlocks.set(idKey, { index: bIdx, closed: false });
+        if (obj.item.call_id) openAnthropicToolBlocks.set(String(obj.item.call_id), openAnthropicToolBlocks.get(idKey));
+        // Always open tool_use with input: {} and stream JSON strictly via input_json_delta
+        outBuffers.push(formatFrame('content_block_start', {
+          type: 'content_block_start',
+          index: bIdx,
+          content_block: {
+            type: 'tool_use',
+            id: obj.item.call_id || obj.item.id || `toolu_${bIdx}`,
+            name: obj.item.name || '',
+            input: {},
+          },
+        }));
+        if (typeof obj.item.arguments === 'string' && obj.item.arguments.length > 0) {
+          outBuffers.push(formatFrame('content_block_delta', {
+            type: 'content_block_delta',
+            index: bIdx,
+            delta: { type: 'input_json_delta', partial_json: obj.item.arguments },
+          }));
+        }
+        return;
+      }
+
+      if (evType === 'response.function_call_arguments.delta' && typeof obj.delta === 'string') {
+        ensureAnthropicStart();
+        const entry = openAnthropicToolBlocks.get(String(obj.item_id || obj.call_id || obj.output_index || 0));
+        if (entry && !entry.closed) {
+          outBuffers.push(formatFrame('content_block_delta', {
+            type: 'content_block_delta',
+            index: entry.index,
+            delta: { type: 'input_json_delta', partial_json: obj.delta },
+          }));
+        }
+        return;
+      }
+
+      if (evType === 'response.function_call_arguments.done' || (evType === 'response.output_item.done' && obj.item?.type === 'function_call')) {
+        const key = String(obj.item_id || obj.call_id || obj.item?.id || obj.item?.call_id || obj.output_index || 0);
+        const entry = openAnthropicToolBlocks.get(key);
+        if (entry && !entry.closed) {
+          entry.closed = true;
+          outBuffers.push(formatFrame('content_block_stop', {
+            type: 'content_block_stop',
+            index: entry.index,
+          }));
+        }
+        return;
+      }
+
+      if (evType === 'response.completed' || evType === 'response.done' || evType === 'response.incomplete') {
+        ensureAnthropicStart();
+        const incReason = String(obj.response?.incomplete_details?.reason || '');
+        if (incReason === 'refusal') finishReason = 'refusal';
+        else if (evType === 'response.incomplete' || incReason === 'max_output_tokens') finishReason = 'max_tokens';
+        else if (openAnthropicToolBlocks.size > 0) finishReason = 'tool_use';
+        else finishReason = 'end_turn';
+        emitAnthropicCompletion(outBuffers);
+      }
     }
   }
 
   function emitResponsesCompletion(outBuffers) {
     if (emittedCompleted) return;
     emittedCompleted = true;
-    const outputItems = [];
+    const outputItems = [...reasoningItems];
     if (accumulatedText.length > 0) {
       const msgItem = {
         type: 'message',
         id: `msg_${responseId}`,
-        status: finishReason === 'length' ? 'incomplete' : 'completed',
+        status: finishReason === 'length' || finishReason === 'max_output_tokens' || finishReason === 'refusal' ? 'incomplete' : 'completed',
         role: 'assistant',
         content: [{ type: 'output_text', text: accumulatedText }],
       };
       outputItems.push(msgItem);
       outBuffers.push(formatFrame('response.output_item.done', {
         type: 'response.output_item.done',
-        output_index: 0,
+        output_index: outputItems.length - 1,
         item: msgItem,
       }));
     }
@@ -724,23 +1394,59 @@ function createSseProtocolTranslator(fromProtocol, toProtocol, fallbackModel = '
       ? {
           input_tokens: lastUsage.prompt_tokens ?? lastUsage.input_tokens ?? 0,
           output_tokens: lastUsage.completion_tokens ?? lastUsage.output_tokens ?? 0,
-          total_tokens: lastUsage.total_tokens ?? ((lastUsage.prompt_tokens || 0) + (lastUsage.completion_tokens || 0)),
+          total_tokens: lastUsage.total_tokens ?? ((lastUsage.prompt_tokens ?? lastUsage.input_tokens ?? 0) + (lastUsage.completion_tokens ?? lastUsage.output_tokens ?? 0)),
           ...(lastUsage.prompt_tokens_details ? { input_tokens_details: { ...lastUsage.prompt_tokens_details } } : {}),
+          ...(lastUsage.input_tokens_details ? { input_tokens_details: { ...lastUsage.input_tokens_details } } : {}),
           ...(lastUsage.completion_tokens_details ? { output_tokens_details: { ...lastUsage.completion_tokens_details } } : {}),
         }
       : undefined;
-    outBuffers.push(formatFrame('response.completed', {
-      type: 'response.completed',
+    const isIncomplete = finishReason === 'length' || finishReason === 'max_output_tokens' || finishReason === 'refusal';
+    const eventName = isIncomplete ? 'response.incomplete' : 'response.completed';
+    outBuffers.push(formatFrame(eventName, {
+      type: eventName,
       response: {
         id: responseId,
         object: 'response',
-        status: finishReason === 'length' ? 'incomplete' : 'completed',
+        status: isIncomplete ? 'incomplete' : 'completed',
+        ...(isIncomplete
+          ? { incomplete_details: { reason: finishReason === 'length' ? 'max_output_tokens' : finishReason } }
+          : {}),
         model,
         output_text: accumulatedText,
         output: outputItems,
         ...(usage ? { usage } : {}),
       },
     }));
+  }
+
+  function emitAnthropicCompletion(outBuffers) {
+    if (emittedCompleted) return;
+    emittedCompleted = true;
+    if (openAnthropicTextIdx !== -1) {
+      outBuffers.push(formatFrame('content_block_stop', {
+        type: 'content_block_stop',
+        index: openAnthropicTextIdx,
+      }));
+      openAnthropicTextIdx = -1;
+    }
+    for (const entry of new Set(openAnthropicToolBlocks.values())) {
+      if (!entry.closed) {
+        entry.closed = true;
+        outBuffers.push(formatFrame('content_block_stop', {
+          type: 'content_block_stop',
+          index: entry.index,
+        }));
+      }
+    }
+    if (!hasEmittedMessageDelta) {
+      hasEmittedMessageDelta = true;
+      outBuffers.push(formatFrame('message_delta', {
+        type: 'message_delta',
+        delta: { stop_reason: finishReason || 'end_turn', stop_sequence: null },
+        usage: { output_tokens: lastUsage?.output_tokens ?? Math.ceil(accumulatedText.length / 4) },
+      }));
+    }
+    outBuffers.push(formatFrame('message_stop', { type: 'message_stop' }));
   }
 
   function emitChatCompletion(outBuffers) {
@@ -811,11 +1517,13 @@ function createSseProtocolTranslator(fromProtocol, toProtocol, fallbackModel = '
         }
       }
       flushLines(outBuffers);
-      if (!emittedCompleted && (accumulatedText.length > 0 || toolCalls.size > 0 || emittedHeader)) {
-        if (fromProtocol === 'openai-chat' && toProtocol === 'openai-responses') {
+      if (!emittedCompleted && (accumulatedText.length > 0 || toolCalls.size > 0 || reasoningItems.length > 0 || emittedHeader)) {
+        if ((fromProtocol === 'openai-chat' || fromProtocol === 'anthropic-messages') && toProtocol === 'openai-responses') {
           emitResponsesCompletion(outBuffers);
         } else if (fromProtocol === 'openai-responses' && toProtocol === 'openai-chat') {
           emitChatCompletion(outBuffers);
+        } else if (fromProtocol === 'openai-responses' && toProtocol === 'anthropic-messages') {
+          emitAnthropicCompletion(outBuffers);
         }
       }
       return outBuffers;
@@ -949,6 +1657,8 @@ class ProtocolRouter {
     heartbeatMs = 15000,
     maxBodyBytes = 16 * 1024 * 1024,
     selfHeal = null,
+    watchdog = null,
+    hedging = null,
     now = () => Date.now(),
   }) {
     if (!circuitBreaker) throw new Error('ProtocolRouter requires a circuitBreaker instance');
@@ -963,6 +1673,8 @@ class ProtocolRouter {
     this.heartbeatMs = Math.max(1000, Number(heartbeatMs) || 15000);
     this.maxBodyBytes = Math.max(4096, Number(maxBodyBytes) || 16 * 1024 * 1024);
     this.selfHeal = normalizeSelfHealOptions(selfHeal);
+    this.watchdog = normalizeWatchdogOptions(watchdog);
+    this.hedging = normalizeHedgingOptions(hedging);
     this.now = now;
 
     this._routes = [];
@@ -1097,6 +1809,8 @@ class ProtocolRouter {
       throughputHistory: snap.throughputHistory,
       activeSessions: snap.metrics.activeSessions,
       selfHeal: { ...this.selfHeal },
+      watchdog: { ...this.watchdog },
+      hedging: { ...this.hedging, budget: this.circuitBreaker.getHedgeBudget ? this.circuitBreaker.getHedgeBudget() : null },
       omni: snap.omni,
       relayLink: this.relayLink ? this.relayLink.relayStatus() : null,
       ts: snap.ts,
@@ -1108,6 +1822,8 @@ class ProtocolRouter {
     const circuits = this.circuitBreaker.snapshot(this._routes);
     const snap = this.scheduler.snapshot({ kernelMeta: meta, circuitSnapshot: circuits });
     snap.selfHeal = { ...this.selfHeal };
+    snap.watchdog = { ...this.watchdog };
+    snap.hedging = { ...this.hedging, budget: this.circuitBreaker.getHedgeBudget ? this.circuitBreaker.getHedgeBudget() : null };
     if (this.relayLink) {
       snap.relayLink = this.relayLink.relayStatus();
     }
@@ -1537,6 +2253,24 @@ class ProtocolRouter {
       const transport = targetUrl.protocol === 'https:' ? https : http;
       const agent = targetUrl.protocol === 'https:' ? this._httpsAgent : this._httpAgent;
       let settled = false;
+      let connectTimer = null;
+      let headersTimer = null;
+
+      const clearStageTimers = () => {
+        if (connectTimer) {
+          clearTimeout(connectTimer);
+          this._activeTimers.delete(connectTimer);
+          connectTimer = null;
+        }
+        if (headersTimer) {
+          clearTimeout(headersTimer);
+          this._activeTimers.delete(headersTimer);
+          headersTimer = null;
+        }
+      };
+
+      const connectLimitMs = Math.min(route.timeoutMs, route.connectTimeoutMs || this.watchdog.connectTimeoutMs);
+      const headersLimitMs = Math.min(route.timeoutMs, route.headersTimeoutMs || this.watchdog.headersTimeoutMs);
 
       const upstreamReq = transport.request(
         {
@@ -1549,6 +2283,7 @@ class ProtocolRouter {
           agent,
         },
         (upstreamRes) => {
+          clearStageTimers();
           if (settled) {
             upstreamRes.resume();
             return;
@@ -1560,9 +2295,50 @@ class ProtocolRouter {
 
       this._inFlightUpstream.add(upstreamReq);
       const untrack = () => {
+        clearStageTimers();
         this._inFlightUpstream.delete(upstreamReq);
       };
       upstreamReq.once('close', untrack);
+
+      // Stage 1 Watchdog: TCP/TLS connect timeout
+      upstreamReq.once('socket', (socket) => {
+        if (settled || !socket || !socket.connecting) return;
+        connectTimer = setTimeout(() => {
+          this._activeTimers.delete(connectTimer);
+          connectTimer = null;
+          if (!settled) {
+            const err = new Error(`Upstream connect timeout after ${connectLimitMs}ms`);
+            err.code = 'ETIMEDOUT';
+            err.stage = 'connect';
+            upstreamReq.destroy(err);
+          }
+        }, connectLimitMs);
+        if (typeof connectTimer.unref === 'function') connectTimer.unref();
+        this._activeTimers.add(connectTimer);
+        const onConnected = () => {
+          if (connectTimer) {
+            clearTimeout(connectTimer);
+            this._activeTimers.delete(connectTimer);
+            connectTimer = null;
+          }
+        };
+        socket.once('connect', onConnected);
+        socket.once('secureConnect', onConnected);
+      });
+
+      // Stage 2 Watchdog: response headers timeout
+      headersTimer = setTimeout(() => {
+        this._activeTimers.delete(headersTimer);
+        headersTimer = null;
+        if (!settled) {
+          const err = new Error(`Upstream headers timeout after ${headersLimitMs}ms`);
+          err.code = 'ETIMEDOUT';
+          err.stage = 'headers';
+          upstreamReq.destroy(err);
+        }
+      }, headersLimitMs);
+      if (typeof headersTimer.unref === 'function') headersTimer.unref();
+      this._activeTimers.add(headersTimer);
 
       upstreamReq.setTimeout(route.timeoutMs, () => {
         const err = new Error(`Upstream timeout after ${route.timeoutMs}ms`);
@@ -1579,6 +2355,7 @@ class ProtocolRouter {
 
       if (typeof onAbortRegister === 'function') {
         onAbortRegister(() => {
+          clearStageTimers();
           if (!upstreamReq.destroyed) {
             upstreamReq.destroy();
           }
@@ -1597,6 +2374,34 @@ class ProtocolRouter {
   }
 
   _planNextSelfHealAttempt({ anomaly, currentAttempt, inspection, parsedBody, attemptedRoutes, usedStrategies }) {
+    // Reasoning Starvation recovery: boost output token budget + step down reasoning effort + concise nudge
+    if (
+      anomaly.type === ANOMALY_TYPES.REASONING_STARVATION &&
+      this.selfHeal.enableReasoningStarvationHeal &&
+      !usedStrategies.has(SELF_HEAL_STRATEGIES.BUDGET_BOOST_AND_EFFORT_STEPDOWN)
+    ) {
+      usedStrategies.add(SELF_HEAL_STRATEGIES.BUDGET_BOOST_AND_EFFORT_STEPDOWN);
+      const { payload: boosted, changes } = applyReasoningStarvationRecovery(
+        currentAttempt.bodyObj,
+        currentAttempt.protocol
+      );
+      const norm = this.selfHeal.enableModelNormalization
+        ? normalizeRequestForModel(boosted, { protocol: currentAttempt.protocol, model: inspection.model })
+        : { payload: boosted };
+      const finalObj = norm.payload;
+      return {
+        route: currentAttempt.route,
+        protocol: currentAttempt.protocol,
+        endpoint: currentAttempt.endpoint,
+        bodyObj: finalObj,
+        bodyBuffer: Buffer.from(JSON.stringify(finalObj), 'utf8'),
+        strategy: SELF_HEAL_STRATEGIES.BUDGET_BOOST_AND_EFFORT_STEPDOWN,
+        reframed: currentAttempt.reframed,
+        protocolSwitched: currentAttempt.protocolSwitched,
+        starvationChanges: changes,
+      };
+    }
+
     const isRefusal =
       anomaly.type === ANOMALY_TYPES.HARD_REFUSAL ||
       anomaly.type === ANOMALY_TYPES.SOFT_REFUSAL;
@@ -1641,7 +2446,13 @@ class ProtocolRouter {
           const baseObj = this.selfHeal.enableReframing
             ? applyEngineeringReframe(parsedBody, inspection.protocol)
             : parsedBody;
-          const translatedObj = translateRequestPayload(baseObj, inspection.protocol, fb.protocol);
+          let translatedObj = translateRequestPayload(baseObj, inspection.protocol, fb.protocol);
+          if (this.selfHeal.enableModelNormalization) {
+            translatedObj = normalizeRequestForModel(translatedObj, {
+              protocol: fb.protocol,
+              model: inspection.model,
+            }).payload;
+          }
           return {
             route: bestRoute,
             protocol: fb.protocol,
@@ -1751,6 +2562,7 @@ class ProtocolRouter {
     healStrategy,
     healAttempts,
     healExhausted = false,
+    hedgeInfo = null,
     protocolSwitched,
     fromProtocol,
     toProtocol,
@@ -1775,6 +2587,9 @@ class ProtocolRouter {
         ? `exhausted;attempts=${healAttempts}`
         : `healed;strategy=${healStrategy};attempts=${healAttempts}`;
     }
+    if (hedgeInfo && hedgeInfo.won) {
+      outHeaders['x-coldcoffee-hedge'] = `won;primary=${hedgeInfo.primaryRouteId};winner=${hedgeInfo.winnerRouteId}`;
+    }
     if (protocolSwitched) {
       outHeaders['x-coldcoffee-protocol-fallback'] = `${fromProtocol}->${toProtocol}`;
     }
@@ -1784,6 +2599,634 @@ class ProtocolRouter {
     }
     this._applyLoopbackCors(req, outHeaders);
     return outHeaders;
+  }
+
+  _trySpeculativeHedge({
+    req,
+    res,
+    primaryRoute,
+    secondaryRoute,
+    currentAttempt,
+    session,
+    inspection,
+    parsedReqUrl,
+    startTimeMs,
+    onAbortRegister,
+    isClientAborted,
+  }) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let winnerClaimed = false;
+      let hedgeLaunched = false;
+      let hedgeLaunchedAtMs = 0;
+      let hedgeTimer = null;
+      const branchAborts = new Map();
+      const branchDone = { primary: false, hedge: false };
+      const failedRouteIds = new Set();
+      let lastUpstreamFailure = null;
+      let handoffToLoop = false;
+
+      const pState = this.circuitBreaker.getState(primaryRoute.id);
+      const rawDelay = (pState.ttftEwmaMs ? pState.ttftEwmaMs * 1.8 : 1800) * this.hedging.p95Multiplier;
+      const hedgeDelayMs = Math.max(this.hedging.minHedgeMs, Math.min(this.hedging.maxHedgeMs, Math.round(rawDelay)));
+
+      const clearHedgeTimer = () => {
+        if (hedgeTimer) {
+          clearTimeout(hedgeTimer);
+          this._activeTimers.delete(hedgeTimer);
+          hedgeTimer = null;
+        }
+      };
+
+      const abortBranch = (kind) => {
+        const fn = branchAborts.get(kind);
+        if (fn) {
+          branchAborts.delete(kind);
+          try { fn(); } catch { /* ignore */ }
+        }
+      };
+
+      const finishRace = (result) => {
+        if (settled) return;
+        settled = true;
+        clearHedgeTimer();
+        resolve(result);
+      };
+
+      onAbortRegister(() => {
+        clearHedgeTimer();
+        abortBranch('primary');
+        abortBranch('hedge');
+        if (!settled) {
+          this.scheduler.failSession(session.sessionId, {
+            statusCode: 499,
+            error: 'Client aborted hedged request',
+            latencyMs: this.now() - startTimeMs,
+          });
+          finishRace({ handled: true, aborted: true });
+        }
+      });
+
+      const maybeFallbackIfAllFailed = () => {
+        if (winnerClaimed || settled) return;
+        const primaryFinished = branchDone.primary;
+        const hedgeFinished = !hedgeLaunched || branchDone.hedge;
+        if (primaryFinished && hedgeFinished) {
+          finishRace({
+            handled: false,
+            failedRouteIds: [...failedRouteIds],
+            lastFailure: lastUpstreamFailure,
+            handoffToLoop,
+          });
+        }
+      };
+
+      const runBranch = async (branchRoute, branchKind) => {
+        const otherKind = branchKind === 'primary' ? 'hedge' : 'primary';
+        const branchStartMs = this.now();
+        let inFlightReleased = false;
+        const releaseOnce = () => {
+          if (inFlightReleased) return;
+          inFlightReleased = true;
+          if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+            this.circuitBreaker.releaseInFlight(branchRoute.id);
+          }
+        };
+
+        this.circuitBreaker.beginAttempt(branchRoute.id);
+        if (branchKind === 'primary') {
+          this.scheduler.beginAttempt(session.sessionId, branchRoute, { isRetry: false });
+        }
+
+        const reqPath = currentAttempt.protocolSwitched
+          ? `${currentAttempt.endpoint}${parsedReqUrl.search}`
+          : (req.url || inspection.endpoint);
+        const targetUrl = buildUpstreamUrl(branchRoute.baseUrl, reqPath);
+        const upstreamHeaders = this._buildUpstreamHeaders(
+          req.headers,
+          branchRoute,
+          currentAttempt.protocol,
+          currentAttempt.bodyBuffer
+        );
+
+        let pair;
+        let abortedByRace = false;
+        try {
+          pair = await this._sendUpstreamOnce({
+            route: branchRoute,
+            targetUrl,
+            headers: upstreamHeaders,
+            bodyBuffer: currentAttempt.bodyBuffer,
+            onAbortRegister: (fn) => {
+              branchAborts.set(branchKind, () => {
+                abortedByRace = true;
+                releaseOnce();
+                fn();
+              });
+            },
+          });
+        } catch (err) {
+          branchAborts.delete(branchKind);
+          branchDone[branchKind] = true;
+          if (!abortedByRace && !isClientAborted() && !winnerClaimed) {
+            inFlightReleased = true;
+            failedRouteIds.add(branchRoute.id);
+            const reason = scrubText(err?.message || 'hedge-network-error');
+            lastUpstreamFailure = { statusCode: 502, routeId: branchRoute.id, reason, errBuf: null, headers: null };
+            this.circuitBreaker.recordFailure(branchRoute.id, {
+              reason,
+              status: 0,
+              latencyMs: this.now() - branchStartMs,
+            });
+          } else {
+            releaseOnce();
+          }
+          maybeFallbackIfAllFailed();
+          return;
+        }
+
+        if (abortedByRace || winnerClaimed || isClientAborted()) {
+          try { pair.upstreamRes.resume(); } catch { /* ignore */ }
+          if (!pair.upstreamRes.destroyed) pair.upstreamRes.destroy();
+          if (!pair.upstreamReq.destroyed) pair.upstreamReq.destroy();
+          releaseOnce();
+          branchDone[branchKind] = true;
+          maybeFallbackIfAllFailed();
+          return;
+        }
+
+        const { upstreamReq, upstreamRes } = pair;
+        const statusCode = upstreamRes.statusCode || 502;
+        if (statusCode >= 400) {
+          const errBuf = await readBoundedResponse(upstreamRes, 65536);
+          const snippet = errBuf.toString('utf8', 0, Math.min(errBuf.length, 4096));
+          const reason = scrubText(`HTTP ${statusCode}: ${snippet.slice(0, 120)}`);
+          const failureClass = classifyFailure(statusCode, snippet);
+          branchAborts.delete(branchKind);
+          branchDone[branchKind] = true;
+
+          // Recoverable client-payload 4xx (CONTEXT_LENGTH / ENCRYPTED_REASONING_REJECTED / unsupported protocol):
+          // Do NOT trip circuit breaker; abort hedge and hand off directly for compaction / fail-soft / fallback without double-hitting.
+          const unsupportedEndpoint =
+            this.selfHeal.enabled &&
+            this.selfHeal.enableProtocolFallback &&
+            canCrossProtocolFallback(currentAttempt.protocol) &&
+            (statusCode === 404 || statusCode === 405 || statusCode === 501 ||
+              (statusCode === 400 && /(?:unsupported|unknown\s+endpoint|not\s+supported|invalid\s+path|responses?\s+api)/i.test(snippet)));
+          if (
+            !winnerClaimed &&
+            (failureClass === FAILURE_CLASSES.CONTEXT_LENGTH ||
+              failureClass === FAILURE_CLASSES.ENCRYPTED_REASONING_REJECTED ||
+              unsupportedEndpoint)
+          ) {
+            releaseOnce();
+            clearHedgeTimer();
+            abortBranch(otherKind);
+            handoffToLoop = true;
+            finishRace({
+              handled: false,
+              failedRouteIds: [],
+              handoffToLoop: true,
+              handoff: {
+                failureClass: unsupportedEndpoint ? 'UNSUPPORTED_PROTOCOL' : failureClass,
+                route: branchRoute,
+                statusCode,
+                reason,
+                latencyMs: this.now() - branchStartMs,
+                errBuf,
+                headers: upstreamRes.headers,
+              },
+            });
+            return;
+          }
+
+          // Non-retryable 4xx (401/403/400 bad request): do NOT trip breaker or double-hit; forward directly to client.
+          const isRetryableHttp =
+            isRetryableStatus(statusCode, snippet) || failureClass === FAILURE_CLASSES.QUOTA_EXHAUSTED;
+          if (!winnerClaimed && !isRetryableHttp && branchKind === 'primary') {
+            releaseOnce();
+            winnerClaimed = true;
+            clearHedgeTimer();
+            abortBranch(otherKind);
+            const outHeaders = {
+              'Content-Type': upstreamRes.headers['content-type'] || 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'X-ColdCoffee-Kernel': KERNEL_VERSION,
+              'X-ColdCoffee-Route': branchRoute.id,
+              'X-ColdCoffee-Session': session.sessionId,
+              'Content-Length': String(errBuf.length),
+            };
+            this._applyLoopbackCors(req, outHeaders);
+            if (!res.headersSent && !res.destroyed) {
+              res.writeHead(statusCode, outHeaders);
+              res.end(errBuf);
+            }
+            this.scheduler.failSession(session.sessionId, {
+              statusCode,
+              error: scrubText(`HTTP ${statusCode}: ${snippet.slice(0, 160)}`),
+              latencyMs: this.now() - startTimeMs,
+            });
+            finishRace({ handled: true });
+            return;
+          }
+
+          if (!winnerClaimed) {
+            inFlightReleased = true;
+            failedRouteIds.add(branchRoute.id);
+            lastUpstreamFailure = { statusCode, routeId: branchRoute.id, reason, errBuf, headers: upstreamRes.headers };
+            this.circuitBreaker.recordFailure(branchRoute.id, {
+              reason,
+              status: statusCode,
+              latencyMs: this.now() - branchStartMs,
+              tripImmediately: failureClass === FAILURE_CLASSES.QUOTA_EXHAUSTED,
+              cooldownMs: parseRetryAfterMs(upstreamRes.headers),
+            });
+          } else {
+            releaseOnce();
+          }
+          maybeFallbackIfAllFailed();
+          return;
+        }
+
+        const contentType = String(upstreamRes.headers['content-type'] || '');
+        const isEventStream = /text\/event-stream/i.test(contentType);
+        const bufferedChunks = [];
+        let bufferedBytes = 0;
+        let branchCommitted = false;
+        let branchSettled = false;
+        let branchBufferTimer = null;
+        let branchFirstContentTimer = null;
+        let branchIdleTimer = null;
+        const firstContentLimitMs = branchRoute.firstContentTokenTimeoutMs || this.watchdog.firstContentTokenTimeoutMs;
+        const interChunkLimitMs = branchRoute.interChunkIdleTimeoutMs || this.watchdog.interChunkIdleTimeoutMs;
+
+        const clearBranchTimers = () => {
+          if (branchBufferTimer) {
+            clearTimeout(branchBufferTimer);
+            this._activeTimers.delete(branchBufferTimer);
+            branchBufferTimer = null;
+          }
+          if (branchFirstContentTimer) {
+            clearTimeout(branchFirstContentTimer);
+            this._activeTimers.delete(branchFirstContentTimer);
+            branchFirstContentTimer = null;
+          }
+          if (branchIdleTimer) {
+            clearTimeout(branchIdleTimer);
+            this._activeTimers.delete(branchIdleTimer);
+            branchIdleTimer = null;
+          }
+        };
+
+        const tap = isEventStream
+          ? createStreamTap({
+              protocol: inspection.protocol,
+              startTimeMs: branchStartMs,
+              initialContext: inspection,
+              now: this.now,
+              onEvent: (tapEventType, payload) => {
+                if (branchCommitted) {
+                  this.scheduler.updateFromTap(session.sessionId, tapEventType, payload);
+                }
+              },
+            })
+          : null;
+
+        branchAborts.set(branchKind, () => {
+          abortedByRace = true;
+          branchSettled = true;
+          clearBranchTimers();
+          releaseOnce();
+          try { upstreamRes.resume(); } catch { /* ignore */ }
+          if (!upstreamRes.destroyed) upstreamRes.destroy();
+          if (!upstreamReq.destroyed) upstreamReq.destroy();
+        });
+
+        const resetBranchIdleTimer = () => {
+          if (branchIdleTimer) {
+            clearTimeout(branchIdleTimer);
+            this._activeTimers.delete(branchIdleTimer);
+            branchIdleTimer = null;
+          }
+          if (!branchCommitted || branchSettled || !isEventStream) return;
+          branchIdleTimer = setTimeout(() => {
+            this._activeTimers.delete(branchIdleTimer);
+            branchIdleTimer = null;
+            if (branchCommitted && !branchSettled) {
+              branchSettled = true;
+              clearBranchTimers();
+              try { upstreamRes.resume(); } catch { /* ignore */ }
+              if (!upstreamRes.destroyed) upstreamRes.destroy();
+              if (!upstreamReq.destroyed) upstreamReq.destroy();
+              if (!res.writableEnded && !res.destroyed) {
+                res.write(`event: error\ndata: ${JSON.stringify({
+                  error: { type: 'stream_stalled', message: `Upstream stream stalled after ${interChunkLimitMs}ms idle` },
+                })}\n\n`);
+                res.end();
+              }
+              inFlightReleased = true;
+              this.circuitBreaker.recordFailure(branchRoute.id, {
+                reason: `STREAM_STALLED: interChunkIdleTimeoutMs (${interChunkLimitMs}ms) exceeded`,
+                status: statusCode,
+                latencyMs: this.now() - branchStartMs,
+              });
+              this.scheduler.failSession(session.sessionId, {
+                statusCode: 504,
+                error: `STREAM_STALLED: interChunkIdleTimeoutMs (${interChunkLimitMs}ms) exceeded`,
+                latencyMs: this.now() - startTimeMs,
+              });
+              finishRace({ handled: true });
+            }
+          }, interChunkLimitMs);
+          if (typeof branchIdleTimer.unref === 'function') branchIdleTimer.unref();
+          this._activeTimers.add(branchIdleTimer);
+        };
+
+        if (isEventStream) {
+          branchFirstContentTimer = setTimeout(() => {
+            this._activeTimers.delete(branchFirstContentTimer);
+            branchFirstContentTimer = null;
+            if (!branchCommitted && !branchSettled && !abortedByRace) {
+              branchSettled = true;
+              branchDone[branchKind] = true;
+              clearBranchTimers();
+              try { upstreamRes.resume(); } catch { /* ignore */ }
+              if (!upstreamRes.destroyed) upstreamRes.destroy();
+              if (!upstreamReq.destroyed) upstreamReq.destroy();
+              if (!winnerClaimed) {
+                inFlightReleased = true;
+                failedRouteIds.add(branchRoute.id);
+                const reason = `STREAM_STALLED: firstContentTokenTimeoutMs (${firstContentLimitMs}ms) exceeded`;
+                lastUpstreamFailure = { statusCode: 504, routeId: branchRoute.id, reason, errBuf: null, headers: null };
+                this.circuitBreaker.recordFailure(branchRoute.id, {
+                  reason,
+                  status: statusCode,
+                  latencyMs: this.now() - branchStartMs,
+                });
+              } else {
+                releaseOnce();
+              }
+              maybeFallbackIfAllFailed();
+            }
+          }, firstContentLimitMs);
+          if (typeof branchFirstContentTimer.unref === 'function') branchFirstContentTimer.unref();
+          this._activeTimers.add(branchFirstContentTimer);
+        }
+
+        const claimAndCommit = (finalJsonBuf = null, finalJsonMetrics = null) => {
+          if (winnerClaimed || settled || abortedByRace || isClientAborted()) {
+            clearBranchTimers();
+            try { upstreamRes.resume(); } catch { /* ignore */ }
+            if (!upstreamRes.destroyed) upstreamRes.destroy();
+            if (!upstreamReq.destroyed) upstreamReq.destroy();
+            releaseOnce();
+            return false;
+          }
+          winnerClaimed = true;
+          branchCommitted = true;
+          clearHedgeTimer();
+          clearBranchTimers();
+          // Immediately abort & drain loser socket so zero double-billing occurs after commit
+          abortBranch(otherKind);
+
+          if (branchKind === 'hedge') {
+            this.scheduler.beginAttempt(session.sessionId, branchRoute, { isRetry: true });
+            this.scheduler.recordHedgeWon(session.sessionId, {
+              primaryRouteId: primaryRoute.id,
+              winnerRouteId: secondaryRoute.id,
+              protocol: currentAttempt.protocol,
+              hedgeDelayMs,
+              savedMs: Math.max(0, this.now() - hedgeLaunchedAtMs),
+            });
+          } else if (hedgeLaunched) {
+            this.scheduler.recordHedgeCancelled(session.sessionId, {
+              primaryRouteId: primaryRoute.id,
+              secondaryRouteId: secondaryRoute.id,
+              winnerRouteId: primaryRoute.id,
+              protocol: currentAttempt.protocol,
+              reason: 'primary-won',
+            });
+          }
+
+          const outHeaders = this._buildClientResponseHeaders(req, upstreamRes, {
+            route: branchRoute,
+            session,
+            isEventStream,
+            healTriggered: branchKind === 'hedge',
+            healStrategy: SELF_HEAL_STRATEGIES.SPECULATIVE_HEDGE,
+            healAttempts: branchKind === 'hedge' ? 1 : 0,
+            hedgeInfo: branchKind === 'hedge'
+              ? { won: true, primaryRouteId: primaryRoute.id, winnerRouteId: secondaryRoute.id }
+              : null,
+            protocolSwitched: currentAttempt.protocolSwitched,
+            fromProtocol: inspection.protocol,
+            toProtocol: currentAttempt.protocol,
+            contentLength: finalJsonBuf ? finalJsonBuf.length : null,
+          });
+          if (!res.headersSent && !res.destroyed) {
+            res.writeHead(statusCode, outHeaders);
+            if (isEventStream && typeof res.flushHeaders === 'function') res.flushHeaders();
+          }
+          if (finalJsonBuf) {
+            if (!res.writableEnded && !res.destroyed) res.end(finalJsonBuf);
+            inFlightReleased = true;
+            this.circuitBreaker.recordSuccess(branchRoute.id, {
+              ttftMs: finalJsonMetrics?.ttftMs ?? (this.now() - branchStartMs),
+              latencyMs: this.now() - branchStartMs,
+              status: statusCode,
+              outcome: branchKind === 'hedge' ? 'healed' : 'ok',
+            });
+            this.scheduler.completeSession(session.sessionId, {
+              statusCode,
+              metrics: finalJsonMetrics,
+              latencyMs: this.now() - startTimeMs,
+              routeId: branchRoute.id,
+            });
+            finishRace({ handled: true, winner: branchKind });
+            return true;
+          }
+          for (const chunk of bufferedChunks) {
+            if (chunk && chunk.length > 0 && !res.writableEnded && !res.destroyed) {
+              res.write(chunk);
+            }
+          }
+          bufferedChunks.length = 0;
+          bufferedBytes = 0;
+          resetBranchIdleTimer();
+          return true;
+        };
+
+        const evaluateBranchBuffer = () => {
+          if (branchCommitted || branchSettled || abortedByRace) return;
+          const anom = tap.checkAnomaly(false);
+          if (!anom.detected) {
+            claimAndCommit();
+          } else {
+            branchSettled = true;
+            branchDone[branchKind] = true;
+            clearBranchTimers();
+            handoffToLoop = true;
+            try { upstreamRes.resume(); } catch { /* ignore */ }
+            if (!upstreamRes.destroyed) upstreamRes.destroy();
+            if (!upstreamReq.destroyed) upstreamReq.destroy();
+            releaseOnce();
+            maybeFallbackIfAllFailed();
+          }
+        };
+
+        upstreamRes.on('data', (chunk) => {
+          if (branchSettled || abortedByRace) return;
+          if (!isEventStream) {
+            bufferedChunks.push(chunk);
+            bufferedBytes += chunk.length;
+            return;
+          }
+          if (branchCommitted) resetBranchIdleTimer();
+          tap.push(chunk);
+          if (branchCommitted) {
+            if (!res.writableEnded && !res.destroyed) res.write(chunk);
+            return;
+          }
+          bufferedChunks.push(chunk);
+          bufferedBytes += chunk.length;
+          if (tap.getOutputLength() > 0 || tap.hasToolCalls()) {
+            if (branchFirstContentTimer) {
+              clearTimeout(branchFirstContentTimer);
+              this._activeTimers.delete(branchFirstContentTimer);
+              branchFirstContentTimer = null;
+            }
+            // Cancel speculative hedge timer once primary is actively streaming clean content
+            if (branchKind === 'primary' && !hedgeLaunched && !tap.checkAnomaly(false).detected) {
+              clearHedgeTimer();
+            }
+            if (!branchBufferTimer) {
+              branchBufferTimer = setTimeout(() => {
+                this._activeTimers.delete(branchBufferTimer);
+                branchBufferTimer = null;
+                evaluateBranchBuffer();
+              }, this.selfHeal.bufferMaxMs);
+              if (typeof branchBufferTimer.unref === 'function') branchBufferTimer.unref();
+              this._activeTimers.add(branchBufferTimer);
+            }
+          }
+          if (tap.hasVerifiedToolCall() || tap.getOutputLength() >= this.selfHeal.bufferChars || bufferedBytes >= this.selfHeal.maxBufferBytes) {
+            evaluateBranchBuffer();
+          }
+        });
+
+        upstreamRes.once('end', () => {
+          if (branchSettled || abortedByRace) return;
+          branchSettled = true;
+          branchDone[branchKind] = true;
+          branchAborts.delete(branchKind);
+          clearBranchTimers();
+
+          if (!isEventStream) {
+            const rawBuf = Buffer.concat(bufferedChunks, bufferedBytes);
+            let parsed = null;
+            try { parsed = JSON.parse(rawBuf.toString('utf8')); } catch { parsed = null; }
+            const metrics = inspectJsonResponse({
+              protocol: inspection.protocol,
+              json: parsed,
+              bytes: rawBuf.length,
+              startTimeMs: branchStartMs,
+              initialContext: inspection,
+              now: this.now,
+            });
+            if (!metrics.anomaly?.detected) {
+              claimAndCommit(rawBuf, metrics);
+            } else {
+              handoffToLoop = true;
+              releaseOnce();
+              maybeFallbackIfAllFailed();
+            }
+            return;
+          }
+
+          const finalMetrics = tap.finalize();
+          if (!branchCommitted) {
+            const anom = tap.checkAnomaly(true);
+            if (anom.detected || !claimAndCommit()) {
+              if (anom.detected) handoffToLoop = true;
+              releaseOnce();
+              maybeFallbackIfAllFailed();
+              return;
+            }
+          }
+          if (!res.writableEnded && !res.destroyed) res.end();
+          inFlightReleased = true;
+          this.circuitBreaker.recordSuccess(branchRoute.id, {
+            ttftMs: finalMetrics.ttftMs,
+            latencyMs: this.now() - branchStartMs,
+            status: statusCode,
+            outcome: branchKind === 'hedge' ? 'healed' : 'ok',
+          });
+          this.scheduler.completeSession(session.sessionId, {
+            statusCode,
+            metrics: finalMetrics,
+            latencyMs: this.now() - startTimeMs,
+            routeId: branchRoute.id,
+          });
+          finishRace({ handled: true, winner: branchKind });
+        });
+
+        const onBranchErrorOrClose = (reason) => {
+          if (branchSettled || abortedByRace) return;
+          branchSettled = true;
+          branchDone[branchKind] = true;
+          branchAborts.delete(branchKind);
+          clearBranchTimers();
+          if (branchCommitted) {
+            if (!res.writableEnded && !res.destroyed) res.end();
+            inFlightReleased = true;
+            this.circuitBreaker.recordFailure(branchRoute.id, {
+              reason,
+              status: statusCode,
+              latencyMs: this.now() - branchStartMs,
+            });
+            this.scheduler.failSession(session.sessionId, {
+              statusCode: 502,
+              error: reason,
+              latencyMs: this.now() - startTimeMs,
+            });
+            finishRace({ handled: true });
+            return;
+          }
+          if (!winnerClaimed) {
+            inFlightReleased = true;
+            failedRouteIds.add(branchRoute.id);
+            lastUpstreamFailure = { statusCode: 502, routeId: branchRoute.id, reason, errBuf: null, headers: null };
+            this.circuitBreaker.recordFailure(branchRoute.id, {
+              reason,
+              status: statusCode,
+              latencyMs: this.now() - branchStartMs,
+            });
+          } else {
+            releaseOnce();
+          }
+          maybeFallbackIfAllFailed();
+        };
+
+        upstreamRes.once('error', (err) => onBranchErrorOrClose(scrubText(err?.message || 'hedge-stream-error')));
+        upstreamRes.once('close', () => onBranchErrorOrClose('hedge-stream-closed'));
+      };
+
+      // Launch primary immediately, arm adaptive hedge timer for secondary
+      runBranch(primaryRoute, 'primary');
+      hedgeTimer = setTimeout(() => {
+        this._activeTimers.delete(hedgeTimer);
+        hedgeTimer = null;
+        if (winnerClaimed || settled || isClientAborted()) return;
+        if (!this.circuitBreaker.tryConsumeHedgeBudget()) {
+          return; // 10% token-bucket exhausted -> auto-suppress hedging during broad outage
+        }
+        hedgeLaunched = true;
+        hedgeLaunchedAtMs = this.now();
+        runBranch(secondaryRoute, 'hedge');
+      }, hedgeDelayMs);
+      if (typeof hedgeTimer.unref === 'function') hedgeTimer.unref();
+      this._activeTimers.add(hedgeTimer);
+    });
   }
 
   async _handleProxyRequest(req, res, pathname) {
@@ -1858,6 +3301,63 @@ class ProtocolRouter {
       selfHealHeader !== '0' &&
       selfHealHeader !== 'false';
 
+    // Deposit +0.10 into 10% token-bucket hedge budget on every incoming request
+    if (typeof this.circuitBreaker.depositHedgeBudget === 'function') {
+      this.circuitBreaker.depositHedgeBudget();
+    }
+
+    // Declarative Model Capability Normalization (Claude 5.x, GPT-6.x, Gemini 4, DeepSeek V4.1)
+    let activeBaseBody = parsedBody;
+    let activeBaseBuffer = rawBody;
+    const noNormalize = String(req.headers['x-coldcoffee-no-normalize'] || '').trim() === '1';
+    if (selfHealActive && this.selfHeal.enableModelNormalization && !noNormalize) {
+      const norm = normalizeRequestForModel(parsedBody, {
+        protocol: inspection.protocol,
+        model: inspection.model,
+      });
+      if (norm.normalized) {
+        activeBaseBody = norm.payload;
+        activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
+        this.scheduler.recordModelNormalized(session.sessionId, {
+          routeId: initialCandidates[0].id,
+          protocol: inspection.protocol,
+          model: inspection.model,
+          family: norm.capabilities.family,
+          changes: norm.changes,
+        });
+      }
+    }
+
+    // Pre-Flight 3-Stage Context Compaction if route declares contextBudgetTokens and request exceeds 92%
+    const initialBudget = initialCandidates[0].contextBudgetTokens || 0;
+    if (
+      selfHealActive &&
+      this.selfHeal.enableContextCompaction &&
+      initialBudget > 0 &&
+      inspection.contextEstimate.estimatedInputTok > initialBudget * 0.92
+    ) {
+      const preCompact = compactContextPayload(activeBaseBody, {
+        protocol: inspection.protocol,
+        targetBudgetTokens: initialBudget,
+      });
+      if (preCompact.compacted) {
+        activeBaseBody = preCompact.payload;
+        activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
+        this.scheduler.recordContextCompacted(session.sessionId, {
+          routeId: initialCandidates[0].id,
+          protocol: inspection.protocol,
+          beforeTokens: preCompact.beforeTokens,
+          afterTokens: preCompact.afterTokens,
+          savedTokens: preCompact.savedTokens,
+          foldedOutputs: preCompact.foldedOutputs,
+          prunedGroups: preCompact.prunedGroups,
+          pairingFixes: preCompact.pairingFixes,
+          stagesApplied: preCompact.stagesApplied,
+          trigger: 'preflight_budget',
+        });
+      }
+    }
+
     let clientAborted = false;
     let activeAbortFn = null;
     const onClientClose = () => {
@@ -1882,14 +3382,259 @@ class ProtocolRouter {
       route: initialCandidates[0],
       protocol: inspection.protocol,
       endpoint: inspection.endpoint,
-      bodyObj: parsedBody,
-      bodyBuffer: rawBody,
+      bodyObj: activeBaseBody,
+      bodyBuffer: activeBaseBuffer,
       strategy: 'primary',
       reframed: false,
       protocolSwitched: false,
     };
 
+    // Opt-in 10% Token-Bucket Speculative Hedging (pre-TTFT race only, zero double-billing after commit)
+    const noHedge = String(req.headers['x-coldcoffee-no-hedge'] || '').trim().toLowerCase();
+    const closedCandidates = initialCandidates.filter((r) => this.circuitBreaker.getState(r.id).state === STATES.CLOSED);
+    const hasForcedTool = Boolean(
+      activeBaseBody?.tool_choice &&
+      activeBaseBody.tool_choice !== 'auto' &&
+      activeBaseBody.tool_choice !== 'none'
+    );
+
     try {
+      if (
+        this.hedging.enabled &&
+        selfHealActive &&
+        closedCandidates.length >= 2 &&
+        !hasForcedTool &&
+        noHedge !== '1' &&
+        noHedge !== 'true'
+      ) {
+        try {
+          const hedgeOutcome = await this._trySpeculativeHedge({
+            req,
+            res,
+            primaryRoute: closedCandidates[0],
+            secondaryRoute: closedCandidates[1],
+            currentAttempt,
+            session,
+            inspection,
+            parsedReqUrl,
+            startTimeMs,
+            onAbortRegister: (fn) => { activeAbortFn = fn; },
+            isClientAborted: () => clientAborted,
+          });
+          if (hedgeOutcome?.handled) {
+            return;
+          }
+          // Immediate zero-double-hit recovery for recoverable 4xx handed off from hedged primary
+          if (hedgeOutcome?.handoffToLoop && hedgeOutcome.handoff) {
+            const ho = hedgeOutcome.handoff;
+            const forwardHandoffError = () => {
+              if (!res.headersSent && !res.destroyed) {
+                const outHeaders = {
+                  'Content-Type': ho.headers?.['content-type'] || 'application/json; charset=utf-8',
+                  'Cache-Control': 'no-store',
+                  'X-ColdCoffee-Kernel': KERNEL_VERSION,
+                  'X-ColdCoffee-Route': ho.route.id,
+                  'X-ColdCoffee-Session': session.sessionId,
+                  'Content-Length': String(ho.errBuf.length),
+                };
+                this._applyLoopbackCors(req, outHeaders);
+                res.writeHead(ho.statusCode, outHeaders);
+                res.end(ho.errBuf);
+              }
+              this.scheduler.failSession(session.sessionId, {
+                statusCode: ho.statusCode,
+                error: ho.reason,
+                latencyMs: this.now() - startTimeMs,
+              });
+            };
+            if (ho.failureClass === 'UNSUPPORTED_PROTOCOL' && selfHealActive && this.selfHeal.enableProtocolFallback) {
+              const fb = getFallbackProtocolInfo(currentAttempt.protocol);
+              if (fb) {
+                usedStrategies.add(SELF_HEAL_STRATEGIES.PROTOCOL_FALLBACK);
+                healTriggered = true;
+                healTriggerType = healTriggerType || 'unsupported_protocol';
+                healAttempts += 1;
+                this.scheduler.recordAttemptFailure(session.sessionId, {
+                  routeId: ho.route.id,
+                  status: ho.statusCode,
+                  latencyMs: ho.latencyMs,
+                  reason: ho.reason,
+                  willRetry: true,
+                });
+                this.scheduler.recordSelfHealStarted(session.sessionId, {
+                  routeId: ho.route.id,
+                  protocol: fb.protocol,
+                  trigger: 'unsupported_protocol',
+                  strategy: SELF_HEAL_STRATEGIES.PROTOCOL_FALLBACK,
+                  attempt: healAttempts,
+                  maxAttempts: this.selfHeal.maxHealAttempts,
+                  reason: ho.reason,
+                });
+                this.scheduler.recordProtocolFallback(session.sessionId, {
+                  routeId: ho.route.id,
+                  fromProtocol: currentAttempt.protocol,
+                  toProtocol: fb.protocol,
+                  fromEndpoint: currentAttempt.endpoint,
+                  toEndpoint: fb.endpoint,
+                  attempt: healAttempts,
+                  reason: ho.reason,
+                });
+                const translatedObj = translateRequestPayload(currentAttempt.bodyObj, currentAttempt.protocol, fb.protocol);
+                currentAttempt = {
+                  route: ho.route,
+                  protocol: fb.protocol,
+                  endpoint: fb.endpoint,
+                  bodyObj: translatedObj,
+                  bodyBuffer: Buffer.from(JSON.stringify(translatedObj), 'utf8'),
+                  strategy: SELF_HEAL_STRATEGIES.PROTOCOL_FALLBACK,
+                  reframed: currentAttempt.reframed,
+                  protocolSwitched: true,
+                };
+                attemptIndex += 1;
+              } else {
+                forwardHandoffError();
+                return;
+              }
+            } else if (
+              ho.failureClass === FAILURE_CLASSES.ENCRYPTED_REASONING_REJECTED &&
+              selfHealActive &&
+              this.selfHeal.enableEncryptedReasoningFailSoft
+            ) {
+              const stripped = stripEncryptedReasoning(currentAttempt.bodyObj);
+              if (stripped.strippedCount > 0) {
+                usedStrategies.add(SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP);
+                healTriggered = true;
+                healTriggerType = healTriggerType || 'encrypted_reasoning_rejected';
+                healAttempts += 1;
+                this.scheduler.recordAttemptFailure(session.sessionId, {
+                  routeId: ho.route.id,
+                  status: ho.statusCode,
+                  latencyMs: ho.latencyMs,
+                  reason: ho.reason,
+                  willRetry: true,
+                });
+                this.scheduler.recordSelfHealStarted(session.sessionId, {
+                  routeId: ho.route.id,
+                  protocol: currentAttempt.protocol,
+                  trigger: 'encrypted_reasoning_rejected',
+                  strategy: SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP,
+                  attempt: healAttempts,
+                  maxAttempts: this.selfHeal.maxHealAttempts,
+                  reason: ho.reason,
+                });
+                currentAttempt = {
+                  ...currentAttempt,
+                  route: ho.route,
+                  bodyObj: stripped.payload,
+                  bodyBuffer: Buffer.from(JSON.stringify(stripped.payload), 'utf8'),
+                  strategy: SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP,
+                };
+                attemptIndex += 1;
+              } else {
+                forwardHandoffError();
+                return;
+              }
+            } else if (
+              ho.failureClass === FAILURE_CLASSES.CONTEXT_LENGTH &&
+              selfHealActive &&
+              this.selfHeal.enableContextCompaction
+            ) {
+              const compacted = compactContextPayload(currentAttempt.bodyObj, {
+                protocol: currentAttempt.protocol,
+                targetBudgetTokens: ho.route.contextBudgetTokens || this.selfHeal.contextBudgetTokens,
+                forcePrune: true,
+              });
+              if (compacted.compacted) {
+                usedStrategies.add(SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION);
+                healTriggered = true;
+                healTriggerType = healTriggerType || 'context_length';
+                healAttempts += 1;
+                this.scheduler.recordAttemptFailure(session.sessionId, {
+                  routeId: ho.route.id,
+                  status: ho.statusCode,
+                  latencyMs: ho.latencyMs,
+                  reason: ho.reason,
+                  willRetry: true,
+                });
+                this.scheduler.recordSelfHealStarted(session.sessionId, {
+                  routeId: ho.route.id,
+                  protocol: currentAttempt.protocol,
+                  trigger: 'context_length',
+                  strategy: SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION,
+                  attempt: healAttempts,
+                  maxAttempts: this.selfHeal.maxHealAttempts,
+                  reason: ho.reason,
+                });
+                this.scheduler.recordContextCompacted(session.sessionId, {
+                  routeId: ho.route.id,
+                  protocol: currentAttempt.protocol,
+                  beforeTokens: compacted.beforeTokens,
+                  afterTokens: compacted.afterTokens,
+                  savedTokens: compacted.savedTokens,
+                  foldedOutputs: compacted.foldedOutputs,
+                  prunedGroups: compacted.prunedGroups,
+                  pairingFixes: compacted.pairingFixes,
+                  stagesApplied: compacted.stagesApplied,
+                  trigger: 'context_length',
+                });
+                currentAttempt = {
+                  ...currentAttempt,
+                  route: ho.route,
+                  bodyObj: compacted.payload,
+                  bodyBuffer: Buffer.from(JSON.stringify(compacted.payload), 'utf8'),
+                  strategy: SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION,
+                };
+                attemptIndex += 1;
+              } else {
+                forwardHandoffError();
+                return;
+              }
+            }
+          }
+          if (Array.isArray(hedgeOutcome?.failedRouteIds) && hedgeOutcome.failedRouteIds.length > 0) {
+            for (const rid of hedgeOutcome.failedRouteIds) attemptedRoutes.add(rid);
+            const refreshed = this._selectNextRoute(inspection.model, attemptedRoutes);
+            if (refreshed) {
+              currentAttempt = { ...currentAttempt, route: refreshed };
+            } else if (!hedgeOutcome.handoffToLoop) {
+              // All hedged candidates exhausted with retryable errors -> do NOT re-hit primaryRoute!
+              const lf = hedgeOutcome.lastFailure;
+              const finalStatus = lf?.statusCode || 502;
+              const finalReason = lf?.reason || 'All hedged upstream routes failed';
+              if (lf?.errBuf && !res.headersSent) {
+                const outHeaders = {
+                  'Content-Type': lf.headers?.['content-type'] || 'application/json; charset=utf-8',
+                  'Cache-Control': 'no-store',
+                  'X-ColdCoffee-Kernel': KERNEL_VERSION,
+                  'X-ColdCoffee-Route': lf.routeId || currentAttempt.route.id,
+                  'X-ColdCoffee-Session': session.sessionId,
+                  'Content-Length': String(lf.errBuf.length),
+                };
+                this._applyLoopbackCors(req, outHeaders);
+                res.writeHead(finalStatus, outHeaders);
+                res.end(lf.errBuf);
+              } else if (!res.headersSent) {
+                this._sendJson(res, finalStatus, {
+                  error: {
+                    type: 'upstream_hedge_exhausted',
+                    message: finalReason,
+                    routeId: lf?.routeId || currentAttempt.route.id,
+                  },
+                }, req);
+              }
+              this.scheduler.failSession(session.sessionId, {
+                statusCode: finalStatus,
+                error: finalReason,
+                latencyMs: this.now() - startTimeMs,
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fall through cleanly to normal retry loop if hedge wrapper threw unexpectedly
+        }
+      }
+
       while (currentAttempt) {
         if (clientAborted) {
           this.scheduler.failSession(session.sessionId, {
@@ -2082,8 +3827,114 @@ class ProtocolRouter {
           }
 
           const failureClass = classifyFailure(statusCode, snippet);
+
+          // Fail-Soft Recovery A: ENCRYPTED_REASONING_REJECTED -> strip foreign encrypted reasoning blobs and retry once
+          if (
+            failureClass === FAILURE_CLASSES.ENCRYPTED_REASONING_REJECTED &&
+            selfHealActive &&
+            this.selfHeal.enableEncryptedReasoningFailSoft &&
+            !usedStrategies.has(SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP) &&
+            healAttempts < this.selfHeal.maxHealAttempts
+          ) {
+            const stripped = stripEncryptedReasoning(currentAttempt.bodyObj);
+            if (stripped.strippedCount > 0) {
+              if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+                this.circuitBreaker.releaseInFlight(route.id);
+              }
+              usedStrategies.add(SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP);
+              healTriggered = true;
+              healTriggerType = healTriggerType || 'encrypted_reasoning_rejected';
+              healAttempts += 1;
+              this.scheduler.recordAttemptFailure(session.sessionId, {
+                routeId: route.id,
+                status: statusCode,
+                latencyMs: attemptLatency,
+                reason,
+                willRetry: true,
+              });
+              this.scheduler.recordSelfHealStarted(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                trigger: 'encrypted_reasoning_rejected',
+                strategy: SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP,
+                attempt: healAttempts,
+                maxAttempts: this.selfHeal.maxHealAttempts,
+                reason,
+              });
+              currentAttempt = {
+                ...currentAttempt,
+                bodyObj: stripped.payload,
+                bodyBuffer: Buffer.from(JSON.stringify(stripped.payload), 'utf8'),
+                strategy: SELF_HEAL_STRATEGIES.ENCRYPTED_REASONING_STRIP,
+              };
+              attemptIndex += 1;
+              continue;
+            }
+          }
+
+          // Fail-Soft Recovery B: CONTEXT_LENGTH -> 3-Stage Pair-Aware Context Compaction and retry once
+          if (
+            failureClass === FAILURE_CLASSES.CONTEXT_LENGTH &&
+            selfHealActive &&
+            this.selfHeal.enableContextCompaction &&
+            !usedStrategies.has(SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION) &&
+            healAttempts < this.selfHeal.maxHealAttempts
+          ) {
+            const compacted = compactContextPayload(currentAttempt.bodyObj, {
+              protocol: currentAttempt.protocol,
+              targetBudgetTokens: route.contextBudgetTokens || this.selfHeal.contextBudgetTokens,
+              forcePrune: true,
+            });
+            if (compacted.compacted) {
+              if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+                this.circuitBreaker.releaseInFlight(route.id);
+              }
+              usedStrategies.add(SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION);
+              healTriggered = true;
+              healTriggerType = healTriggerType || 'context_length';
+              healAttempts += 1;
+              this.scheduler.recordAttemptFailure(session.sessionId, {
+                routeId: route.id,
+                status: statusCode,
+                latencyMs: attemptLatency,
+                reason,
+                willRetry: true,
+              });
+              this.scheduler.recordSelfHealStarted(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                trigger: 'context_length',
+                strategy: SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION,
+                attempt: healAttempts,
+                maxAttempts: this.selfHeal.maxHealAttempts,
+                reason,
+              });
+              this.scheduler.recordContextCompacted(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                beforeTokens: compacted.beforeTokens,
+                afterTokens: compacted.afterTokens,
+                savedTokens: compacted.savedTokens,
+                foldedOutputs: compacted.foldedOutputs,
+                prunedGroups: compacted.prunedGroups,
+                pairingFixes: compacted.pairingFixes,
+                stagesApplied: compacted.stagesApplied,
+                trigger: 'context_length',
+              });
+              currentAttempt = {
+                ...currentAttempt,
+                bodyObj: compacted.payload,
+                bodyBuffer: Buffer.from(JSON.stringify(compacted.payload), 'utf8'),
+                strategy: SELF_HEAL_STRATEGIES.CONTEXT_COMPACTION,
+              };
+              attemptIndex += 1;
+              continue;
+            }
+          }
+
           const retryable =
             failureClass !== FAILURE_CLASSES.CONTEXT_LENGTH &&
+            failureClass !== FAILURE_CLASSES.ENCRYPTED_REASONING_REJECTED &&
             (isRetryableStatus(statusCode, snippet) || failureClass === FAILURE_CLASSES.QUOTA_EXHAUSTED);
           if (retryable) {
             const retryAfterMs = parseRetryAfterMs(upstreamRes.headers);
@@ -2287,6 +4138,15 @@ class ProtocolRouter {
             if (typeof this.circuitBreaker.recordSelfHeal === 'function') {
               this.circuitBreaker.recordSelfHeal(route.id);
             }
+            if (currentAttempt.strategy === SELF_HEAL_STRATEGIES.BUDGET_BOOST_AND_EFFORT_STEPDOWN) {
+              this.scheduler.recordReasoningStarvationHealed(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                attempts: healAttempts,
+                changes: currentAttempt.starvationChanges || [],
+                latencyMs: this.now() - startTimeMs,
+              });
+            }
             this.scheduler.recordSelfHealSucceeded(session.sessionId, {
               routeId: route.id,
               protocol: currentAttempt.protocol,
@@ -2392,6 +4252,10 @@ class ProtocolRouter {
             if (typeof this.circuitBreaker.recordRefusal === 'function') {
               this.circuitBreaker.recordRefusal(route.id, { reason: anomaly.reason });
             }
+          } else if (anomaly.type === ANOMALY_TYPES.REASONING_STARVATION) {
+            if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+              this.circuitBreaker.releaseInFlight(route.id);
+            }
           } else {
             this.circuitBreaker.recordFailure(route.id, {
               reason: `anomaly:${anomaly.type}`,
@@ -2405,7 +4269,7 @@ class ProtocolRouter {
                 anomaly,
                 currentAttempt,
                 inspection,
-                parsedBody,
+                parsedBody: activeBaseBody,
                 attemptedRoutes,
                 usedStrategies,
               })
@@ -2502,9 +4366,14 @@ class ProtocolRouter {
       let settled = false;
       let committed = false;
       let bufferTimer = null;
+      let firstContentTimer = null;
+      let interChunkTimer = null;
       const bufferedChunks = [];
       let bufferedBytes = 0;
       const deferredTapEvents = [];
+
+      const firstContentLimitMs = route.firstContentTokenTimeoutMs || this.watchdog.firstContentTokenTimeoutMs;
+      const interChunkLimitMs = route.interChunkIdleTimeoutMs || this.watchdog.interChunkIdleTimeoutMs;
 
       const translator = currentAttempt.protocolSwitched
         ? createSseProtocolTranslator(currentAttempt.protocol, inspection.protocol, inspection.model)
@@ -2524,6 +4393,72 @@ class ProtocolRouter {
         },
       });
 
+      const clearAllTimers = () => {
+        if (bufferTimer) {
+          clearTimeout(bufferTimer);
+          this._activeTimers.delete(bufferTimer);
+          bufferTimer = null;
+        }
+        if (firstContentTimer) {
+          clearTimeout(firstContentTimer);
+          this._activeTimers.delete(firstContentTimer);
+          firstContentTimer = null;
+        }
+        if (interChunkTimer) {
+          clearTimeout(interChunkTimer);
+          this._activeTimers.delete(interChunkTimer);
+          interChunkTimer = null;
+        }
+      };
+
+      const clearFirstContentTimer = () => {
+        if (firstContentTimer) {
+          clearTimeout(firstContentTimer);
+          this._activeTimers.delete(firstContentTimer);
+          firstContentTimer = null;
+        }
+      };
+
+      const resetInterChunkTimer = () => {
+        if (interChunkTimer) {
+          clearTimeout(interChunkTimer);
+          this._activeTimers.delete(interChunkTimer);
+          interChunkTimer = null;
+        }
+        if (!committed || settled) return;
+        interChunkTimer = setTimeout(() => {
+          this._activeTimers.delete(interChunkTimer);
+          interChunkTimer = null;
+          if (committed && !settled) {
+            const finalMetrics = tap.finalize();
+            try { upstreamRes.resume(); } catch { /* ignore */ }
+            if (!upstreamRes.destroyed) upstreamRes.destroy();
+            if (!upstreamReq.destroyed) upstreamReq.destroy();
+            if (!clientRes.writableEnded && !clientRes.destroyed) {
+              clientRes.write(`event: error\ndata: ${JSON.stringify({
+                error: { type: 'stream_stalled', message: `Upstream stream stalled after ${interChunkLimitMs}ms idle` },
+              })}\n\n`);
+              clientRes.end();
+            }
+            const reason = `STREAM_STALLED: interChunkIdleTimeoutMs (${interChunkLimitMs}ms) exceeded`;
+            this.circuitBreaker.recordFailure(route.id, {
+              reason,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+            });
+            this.scheduler.failSession(session.sessionId, {
+              statusCode: 504,
+              error: reason,
+              latencyMs: this.now() - startTimeMs,
+              metrics: finalMetrics,
+            });
+            finish({ outcome: 'stream_error', committed: true, error: reason });
+          }
+        }, interChunkLimitMs);
+        if (typeof interChunkTimer.unref === 'function') interChunkTimer.unref();
+        this._activeTimers.add(interChunkTimer);
+      };
+
       const clearBufferTimer = () => {
         if (bufferTimer) {
           clearTimeout(bufferTimer);
@@ -2535,9 +4470,27 @@ class ProtocolRouter {
       const finish = (result) => {
         if (settled) return;
         settled = true;
-        clearBufferTimer();
+        clearAllTimers();
         resolve(result);
       };
+
+      // Stage 3 Watchdog: pre-flush first substantive content token timeout (ignores : ping / empty deltas)
+      firstContentTimer = setTimeout(() => {
+        this._activeTimers.delete(firstContentTimer);
+        firstContentTimer = null;
+        if (!committed && !settled) {
+          try { upstreamRes.resume(); } catch { /* ignore */ }
+          if (!upstreamRes.destroyed) upstreamRes.destroy();
+          if (!upstreamReq.destroyed) upstreamReq.destroy();
+          finish({
+            outcome: 'stream_error',
+            committed: false,
+            error: `STREAM_STALLED: firstContentTokenTimeoutMs (${firstContentLimitMs}ms) exceeded`,
+          });
+        }
+      }, firstContentLimitMs);
+      if (typeof firstContentTimer.unref === 'function') firstContentTimer.unref();
+      this._activeTimers.add(firstContentTimer);
 
       let finalDetectedAnomaly = null;
 
@@ -2558,6 +4511,8 @@ class ProtocolRouter {
         if (committed || settled) return;
         committed = true;
         clearBufferTimer();
+        clearFirstContentTimer();
+        resetInterChunkTimer();
 
         if (!clientRes.headersSent && !clientRes.destroyed) {
           clientRes.writeHead(statusCode, buildHeaders(exhausted));
@@ -2635,13 +4590,15 @@ class ProtocolRouter {
       };
 
       onAbortRegister(() => {
-        clearBufferTimer();
+        clearAllTimers();
+        try { upstreamRes.resume(); } catch { /* ignore */ }
         if (!upstreamRes.destroyed) upstreamRes.destroy();
         if (!upstreamReq.destroyed) upstreamReq.destroy();
       });
 
       upstreamRes.on('data', (rawChunk) => {
         if (settled) return;
+        if (committed) resetInterChunkTimer();
         const outChunks = translator ? translator.push(rawChunk) : [rawChunk];
         for (const chunk of outChunks) {
           if (!chunk || chunk.length === 0) continue;
@@ -2663,6 +4620,9 @@ class ProtocolRouter {
         }
 
         if (!committed) {
+          if (tap.getOutputLength() > 0 || tap.hasToolCalls()) {
+            clearFirstContentTimer();
+          }
           if (tap.hasVerifiedToolCall()) {
             commitAndFlush();
           } else {
@@ -2728,10 +4688,14 @@ class ProtocolRouter {
         }
         const totalLatency = this.now() - startTimeMs;
         const attemptLatency = this.now() - attemptStartMs;
+        const routeOutcome = currentAttempt.protocolSwitched
+          ? 'fallback'
+          : (healTriggered ? 'healed' : 'ok');
         this.circuitBreaker.recordSuccess(route.id, {
           ttftMs: finalMetrics.ttftMs,
           latencyMs: attemptLatency,
           status: statusCode,
+          outcome: routeOutcome,
         });
         this.scheduler.completeSession(session.sessionId, {
           statusCode,
@@ -2972,6 +4936,15 @@ class ProtocolRouter {
 
         let clientObj = parsed;
         let outBuf = rawBuf;
+        // Map Gemini contentless MAX_TOKENS candidate cleanly before anomaly/protocol inspection
+        if (parsed && Array.isArray(parsed.candidates)) {
+          const mappedGem = normalizeGeminiContentlessCandidate(parsed, inspection.model);
+          if (mappedGem) {
+            parsed = mappedGem;
+            clientObj = mappedGem;
+            outBuf = Buffer.from(JSON.stringify(mappedGem), 'utf8');
+          }
+        }
         if (parsed && currentAttempt.protocolSwitched) {
           clientObj = translateJsonResponsePayload(
             parsed,
@@ -3029,10 +5002,14 @@ class ProtocolRouter {
 
         const totalLatency = this.now() - startTimeMs;
         const attemptLatency = this.now() - attemptStartMs;
+        const routeOutcome = currentAttempt.protocolSwitched
+          ? 'fallback'
+          : (healTriggered ? 'healed' : 'ok');
         this.circuitBreaker.recordSuccess(route.id, {
           ttftMs: metrics.ttftMs ?? attemptLatency,
           latencyMs: attemptLatency,
           status: statusCode,
+          outcome: routeOutcome,
         });
         this.scheduler.completeSession(session.sessionId, {
           statusCode,
@@ -3174,6 +5151,7 @@ class ProtocolRouter {
           ttftMs: finalMetrics.ttftMs,
           latencyMs: attemptLatency,
           status: statusCode,
+          outcome: 'ok',
         });
         this.scheduler.completeSession(session.sessionId, {
           statusCode,
@@ -3389,11 +5367,15 @@ module.exports = {
   KERNEL_VERSION,
   SUPPORTED_PROXY_PATHS,
   DEFAULT_SELF_HEAL_OPTIONS,
+  DEFAULT_WATCHDOG_OPTIONS,
+  DEFAULT_HEDGING_OPTIONS,
   SELF_HEAL_STRATEGIES,
   SELF_HEAL_ENGINEERING_CONTRACT,
   isLoopbackHost,
   normalizeRoute,
   normalizeSelfHealOptions,
+  normalizeWatchdogOptions,
+  normalizeHedgingOptions,
   buildUpstreamUrl,
   translateRequestPayload,
   translateJsonResponsePayload,

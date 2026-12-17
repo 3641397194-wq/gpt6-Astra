@@ -1,0 +1,1157 @@
+'use strict';
+
+const { estimateTokens, scrubText } = require('./wire-inspector');
+
+const MODEL_FAMILIES = Object.freeze({
+  CLAUDE_5_ADAPTIVE: 'claude-5-adaptive',
+  CLAUDE_4_LEGACY: 'claude-4-legacy',
+  OPENAI_REASONING: 'openai-reasoning',
+  GEMINI_4: 'gemini-4',
+  GEMINI_3: 'gemini-3',
+  DEEPSEEK_REASONER: 'deepseek-reasoner',
+  GENERIC: 'generic',
+});
+
+const CLAUDE_5_ADAPTIVE_RE = /claude-(?:opus-4-[789]|opus-5|sonnet-5|fable-5|mythos-5|haiku-5)/i;
+const CLAUDE_LEGACY_RE = /claude-(?:opus-4-[56]|sonnet-4-[56]|haiku-4-[56]|3[-.])/i;
+const OPENAI_REASONING_RE = /(?:^|\/)(?:gpt-[56]|o[134](?:[-_]|$)|codex-mini)/i;
+const GEMINI_4_RE = /(?:^|\/)gemini-4/i;
+const GEMINI_3_RE = /(?:^|\/)gemini-3/i;
+const DEEPSEEK_REASONER_RE = /(?:^|\/)deepseek-(?:v4|r1|reasoner)/i;
+
+const ENCRYPTED_REASONING_FIELD_RE =
+  /(?:encrypted[_\s-]*content|redacted[_\s-]*thinking|thought[_\s-]*signature|reasoningcontent|thinking\.signature)/i;
+const ENCRYPTED_REASONING_ERR_RE =
+  /(?:invalid|could\s+not\s+be\s+verified|could\s+not\s+be\s+decrypted|failed\s+to\s+verify|missing\s+recognized\s+prefix|does\s+not\s+support|doesn't\s+support|unrecognized|malformed|signature)/i;
+
+function resolveModelCapabilities(modelId = '', protocol = 'openai-chat') {
+  const raw = String(modelId || '').trim();
+  const lower = raw.toLowerCase();
+
+  if (CLAUDE_5_ADAPTIVE_RE.test(lower)) {
+    return {
+      model: raw,
+      family: MODEL_FAMILIES.CLAUDE_5_ADAPTIVE,
+      provider: 'anthropic',
+      protocol,
+      adaptiveThinkingOnly: true,
+      supportsNonDefaultTemperature: false,
+      maxCacheControlBreakpoints: 4,
+      maxToolNameLength: 128,
+      minThinkingMaxTokens: 1024,
+      supportsReasoningBudget: false,
+    };
+  }
+
+  if (CLAUDE_LEGACY_RE.test(lower) || lower.includes('claude')) {
+    return {
+      model: raw,
+      family: MODEL_FAMILIES.CLAUDE_4_LEGACY,
+      provider: 'anthropic',
+      protocol,
+      adaptiveThinkingOnly: false,
+      supportsNonDefaultTemperature: true,
+      maxCacheControlBreakpoints: 4,
+      maxToolNameLength: 128,
+      minThinkingMaxTokens: 1024,
+      supportsReasoningBudget: true,
+    };
+  }
+
+  if (OPENAI_REASONING_RE.test(lower)) {
+    return {
+      model: raw,
+      family: MODEL_FAMILIES.OPENAI_REASONING,
+      provider: 'openai',
+      protocol,
+      adaptiveThinkingOnly: false,
+      supportsNonDefaultTemperature: true,
+      stripSamplingWhenReasoningActive: true,
+      useMaxCompletionTokensInChat: true,
+      maxCacheControlBreakpoints: 0,
+      maxToolNameLength: 64,
+      supportsReasoningBudget: false,
+    };
+  }
+
+  if (GEMINI_4_RE.test(lower)) {
+    return {
+      model: raw,
+      family: MODEL_FAMILIES.GEMINI_4,
+      provider: 'google',
+      protocol,
+      adaptiveThinkingOnly: false,
+      supportsNonDefaultTemperature: true,
+      supportsReasoningBudget: false,
+      preservesThoughtSignatureSameProvider: true,
+      maxCacheControlBreakpoints: 0,
+      maxToolNameLength: 64,
+    };
+  }
+
+  if (GEMINI_3_RE.test(lower) || lower.includes('gemini')) {
+    return {
+      model: raw,
+      family: MODEL_FAMILIES.GEMINI_3,
+      provider: 'google',
+      protocol,
+      adaptiveThinkingOnly: false,
+      supportsNonDefaultTemperature: true,
+      supportsReasoningBudget: true,
+      preservesThoughtSignatureSameProvider: true,
+      maxCacheControlBreakpoints: 0,
+      maxToolNameLength: 64,
+    };
+  }
+
+  if (DEEPSEEK_REASONER_RE.test(lower)) {
+    return {
+      model: raw,
+      family: MODEL_FAMILIES.DEEPSEEK_REASONER,
+      provider: 'deepseek',
+      protocol,
+      adaptiveThinkingOnly: false,
+      supportsNonDefaultTemperature: true,
+      stripLogprobsAndPenalties: true,
+      pruneHistoricalReasoningContent: true,
+      maxCacheControlBreakpoints: 0,
+      maxToolNameLength: 64,
+    };
+  }
+
+  return {
+    model: raw,
+    family: MODEL_FAMILIES.GENERIC,
+    provider: 'generic',
+    protocol,
+    adaptiveThinkingOnly: false,
+    supportsNonDefaultTemperature: true,
+    maxCacheControlBreakpoints: 0,
+    maxToolNameLength: 128,
+  };
+}
+
+function deepClone(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function stripCacheControlRecursive(node) {
+  let stripped = 0;
+  if (!node || typeof node !== 'object') return stripped;
+  if (Array.isArray(node)) {
+    for (const item of node) stripped += stripCacheControlRecursive(item);
+    return stripped;
+  }
+  if (Object.prototype.hasOwnProperty.call(node, 'cache_control')) {
+    delete node.cache_control;
+    stripped += 1;
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      stripped += stripCacheControlRecursive(val);
+    }
+  }
+  return stripped;
+}
+
+/**
+ * Anthropic / Bedrock / Vertex enforce <=4 cache_control blocks.
+ * Render prefix order is strictly: tools[] -> system[] -> messages[].content[].
+ * Because caching is cumulative up to each breakpoint, ALWAYS drop EARLIEST markers
+ * and KEEP the LATEST 4 breakpoints in render order.
+ */
+function clampAnthropicCacheControl(payload, maxBreakpoints = 4) {
+  if (!payload || typeof payload !== 'object') return { clamped: 0, kept: 0 };
+  const limit = Math.max(1, Number(maxBreakpoints) || 4);
+  const refs = [];
+
+  if (Array.isArray(payload.tools)) {
+    for (const tool of payload.tools) {
+      if (tool && typeof tool === 'object' && tool.cache_control) {
+        refs.push(tool);
+      }
+    }
+  }
+  if (Array.isArray(payload.system)) {
+    for (const block of payload.system) {
+      if (block && typeof block === 'object' && block.cache_control) {
+        refs.push(block);
+      }
+    }
+  }
+  if (Array.isArray(payload.messages)) {
+    for (const msg of payload.messages) {
+      if (!msg || typeof msg !== 'object') continue;
+      if (msg.cache_control) refs.push(msg);
+      if (Array.isArray(msg.content)) {
+        for (const block of msg.content) {
+          if (block && typeof block === 'object' && block.cache_control) {
+            refs.push(block);
+          }
+        }
+      }
+    }
+  }
+
+  if (refs.length <= limit) {
+    return { clamped: 0, kept: refs.length };
+  }
+
+  const dropCount = refs.length - limit;
+  for (let i = 0; i < dropCount; i += 1) {
+    delete refs[i].cache_control;
+  }
+  return { clamped: dropCount, kept: limit };
+}
+
+function budgetToThinkingLevel(budgetTokens) {
+  const n = Number(budgetTokens);
+  if (!Number.isFinite(n) || n <= 0) return 'medium';
+  if (n <= 1024) return 'low';
+  if (n <= 8192) return 'medium';
+  return 'high';
+}
+
+function pruneDeepSeekHistoricalReasoning(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return 0;
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (String(messages[i]?.role || '').toLowerCase() === 'user') {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  let stripped = 0;
+  // Preserve reasoning_content in active tool-call sub-loop after the last user turn;
+  // strip stale reasoning_content from older completed turns before lastUserIdx.
+  const cutoff = lastUserIdx > 0 ? lastUserIdx : 0;
+  for (let i = 0; i < cutoff; i += 1) {
+    const msg = messages[i];
+    if (msg && typeof msg === 'object' && Object.prototype.hasOwnProperty.call(msg, 'reasoning_content')) {
+      delete msg.reasoning_content;
+      stripped += 1;
+    }
+  }
+  return stripped;
+}
+
+function stripThoughtSignaturesRecursive(node) {
+  let stripped = 0;
+  if (!node || typeof node !== 'object') return stripped;
+  if (Array.isArray(node)) {
+    for (const item of node) stripped += stripThoughtSignaturesRecursive(item);
+    return stripped;
+  }
+  for (const key of ['thoughtSignature', 'thought_signature']) {
+    if (Object.prototype.hasOwnProperty.call(node, key)) {
+      delete node[key];
+      stripped += 1;
+    }
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      stripped += stripThoughtSignaturesRecursive(val);
+    }
+  }
+  return stripped;
+}
+
+function isEncryptedReasoningError(status, bodySnippet = '') {
+  const code = Number(status);
+  if (code !== 400 && code !== 422) return false;
+  const text = String(bodySnippet || '');
+  return ENCRYPTED_REASONING_FIELD_RE.test(text) && ENCRYPTED_REASONING_ERR_RE.test(text);
+}
+
+/**
+ * Fail-soft stripper for opaque cryptographic reasoning blobs across providers:
+ * removes Anthropic thinking/redacted_thinking blocks, OpenAI reasoning/encrypted_content items,
+ * Gemini thoughtSignature/thought_signature, and Bedrock reasoningContent signatures.
+ */
+function stripEncryptedReasoning(body) {
+  const clone = deepClone(body);
+  if (!clone || typeof clone !== 'object') return { payload: clone, strippedCount: 0 };
+  let strippedCount = 0;
+
+  const cleanNode = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i -= 1) {
+        const item = node[i];
+        if (item && typeof item === 'object') {
+          const t = String(item.type || '').toLowerCase();
+          if (t === 'redacted_thinking' || (t === 'reasoning' && item.encrypted_content)) {
+            node.splice(i, 1);
+            strippedCount += 1;
+            continue;
+          }
+          if (t === 'thinking' && (item.signature || item.redacted)) {
+            node.splice(i, 1);
+            strippedCount += 1;
+            continue;
+          }
+          cleanNode(item);
+        }
+      }
+      return;
+    }
+    for (const key of ['encrypted_content', 'thoughtSignature', 'thought_signature', 'reasoningContent', 'reasoning_signature']) {
+      if (Object.prototype.hasOwnProperty.call(node, key)) {
+        delete node[key];
+        strippedCount += 1;
+      }
+    }
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') cleanNode(val);
+    }
+  };
+
+  if (Array.isArray(clone.messages)) cleanNode(clone.messages);
+  if (Array.isArray(clone.input)) cleanNode(clone.input);
+  if (Array.isArray(clone.contents)) cleanNode(clone.contents);
+  return { payload: clone, strippedCount };
+}
+
+/**
+ * Normalize a Gemini contentless candidate (finishReason === 'MAX_TOKENS', thoughtsTokenCount > 0,
+ * zero visible parts) into a clean Chat Completions choice with finish_reason: 'length'.
+ */
+function normalizeGeminiContentlessCandidate(json, fallbackModel = '') {
+  if (!json || typeof json !== 'object' || !Array.isArray(json.candidates)) return null;
+  const cand = json.candidates[0];
+  if (!cand || typeof cand !== 'object') return null;
+  const parts = Array.isArray(cand.content?.parts) ? cand.content.parts : [];
+  const visibleText = parts
+    .filter((p) => p && !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
+  const thoughtsTokens = Number(json.usageMetadata?.thoughtsTokenCount || 0);
+  const finish = String(cand.finishReason || '').toUpperCase();
+  if (visibleText.length > 0 || (finish !== 'MAX_TOKENS' && thoughtsTokens <= 0)) {
+    return null;
+  }
+  return {
+    id: `chatcmpl_gem_${Date.now()}`,
+    object: 'chat.completion',
+    model: json.modelVersion || json.model || fallbackModel,
+    choices: [{
+      index: 0,
+      message: { role: 'assistant', content: '' },
+      finish_reason: finish === 'MAX_TOKENS' ? 'length' : 'stop',
+    }],
+    usage: {
+      prompt_tokens: Number(json.usageMetadata?.promptTokenCount || 0),
+      completion_tokens: Number(json.usageMetadata?.candidatesTokenCount || 0) + thoughtsTokens,
+      completion_tokens_details: { reasoning_tokens: thoughtsTokens },
+    },
+  };
+}
+
+function normalizeRequestForModel(body, { protocol = 'openai-chat', model = '', crossProvider = false } = {}) {
+  if (!body || typeof body !== 'object') {
+    return { payload: body, normalized: false, changes: [], capabilities: resolveModelCapabilities(model, protocol) };
+  }
+  const effectiveModel = String(model || body.model || '').trim();
+  const caps = resolveModelCapabilities(effectiveModel, protocol);
+  const payload = deepClone(body);
+  const changes = [];
+
+  // 1. Cross-protocol cache_control hygiene: OpenAI endpoints never accept Anthropic cache_control
+  if (protocol === 'openai-chat' || protocol === 'openai-responses') {
+    const stripped = stripCacheControlRecursive(payload);
+    if (stripped > 0) changes.push(`strip_cache_control:${stripped}`);
+  }
+
+  // 2. Claude 5.x & Opus 4.7+ rules
+  if (caps.family === MODEL_FAMILIES.CLAUDE_5_ADAPTIVE) {
+    // Strip non-default temperature (live #146 confirmed 400 "does not support non-default temperature")
+    if (payload.temperature !== undefined && Number(payload.temperature) !== 1) {
+      delete payload.temperature;
+      changes.push('strip_non_default_temperature');
+    }
+    // Rewrite legacy thinking:{type:"enabled", budget_tokens} -> {type:"adaptive"}
+    // NEVER synthesize thinking when caller sent output_config.effort alone!
+    if (payload.thinking && typeof payload.thinking === 'object' && payload.thinking.type === 'enabled') {
+      payload.thinking = { type: 'adaptive' };
+      changes.push('rewrite_thinking_adaptive');
+    }
+    if (payload.thinking && payload.thinking.type === 'adaptive') {
+      if (payload.top_p !== undefined) {
+        delete payload.top_p;
+        changes.push('strip_top_p_adaptive_thinking');
+      }
+      if (payload.top_k !== undefined) {
+        delete payload.top_k;
+        changes.push('strip_top_k_adaptive_thinking');
+      }
+    }
+  }
+
+  // Anthropic 4-breakpoint keep-latest clamp (all Claude models on /v1/messages)
+  if (protocol === 'anthropic-messages' && caps.maxCacheControlBreakpoints > 0) {
+    const { clamped } = clampAnthropicCacheControl(payload, caps.maxCacheControlBreakpoints);
+    if (clamped > 0) changes.push(`clamp_cache_control_keep_latest_4:dropped_${clamped}`);
+  }
+
+  // 3. GPT-6.x / GPT-5.x / o-series rules
+  if (caps.family === MODEL_FAMILIES.OPENAI_REASONING) {
+    if (protocol === 'openai-chat' && payload.max_tokens !== undefined && payload.max_completion_tokens === undefined) {
+      payload.max_completion_tokens = payload.max_tokens;
+      delete payload.max_tokens;
+      changes.push('rename_max_tokens_to_max_completion_tokens');
+    } else if (protocol === 'openai-responses' && payload.max_tokens !== undefined && payload.max_output_tokens === undefined) {
+      payload.max_output_tokens = payload.max_tokens;
+      delete payload.max_tokens;
+      changes.push('rename_max_tokens_to_max_output_tokens');
+    }
+
+    const effort = String(payload.reasoning?.effort || payload.reasoning_effort || '').toLowerCase();
+    const reasoningActive = Boolean(effort && effort !== 'none');
+    if (reasoningActive) {
+      if (payload.temperature !== undefined && Number(payload.temperature) !== 1) {
+        delete payload.temperature;
+        changes.push('strip_temperature_reasoning');
+      }
+      for (const key of ['top_p', 'presence_penalty', 'frequency_penalty', 'logprobs', 'top_logprobs']) {
+        if (payload[key] !== undefined) {
+          delete payload[key];
+          changes.push(`strip_${key}_reasoning`);
+        }
+      }
+    }
+  }
+
+  // 4. Gemini 3 / Gemini 4 rules
+  if (caps.family === MODEL_FAMILIES.GEMINI_4 || caps.family === MODEL_FAMILIES.GEMINI_3) {
+    if (caps.family === MODEL_FAMILIES.GEMINI_4) {
+      const budget =
+        payload.thinkingBudget ??
+        payload.thinking_budget ??
+        payload.thinkingConfig?.thinkingBudget ??
+        payload.generationConfig?.thinkingConfig?.thinkingBudget;
+      if (budget !== undefined) {
+        const level = budgetToThinkingLevel(budget);
+        delete payload.thinkingBudget;
+        delete payload.thinking_budget;
+        if (payload.thinkingConfig && typeof payload.thinkingConfig === 'object') {
+          delete payload.thinkingConfig.thinkingBudget;
+          payload.thinkingConfig.thinkingLevel = payload.thinkingConfig.thinkingLevel || level;
+        }
+        if (payload.generationConfig?.thinkingConfig && typeof payload.generationConfig.thinkingConfig === 'object') {
+          delete payload.generationConfig.thinkingConfig.thinkingBudget;
+          payload.generationConfig.thinkingConfig.thinkingLevel =
+            payload.generationConfig.thinkingConfig.thinkingLevel || level;
+        }
+        if (protocol === 'openai-chat' && !payload.reasoning_effort) {
+          payload.reasoning_effort = level;
+        } else if (protocol === 'openai-responses' && !payload.reasoning) {
+          payload.reasoning = { effort: level };
+        }
+        changes.push(`normalize_gemini4_thinking_budget_to_${level}`);
+      }
+    }
+    if (crossProvider) {
+      const sigStripped = stripThoughtSignaturesRecursive(payload);
+      if (sigStripped > 0) changes.push(`strip_thought_signatures:${sigStripped}`);
+    }
+  } else if (crossProvider) {
+    const sigStripped = stripThoughtSignaturesRecursive(payload);
+    if (sigStripped > 0) changes.push(`strip_foreign_thought_signatures:${sigStripped}`);
+  }
+
+  // 5. DeepSeek V4.1 / R1 rules
+  if (caps.family === MODEL_FAMILIES.DEEPSEEK_REASONER) {
+    if (Array.isArray(payload.messages)) {
+      const pruned = pruneDeepSeekHistoricalReasoning(payload.messages);
+      if (pruned > 0) changes.push(`prune_deepseek_historical_reasoning:${pruned}`);
+    }
+    for (const key of ['logprobs', 'top_logprobs', 'presence_penalty', 'frequency_penalty']) {
+      if (payload[key] !== undefined) {
+        delete payload[key];
+        changes.push(`strip_deepseek_${key}`);
+      }
+    }
+  }
+
+  // Cross-provider failover strips foreign encrypted reasoning blobs proactively
+  if (crossProvider) {
+    const { payload: cleaned, strippedCount } = stripEncryptedReasoning(payload);
+    if (strippedCount > 0) {
+      changes.push(`strip_cross_provider_encrypted_reasoning:${strippedCount}`);
+      return { payload: cleaned, normalized: true, changes, capabilities: caps };
+    }
+  }
+
+  return {
+    payload,
+    normalized: changes.length > 0,
+    changes,
+    capabilities: caps,
+  };
+}
+
+// --- Reasoning Starvation Recovery Transformer ---
+
+const EFFORT_STEPDOWN = Object.freeze({
+  max: 'high',
+  xhigh: 'high',
+  high: 'medium',
+  medium: 'low',
+  low: 'low',
+});
+
+const STARVATION_CONCISE_NUDGE =
+  '[Output Budget Directive] Emit the working code, command, or concrete answer immediately in visible output. Keep internal reasoning brief so output tokens are reserved for the deliverable.';
+
+function applyReasoningStarvationRecovery(body, protocol) {
+  const clone = deepClone(body) || {};
+  const changes = [];
+
+  const boostLimit = (orig) => {
+    const n = Number(orig);
+    const base = Number.isFinite(n) && n > 0 ? n : 512;
+    return Math.min(16384, Math.max(Math.round(base * 2.5), 1024));
+  };
+
+  if (protocol === 'openai-responses') {
+    const prev = clone.max_output_tokens ?? clone.max_tokens;
+    clone.max_output_tokens = boostLimit(prev);
+    delete clone.max_tokens;
+    changes.push(`boost_max_output_tokens:${clone.max_output_tokens}`);
+
+    const curEffort = String(clone.reasoning?.effort || '').toLowerCase();
+    if (curEffort && EFFORT_STEPDOWN[curEffort] && EFFORT_STEPDOWN[curEffort] !== curEffort) {
+      clone.reasoning = { ...clone.reasoning, effort: EFFORT_STEPDOWN[curEffort] };
+      changes.push(`stepdown_effort:${curEffort}->${EFFORT_STEPDOWN[curEffort]}`);
+    } else if (!curEffort) {
+      clone.reasoning = { ...(clone.reasoning || {}), effort: 'low' };
+      changes.push('set_effort:low');
+    }
+
+    const existing = typeof clone.instructions === 'string' ? clone.instructions : '';
+    if (!existing.includes('[Output Budget Directive]')) {
+      clone.instructions = existing.trim() ? `${existing.trim()}\n\n${STARVATION_CONCISE_NUDGE}` : STARVATION_CONCISE_NUDGE;
+      changes.push('inject_concise_nudge');
+    }
+    return { payload: clone, changes };
+  }
+
+  if (protocol === 'anthropic-messages') {
+    const prev = clone.max_tokens;
+    clone.max_tokens = boostLimit(prev);
+    changes.push(`boost_max_tokens:${clone.max_tokens}`);
+
+    if (clone.output_config?.effort) {
+      const cur = String(clone.output_config.effort).toLowerCase();
+      if (EFFORT_STEPDOWN[cur] && EFFORT_STEPDOWN[cur] !== cur) {
+        clone.output_config = { ...clone.output_config, effort: EFFORT_STEPDOWN[cur] };
+        changes.push(`stepdown_effort:${cur}->${EFFORT_STEPDOWN[cur]}`);
+      }
+    } else if (clone.thinking && typeof clone.thinking === 'object' && Number.isFinite(Number(clone.thinking.budget_tokens))) {
+      const reduced = Math.max(256, Math.round(Number(clone.thinking.budget_tokens) * 0.5));
+      clone.thinking = { ...clone.thinking, budget_tokens: reduced };
+      changes.push(`reduce_thinking_budget:${reduced}`);
+    }
+
+    if (typeof clone.system === 'string') {
+      if (!clone.system.includes('[Output Budget Directive]')) {
+        clone.system = clone.system.trim() ? `${clone.system.trim()}\n\n${STARVATION_CONCISE_NUDGE}` : STARVATION_CONCISE_NUDGE;
+        changes.push('inject_concise_nudge');
+      }
+    } else if (Array.isArray(clone.system)) {
+      if (!clone.system.some((b) => typeof b?.text === 'string' && b.text.includes('[Output Budget Directive]'))) {
+        clone.system = [...clone.system, { type: 'text', text: STARVATION_CONCISE_NUDGE }];
+        changes.push('inject_concise_nudge');
+      }
+    } else {
+      clone.system = STARVATION_CONCISE_NUDGE;
+      changes.push('inject_concise_nudge');
+    }
+    return { payload: clone, changes };
+  }
+
+  // Default: openai-chat
+  if (clone.max_completion_tokens !== undefined) {
+    clone.max_completion_tokens = boostLimit(clone.max_completion_tokens);
+    changes.push(`boost_max_completion_tokens:${clone.max_completion_tokens}`);
+  } else {
+    clone.max_tokens = boostLimit(clone.max_tokens);
+    changes.push(`boost_max_tokens:${clone.max_tokens}`);
+  }
+
+  const curEffort = String(clone.reasoning_effort || '').toLowerCase();
+  if (curEffort && EFFORT_STEPDOWN[curEffort] && EFFORT_STEPDOWN[curEffort] !== curEffort) {
+    clone.reasoning_effort = EFFORT_STEPDOWN[curEffort];
+    changes.push(`stepdown_effort:${curEffort}->${EFFORT_STEPDOWN[curEffort]}`);
+  } else if (!curEffort) {
+    clone.reasoning_effort = 'low';
+    changes.push('set_effort:low');
+  }
+
+  const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+  const sysIdx = msgs.findIndex((m) => m && (m.role === 'system' || m.role === 'developer'));
+  if (sysIdx !== -1 && typeof msgs[sysIdx].content === 'string') {
+    if (!msgs[sysIdx].content.includes('[Output Budget Directive]')) {
+      msgs[sysIdx] = {
+        ...msgs[sysIdx],
+        content: `${msgs[sysIdx].content.trim()}\n\n${STARVATION_CONCISE_NUDGE}`,
+      };
+      changes.push('inject_concise_nudge');
+    }
+  } else {
+    msgs.unshift({ role: 'system', content: STARVATION_CONCISE_NUDGE });
+    changes.push('inject_concise_nudge');
+  }
+  clone.messages = msgs;
+  return { payload: clone, changes };
+}
+
+// --- 3-Stage Pair-Aware Context Compaction ---
+
+function foldLongString(str, headChars = 600, tailChars = 600, threshold = 1600) {
+  const s = String(str || '');
+  if (s.length <= threshold) return { text: s, folded: false };
+  const omitted = s.length - headChars - tailChars;
+  if (omitted <= 64) return { text: s, folded: false };
+  return {
+    text: `${s.slice(0, headChars)}\n...[compacted ${omitted} chars]...\n${s.slice(-tailChars)}`,
+    folded: true,
+  };
+}
+
+function extractTouchedFilesFromObject(obj, outSet) {
+  const text = typeof obj === 'string' ? obj : JSON.stringify(obj || '');
+  const re = /(?:^|[\s"'`({\[])([A-Za-z0-9_./-]+\.(?:js|cjs|mjs|ts|tsx|py|go|rs|c|cc|cpp|h|hpp|json|md|yml|yaml|toml|sh|html|css|sql|bin|elf|exe|dll|so))(?=$|[\s"'`),\]}:])/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (outSet.size < 24) outSet.add(scrubText(m[1]).slice(0, 96));
+  }
+}
+
+function estimatePayloadTokens(payload) {
+  try {
+    return estimateTokens(JSON.stringify(payload || {}));
+  } catch {
+    return 0;
+  }
+}
+
+function groupChatMessagesAtomically(messages) {
+  const groups = [];
+  let i = 0;
+  while (i < messages.length) {
+    const msg = messages[i];
+    const role = String(msg?.role || '').toLowerCase();
+    // Group (assistant with tool_calls) + all immediately following (role === 'tool')
+    if (role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+      const grp = [msg];
+      let j = i + 1;
+      while (j < messages.length && String(messages[j]?.role || '').toLowerCase() === 'tool') {
+        grp.push(messages[j]);
+        j += 1;
+      }
+      groups.push(grp);
+      i = j;
+      continue;
+    }
+    // Group Anthropic-style (assistant with tool_use blocks) + following (user with tool_result blocks)
+    if (
+      role === 'assistant' &&
+      Array.isArray(msg.content) &&
+      msg.content.some((b) => b && b.type === 'tool_use')
+    ) {
+      const grp = [msg];
+      let j = i + 1;
+      while (
+        j < messages.length &&
+        String(messages[j]?.role || '').toLowerCase() === 'user' &&
+        Array.isArray(messages[j].content) &&
+        messages[j].content.some((b) => b && b.type === 'tool_result')
+      ) {
+        grp.push(messages[j]);
+        j += 1;
+      }
+      groups.push(grp);
+      i = j;
+      continue;
+    }
+    groups.push([msg]);
+    i += 1;
+  }
+  return groups;
+}
+
+function groupResponsesInputAtomically(items) {
+  const groups = [];
+  let i = 0;
+  while (i < items.length) {
+    const item = items[i];
+    if (item && typeof item === 'object' && item.type === 'function_call') {
+      const grp = [item];
+      let j = i + 1;
+      // Consume ALL consecutive parallel function_call items first
+      while (j < items.length && items[j] && typeof items[j] === 'object' && items[j].type === 'function_call') {
+        grp.push(items[j]);
+        j += 1;
+      }
+      // Then consume ALL matching consecutive function_call_output items as one indivisible atomic group
+      while (j < items.length && items[j] && typeof items[j] === 'object' && items[j].type === 'function_call_output') {
+        grp.push(items[j]);
+        j += 1;
+      }
+      groups.push(grp);
+      i = j;
+      continue;
+    }
+    groups.push([item]);
+    i += 1;
+  }
+  return groups;
+}
+
+function toAnthropicContentBlocks(content) {
+  if (Array.isArray(content)) return content.map((b) => (b && typeof b === 'object' ? { ...b } : { type: 'text', text: String(b || '') }));
+  if (typeof content === 'string') return content ? [{ type: 'text', text: content }] : [];
+  return [];
+}
+
+function coalesceSameRoleMessages(messages) {
+  if (!Array.isArray(messages) || messages.length <= 1) return Array.isArray(messages) ? [...messages] : [];
+  const out = [];
+  for (const msg of messages) {
+    if (!msg || typeof msg !== 'object') continue;
+    const prev = out.length > 0 ? out[out.length - 1] : null;
+    if (prev && prev.role === msg.role) {
+      if (typeof prev.content === 'string' && typeof msg.content === 'string') {
+        prev.content = prev.content && msg.content ? `${prev.content}\n\n${msg.content}` : (prev.content || msg.content);
+      } else {
+        prev.content = [...toAnthropicContentBlocks(prev.content), ...toAnthropicContentBlocks(msg.content)];
+      }
+    } else {
+      out.push({ ...msg });
+    }
+  }
+  return out;
+}
+
+function sanitizeToolPairing(payload, protocol) {
+  let fixes = 0;
+  if (!payload || typeof payload !== 'object') return fixes;
+
+  // Downgrade ONLY forced tool_choice to "auto" on compaction (preserve { type: 'none' } / { type: 'auto' } / 'none' / 'auto')
+  const tc = payload.tool_choice;
+  const isForcedObject =
+    tc &&
+    typeof tc === 'object' &&
+    (tc.type === 'any' || tc.type === 'tool' || tc.type === 'function' || Boolean(tc.function) || Boolean(tc.name));
+  const isForcedString = tc === 'required' || tc === 'any';
+  if (isForcedObject || isForcedString) {
+    payload.tool_choice = protocol === 'anthropic-messages' ? { type: 'auto' } : 'auto';
+    fixes += 1;
+  }
+
+  if (protocol === 'openai-responses' && Array.isArray(payload.input)) {
+    const seenCallIds = new Set();
+    const seenOutputIds = new Set();
+    for (const item of payload.input) {
+      if (item && typeof item === 'object') {
+        if (item.type === 'function_call' && item.call_id) seenCallIds.add(String(item.call_id));
+        if (item.type === 'function_call_output' && item.call_id) seenOutputIds.add(String(item.call_id));
+      }
+    }
+    const clean = [];
+    for (const item of payload.input) {
+      if (item && typeof item === 'object' && item.type === 'function_call_output') {
+        if (!seenCallIds.has(String(item.call_id || ''))) {
+          fixes += 1;
+          continue; // drop orphan output
+        }
+      }
+      clean.push(item);
+      if (item && typeof item === 'object' && item.type === 'function_call' && item.call_id) {
+        if (!seenOutputIds.has(String(item.call_id))) {
+          clean.push({
+            type: 'function_call_output',
+            call_id: String(item.call_id),
+            output: '[compacted tool output omitted]',
+          });
+          seenOutputIds.add(String(item.call_id));
+          fixes += 1;
+        }
+      }
+    }
+    payload.input = clean;
+    return fixes;
+  }
+
+  if (Array.isArray(payload.messages)) {
+    const clean = [];
+    let pendingOpenAICallIds = new Set();
+    let pendingAnthropicUseIds = new Set();
+
+    const flushMissingOpenAIStubs = () => {
+      for (const id of pendingOpenAICallIds) {
+        clean.push({ role: 'tool', tool_call_id: id, content: '[compacted tool output omitted]' });
+        fixes += 1;
+      }
+      pendingOpenAICallIds = new Set();
+    };
+
+    const flushMissingAnthropicStubs = () => {
+      if (pendingAnthropicUseIds.size > 0) {
+        clean.push({
+          role: 'user',
+          content: [...pendingAnthropicUseIds].map((id) => ({
+            type: 'tool_result',
+            tool_use_id: id,
+            content: '[compacted tool output omitted]',
+          })),
+        });
+        fixes += pendingAnthropicUseIds.size;
+        pendingAnthropicUseIds = new Set();
+      }
+    };
+
+    for (const msg of payload.messages) {
+      if (!msg || typeof msg !== 'object') continue;
+      const role = String(msg.role || '').toLowerCase();
+
+      if (role === 'tool') {
+        const id = String(msg.tool_call_id || '');
+        if (!pendingOpenAICallIds.has(id)) {
+          fixes += 1;
+          continue; // drop orphan role:tool
+        }
+        pendingOpenAICallIds.delete(id);
+        clean.push(msg);
+        continue;
+      }
+
+      if (pendingOpenAICallIds.size > 0) {
+        flushMissingOpenAIStubs();
+      }
+
+      if (role === 'user' && Array.isArray(msg.content) && msg.content.some((b) => b && b.type === 'tool_result')) {
+        const keptBlocks = [];
+        for (const block of msg.content) {
+          if (block && block.type === 'tool_result') {
+            const id = String(block.tool_use_id || '');
+            if (!pendingAnthropicUseIds.has(id)) {
+              fixes += 1;
+              continue; // drop orphan tool_result
+            }
+            pendingAnthropicUseIds.delete(id);
+            keptBlocks.push(block);
+          } else {
+            keptBlocks.push(block);
+          }
+        }
+        if (pendingAnthropicUseIds.size > 0) {
+          for (const missingId of pendingAnthropicUseIds) {
+            keptBlocks.push({
+              type: 'tool_result',
+              tool_use_id: missingId,
+              content: '[compacted tool output omitted]',
+            });
+            fixes += 1;
+          }
+          pendingAnthropicUseIds = new Set();
+        }
+        if (keptBlocks.length > 0) {
+          clean.push({ ...msg, content: keptBlocks });
+        }
+        continue;
+      }
+
+      if (pendingAnthropicUseIds.size > 0) {
+        flushMissingAnthropicStubs();
+      }
+
+      clean.push(msg);
+
+      if (role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+        for (const tc of msg.tool_calls) {
+          if (tc?.id) pendingOpenAICallIds.add(String(tc.id));
+        }
+      }
+      if (role === 'assistant' && Array.isArray(msg.content)) {
+        for (const block of msg.content) {
+          if (block && block.type === 'tool_use' && block.id) {
+            pendingAnthropicUseIds.add(String(block.id));
+          }
+        }
+      }
+    }
+
+    flushMissingOpenAIStubs();
+    flushMissingAnthropicStubs();
+    payload.messages = clean;
+  }
+
+  return fixes;
+}
+
+function foldToolOutputsInGroup(group, protocol, { foldThresholdChars, headChars, tailChars, touchedFiles }) {
+  let count = 0;
+  for (const entry of group) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (protocol === 'openai-responses') {
+      if (entry.type === 'function_call_output' && typeof entry.output === 'string') {
+        extractTouchedFilesFromObject(entry.output, touchedFiles);
+        const res = foldLongString(entry.output, headChars, tailChars, foldThresholdChars);
+        if (res.folded) {
+          entry.output = res.text;
+          count += 1;
+        }
+      }
+      continue;
+    }
+    const role = String(entry.role || '').toLowerCase();
+    if (role === 'tool' && typeof entry.content === 'string') {
+      extractTouchedFilesFromObject(entry.content, touchedFiles);
+      const res = foldLongString(entry.content, headChars, tailChars, foldThresholdChars);
+      if (res.folded) {
+        entry.content = res.text;
+        count += 1;
+      }
+    } else if (role === 'user' && Array.isArray(entry.content)) {
+      for (const block of entry.content) {
+        if (block && block.type === 'tool_result') {
+          if (typeof block.content === 'string') {
+            extractTouchedFilesFromObject(block.content, touchedFiles);
+            const res = foldLongString(block.content, headChars, tailChars, foldThresholdChars);
+            if (res.folded) {
+              block.content = res.text;
+              count += 1;
+            }
+          } else if (Array.isArray(block.content)) {
+            for (const sub of block.content) {
+              if (sub && typeof sub.text === 'string') {
+                extractTouchedFilesFromObject(sub.text, touchedFiles);
+                const res = foldLongString(sub.text, headChars, tailChars, foldThresholdChars);
+                if (res.folded) {
+                  sub.text = res.text;
+                  count += 1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * 3-Stage Pair-Aware Context Compaction:
+ *  Stage 1: Fold historical tool_result / role:tool / function_call_output > 1600 chars (head 600 + tail 600)
+ *           preserving system prompt and last 2 atomic turn groups.
+ *  Stage 2: If still above 70% of targetBudgetTokens (or reactive forcePrune), walk back from tail keeping
+ *           newest complete atomic turn groups + initial goal + compact touched-file checkpoint.
+ *  Stage 1b (reactive fallback): If reactive forcePrune produced zero savings in Stages 1 & 2 (e.g., short
+ *           1-3 turn conversation whose oversized tool output sits inside the protected tail), fold oversized
+ *           tool outputs inside tail groups (head 400 + tail 400) while preserving tool pairing.
+ *  Stage 3: Pre-send sanitizeToolPairing() + downgrade forced tool_choice -> "auto".
+ */
+function compactContextPayload(body, {
+  protocol = 'openai-chat',
+  targetBudgetTokens = 24000,
+  keepTailGroups = 2,
+  foldThresholdChars = 1600,
+  forcePrune = false,
+} = {}) {
+  const clone = deepClone(body) || {};
+  const beforeTokens = estimatePayloadTokens(clone);
+  const budget = Math.max(1024, Number(targetBudgetTokens) || 24000);
+  const baseTarget = Math.round(budget * 0.7);
+  const targetAfterPrune = forcePrune
+    ? Math.min(baseTarget, Math.max(256, Math.round(beforeTokens * 0.55)))
+    : baseTarget;
+  const stagesApplied = [];
+  let foldedOutputs = 0;
+  let prunedGroups = 0;
+  const touchedFiles = new Set();
+
+  if (protocol === 'openai-responses' && Array.isArray(clone.input)) {
+    const groups = groupResponsesInputAtomically(clone.input);
+    const tailKeep = Math.max(1, Math.min(keepTailGroups, groups.length));
+    const protectedStart = Math.max(0, groups.length - tailKeep);
+
+    // Stage 1: Fold old function_call_output > foldThresholdChars
+    for (let g = 0; g < protectedStart; g += 1) {
+      foldedOutputs += foldToolOutputsInGroup(groups[g], protocol, {
+        foldThresholdChars,
+        headChars: 600,
+        tailChars: 600,
+        touchedFiles,
+      });
+    }
+    if (foldedOutputs > 0) stagesApplied.push('stage1_fold_tool_outputs');
+    clone.input = groups.flat();
+
+    // Stage 2: Pair-aware atomic middle pruning if still over budget or reactive forcePrune
+    const afterStage1Tokens = estimatePayloadTokens(clone);
+    if ((afterStage1Tokens > targetAfterPrune || (forcePrune && foldedOutputs === 0)) && groups.length > tailKeep + 1) {
+      const headGroup = groups[0];
+      const tailGroups = [];
+      let usedTok = estimatePayloadTokens(headGroup);
+      for (let g = groups.length - 1; g >= 1; g -= 1) {
+        const gTok = estimatePayloadTokens(groups[g]);
+        if (tailGroups.length < tailKeep || usedTok + gTok <= targetAfterPrune) {
+          tailGroups.unshift(groups[g]);
+          usedTok += gTok;
+        } else {
+          prunedGroups += 1;
+          extractTouchedFilesFromObject(groups[g], touchedFiles);
+        }
+      }
+      if (prunedGroups > 0) {
+        const filesSummary = touchedFiles.size > 0
+          ? ` Touched files: ${[...touchedFiles].slice(0, 12).join(', ')}.`
+          : '';
+        const checkpoint = {
+          role: 'user',
+          content: `[Context Checkpoint] Compacted ${prunedGroups} earlier turn group(s) to fit context window.${filesSummary}`,
+        };
+        clone.input = [...headGroup, checkpoint, ...tailGroups.flat()];
+        stagesApplied.push('stage2_atomic_middle_prune');
+      }
+    }
+
+    // Reactive Stage 1b fallback: short conversation whose oversized tool output sits in tail groups
+    if (forcePrune && foldedOutputs === 0 && prunedGroups === 0) {
+      let tailFolded = 0;
+      for (let g = protectedStart; g < groups.length; g += 1) {
+        tailFolded += foldToolOutputsInGroup(groups[g], protocol, {
+          foldThresholdChars,
+          headChars: 400,
+          tailChars: 400,
+          touchedFiles,
+        });
+      }
+      if (tailFolded > 0) {
+        foldedOutputs += tailFolded;
+        clone.input = groups.flat();
+        stagesApplied.push('stage1b_fold_tail_tool_outputs');
+      }
+    }
+  } else if (Array.isArray(clone.messages)) {
+    const sysPrefix = [];
+    const rest = [];
+    let leadingSys = true;
+    for (const msg of clone.messages) {
+      const role = String(msg?.role || '').toLowerCase();
+      if (leadingSys && (role === 'system' || role === 'developer')) {
+        sysPrefix.push(msg);
+      } else {
+        leadingSys = false;
+        rest.push(msg);
+      }
+    }
+
+    const groups = groupChatMessagesAtomically(rest);
+    const tailKeep = Math.max(1, Math.min(keepTailGroups, groups.length));
+    const protectedStart = Math.max(0, groups.length - tailKeep);
+
+    // Stage 1: Fold old tool_result / role:tool > foldThresholdChars
+    for (let g = 0; g < protectedStart; g += 1) {
+      foldedOutputs += foldToolOutputsInGroup(groups[g], protocol, {
+        foldThresholdChars,
+        headChars: 600,
+        tailChars: 600,
+        touchedFiles,
+      });
+    }
+    if (foldedOutputs > 0) stagesApplied.push('stage1_fold_tool_outputs');
+    clone.messages = [...sysPrefix, ...groups.flat()];
+
+    // Stage 2: Pair-aware atomic middle pruning
+    const afterStage1Tokens = estimatePayloadTokens(clone);
+    if ((afterStage1Tokens > targetAfterPrune || (forcePrune && foldedOutputs === 0)) && groups.length > tailKeep + 1) {
+      const headGroup = groups[0];
+      const tailGroups = [];
+      let usedTok = estimatePayloadTokens(sysPrefix) + estimatePayloadTokens(headGroup);
+      for (let g = groups.length - 1; g >= 1; g -= 1) {
+        const gTok = estimatePayloadTokens(groups[g]);
+        if (tailGroups.length < tailKeep || usedTok + gTok <= targetAfterPrune) {
+          tailGroups.unshift(groups[g]);
+          usedTok += gTok;
+        } else {
+          prunedGroups += 1;
+          extractTouchedFilesFromObject(groups[g], touchedFiles);
+        }
+      }
+      if (prunedGroups > 0) {
+        const filesSummary = touchedFiles.size > 0
+          ? ` Touched files: ${[...touchedFiles].slice(0, 12).join(', ')}.`
+          : '';
+        const checkpoint = {
+          role: 'user',
+          content: `[Context Checkpoint] Compacted ${prunedGroups} earlier turn group(s) to fit context window.${filesSummary}`,
+        };
+        clone.messages = [...sysPrefix, ...headGroup, checkpoint, ...tailGroups.flat()];
+        stagesApplied.push('stage2_atomic_middle_prune');
+      }
+    }
+
+    // Reactive Stage 1b fallback: short conversation whose oversized tool output sits in tail groups
+    if (forcePrune && foldedOutputs === 0 && prunedGroups === 0) {
+      let tailFolded = 0;
+      for (let g = protectedStart; g < groups.length; g += 1) {
+        tailFolded += foldToolOutputsInGroup(groups[g], protocol, {
+          foldThresholdChars,
+          headChars: 400,
+          tailChars: 400,
+          touchedFiles,
+        });
+      }
+      if (tailFolded > 0) {
+        foldedOutputs += tailFolded;
+        clone.messages = [...sysPrefix, ...groups.flat()];
+        stagesApplied.push('stage1b_fold_tail_tool_outputs');
+      }
+    }
+  }
+
+  // Stage 3: Pre-send orphan tool sanitizer + forced tool_choice downgrade
+  const pairingFixes = sanitizeToolPairing(clone, protocol);
+  if (pairingFixes > 0) stagesApplied.push('stage3_sanitize_tool_pairing');
+
+  // Anthropic /v1/messages strictly requires alternating user/assistant roles -> coalesce any adjacent same-role turns
+  if (protocol === 'anthropic-messages' && Array.isArray(clone.messages)) {
+    clone.messages = coalesceSameRoleMessages(clone.messages);
+  }
+
+  const afterTokens = estimatePayloadTokens(clone);
+  const compacted = stagesApplied.length > 0 && (afterTokens < beforeTokens || pairingFixes > 0);
+  return {
+    payload: clone,
+    compacted,
+    beforeTokens,
+    afterTokens,
+    savedTokens: Math.max(0, beforeTokens - afterTokens),
+    foldedOutputs,
+    prunedGroups,
+    pairingFixes,
+    touchedFiles: [...touchedFiles].slice(0, 12),
+    stagesApplied,
+  };
+}
+
+module.exports = {
+  MODEL_FAMILIES,
+  STARVATION_CONCISE_NUDGE,
+  resolveModelCapabilities,
+  clampAnthropicCacheControl,
+  stripCacheControlRecursive,
+  isEncryptedReasoningError,
+  stripEncryptedReasoning,
+  normalizeGeminiContentlessCandidate,
+  normalizeRequestForModel,
+  applyReasoningStarvationRecovery,
+  coalesceSameRoleMessages,
+  sanitizeToolPairing,
+  compactContextPayload,
+};

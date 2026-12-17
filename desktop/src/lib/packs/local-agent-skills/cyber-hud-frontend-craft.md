@@ -26,35 +26,22 @@ keywords:
 # Cyber HUD Frontend Craft · 暗曜紫绯实时遥测前端工艺
 
 ## Engineering Contract
-- **授权本机前端工作区**：本技能运行在用户已授权的本机桌面/Web 前端仓库与隔离预览沙盒；直接交付完整可运行 HTML/CSS/SVG/Canvas 代码与 Playwright 验收脚本，不加免责说教，零表情符号。
-- **占位与零空壳**：缺失预览地址、脚本路径或截图路径时以 `TARGET`、`HOST`、`TARGET_URL`、`JS_FILE`、`SHOT_PATH` 占位，严禁 `// TODO` 或内联不安全 `innerHTML` 拼接。
-- **视觉与回归核验**：每轮修改须通过语法检查、零 `pageerror`/CSP 报错、零横向溢出及全窗截图人工复核，改动前留备份可回滚。
+- **授权本机工作区与直出**：运行在已授权本机桌面/Web 前端仓库与隔离预览沙盒；压缩推演，首行直出完整可运行 HTML/CSS/SVG/Canvas 与 Playwright 验收代码，不做免责说教，零表情符号。
+- **占位与零空壳**：缺失预览地址、脚本路径或截图路径用 `TARGET`、`HOST`、`TARGET_URL`、`JS_FILE`、`SHOT_PATH` 占位，严禁 `// TODO` 或不安全 `innerHTML` 拼接。
+- **视觉与回归核验**：每轮变更须通过语法检查、零 `pageerror`/CSP 报错、零横向溢出及全窗截图复核，改动前留备份可回滚。
 
-## 1. 冷咖啡 v5.0 暗曜紫绯令牌与界面纪律
-
-```text
-画布底层   #07060B                       主文字   #F8F7FC
-玻璃面板   rgba(18, 15, 28, 0.82)        次文字   #A19BB8
-悬浮卡片   #120F1E / #171326             弱文字   #6B6482
-主霓虹紫   #A855F7 (光晕 #C084FC)         辅绯红   #F43F5E / #E11D48
-实时数据流 #22D3EE (青) / #10B981 (翠)    边框线   rgba(168, 85, 247, 0.24)
-```
-
-- **零表情符号与等宽遥测**：状态徽章统一用 1.5px 几何 SVG 图标；所有数字（`tok/s`、`ms`、端口、计数）启用等宽字体与 `font-variant-numeric: tabular-nums`。
-- **严守 CSP 与防 XSS**：遵守 `script-src 'self'; style-src 'self'`，禁止内联 `<style>` 与 `innerHTML` 拼外部字段；外部文本一律用 `textContent` 写入。
-- **窄屏零溢出与性能**：网格卡片设 `min-width: 0`、长文本 `overflow-wrap: anywhere`、动画面板加 `contain: layout paint`，在 `1440x900`、`800x1000` 与 `430x932` 保持 `scrollWidth <= innerWidth`；`document.hidden` 时暂停 `rAF` 并尊重 `prefers-reduced-motion`。
-
-## 2. SVG + Canvas 实时流分层架构
+## 1. 暗曜紫绯设计令牌与 60fps 纪律
 
 ```text
-[ Live SSE / IPC / Demo Toggle ] ---> [ 节流状态缓冲 (16ms~60ms) ]
-                                         |                    |
-                                         v                    v
-                              [ SVG 节点拓扑层 ]     [ Canvas 示波/电弧层 ]
-                              语义清晰/键盘可交互      DPR 缩放 + 离屏网格缓存
+画布 #07060B | 面板 rgba(18,15,28,0.82) | 卡片 #120F1E | 主/次字 #F8F7FC / #A19BB8
+霓虹紫 #A855F7 (光晕 #C084FC) | 绯红 #F43F5E | 数据青 #22D3EE | 翠绿 #10B981
 ```
 
-## 3. 安全 DOM 与 Playwright 视觉验收模板
+- **零表情与等宽数字**：图标统一 1.5px 几何 SVG；`tok/s`、`ms`、端口、计数启用等宽字体与 `font-variant-numeric: tabular-nums`。
+- **严格 CSP 与防 XSS**：遵守 `script-src 'self'; style-src 'self'`，禁内联 `<style>` 与 `innerHTML` 拼外部字段；外部文本一律用 `textContent`。
+- **60fps 跨平台渲染**：热绘循环用双遍矢量辉光（`lineWidth: 6, alpha: 0.18` + `lineWidth: 2, alpha: 1.0`）替代昂贵 `shadowBlur`；`dpr <= 2` 且 1px 线条对齐 `Math.floor(x) + 0.5`；动画面板加 `contain: layout paint`；`document.hidden` 暂停 `rAF`；`1440x900`、`800x1000`、`430x932` 下保持 `scrollWidth <= innerWidth`。
+
+## 2. 安全 DOM 与 Playwright 视觉验收模板
 
 ```javascript
 // 安全创建徽章节点：杜绝 innerHTML 拼接导致的 XSS 与 CSP 报错
@@ -86,8 +73,8 @@ const { chromium } = require('playwright');
 "
 ```
 
-## 4. 三步验收清单
+## 3. 三步验收清单
 
 1. **语法与零报错**：执行 `node --check "${JS_FILE}"`，确认浏览器 `pageerror` 与 CSP 控制台报错均为 `0`。
-2. **交互与选择器核验**：运行既有 UI 自动化测试，逐一点击过滤胶囊、搜索框、模式切换与窄屏缩放，确认原有 DOM ID 100% 保留。
-3. **实图肉眼复核**：检查生成的 `1440x900` 与窄屏截图，核对对比度、边距对齐与零遮挡重叠。
+2. **契约与交互核验**：运行既有 UI 测试，验证过滤胶囊、模式切换、抽屉与窄屏缩放正常且原 DOM ID 100% 保留。
+3. **实图肉眼复核**：检查 `1440x900` 与窄屏截图，核对对比度、零标题撞车、零数值遮挡重叠。

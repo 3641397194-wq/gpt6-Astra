@@ -1324,6 +1324,14 @@
 @keyframes cc-spark-flicker { from { opacity: 0.4; transform: scale(0.85); } to { opacity: 1; transform: scale(1.18); } }
 @keyframes cc-boot-fill { from { transform: scaleX(0.08); } to { transform: scaleX(1); } }
 
+.cc-route-spark12 { display: inline-block; width: 48px; height: 14px; vertical-align: middle; flex-shrink: 0; }
+.cc-rs12-ok { fill: #10b981; }
+.cc-rs12-heal { fill: #f43f5e; }
+.cc-rs12-fb { fill: #e879f9; }
+.cc-rs12-err { fill: #f59e0b; }
+.cc-shield-diag-btn { padding: 4px 8px; border-radius: 7px; border: 1px solid rgba(34, 211, 238, 0.48); background: rgba(14, 22, 34, 0.88); color: #a5f3fc; font: 700 9.5px/1.2 var(--cc-mono); cursor: pointer; }
+.cc-shield-diag-btn:hover { border-color: #22d3ee; color: #fff; box-shadow: 0 0 12px rgba(34, 211, 238, 0.32); }
+
 /* ---- Responsive Breakpoints ---- */
 @media (max-width: 960px) {
   .cc-brand-relay-pill { display: none; }

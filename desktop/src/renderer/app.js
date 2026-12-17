@@ -285,10 +285,14 @@ document.addEventListener('keydown', (event) => {
 
 const telemetryState = {
   tpsSeries: [134, 146, 152, 149, 161, 168, 162, 174, 169, 178, 172, 181, 168, 175, 182, 170],
-  ttftSeries: [148, 142, 138, 144, 132, 128, 166, 124, 130, 122, 126, 118, 162, 124, 119, 125],
+  ttftSeries: [148, 142, 138, 144, 132, 128, 286, 124, 130, 122, 126, 118, 248, 124, 119, 125],
   healIndices: new Set([6, 12]),
   healed: 2,
   attempted: 2,
+  starvations: 1,
+  compactions: 1,
+  hedges: 2,
+  chartMode: 'waveform',
 };
 
 function drawRendererOscilloscope() {
@@ -314,10 +318,30 @@ function drawRendererOscilloscope() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
   }
   const data = telemetryState.tpsSeries;
-  const maxTps = Math.max(80, ...data) * 1.15;
-  const maxTtft = Math.max(240, ...telemetryState.ttftSeries) * 1.2;
   const pad = 8;
   const stepX = (w - pad * 2) / Math.max(1, data.length - 1);
+  if (telemetryState.chartMode === 'scatter') {
+    const maxTtft = Math.max(360, ...telemetryState.ttftSeries) * 1.15;
+    const ySlo = h - pad - (300 / maxTtft) * (h - pad * 2);
+    ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+    ctx.beginPath(); ctx.moveTo(pad, ySlo); ctx.lineTo(w - pad, ySlo); ctx.stroke(); ctx.restore();
+    for (let i = 0; i < telemetryState.ttftSeries.length; i++) {
+      const x = pad + i * stepX;
+      const y = h - pad - (telemetryState.ttftSeries[i] / maxTtft) * (h - pad * 2);
+      const isHeal = telemetryState.healIndices.has(i);
+      ctx.fillStyle = isHeal ? 'rgba(244, 63, 94, 0.32)' : 'rgba(34, 211, 238, 0.25)';
+      ctx.beginPath(); ctx.arc(x, y, isHeal ? 6.5 : 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = isHeal ? '#f43f5e' : '#22d3ee';
+      if (isHeal) {
+        ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y); ctx.closePath(); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    return;
+  }
+  const maxTps = Math.max(80, ...data) * 1.15;
+  const maxTtft = Math.max(240, ...telemetryState.ttftSeries) * 1.2;
   for (let i = 0; i < data.length; i++) {
     const bh = Math.max(2, (telemetryState.ttftSeries[i] / maxTtft) * (h - pad * 2) * 0.58);
     ctx.fillStyle = telemetryState.healIndices.has(i) ? 'rgba(244, 63, 94, 0.42)' : 'rgba(245, 158, 11, 0.18)';
@@ -343,6 +367,32 @@ function drawRendererOscilloscope() {
   ctx.fillStyle = '#f8f7fc'; ctx.beginPath(); ctx.arc(last.x, last.y, 2.8, 0, Math.PI * 2); ctx.fill();
 }
 
+document.querySelectorAll('.st-viz-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    telemetryState.chartMode = btn.dataset.stMode === 'scatter' ? 'scatter' : 'waveform';
+    document.querySelectorAll('.st-viz-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stMode === telemetryState.chartMode)));
+    drawRendererOscilloscope();
+  });
+});
+
+document.getElementById('stExportDiag')?.addEventListener('click', async () => {
+  const payload = {
+    sanitized: true,
+    schema: 'coldcoffee-renderer-v5.2',
+    exportedAt: new Date().toISOString(),
+    metrics: {
+      selfHealsSucceeded: telemetryState.healed,
+      selfHealsAttempted: telemetryState.attempted,
+      reasoningStarvationsHealed: telemetryState.starvations,
+      contextCompactions: telemetryState.compactions,
+      hedgesWon: telemetryState.hedges,
+      p99TtftMs: Math.max(...telemetryState.ttftSeries),
+    },
+  };
+  try { await navigator.clipboard.writeText(JSON.stringify(payload, null, 2)); } catch {}
+  toast('已脱敏 v5.2 诊断遥测 JSON 已复制');
+});
+
 document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
   telemetryState.healed += 1;
   telemetryState.attempted += 1;
@@ -364,9 +414,9 @@ document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
   const tpsEl = document.getElementById('stTps');
   if (tpsEl) tpsEl.textContent = `${nextTps.toFixed(1)} tok/s`;
   const healedEl = document.getElementById('stHealed');
-  if (healedEl) healedEl.textContent = `${telemetryState.healed} / ${telemetryState.attempted}`;
+  if (healedEl) healedEl.textContent = `${telemetryState.healed} / ${telemetryState.attempted} · STRV ${telemetryState.starvations}`;
   drawRendererOscilloscope();
-  log(`Kernel v5.1 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
+  log(`Kernel v5.2 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
   toast('防拒答自愈电弧已触发');
 });
 

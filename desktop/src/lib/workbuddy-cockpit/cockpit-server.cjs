@@ -33,18 +33,42 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableReframing: true,
   enableProtocolFallback: true,
   enableRouteFailover: true,
+  enableModelNormalization: true,
+  enableContextCompaction: true,
+  enableReasoningStarvationHeal: true,
+  enableEncryptedReasoningFailSoft: true,
+  contextBudgetTokens: 24000,
 });
 
-const V51_NAMED_EVENTS = new Set([
+const V52_NAMED_EVENTS = new Set([
   'refusal_detected',
   'self_heal_started',
   'self_heal_succeeded',
   'self_heal_exhausted',
   'protocol_fallback',
+  'context_compacted',
+  'reasoning_starvation_healed',
+  'model_normalized',
+  'hedge_won',
+  'hedge_cancelled',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
 ]);
+
+const DEMO_SCENARIOS = Object.freeze([
+  'refusal-heal',
+  'protocol-fallback',
+  'latency-spike',
+  'reasoning-starvation',
+  'context-compact',
+  'hedge-race',
+  'full-cycle',
+  'reset',
+]);
+
+const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
+const MAX_ROUTE_OUTCOMES = 12;
 
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey)$/i;
 const MAX_BODY_BYTES = 16 * 1024;
@@ -209,6 +233,24 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     ? src.enableProtocolFallback
     : (typeof src.crossProtocolFallback === 'boolean' ? src.crossProtocolFallback : Boolean(base.enableProtocolFallback));
   let enableRouteFailover = typeof src.enableRouteFailover === 'boolean' ? src.enableRouteFailover : Boolean(base.enableRouteFailover);
+  const enableModelNormalization = typeof src.enableModelNormalization === 'boolean'
+    ? src.enableModelNormalization
+    : base.enableModelNormalization !== false;
+  const enableContextCompaction = typeof src.enableContextCompaction === 'boolean'
+    ? src.enableContextCompaction
+    : base.enableContextCompaction !== false;
+  const enableReasoningStarvationHeal = typeof src.enableReasoningStarvationHeal === 'boolean'
+    ? src.enableReasoningStarvationHeal
+    : base.enableReasoningStarvationHeal !== false;
+  const enableEncryptedReasoningFailSoft = typeof src.enableEncryptedReasoningFailSoft === 'boolean'
+    ? src.enableEncryptedReasoningFailSoft
+    : base.enableEncryptedReasoningFailSoft !== false;
+  const contextBudgetTokens = clampInt(
+    src.contextBudgetTokens ?? base.contextBudgetTokens,
+    1024,
+    2000000,
+    DEFAULT_SELF_HEAL.contextBudgetTokens
+  );
 
   if (explicitMode === 'off') {
     if (src.enabled === undefined) enabled = false;
@@ -250,6 +292,11 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableReframing,
     enableProtocolFallback,
     enableRouteFailover,
+    enableModelNormalization,
+    enableContextCompaction,
+    enableReasoningStarvationHeal,
+    enableEncryptedReasoningFailSoft,
+    contextBudgetTokens,
   };
 }
 
@@ -306,6 +353,85 @@ function normalizeRateAndPct(rawRate, rawPct, numerator, denominator) {
   return { rate, pct };
 }
 
+function sanitizeCircuits(rawCircuits, extraPaths = []) {
+  const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
+  const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
+  const routes = Array.isArray(src.routes)
+    ? src.routes.slice(0, 32).filter(r => r && typeof r === 'object').map((r) => {
+        const rawOutcomes = Array.isArray(r.recentOutcomes) ? r.recentOutcomes : [];
+        const recentOutcomes = rawOutcomes
+          .slice(-MAX_ROUTE_OUTCOMES)
+          .map(o => String(o || '').trim().toLowerCase())
+          .filter(o => ROUTE_OUTCOME_VALUES.has(o));
+        const rawDetails = Array.isArray(r.recentOutcomeDetails) ? r.recentOutcomeDetails : [];
+        const recentOutcomeDetails = rawDetails
+          .slice(-MAX_ROUTE_OUTCOMES)
+          .filter(d => d && typeof d === 'object')
+          .map((d) => {
+            const outcome = String(d.outcome || '').trim().toLowerCase();
+            return {
+              outcome: ROUTE_OUTCOME_VALUES.has(outcome) ? outcome : 'ok',
+              ttftMs: d.ttftMs !== null && d.ttftMs !== undefined && Number.isFinite(Number(d.ttftMs))
+                ? round1(Math.max(0, Number(d.ttftMs)))
+                : null,
+              ts: typeof d.ts === 'string' && d.ts.trim() ? scrubText(d.ts.trim(), extraPaths).slice(0, 40) : null,
+            };
+          });
+        const rawTtft = r.ttftEwmaMs ?? r.ewmaTtftMs;
+        const ewmaTtft = rawTtft !== null && rawTtft !== undefined && Number.isFinite(Number(rawTtft))
+          ? round1(Math.max(0, Number(rawTtft)))
+          : null;
+        const rawLat = r.latencyEwmaMs ?? r.ewmaLatencyMs;
+        const ewmaLat = rawLat !== null && rawLat !== undefined && Number.isFinite(Number(rawLat))
+          ? round1(Math.max(0, Number(rawLat)))
+          : null;
+        const routeId = scrubText(r.routeId || r.id || '', extraPaths).slice(0, 64);
+        const errorCount = Math.max(0, Math.round(Number(r.errorCount ?? r.failures) || 0));
+        return {
+          id: routeId,
+          routeId,
+          name: scrubText(r.name || routeId, extraPaths).slice(0, 64),
+          state: scrubText(r.state || 'CLOSED', extraPaths).slice(0, 16),
+          inFlight: Math.max(0, Math.round(Number(r.inFlight) || 0)),
+          successCount: Math.max(0, Math.round(Number(r.successCount) || 0)),
+          errorCount,
+          failures: Math.max(0, Math.round(Number(r.failures ?? r.errorCount) || 0)),
+          consecutiveFailures: Math.max(0, Math.round(Number(r.consecutiveFailures) || 0)),
+          trips: Math.max(0, Math.round(Number(r.trips) || 0)),
+          cooldownRemainingMs: Math.max(0, Math.round(Number(r.cooldownRemainingMs) || 0)),
+          refusalCount: Math.max(0, Math.round(Number(r.refusalCount) || 0)),
+          selfHealCount: Math.max(0, Math.round(Number(r.selfHealCount) || 0)),
+          ttftEwmaMs: ewmaTtft,
+          ewmaTtftMs: ewmaTtft,
+          latencyEwmaMs: ewmaLat,
+          ewmaLatencyMs: ewmaLat,
+          openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
+            ? Math.max(0, Math.round(Number(r.openUntil)))
+            : null,
+          recentOutcomes,
+          recentOutcomeDetails,
+        };
+      })
+    : [];
+  const hb = src.hedgeBudget && typeof src.hedgeBudget === 'object' ? src.hedgeBudget : null;
+  const hedgeBudget = hb ? {
+    tokens: round1(Math.max(0, Number(hb.tokens) || 0)),
+    burst: round1(Math.max(0, Number(hb.burst) || 0)),
+    refillPerRequest: round4(Math.max(0, Number(hb.refillPerRequest) || 0)),
+    costPerHedge: round4(Math.max(0, Number(hb.costPerHedge) || 0)),
+  } : null;
+  return {
+    summary: {
+      total: Math.max(0, Number(summarySrc.total ?? routes.length) || 0),
+      closed: Math.max(0, Number(summarySrc.closed) || 0),
+      halfOpen: Math.max(0, Number(summarySrc.halfOpen) || 0),
+      open: Math.max(0, Number(summarySrc.open) || 0),
+    },
+    ...(hedgeBudget ? { hedgeBudget } : {}),
+    routes,
+  };
+}
+
 function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []) {
   const m = rawMetrics && typeof rawMetrics === 'object' ? rawMetrics : {};
   const refusalsDetected = Math.max(0, Math.round(Number(m.refusalsDetected) || 0));
@@ -313,6 +439,11 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const selfHealsSucceeded = Math.max(0, Math.round(Number(m.selfHealsSucceeded) || 0));
   const selfHealsExhausted = Math.max(0, Math.round(Number(m.selfHealsExhausted) || 0));
   const protocolFallbacks = Math.max(0, Math.round(Number(m.protocolFallbacks) || 0));
+  const reasoningStarvationsHealed = Math.max(0, Math.round(Number(m.reasoningStarvationsHealed) || 0));
+  const contextCompactions = Math.max(0, Math.round(Number(m.contextCompactions) || 0));
+  const modelNormalizations = Math.max(0, Math.round(Number(m.modelNormalizations) || 0));
+  const hedgesWon = Math.max(0, Math.round(Number(m.hedgesWon) || 0));
+  const hedgesCancelled = Math.max(0, Math.round(Number(m.hedgesCancelled) || 0));
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -329,6 +460,9 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     : null;
   const p95TtftMs = m.p95TtftMs !== null && m.p95TtftMs !== undefined && Number.isFinite(Number(m.p95TtftMs))
     ? round1(Math.max(0, Number(m.p95TtftMs)))
+    : null;
+  const p99TtftMs = m.p99TtftMs !== null && m.p99TtftMs !== undefined && Number.isFinite(Number(m.p99TtftMs))
+    ? round1(Math.max(0, Number(m.p99TtftMs)))
     : null;
   const avgLatencyMs = m.avgLatencyMs !== null && m.avgLatencyMs !== undefined && Number.isFinite(Number(m.avgLatencyMs))
     ? round1(Math.max(0, Number(m.avgLatencyMs)))
@@ -366,9 +500,15 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     selfHealSuccessRate: healRates.rate,
     selfHealSuccessPct: healRates.pct,
     protocolFallbacks,
+    reasoningStarvationsHealed,
+    contextCompactions,
+    modelNormalizations,
+    hedgesWon,
+    hedgesCancelled,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
+    p99TtftMs,
     cacheHitRate: cacheRates.rate,
     cacheHitPct: cacheRates.pct,
     throughputHistory,
@@ -380,47 +520,44 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.1.0',
+      version: '5.2.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
       port: 0,
       uptimeMs: 0,
       activeSessions: 0,
-      circuits: { summary: { total: 0, closed: 0, halfOpen: 0, open: 0 } },
+      circuits: sanitizeCircuits(null, extraPaths),
       selfHeal: sanitizeSelfHealConfig(null),
       metrics: emptyMetrics,
       throughputHistory: [],
     };
   }
   const meta = raw.kernel && typeof raw.kernel === 'object' ? raw.kernel : raw;
-  const summary = raw.circuits && raw.circuits.summary && typeof raw.circuits.summary === 'object'
-    ? raw.circuits.summary
-    : { total: 0, closed: 0, halfOpen: 0, open: 0 };
+  const circuits = sanitizeCircuits(raw.circuits, extraPaths);
   const rawMetrics = raw.metrics && typeof raw.metrics === 'object' ? raw.metrics : null;
   const metrics = sanitizeKernelMetrics(rawMetrics, raw.throughputHistory, extraPaths);
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.1.0', extraPaths),
+    version: scrubText(meta.version || '5.2.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
     port: Number(meta.port) || 0,
     uptimeMs: Math.max(0, Number(meta.uptimeMs) || 0),
     activeSessions: Math.max(0, Number(raw.activeSessions ?? metrics.activeSessions ?? 0) || 0),
-    circuits: {
-      summary: {
-        total: Math.max(0, Number(summary.total) || 0),
-        closed: Math.max(0, Number(summary.closed) || 0),
-        halfOpen: Math.max(0, Number(summary.halfOpen) || 0),
-        open: Math.max(0, Number(summary.open) || 0),
-      },
-    },
+    circuits,
     selfHeal,
     metrics,
     throughputHistory: metrics.throughputHistory,
   };
+  if (raw.watchdog && typeof raw.watchdog === 'object') {
+    status.watchdog = scrubValue(raw.watchdog, extraPaths);
+  }
+  if (raw.hedging && typeof raw.hedging === 'object') {
+    status.hedging = scrubValue(raw.hedging, extraPaths);
+  }
   if (raw.omni && typeof raw.omni === 'object') {
     status.omni = scrubValue(raw.omni, extraPaths);
   }
@@ -699,11 +836,20 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     selfHealsAttempted: 0,
     selfHealsSucceeded: 0,
     protocolFallbacks: 0,
+    reasoningStarvationsHealed: 0,
+    contextCompactions: 0,
+    modelNormalizations: 0,
+    hedgesWon: 0,
+    hedgesCancelled: 0,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
     cacheHitRate: null,
     throughputHistory: [],
+    routeOutcomes: {
+      'coldcoffee-primary': ['ok', 'ok', 'ok'],
+      'coldcoffee-backup': ['ok', 'ok'],
+    },
     events: [],
   };
   const recentLiveEvents = [];
@@ -719,11 +865,20 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       selfHealsAttempted: 0,
       selfHealsSucceeded: 0,
       protocolFallbacks: 0,
+      reasoningStarvationsHealed: 0,
+      contextCompactions: 0,
+      modelNormalizations: 0,
+      hedgesWon: 0,
+      hedgesCancelled: 0,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
       cacheHitRate: null,
       throughputHistory: [],
+      routeOutcomes: {
+        'coldcoffee-primary': ['ok', 'ok', 'ok'],
+        'coldcoffee-backup': ['ok', 'ok'],
+      },
       events: [],
     };
   }
@@ -756,7 +911,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     recordEvent(recentLiveEvents, clean);
     broadcastSse('kernel:event', clean);
     const evType = typeof clean.type === 'string' ? clean.type : '';
-    if (V51_NAMED_EVENTS.has(evType)) {
+    if (V52_NAMED_EVENTS.has(evType)) {
       broadcastSse(evType, clean);
     }
   }
@@ -846,10 +1001,10 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
   }, Math.max(1000, Number(heartbeatMs) || 15000));
   if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 
-  function computeP95(values) {
+  function computePercentile(values, pct) {
     if (!values.length) return null;
     const sorted = [...values].sort((a, b) => a - b);
-    const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1));
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * (pct / 100)) - 1));
     return round1(sorted[idx]);
   }
 
@@ -860,6 +1015,11 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const selfHealsAttempted = baseMetrics.selfHealsAttempted + demoOverlay.selfHealsAttempted;
     const selfHealsSucceeded = baseMetrics.selfHealsSucceeded + demoOverlay.selfHealsSucceeded;
     const protocolFallbacks = baseMetrics.protocolFallbacks + demoOverlay.protocolFallbacks;
+    const reasoningStarvationsHealed = baseMetrics.reasoningStarvationsHealed + demoOverlay.reasoningStarvationsHealed;
+    const contextCompactions = baseMetrics.contextCompactions + demoOverlay.contextCompactions;
+    const modelNormalizations = baseMetrics.modelNormalizations + demoOverlay.modelNormalizations;
+    const hedgesWon = baseMetrics.hedgesWon + demoOverlay.hedgesWon;
+    const hedgesCancelled = baseMetrics.hedgesCancelled + demoOverlay.hedgesCancelled;
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -867,7 +1027,9 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const demoAvgTtft = demoOverlay.ttftSamples.length
       ? round1(demoOverlay.ttftSamples.reduce((a, b) => a + b, 0) / demoOverlay.ttftSamples.length)
       : null;
-    const demoP95Ttft = computeP95(demoOverlay.ttftSamples);
+    const demoP50Ttft = computePercentile(demoOverlay.ttftSamples, 50);
+    const demoP95Ttft = computePercentile(demoOverlay.ttftSamples, 95);
+    const demoP99Ttft = computePercentile(demoOverlay.ttftSamples, 99);
     const mergedHistory = hasLiveTraffic && baseMetrics.throughputHistory.length > 0
       ? baseMetrics.throughputHistory
       : sanitizeThroughputHistory([...baseMetrics.throughputHistory, ...demoOverlay.throughputHistory], extraPaths);
@@ -884,13 +1046,80 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       selfHealSuccessRate,
       selfHealSuccessPct,
       protocolFallbacks,
+      reasoningStarvationsHealed,
+      contextCompactions,
+      modelNormalizations,
+      hedgesWon,
+      hedgesCancelled,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
+      p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
+      p99TtftMs: hasLiveTraffic && baseMetrics.p99TtftMs !== null ? baseMetrics.p99TtftMs : (demoP99Ttft ?? baseMetrics.p99TtftMs),
       currentTps: hasLiveTraffic && baseMetrics.currentTps > 0 ? baseMetrics.currentTps : (demoOverlay.currentTps || baseMetrics.currentTps),
       peakTps: Math.max(baseMetrics.peakTps, demoOverlay.peakTps),
       cacheHitRate: baseMetrics.cacheHitRate !== null ? baseMetrics.cacheHitRate : demoCacheRate,
       cacheHitPct: baseMetrics.cacheHitPct !== null ? baseMetrics.cacheHitPct : demoCachePct,
       throughputHistory: mergedHistory,
+    };
+  }
+
+  function mergeDemoIntoCircuits(baseCircuits) {
+    if (!demoOverlay.active || (Array.isArray(baseCircuits.routes) && baseCircuits.routes.length > 0)) {
+      return baseCircuits;
+    }
+    const primaryTtft = demoOverlay.ttftSamples.length ? round1(demoOverlay.ttftSamples.at(-1)) : 112;
+    const primaryOutcomes = demoOverlay.routeOutcomes['coldcoffee-primary'].slice(-MAX_ROUTE_OUTCOMES);
+    const backupOutcomes = demoOverlay.routeOutcomes['coldcoffee-backup'].slice(-MAX_ROUTE_OUTCOMES);
+    const nowIso = new Date().toISOString();
+    const routes = [
+      {
+        id: 'coldcoffee-primary',
+        routeId: 'coldcoffee-primary',
+        name: 'ColdCoffee Primary',
+        state: 'CLOSED',
+        inFlight: 1,
+        successCount: primaryOutcomes.filter(o => o !== 'error').length,
+        errorCount: primaryOutcomes.filter(o => o === 'error').length,
+        failures: 0,
+        consecutiveFailures: 0,
+        trips: 0,
+        cooldownRemainingMs: 0,
+        refusalCount: demoOverlay.refusalsDetected,
+        selfHealCount: demoOverlay.selfHealsSucceeded + demoOverlay.reasoningStarvationsHealed,
+        ttftEwmaMs: primaryTtft,
+        ewmaTtftMs: primaryTtft,
+        latencyEwmaMs: 286,
+        ewmaLatencyMs: 286,
+        openUntil: null,
+        recentOutcomes: primaryOutcomes,
+        recentOutcomeDetails: primaryOutcomes.map(outcome => ({ outcome, ttftMs: primaryTtft, ts: nowIso })),
+      },
+      {
+        id: 'coldcoffee-backup',
+        routeId: 'coldcoffee-backup',
+        name: 'ColdCoffee Backup',
+        state: 'CLOSED',
+        inFlight: 0,
+        successCount: backupOutcomes.filter(o => o !== 'error').length,
+        errorCount: backupOutcomes.filter(o => o === 'error').length,
+        failures: 0,
+        consecutiveFailures: 0,
+        trips: 0,
+        cooldownRemainingMs: 0,
+        refusalCount: 0,
+        selfHealCount: demoOverlay.protocolFallbacks + demoOverlay.hedgesWon,
+        ttftEwmaMs: 98,
+        ewmaTtftMs: 98,
+        latencyEwmaMs: 244,
+        ewmaLatencyMs: 244,
+        openUntil: null,
+        recentOutcomes: backupOutcomes,
+        recentOutcomeDetails: backupOutcomes.map(outcome => ({ outcome, ttftMs: 98, ts: nowIso })),
+      },
+    ];
+    return {
+      summary: { total: routes.length, closed: routes.length, halfOpen: 0, open: 0 },
+      routes,
     };
   }
 
@@ -900,6 +1129,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       ? sanitizeSelfHealConfig(readSelfHealFromKernel(kernel) || k.selfHeal, localSelfHeal)
       : sanitizeSelfHealConfig(k.running && k.selfHeal ? k.selfHeal : localSelfHeal, localSelfHeal);
     const mergedMetrics = mergeDemoIntoMetrics(k.metrics);
+    const mergedCircuits = mergeDemoIntoCircuits(k.circuits);
     const events = mergeAndDedupeEvents([
       bundle.events,
       recentLiveEvents,
@@ -912,14 +1142,17 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       upstreamSseConnected,
       kernel: {
         ...k,
+        circuits: mergedCircuits,
         selfHeal: effectiveSelfHeal,
         metrics: mergedMetrics,
         throughputHistory: mergedMetrics.throughputHistory,
       },
       metrics: mergedMetrics,
       throughputHistory: mergedMetrics.throughputHistory,
-      circuits: k.circuits,
+      circuits: mergedCircuits,
       selfHeal: effectiveSelfHeal,
+      ...(k.watchdog ? { watchdog: k.watchdog } : {}),
+      ...(k.hedging ? { hedging: k.hedging } : {}),
       omni: k.omni || null,
       relayLink: bundle.relayLink,
       events,
@@ -952,6 +1185,17 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       demoOverlay.selfHealsAttempted += step.counters.selfHealsAttempted || 0;
       demoOverlay.selfHealsSucceeded += step.counters.selfHealsSucceeded || 0;
       demoOverlay.protocolFallbacks += step.counters.protocolFallbacks || 0;
+      demoOverlay.reasoningStarvationsHealed += step.counters.reasoningStarvationsHealed || 0;
+      demoOverlay.contextCompactions += step.counters.contextCompactions || 0;
+      demoOverlay.modelNormalizations += step.counters.modelNormalizations || 0;
+      demoOverlay.hedgesWon += step.counters.hedgesWon || 0;
+      demoOverlay.hedgesCancelled += step.counters.hedgesCancelled || 0;
+    }
+    if (step.routeOutcome && step.routeOutcome.routeId && ROUTE_OUTCOME_VALUES.has(step.routeOutcome.outcome)) {
+      const rid = step.routeOutcome.routeId;
+      if (!demoOverlay.routeOutcomes[rid]) demoOverlay.routeOutcomes[rid] = [];
+      demoOverlay.routeOutcomes[rid].push(step.routeOutcome.outcome);
+      if (demoOverlay.routeOutcomes[rid].length > MAX_ROUTE_OUTCOMES) demoOverlay.routeOutcomes[rid].shift();
     }
     if (Number.isFinite(step.ttftMs)) {
       demoOverlay.ttftSamples.push(step.ttftMs);
@@ -970,7 +1214,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     }
     recordEvent(demoOverlay.events, event);
     broadcastSse('kernel:event', event);
-    if (V51_NAMED_EVENTS.has(event.type)) {
+    if (V52_NAMED_EVENTS.has(event.type)) {
       broadcastSse(event.type, event);
     }
     return event;
@@ -995,14 +1239,99 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         {
           event: { type: 'protocol_fallback', fromProtocol: 'openai-responses', toProtocol: 'openai-chat', fromEndpoint: '/v1/responses', toEndpoint: '/v1/chat/completions', attempt: 1, routeId: 'coldcoffee-backup', model: safeModel },
           counters: { protocolFallbacks: 1 },
+          routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'fallback' },
           ttftMs: 124, tps: 158.6, cacheHitRate: 86.4,
           sample: { tps: 158.6, ttftMs: 124, activeStreams: 2, healEvents: 1 },
         },
         {
           event: { type: 'self_heal_succeeded', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempts: 2, routeId: 'coldcoffee-backup', model: safeModel, protocol: 'openai-chat', latencyMs: 312, ttftMs: 118, tps: 176.8 },
           counters: { selfHealsSucceeded: 1 },
+          routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' },
           ttftMs: 118, tps: 176.8, cacheHitRate: 87.6,
           sample: { tps: 176.8, ttftMs: 118, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'reasoning-starvation') {
+      return [
+        {
+          event: { type: 'refusal_detected', anomalyType: 'reasoning_starvation', routeId: 'coldcoffee-primary', model: safeModel, protocol: 'anthropic-messages', reason: 'HTTP 200 zero visible output after reasoning budget exhaustion (demo)' },
+          counters: { refusalsDetected: 1 },
+          ttftMs: 164, tps: 92.4, cacheHitRate: 85.4,
+          sample: { tps: 92.4, ttftMs: 164, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: { type: 'model_normalized', routeId: 'coldcoffee-primary', model: safeModel, family: 'claude', protocol: 'anthropic-messages', changes: ['boost_max_tokens:320->1024', 'step_down_reasoning:high->medium'], adjustments: ['boost_max_tokens:320->1024', 'step_down_reasoning:high->medium'] },
+          counters: { modelNormalizations: 1 },
+          ttftMs: 140, tps: 138.2, cacheHitRate: 86.0,
+          sample: { tps: 138.2, ttftMs: 140, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: { type: 'self_heal_started', trigger: 'reasoning_starvation', strategy: 'budget_boost_and_effort_stepdown', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model: safeModel, protocol: 'anthropic-messages' },
+          counters: { selfHealsAttempted: 1 },
+          ttftMs: 126, tps: 154.0, cacheHitRate: 86.8,
+          sample: { tps: 154.0, ttftMs: 126, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: { type: 'reasoning_starvation_healed', routeId: 'coldcoffee-primary', model: safeModel, protocol: 'anthropic-messages', attempts: 1, changes: ['max_tokens:320->1024', 'effort:high->medium'], originalMaxTokens: 320, boostedMaxTokens: 1024, effortBefore: 'high', effortAfter: 'medium', latencyMs: 284, ttftMs: 112, tps: 186.4 },
+          counters: { reasoningStarvationsHealed: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          ttftMs: 112, tps: 186.4, cacheHitRate: 88.2,
+          sample: { tps: 186.4, ttftMs: 112, activeStreams: 1, healEvents: 1 },
+        },
+        {
+          event: { type: 'self_heal_succeeded', trigger: 'reasoning_starvation', strategy: 'budget_boost_and_effort_stepdown', attempts: 1, routeId: 'coldcoffee-primary', model: safeModel, protocol: 'anthropic-messages', latencyMs: 284, ttftMs: 112, tps: 186.4 },
+          counters: { selfHealsSucceeded: 1 },
+          ttftMs: 112, tps: 186.4, cacheHitRate: 88.2,
+          sample: { tps: 186.4, ttftMs: 112, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'context-compact') {
+      return [
+        {
+          event: { type: 'context_compacted', routeId: 'coldcoffee-primary', model: safeModel, protocol: 'openai-chat', trigger: 'context_length', stage: 2, stagesApplied: ['fold_tool_outputs', 'prune_middle_groups', 'sanitize_tool_pairing'], beforeTokens: 128400, afterTokens: 61200, tokensBefore: 128400, tokensAfter: 61200, savedTokens: 67200, foldedOutputs: 6, foldedToolResults: 6, prunedGroups: 4, prunedTurns: 4, pairingFixes: 1, toolChoiceReset: 'auto', preservedFiles: ['src/protocol-router.js', 'tests/coldcoffee-kernel.test.js'] },
+          counters: { contextCompactions: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          ttftMs: 134, tps: 148.0, cacheHitRate: 87.1,
+          sample: { tps: 148.0, ttftMs: 134, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: { type: 'self_heal_started', trigger: 'context_length', strategy: 'context_compaction', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model: safeModel },
+          counters: { selfHealsAttempted: 1 },
+          ttftMs: 118, tps: 168.4, cacheHitRate: 88.0,
+          sample: { tps: 168.4, ttftMs: 118, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: { type: 'self_heal_succeeded', trigger: 'context_length', strategy: 'context_compaction', attempts: 1, routeId: 'coldcoffee-primary', model: safeModel, latencyMs: 248, ttftMs: 104, tps: 192.0 },
+          counters: { selfHealsSucceeded: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          ttftMs: 104, tps: 192.0, cacheHitRate: 89.4,
+          sample: { tps: 192.0, ttftMs: 104, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'hedge-race') {
+      return [
+        {
+          event: { type: 'model_normalized', routeId: 'coldcoffee-primary', model: safeModel, family: 'claude', protocol: 'anthropic-messages', changes: ['strip_temperature_claude5', 'clamp_cache_control:4'], adjustments: ['strip_temperature_claude5', 'clamp_cache_control:4'] },
+          counters: { modelNormalizations: 1 },
+          ttftMs: 142, tps: 136.0, cacheHitRate: 86.5,
+          sample: { tps: 136.0, ttftMs: 142, activeStreams: 2, healEvents: 0 },
+        },
+        {
+          event: { type: 'hedge_won', primaryRouteId: 'coldcoffee-primary', secondaryRouteId: 'coldcoffee-backup', winnerRouteId: 'coldcoffee-backup', loserRouteId: 'coldcoffee-primary', routeId: 'coldcoffee-backup', winnerTtftMs: 96, hedgeDelayMs: 1200, savedMs: 1104, model: safeModel, budgetRemaining: 4.0 },
+          counters: { hedgesWon: 1 },
+          routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'ok' },
+          ttftMs: 96, tps: 198.6, cacheHitRate: 88.8,
+          sample: { tps: 198.6, ttftMs: 96, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: { type: 'hedge_cancelled', primaryRouteId: 'coldcoffee-primary', secondaryRouteId: 'coldcoffee-backup', routeId: 'coldcoffee-primary', winnerRouteId: 'coldcoffee-backup', reason: 'winner_first_content_byte', socketDrained: true, model: safeModel },
+          counters: { hedgesCancelled: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'fallback' },
+          ttftMs: 96, tps: 198.6, cacheHitRate: 88.8,
+          sample: { tps: 198.6, ttftMs: 96, activeStreams: 1, healEvents: 0 },
         },
       ];
     }
@@ -1017,6 +1346,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       ];
       return wave.map((sample, idx) => ({
         event: { type: 'telemetry:update', step: idx + 1, model: safeModel, ...sample },
+        routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
         ttftMs: sample.ttftMs,
         tps: sample.tps,
         cacheHitRate: 86.2 + idx * 0.4,
@@ -1027,6 +1357,9 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       return [
         ...buildDemoSteps('refusal-heal', safeModel),
         ...buildDemoSteps('protocol-fallback', safeModel),
+        ...buildDemoSteps('reasoning-starvation', safeModel),
+        ...buildDemoSteps('context-compact', safeModel),
+        ...buildDemoSteps('hedge-race', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -1046,10 +1379,65 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       {
         event: { type: 'self_heal_succeeded', trigger: 'hard_refusal', strategy: 'engineering_reframe', attempts: 1, routeId: 'coldcoffee-primary', model: safeModel, protocol: 'openai-chat', latencyMs: 268, ttftMs: 109, tps: 184.4 },
         counters: { selfHealsSucceeded: 1 },
+        routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
         ttftMs: 109, tps: 184.4, cacheHitRate: 87.8,
         sample: { tps: 184.4, ttftMs: 109, activeStreams: 1, healEvents: 1 },
       },
     ];
+  }
+
+  function buildDiagnosticsBundle(base, telemetry, source) {
+    const exportedAt = new Date().toISOString();
+    const m = telemetry.metrics;
+    const summaryMarkdown = [
+      '# ColdCoffee Diagnostic Bundle (Sanitized)',
+      '',
+      `- Exported At: ${exportedAt}`,
+      `- Source: ${source} (demoActive=${Boolean(telemetry.demoActive)})`,
+      `- Kernel: ${telemetry.kernel.name} v${telemetry.kernel.version} (running=${Boolean(telemetry.kernel.running)})`,
+      `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
+      `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
+      `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}`,
+      `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}`,
+      `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}`,
+    ].join('\n');
+
+    const rawBundle = {
+      ok: true,
+      sanitized: true,
+      schemaVersion: '5.2.0',
+      exportedAt,
+      source,
+      demoActive: telemetry.demoActive,
+      environment: {
+        platform: process.platform,
+        arch: process.arch,
+        nodeVersion: process.version,
+      },
+      workbuddy: {
+        skillsTotal: base.skillsTotal,
+        workflowSkillsCount: base.workflowSkills.length,
+        agentsCount: base.agents.length,
+        commandsCount: base.commands.length,
+        mcp: base.mcp,
+      },
+      kernel: telemetry.kernel,
+      selfHeal: telemetry.selfHeal,
+      ...(telemetry.watchdog ? { watchdog: telemetry.watchdog } : {}),
+      ...(telemetry.hedging ? { hedging: telemetry.hedging } : {}),
+      metrics: telemetry.metrics,
+      circuits: telemetry.circuits,
+      throughputHistory: telemetry.throughputHistory,
+      recentEvents: telemetry.events,
+      relayLink: telemetry.relayLink,
+      summaryMarkdown,
+    };
+    // Double-pass redaction on decoded JS strings (never regex-mutating raw JSON syntax).
+    const scrubbedObj = scrubValue(rawBundle, extraPaths);
+    return JSON.parse(JSON.stringify(scrubbedObj, (k, v) => (
+      k && SENSITIVE_KEY_RE.test(k) ? '[redacted]' : (typeof v === 'string' ? scrubText(v, extraPaths) : v)
+    )));
   }
 
   function applyCorsHeaders(req, headers) {
@@ -1231,14 +1619,42 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       return;
     }
 
+    if (method === 'GET' && url.pathname === '/api/diagnostics/export') {
+      const base = collectStatus({ workbuddyHome: home, here: rootDir, kernel });
+      resolveLiveBundle().then((bundle) => {
+        const telemetry = buildTelemetryFromBundle(bundle);
+        const source = kernel ? 'kernel' : (bundle.kernel.running ? 'remote-kernel' : 'local');
+        const diag = buildDiagnosticsBundle(base, telemetry, source);
+        const wantsMarkdown = url.searchParams.get('format') === 'markdown';
+        const wantsDownload = url.searchParams.get('download') === '1';
+        const safeStamp = diag.exportedAt.replace(/[:.]/g, '-');
+        const headers = {
+          'Content-Type': wantsMarkdown ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-ColdCoffee-Sanitized': 'true',
+        };
+        if (wantsDownload) {
+          headers['Content-Disposition'] = `attachment; filename="coldcoffee-diagnostics-${safeStamp}.${wantsMarkdown ? 'md' : 'json'}"`;
+        }
+        applyCorsHeaders(req, headers);
+        res.writeHead(200, headers);
+        res.end(wantsMarkdown ? diag.summaryMarkdown : JSON.stringify(diag, null, 2));
+      }).catch(() => {
+        const fallbackBundle = resolveKernelBundle(null, rootDir, extraPaths);
+        const diag = buildDiagnosticsBundle(base, buildTelemetryFromBundle(fallbackBundle), 'local');
+        sendJson(req, res, 200, diag);
+      });
+      return;
+    }
+
     if (method === 'POST' && (url.pathname === '/api/demo/inject' || url.pathname === '/api/telemetry/demo')) {
       readJsonBody(req).then(async (body) => {
         const scenario = typeof body.scenario === 'string' && body.scenario.trim()
           ? body.scenario.trim().toLowerCase()
           : 'refusal-heal';
-        const allowed = ['refusal-heal', 'protocol-fallback', 'latency-spike', 'full-cycle', 'reset'];
-        if (!allowed.includes(scenario)) {
-          sendJson(req, res, 400, { ok: false, error: `Unknown demo scenario. Allowed: ${allowed.join(', ')}` });
+        if (!DEMO_SCENARIOS.includes(scenario)) {
+          sendJson(req, res, 400, { ok: false, error: `Unknown demo scenario. Allowed: ${DEMO_SCENARIOS.join(', ')}` });
           return;
         }
         if (scenario === 'reset') {
@@ -1351,8 +1767,11 @@ module.exports = {
   collectStatus,
   createCockpitServer,
   sanitizeSelfHealConfig,
+  sanitizeCircuits,
   sanitizeKernelMetrics,
   sanitizeKernelStatus,
   DEFAULT_SELF_HEAL,
   SELF_HEAL_MODES,
+  DEMO_SCENARIOS,
+  V52_NAMED_EVENTS,
 };

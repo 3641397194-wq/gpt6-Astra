@@ -40,6 +40,8 @@ const FAILURE_CLASSES = Object.freeze({
   QUOTA_EXHAUSTED: 'QUOTA_EXHAUSTED',
   CREDENTIAL_REJECTED: 'CREDENTIAL_REJECTED',
   CONTEXT_LENGTH: 'CONTEXT_LENGTH',
+  ENCRYPTED_REASONING_REJECTED: 'ENCRYPTED_REASONING_REJECTED',
+  STREAM_STALLED: 'STREAM_STALLED',
   NETWORK_ERROR: 'NETWORK_ERROR',
   NON_RETRYABLE: 'NON_RETRYABLE',
 });
@@ -48,7 +50,12 @@ const QUOTA_EXHAUSTED_PATTERN =
   /(?:insufficient[_\s-]*quota|quota[_\s-]*exceeded|credit[_\s-]*balance|billing[_\s-]*hard[_\s-]*limit|spend[_\s-]*limit|out\s+of\s+credits)/i;
 
 const CONTEXT_LENGTH_PATTERN =
-  /(?:context[_\s-]*length[_\s-]*exceeded|maximum\s+context\s+length|prompt\s+is\s+too\s+long|too\s+many\s+tokens)/i;
+  /(?:context[_\s-]*length[_\s-]*exceeded|maximum\s+context\s+length|prompt\s+is\s+too\s+long|too\s+many\s+tokens|input\s+is\s+too\s+long)/i;
+
+const ENCRYPTED_REASONING_FIELD_PATTERN =
+  /(?:encrypted[_\s-]*content|redacted[_\s-]*thinking|thought[_\s-]*signature|reasoningcontent|thinking\.signature)/i;
+const ENCRYPTED_REASONING_ERR_PATTERN =
+  /(?:invalid|could\s+not\s+be\s+verified|could\s+not\s+be\s+decrypted|failed\s+to\s+verify|missing\s+recognized\s+prefix|does\s+not\s+support|doesn't\s+support|unrecognized|malformed)/i;
 
 function parseRetryAfterMs(headers = null, maxMs = 60000) {
   if (!headers || typeof headers !== 'object') return null;
@@ -70,6 +77,9 @@ function classifyFailure(status, bodySnippet = '', err = null) {
   if (err && isRetryableNetworkError(err)) return FAILURE_CLASSES.NETWORK_ERROR;
   const code = Number(status);
   const text = typeof bodySnippet === 'string' ? bodySnippet : '';
+  if ((code === 400 || code === 422) && ENCRYPTED_REASONING_FIELD_PATTERN.test(text) && ENCRYPTED_REASONING_ERR_PATTERN.test(text)) {
+    return FAILURE_CLASSES.ENCRYPTED_REASONING_REJECTED;
+  }
   if (CONTEXT_LENGTH_PATTERN.test(text)) return FAILURE_CLASSES.CONTEXT_LENGTH;
   if (QUOTA_EXHAUSTED_PATTERN.test(text)) return FAILURE_CLASSES.QUOTA_EXHAUSTED;
   if (code === 401 || code === 403) return FAILURE_CLASSES.CREDENTIAL_REJECTED;
@@ -82,6 +92,10 @@ function classifyFailure(status, bodySnippet = '', err = null) {
 
 function round1(value) {
   return Math.round(value * 10) / 10;
+}
+
+function round4(value) {
+  return Math.round(value * 10000) / 10000;
 }
 
 function isRetryableStatus(status, bodySnippet = '') {
@@ -149,6 +163,37 @@ class CircuitBreaker {
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
     this._onTransition = typeof options.onTransition === 'function' ? options.onTransition : null;
     this._records = new Map();
+    this.maxRecentOutcomes = Math.max(4, Math.min(32, Number(options.maxRecentOutcomes) || 12));
+    // 10% Token-Bucket Hedge Budget (refills +0.10/req, burst 5, cost 1.0/hedge)
+    const refill = Number(options.hedgeBudgetRefill);
+    const burst = Number(options.hedgeBudgetBurst);
+    const cost = Number(options.hedgeBudgetCost);
+    this.hedgeBudgetRefill = Number.isFinite(refill) && refill >= 0 ? refill : 0.1;
+    this.hedgeBudgetBurst = Number.isFinite(burst) && burst > 0 ? burst : 5;
+    this.hedgeBudgetCost = Number.isFinite(cost) && cost > 0 ? cost : 1.0;
+    this._hedgeTokens = this.hedgeBudgetBurst;
+  }
+
+  depositHedgeBudget(amount = null) {
+    const inc = amount !== null && Number.isFinite(Number(amount)) ? Number(amount) : this.hedgeBudgetRefill;
+    this._hedgeTokens = Math.min(this.hedgeBudgetBurst, round4(this._hedgeTokens + Math.max(0, inc)));
+    return this._hedgeTokens;
+  }
+
+  tryConsumeHedgeBudget(cost = null) {
+    const needed = cost !== null && Number.isFinite(Number(cost)) ? Number(cost) : this.hedgeBudgetCost;
+    if (this._hedgeTokens + 1e-9 < needed) return false;
+    this._hedgeTokens = Math.max(0, round4(this._hedgeTokens - needed));
+    return true;
+  }
+
+  getHedgeBudget() {
+    return {
+      tokens: this._hedgeTokens,
+      burst: this.hedgeBudgetBurst,
+      refillPerRequest: this.hedgeBudgetRefill,
+      costPerHedge: this.hedgeBudgetCost,
+    };
   }
 
   setTransitionListener(fn) {
@@ -178,11 +223,35 @@ class CircuitBreaker {
         trips: 0,
         refusalCount: 0,
         selfHealCount: 0,
+        recentOutcomes: [],
+        recentOutcomeDetails: [],
         transitions: [],
       };
       this._records.set(id, rec);
     }
     return rec;
+  }
+
+  _pushOutcome(rec, outcome, ttftMs = null) {
+    const valid = outcome === 'healed' || outcome === 'fallback' || outcome === 'error' ? outcome : 'ok';
+    rec.recentOutcomes.push(valid);
+    if (rec.recentOutcomes.length > this.maxRecentOutcomes) {
+      rec.recentOutcomes.shift();
+    }
+    rec.recentOutcomeDetails.push({
+      outcome: valid,
+      ttftMs: ttftMs !== null && Number.isFinite(Number(ttftMs)) ? round1(Number(ttftMs)) : null,
+      ts: new Date(this.now()).toISOString(),
+    });
+    if (rec.recentOutcomeDetails.length > this.maxRecentOutcomes) {
+      rec.recentOutcomeDetails.shift();
+    }
+  }
+
+  recordOutcome(routeId, outcome = 'ok', { ttftMs = null } = {}) {
+    const rec = this._ensure(routeId);
+    this._pushOutcome(rec, outcome, ttftMs);
+    return this._project(rec);
   }
 
   _recordTransition(rec, from, to, reason, at) {
@@ -245,6 +314,8 @@ class CircuitBreaker {
       trips: rec.trips,
       refusalCount: rec.refusalCount,
       selfHealCount: rec.selfHealCount,
+      recentOutcomes: [...rec.recentOutcomes],
+      recentOutcomeDetails: rec.recentOutcomeDetails.map((d) => ({ ...d })),
     };
   }
 
@@ -287,7 +358,7 @@ class CircuitBreaker {
     rec.halfOpenInFlight = Math.max(0, rec.halfOpenInFlight - 1);
   }
 
-  recordSuccess(routeId, { ttftMs = null, latencyMs = null, status = 200 } = {}) {
+  recordSuccess(routeId, { ttftMs = null, latencyMs = null, status = 200, outcome = 'ok' } = {}) {
     const rec = this._ensure(routeId);
     const nowMs = this.now();
     const previousState = rec.state;
@@ -299,6 +370,7 @@ class CircuitBreaker {
     rec.halfOpenInFlight = Math.max(0, rec.halfOpenInFlight - 1);
     rec.lastStatus = Number(status) || 200;
     rec.lastSuccessAt = nowMs;
+    this._pushOutcome(rec, outcome, ttftMs !== null ? ttftMs : latencyMs);
 
     if (ttftMs !== null && Number.isFinite(Number(ttftMs)) && Number(ttftMs) >= 0) {
       const val = Number(ttftMs);
@@ -347,6 +419,7 @@ class CircuitBreaker {
     rec.lastFailureReason = String(reason || 'upstream-error').slice(0, 180);
     rec.lastStatus = Number(status) || 0;
     rec.lastFailureAt = nowMs;
+    this._pushOutcome(rec, 'error', latencyMs);
 
     const effectiveCooldown = cooldownMs !== null && Number.isFinite(Number(cooldownMs)) && Number(cooldownMs) >= 50
       ? Math.max(this.cooldownMs, Number(cooldownMs))
@@ -508,6 +581,7 @@ class CircuitBreaker {
       failureThreshold: this.failureThreshold,
       cooldownMs: this.cooldownMs,
       ewmaAlpha: this.ewmaAlpha,
+      hedgeBudget: this.getHedgeBudget(),
       summary,
       routes: list,
     };

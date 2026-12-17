@@ -233,6 +233,14 @@ test('formatSkillsIndex builds a compact 1-line-per-skill prompt index for lazy 
   const filtered = localSkills.formatSkillsIndex({ category: 'systems' });
   assert.equal(filtered.split('\n').filter(Boolean).length, 1);
   assert.match(filtered, /kernel-driver-diagnostics/);
+
+  const engine = require('../src/lib/prompt-engine');
+  for (const id of EXPECTED_V5_IDS) {
+    const loaded = localSkills.readSkillPack(id);
+    const estTok = engine.estimateCompactTokens(loaded.raw);
+    assert.ok(estTok <= 1180, `${id}: v5 skill tokens=${estTok} should remain compact (<=1180)`);
+    assert.match(loaded.body, /## Engineering Contract/, `${id}: must include Engineering Contract`);
+  }
 });
 
 test('105-skill radar distribution and Codex-first client sync coverage compute verified counts read-only', (t) => {

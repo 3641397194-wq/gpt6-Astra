@@ -11,6 +11,9 @@ const {
   createCockpitServer,
   sanitizeSelfHealConfig,
   sanitizeKernelMetrics,
+  sanitizeCircuits,
+  DEMO_SCENARIOS,
+  V52_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -398,15 +401,31 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(sse.frames.some(f => f.event === 'self_heal_started'), 'cockpit SSE must forward real kernel self_heal_started');
   assert.ok(sse.frames.some(f => f.event === 'self_heal_succeeded'), 'cockpit SSE must forward real kernel self_heal_succeeded');
 
-  // Verify cockpit /api/telemetry reflects real kernel v5.1 counters
+  // Verify cockpit /api/telemetry reflects real kernel v5.2 counters and per-route recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
-  assert.equal(tel.kernel.version, '5.1.0');
+  assert.equal(tel.kernel.version, '5.2.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
   assert.equal(tel.metrics.selfHealSuccessRate, 1);
   assert.equal(tel.metrics.selfHealSuccessPct, 100);
   assert.ok(tel.metrics.throughputHistory.length >= 1);
+  assert.ok(Array.isArray(tel.circuits.routes) && tel.circuits.routes.length >= 1);
+  assert.equal(tel.circuits.routes[0].routeId, 'primary');
+  assert.ok(Array.isArray(tel.circuits.routes[0].recentOutcomes));
+  assert.ok(tel.circuits.hedgeBudget && typeof tel.circuits.hedgeBudget.tokens === 'number');
+  assert.ok(tel.watchdog && typeof tel.watchdog.connectTimeoutMs === 'number');
+  assert.ok(tel.hedging && typeof tel.hedging.enabled === 'boolean');
+
+  // Verify live diagnostics export against real kernel v5.2
+  const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
+  assert.equal(diagRes.status, 200);
+  const diagJson = await diagRes.json();
+  assert.equal(diagJson.ok, true);
+  assert.equal(diagJson.sanitized, true);
+  assert.equal(diagJson.schemaVersion, '5.2.0');
+  assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
+  assert.equal(JSON.stringify(diagJson).includes(home), false);
 
   // Verify POST /api/self-heal on cockpit mutates the REAL remote kernel via /kernel/self-heal!
   const toggleRes = await fetch(`${cockpitOrigin}/api/self-heal`, {
@@ -525,4 +544,226 @@ test('regression #137-2: in-process kernel events present in both snapshot().eve
   const st = await (await fetch(`${origin}/api/status`)).json();
   assert.deepEqual(tel.events.map(e => e.seq), [1, 2]);
   assert.deepEqual(st.telemetry.events.map(e => e.seq), [1, 2]);
+});
+
+test('v5.2 telemetry forwarding: metrics, circuits recentOutcomes (12-slot), and v5.2 selfHeal config fields', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v52-');
+  const kernel = createFakeV51Kernel();
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.2.0';
+    s.metrics.reasoningStarvationsHealed = 4;
+    s.metrics.contextCompactions = 3;
+    s.metrics.modelNormalizations = 7;
+    s.metrics.hedgesWon = 2;
+    s.metrics.hedgesCancelled = 2;
+    s.metrics.p99TtftMs = 214.5;
+    s.circuits = {
+      summary: { total: 2, closed: 2, halfOpen: 0, open: 0 },
+      routes: [
+        {
+          routeId: 'coldcoffee-primary',
+          state: 'CLOSED',
+          ttftEwmaMs: 112.4,
+          latencyEwmaMs: 280.2,
+          inFlight: 2,
+          successCount: 18,
+          errorCount: 1,
+          consecutiveFailures: 0,
+          trips: 0,
+          cooldownRemainingMs: 0,
+          refusalCount: 3,
+          selfHealCount: 5,
+          recentOutcomes: ['ok', 'ok', 'healed', 'ok', 'fallback', 'error', 'ok', 'ok', 'healed', 'ok', 'ok', 'ok', 'healed', 'BOGUS_DROP'],
+          recentOutcomeDetails: [{ outcome: 'healed', ttftMs: 112.4, ts: '2026-12-18T06:50:00.000Z' }],
+        },
+      ],
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.2.0');
+  assert.equal(tel.metrics.reasoningStarvationsHealed, 4);
+  assert.equal(tel.metrics.contextCompactions, 3);
+  assert.equal(tel.metrics.modelNormalizations, 7);
+  assert.equal(tel.metrics.hedgesWon, 2);
+  assert.equal(tel.metrics.hedgesCancelled, 2);
+  assert.equal(tel.metrics.p99TtftMs, 214.5);
+
+  const r0 = tel.circuits.routes[0];
+  assert.equal(r0.routeId, 'coldcoffee-primary');
+  assert.equal(r0.id, 'coldcoffee-primary');
+  assert.equal(r0.ttftEwmaMs, 112.4);
+  assert.equal(r0.ewmaTtftMs, 112.4);
+  assert.equal(r0.latencyEwmaMs, 280.2);
+  assert.equal(r0.ewmaLatencyMs, 280.2);
+  assert.equal(r0.successCount, 18);
+  assert.equal(r0.errorCount, 1);
+  assert.ok(r0.recentOutcomes.length <= 12);
+  assert.equal(r0.recentOutcomes.includes('bogus_drop'), false);
+  assert.equal(r0.recentOutcomeDetails.length, 1);
+
+  // Direct sanitizer check for >12 outcomes cap
+  const capped = sanitizeCircuits({
+    routes: [{ routeId: 'r1', recentOutcomes: Array.from({ length: 20 }, () => 'ok') }],
+  });
+  assert.equal(capped.routes[0].recentOutcomes.length, 12);
+
+  // v5.2 selfHeal toggles round-trip cleanly
+  const shRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enableContextCompaction: false,
+      enableReasoningStarvationHeal: true,
+      enableModelNormalization: false,
+      enableEncryptedReasoningFailSoft: false,
+      contextBudgetTokens: 32000,
+    }),
+  });
+  assert.equal(shRes.status, 200);
+  const shJson = await shRes.json();
+  assert.equal(shJson.selfHeal.enableContextCompaction, false);
+  assert.equal(shJson.selfHeal.enableModelNormalization, false);
+  assert.equal(shJson.selfHeal.enableEncryptedReasoningFailSoft, false);
+  assert.equal(shJson.selfHeal.contextBudgetTokens, 32000);
+});
+
+test('GET /api/diagnostics/export scrubs all secret classes and host paths, supports download/markdown, and enforces Origin/Host guards', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-diag-');
+  const secretSk = ['sk', 'proj', 'diagSecretToken1234567890'].join('-');
+  const secretGhp = ['ghp', '1234567890abcdefghijklmnop'].join('_');
+  const secretJwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJ1c2VyMTIzIn0', 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV'].join('.');
+  const kernel = createFakeV51Kernel();
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.2.0';
+    s.events = [
+      {
+        seq: 1,
+        type: 'context_compacted',
+        authorization: `Bearer ${secretSk}`,
+        apiKey: secretGhp,
+        detail: `leaked ${secretSk} ${secretGhp} ${secretJwt} at ${home}/secret.txt; ENOENT open "/Users/alice/config.json" and open "C:\\Users\\alice\\config.json"`,
+      },
+    ];
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  // Default JSON export
+  const res = await fetch(`${origin}/api/diagnostics/export`);
+  assert.equal(res.status, 200);
+  const bundle = await res.json();
+  assert.equal(bundle.ok, true);
+  assert.equal(bundle.sanitized, true);
+  assert.equal(bundle.schemaVersion, '5.2.0');
+  assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
+  const serialized = JSON.stringify(bundle);
+  for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
+    assert.equal(serialized.includes(forbidden), false, `diagnostics export leaked ${forbidden}`);
+  }
+  assert.match(bundle.recentEvents[0].detail, /open "\[local-path\]" and open "\[local-path\]"/);
+
+  // ?download=1 sets attachment header
+  const dlRes = await fetch(`${origin}/api/diagnostics/export?download=1`);
+  assert.equal(dlRes.status, 200);
+  assert.match(dlRes.headers.get('content-disposition') || '', /attachment; filename="coldcoffee-diagnostics-.*\.json"/);
+
+  // ?format=markdown returns markdown
+  const mdRes = await fetch(`${origin}/api/diagnostics/export?format=markdown`);
+  assert.equal(mdRes.status, 200);
+  assert.match(mdRes.headers.get('content-type') || '', /text\/markdown/);
+  const mdText = await mdRes.text();
+  assert.match(mdText, /# ColdCoffee/);
+  assert.equal(mdText.includes(secretSk), false);
+
+  // Security: Origin: null rejected with 403 and no ACAO
+  const nullRes = await fetch(`${origin}/api/diagnostics/export`, { headers: { Origin: 'null' } });
+  assert.equal(nullRes.status, 403);
+  assert.equal(nullRes.headers.get('access-control-allow-origin'), null);
+
+  // Security: non-loopback Host rejected with 403
+  const badHostStatus = await new Promise((resolve, reject) => {
+    const req = http.get(`${origin}/api/diagnostics/export`, { headers: { Host: 'attacker.evil:1234' } }, (r) => {
+      r.resume();
+      resolve(r.statusCode);
+    });
+    req.on('error', reject);
+  });
+  assert.equal(badHostStatus, 403);
+});
+
+test('v5.2 demo scenarios (reasoning-starvation, context-compact, hedge-race, full-cycle) stream named SSE frames and populate sparkbars', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-demo52-');
+  const server = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  for (const expectedScenario of ['reasoning-starvation', 'context-compact', 'hedge-race', 'full-cycle']) {
+    assert.ok(DEMO_SCENARIOS.includes(expectedScenario));
+  }
+  for (const expectedEvent of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled']) {
+    assert.ok(V52_NAMED_EVENTS.has(expectedEvent));
+  }
+
+  const ssePromise = readSseFrames(`${origin}/api/telemetry/stream`, { stopOnEvent: 'hedge_cancelled', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  const res = await fetch(`${origin}/api/demo/inject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario: 'full-cycle', instant: true }),
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.scenario, 'full-cycle');
+  assert.ok(body.telemetry.metrics.reasoningStarvationsHealed >= 1);
+  assert.ok(body.telemetry.metrics.contextCompactions >= 1);
+  assert.ok(body.telemetry.metrics.modelNormalizations >= 2);
+  assert.ok(body.telemetry.metrics.hedgesWon >= 1);
+  assert.ok(body.telemetry.metrics.hedgesCancelled >= 1);
+  assert.ok(body.telemetry.metrics.p99TtftMs > 0);
+  assert.ok(body.telemetry.circuits.routes.length >= 2);
+  assert.ok(body.telemetry.circuits.routes[0].recentOutcomes.length >= 3);
+
+  const sse = await ssePromise;
+  const eventNames = new Set(sse.frames.map(f => f.event));
+  for (const name of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled']) {
+    assert.ok(eventNames.has(name), `missing SSE named event ${name}`);
+  }
+
+  // Individual scenarios also succeed independently after reset
+  await fetch(`${origin}/api/demo/inject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario: 'reset' }),
+  });
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race']) {
+    const r = await fetch(`${origin}/api/demo/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: sc, instant: true }),
+    });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.scenario, sc);
+  }
 });

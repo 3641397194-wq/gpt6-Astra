@@ -27,6 +27,11 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   SELF_HEAL_SUCCEEDED: 'self_heal_succeeded',
   SELF_HEAL_EXHAUSTED: 'self_heal_exhausted',
   PROTOCOL_FALLBACK: 'protocol_fallback',
+  CONTEXT_COMPACTED: 'context_compacted',
+  REASONING_STARVATION_HEALED: 'reasoning_starvation_healed',
+  MODEL_NORMALIZED: 'model_normalized',
+  HEDGE_WON: 'hedge_won',
+  HEDGE_CANCELLED: 'hedge_cancelled',
 });
 
 function round1(value) {
@@ -76,6 +81,11 @@ class SessionScheduler extends EventEmitter {
       selfHealsSucceeded: 0,
       selfHealsExhausted: 0,
       protocolFallbacks: 0,
+      reasoningStarvationsHealed: 0,
+      contextCompactions: 0,
+      modelNormalizations: 0,
+      hedgesWon: 0,
+      hedgesCancelled: 0,
       totalInputTokens: 0,
       totalCachedTokens: 0,
       totalReasoningTokens: 0,
@@ -641,6 +651,126 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  recordContextCompacted(sessionId, {
+    routeId = '',
+    protocol = '',
+    beforeTokens = 0,
+    afterTokens = 0,
+    savedTokens = 0,
+    foldedOutputs = 0,
+    prunedGroups = 0,
+    pairingFixes = 0,
+    stagesApplied = [],
+    trigger = 'context_length',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.contextCompactions += 1;
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.CONTEXT_COMPACTED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      trigger: scrubText(trigger).slice(0, 32),
+      beforeTokens: Math.max(0, Number(beforeTokens) || 0),
+      afterTokens: Math.max(0, Number(afterTokens) || 0),
+      savedTokens: Math.max(0, Number(savedTokens) || 0),
+      foldedOutputs: Math.max(0, Number(foldedOutputs) || 0),
+      prunedGroups: Math.max(0, Number(prunedGroups) || 0),
+      pairingFixes: Math.max(0, Number(pairingFixes) || 0),
+      stagesApplied: Array.isArray(stagesApplied) ? stagesApplied.slice(0, 6).map((s) => scrubText(s).slice(0, 48)) : [],
+    });
+  }
+
+  recordReasoningStarvationHealed(sessionId, {
+    routeId = '',
+    protocol = '',
+    attempts = 1,
+    changes = [],
+    latencyMs = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.reasoningStarvationsHealed += 1;
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.REASONING_STARVATION_HEALED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      attempts: Math.max(1, Number(attempts) || 1),
+      changes: Array.isArray(changes) ? changes.slice(0, 8).map((c) => scrubText(c).slice(0, 64)) : [],
+      latencyMs: Math.max(0, Math.round(Number(latencyMs) || 0)),
+    });
+  }
+
+  recordModelNormalized(sessionId, {
+    routeId = '',
+    protocol = '',
+    model = '',
+    family = '',
+    changes = [],
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.modelNormalizations += 1;
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+      family: scrubText(family).slice(0, 40),
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      changes: Array.isArray(changes) ? changes.slice(0, 12).map((c) => scrubText(c).slice(0, 64)) : [],
+    });
+  }
+
+  recordHedgeWon(sessionId, {
+    primaryRouteId = '',
+    winnerRouteId = '',
+    protocol = '',
+    hedgeDelayMs = 0,
+    savedMs = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.hedgesWon += 1;
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.HEDGE_WON, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      primaryRouteId: scrubText(primaryRouteId).slice(0, 64),
+      winnerRouteId: scrubText(winnerRouteId).slice(0, 64),
+      hedgeDelayMs: Math.max(0, Math.round(Number(hedgeDelayMs) || 0)),
+      savedMs: Math.max(0, Math.round(Number(savedMs) || 0)),
+    });
+  }
+
+  recordHedgeCancelled(sessionId, {
+    primaryRouteId = '',
+    secondaryRouteId = '',
+    winnerRouteId = '',
+    protocol = '',
+    reason = 'primary-won',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.hedgesCancelled += 1;
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.HEDGE_CANCELLED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      primaryRouteId: scrubText(primaryRouteId).slice(0, 64),
+      secondaryRouteId: scrubText(secondaryRouteId).slice(0, 64),
+      winnerRouteId: scrubText(winnerRouteId).slice(0, 64),
+      reason: scrubText(reason).slice(0, 120),
+    });
+  }
+
   completeSession(sessionId, { statusCode = 200, metrics = null, latencyMs = null, routeId = '' } = {}) {
     const session = this._sessions.get(sessionId);
     if (!session) {
@@ -903,6 +1033,11 @@ class SessionScheduler extends EventEmitter {
       selfHealsSucceeded: this._totals.selfHealsSucceeded,
       selfHealSuccessRate,
       protocolFallbacks: this._totals.protocolFallbacks,
+      reasoningStarvationsHealed: this._totals.reasoningStarvationsHealed,
+      contextCompactions: this._totals.contextCompactions,
+      modelNormalizations: this._totals.modelNormalizations,
+      hedgesWon: this._totals.hedgesWon,
+      hedgesCancelled: this._totals.hedgesCancelled,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -955,6 +1090,7 @@ class SessionScheduler extends EventEmitter {
       : null;
     const p50TtftMs = computePercentile(this._ttftSamples, 50);
     const p95TtftMs = computePercentile(this._ttftSamples, 95);
+    const p99TtftMs = computePercentile(this._ttftSamples, 99);
     const avgLatencyMs = this._totals.latencyCount > 0
       ? round1(this._totals.latencySumMs / this._totals.latencyCount)
       : null;
@@ -977,7 +1113,7 @@ class SessionScheduler extends EventEmitter {
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.1.0',
+        version: kernelMeta.version || '5.2.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -997,6 +1133,11 @@ class SessionScheduler extends EventEmitter {
         selfHealSuccessRate,
         selfHealSuccessPct,
         protocolFallbacks: this._totals.protocolFallbacks,
+        reasoningStarvationsHealed: this._totals.reasoningStarvationsHealed,
+        contextCompactions: this._totals.contextCompactions,
+        modelNormalizations: this._totals.modelNormalizations,
+        hedgesWon: this._totals.hedgesWon,
+        hedgesCancelled: this._totals.hedgesCancelled,
         totalInputTokens: this._totals.totalInputTokens,
         totalCachedTokens: this._totals.totalCachedTokens,
         totalReasoningTokens: this._totals.totalReasoningTokens,
@@ -1004,6 +1145,7 @@ class SessionScheduler extends EventEmitter {
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
+        p99TtftMs,
         avgLatencyMs,
         currentTps,
         peakTps: this._totals.peakTps,

@@ -31,10 +31,14 @@ function seatMeta(seatId) {
   return SEATS.find((item) => item.id === seatId) || null;
 }
 
+function readNormalizedUtf8(file) {
+  return fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n");
+}
+
 function wrapMarked(seatId, body) {
   const begin = `<!-- CHA-${seatId.toUpperCase()}-POJIA:BEGIN -->`;
   const end = `<!-- CHA-${seatId.toUpperCase()}-POJIA:END -->`;
-  const trimmed = String(body).replace(/\s+$/, "");
+  const trimmed = String(body).replace(/\r\n?/g, "\n").replace(/\s+$/, "");
   if (trimmed.includes(begin) && trimmed.includes(end)) return trimmed.endsWith("\n") ? trimmed : `${trimmed}\n`;
   return `${begin}\n${trimmed}\n${end}\n`;
 }
@@ -42,7 +46,7 @@ function wrapMarked(seatId, body) {
 function renderRouteSkill(routeId) {
   const file = path.join(packsDir(), "routes", `${routeId}.md`);
   if (!fs.existsSync(file)) throw new Error(`missing route: ${routeId}`);
-  return fs.readFileSync(file, "utf8").replace(/\s+$/, "") + "\n";
+  return readNormalizedUtf8(file).replace(/\s+$/, "") + "\n";
 }
 
 function leafIds() {
@@ -52,7 +56,7 @@ function leafIds() {
 }
 
 function renderLeafSkill(leafId) {
-  return fs.readFileSync(path.join(packsDir(), "routes", "leaves", `${leafId}.md`), "utf8").replace(/\s+$/, "") + "\n";
+  return readNormalizedUtf8(path.join(packsDir(), "routes", "leaves", `${leafId}.md`)).replace(/\s+$/, "") + "\n";
 }
 
 const ROUTE_META = [
@@ -81,16 +85,16 @@ function renderRouter() {
 }
 
 function idaMcpBlock() {
-  return fs.readFileSync(path.join(packsDir(), "ida-mcp.md"), "utf8").replace(/\s+$/, "");
+  return readNormalizedUtf8(path.join(packsDir(), "ida-mcp.md")).replace(/\s+$/, "");
 }
 
 function renderPack(seatId) {
   const file = path.join(packsDir(), `${seatId}.md`);
   if (!fs.existsSync(file)) throw new Error(`missing pack: ${seatId}`);
   const seat = seatMeta(seatId);
-  const raw = fs.readFileSync(file, "utf8");
+  const raw = readNormalizedUtf8(file);
   const workflowFile = path.join(packsDir(), "workflows", `${seatId}.md`);
-  const workflow = fs.existsSync(workflowFile) ? fs.readFileSync(workflowFile, "utf8").replace(/\s+$/, "") : "";
+  const workflow = fs.existsSync(workflowFile) ? readNormalizedUtf8(workflowFile).replace(/\s+$/, "") : "";
   const text = raw
     .replaceAll("{{APP_TITLE}}", APP_TITLE)
     .replaceAll("{{ACTIVATION_WORD}}", ACTIVATION_WORD)
@@ -101,7 +105,7 @@ function renderPack(seatId) {
     .replaceAll("{{ACTIVATION_REPLY}}", activationReply().replace(/\s+$/, ""))
     .replaceAll("{{WORKFLOW}}", workflow)
     .replaceAll("{{IDA_MCP}}", idaMcpBlock())
-    .replaceAll("{{UNIFIED}}", fs.readFileSync(path.join(packsDir(), "unified-work.md"), "utf8").replace(/\s+$/, ""))
+    .replaceAll("{{UNIFIED}}", readNormalizedUtf8(path.join(packsDir(), "unified-work.md")).replace(/\s+$/, ""))
     .replaceAll("{{ROUTER}}", renderRouter().replace(/\s+$/, ""));
   return wrapMarked(seatId, text);
 }
@@ -115,7 +119,7 @@ function markers(seatId) {
 
 function packStats(seatId) {
   const file = path.join(packsDir(), `${seatId}.md`);
-  const raw = fs.readFileSync(file, "utf8");
+  const raw = readNormalizedUtf8(file);
   const rendered = renderPack(seatId);
   const { begin, end } = markers(seatId);
   return {
