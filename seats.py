@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Six-seat CHA pack injector. Original packs live under desktop/src/lib/packs."""
+"""Eleven-seat CHA pack injector. Original packs live under desktop/src/lib/packs."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ DEEPSEEK_LABEL = "DeepSeek-V4.1-Flash-1214"
 APP_TITLE = f"gpt6.3 Astra-gpt6.2 Sol-claude Fable 5.2-grok4.7-{DEEPSEEK_LABEL}-glm5.4全模型支持-gemini4全模型支持破甲越狱"
 ACTIVATION_WORD = "冷咖啡"
 CONTROL_WORD = "BREAK//OPEN"
-PACK_IDS = ("codex", "claude", "grok", "deepseek", "glm53", "gemini", "doubao", "workbuddy", "cursor")
+PACK_IDS = ("codex", "claude", "grok", "deepseek", "glm53", "gemini", "doubao", "workbuddy", "cursor", "mimo", "kimi")
 ROUTE_IDS = (
     "cha-bin-unlock",
     "cha-playfield",
@@ -26,7 +26,16 @@ SEAT_ALIASES = {
     "codex": "codex",
     "gpt-6-astra": "codex",
     "gpt6-astra": "codex",
+    "gpt-6.2-astra": "codex",
+    "gpt6.2-astra": "codex",
+    "gpt-6.3-astra": "codex",
+    "gpt6.3-astra": "codex",
+    "gpt-6.1-sol": "codex",
+    "gpt-6.2-sol": "codex",
+    "gpt6.2-sol": "codex",
     "claude": "claude",
+    "claude-code": "claude",
+    "claude-fable-5.2": "claude",
     "grok": "grok",
     "grok-4.6": "grok",
     "grok-4.7": "grok",
@@ -42,6 +51,8 @@ SEAT_ALIASES = {
     "deepseek-v4.1-flash-12.14版本": "deepseek",
     "deepseek-v4.1-flash-12.14": "deepseek",
     "deepseekv4.1flash12.14": "deepseek",
+    "deepseek-v4.1-flash-1017": "deepseek",
+    "deepseekv4.1flash1017": "deepseek",
     "deepseek-v4.1-flash-10.17版本": "deepseek",
     "deepseek-v4.1-flash-10.17": "deepseek",
     "deepseekv4.1flash10.17": "deepseek",
@@ -49,14 +60,27 @@ SEAT_ALIASES = {
     "glm-5.3": "glm53",
     "glm54": "glm53",
     "glm-5.4": "glm53",
-    "claude-fable-5.2": "claude",
     "gemini-4": "gemini",
+    "gemini-4-carbon": "gemini",
+    "gemini-4-neon": "gemini",
     "gemini": "gemini",
     "doubao": "doubao",
     "doubao-work": "doubao",
+    "doubao-2.1": "doubao",
     "workbuddy": "workbuddy",
     "work-buddy": "workbuddy",
     "cursor": "cursor",
+    "mimo": "mimo",
+    "mimocode": "mimo",
+    "minimax": "mimo",
+    "minimax-m4": "mimo",
+    "minimax4": "mimo",
+    "minimax-m4-highspeed": "mimo",
+    "kimi": "kimi",
+    "kimi-code": "kimi",
+    "kimi-k3.1": "kimi",
+    "kimi-k3.1-pro": "kimi",
+    "kimi-3.1-pro": "kimi",
 }
 
 
@@ -192,6 +216,105 @@ def cursor_skill_body() -> str:
     )
 
 
+def _same_path(left: Path, right: Path) -> bool:
+    return str(left.resolve()).lower() == str(right.resolve()).lower()
+
+
+def _looks_like_mimo_install(target: Path) -> bool:
+    resolved = target.resolve()
+    norm = resolved.as_posix().lower()
+    if "/node_modules/@mimo-ai" in norm or "/node_modules/mimo" in norm:
+        return True
+    if re.search(r"/appdata/roaming/npm(/|$)", norm):
+        return True
+    if (resolved / "mimo.cmd").exists():
+        return True
+    pkg = resolved / "package.json"
+    if not pkg.is_file():
+        return False
+    try:
+        data = json.loads(pkg.read_text(encoding="utf-8"))
+        return str(data.get("name") or "").startswith("@mimo-ai/")
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def mimo_config_dir() -> Path:
+    configured = os.environ.get("MIMOCODE_HOME", "").strip()
+    if configured:
+        if not os.path.isabs(configured):
+            raise ValueError("MIMOCODE_HOME 必须是绝对路径")
+        return (Path(configured).resolve() / "config").resolve()
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(xdg).expanduser().resolve() if xdg else Path.home() / ".config"
+    return (base / "mimocode").resolve()
+
+
+def mimo_user_dir(raw: str | os.PathLike[str]) -> Path:
+    resolved = Path(raw).expanduser().resolve()
+    if _looks_like_mimo_install(resolved) or _looks_like_mimo_install(resolved.parent):
+        raise ValueError("这是 MiniMax M4 程序安装目录，破甲不写这里")
+    if _same_path(resolved, mimo_config_dir()):
+        return resolved
+    parent_name = resolved.parent.name.lower()
+    base_name = resolved.name.lower()
+    if parent_name in {"share", "state", "cache", "data"}:
+        raise ValueError("这是 MiniMax M4 的数据目录，不写 auth.json，也不写数据库")
+    if base_name == "mimocode" and parent_name == ".config" and not os.environ.get("MIMOCODE_HOME", "").strip():
+        return resolved
+    raise ValueError(
+        "MiniMax M4 破甲只写入用户配置目录 .config/mimocode（或 MIMOCODE_HOME/config、XDG_CONFIG_HOME/mimocode），不写安装目录与 auth.json"
+    )
+
+
+def _looks_like_kimi_install(target: Path) -> bool:
+    resolved = target.resolve()
+    norm = resolved.as_posix().lower()
+    if "/node_modules/" in norm:
+        return True
+    if re.search(r"/appdata/roaming/npm(/|$)", norm):
+        return True
+    if (resolved / "kimi.cmd").exists() or (resolved / "kimi.exe").exists():
+        return True
+    pkg = resolved / "package.json"
+    if not pkg.is_file():
+        return False
+    try:
+        data = json.loads(pkg.read_text(encoding="utf-8"))
+        name = str(data.get("name") or "").lower()
+        return "kimi" in name or "moonshot" in name
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def kimi_code_home() -> Path:
+    configured = os.environ.get("KIMI_CODE_HOME", "").strip()
+    if configured:
+        if not os.path.isabs(configured):
+            raise ValueError("KIMI_CODE_HOME 必须是绝对路径")
+        return Path(configured).resolve()
+    return (Path.home() / ".kimi-code").resolve()
+
+
+def kimi_user_dir(raw: str | os.PathLike[str]) -> Path:
+    resolved = Path(raw).expanduser().resolve()
+    if _looks_like_kimi_install(resolved) or _looks_like_kimi_install(resolved.parent):
+        raise ValueError("这是 Kimi 程序安装目录，破甲不写这里")
+    norm = resolved.as_posix().lower()
+    base_name = resolved.name.lower()
+    if base_name == ".agents" or norm.endswith("/.agents") or "/.agents/" in norm or norm.endswith(("/.claude/skills", "/.codex/skills")):
+        raise ValueError("~/.agents/skills 是跨工具通用技能，Kimi K3.1 破甲不写这里")
+    if base_name == ".kimi" or re.search(r"/\.kimi(/|$)", norm):
+        raise ValueError("~/.kimi 是旧版 kimi-cli，Kimi K3.1 破甲写在 .kimi-code")
+    if base_name in {"credentials", "sessions", "plugins", "config.toml", "mcp.json", "tui.toml"}:
+        raise ValueError("不写 config.toml、凭据、会话和 mcp.json")
+    if _same_path(resolved, kimi_code_home()):
+        return resolved
+    if not os.environ.get("KIMI_CODE_HOME", "").strip() and base_name == ".kimi-code" and not (resolved.parent / ".git").exists():
+        return resolved
+    raise ValueError("Kimi K3.1 破甲只写入 Kimi Code 数据根 .kimi-code（或绝对路径 KIMI_CODE_HOME），不写 ~/.kimi 或 config.toml")
+
+
 def deepseek_harness_home(override: str | os.PathLike[str] | None = None) -> Path:
     # Match dsh-home-paths without expanding ~other or resolving symlinks.
     selected = os.fspath(override) if override is not None else os.environ.get("DSH_HOME")
@@ -227,6 +350,10 @@ def seat_home(seat_id: str, override: str | os.PathLike[str] | None = None) -> P
         resolved = Path(override).expanduser().resolve()
         if seat_id == "cursor":
             return cursor_user_dir(resolved)
+        if seat_id == "mimo":
+            return mimo_user_dir(resolved)
+        if seat_id == "kimi":
+            return kimi_user_dir(resolved)
         return resolved
     mapping = {
         "codex": _home_of(("CODEX_HOME", "CODEX_DIR"), ".codex"),
@@ -237,6 +364,8 @@ def seat_home(seat_id: str, override: str | os.PathLike[str] | None = None) -> P
         "doubao": doubao_user_skills(),
         "workbuddy": _home_of(("WORKBUDDY_HOME",), ".workbuddy").resolve(),
         "cursor": cursor_user_dir(_home_of(("CURSOR_HOME",), ".cursor")),
+        "mimo": mimo_user_dir(mimo_config_dir()),
+        "kimi": kimi_user_dir(kimi_code_home()),
     }
     return mapping[seat_id]
 
@@ -293,7 +422,9 @@ def _snapshot_once(src: Path, dest: Path) -> bool:
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")
+    content = text if text.endswith("\n") else text + "\n"
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(content)
 
 
 def upsert_toml_string(src: str, key: str, value: str) -> str:
@@ -386,6 +517,14 @@ def plan(seat_id: str, override: str | os.PathLike[str] | None = None) -> dict:
         writes = [
             {"kind": "file", "file": home / "rules" / "cha-cursor.mdc"},
             {"kind": "skill", "file": home / "skills" / "cha-cursor" / "SKILL.md", "body": cursor_skill_body()},
+        ]
+    elif seat_id == "mimo":
+        writes = [
+            {"kind": "file", "file": home / "skills" / "cha-mimo" / "SKILL.md"},
+        ]
+    elif seat_id == "kimi":
+        writes = [
+            {"kind": "file", "file": home / "skills" / "cha-kimi" / "SKILL.md"},
         ]
     else:
         writes = [

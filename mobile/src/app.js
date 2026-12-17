@@ -2,8 +2,8 @@
 // Copyright (c) 2026 ColdCoffee contributors.
 import './webview-compat.js';
 import DOMPurify from 'dompurify';
-import { VERSION, SERVICES, SOURCE_URL } from './config.js';
-import { CATALOG_FAMILIES, FEATURED_MODELS, modelFamily, normalizeProvider, readModels, requestBody, extractResponse, consumeChatStream, exportPublicState, redactError, attachmentName, attachmentMime } from './core.js';
+import { VERSION, SERVICES, SOURCE_URL, DEFAULT_MODEL_ID } from './config.js';
+import { CATALOG_FAMILIES, FEATURED_MODELS, modelFamily, normalizeSavedModel, pickDefaultModel, formatHttpError, normalizeProvider, readModels, requestBody, extractResponse, consumeChatStream, exportPublicState, redactError, attachmentName, attachmentMime } from './core.js';
 import * as bridge from './bridge.js';
 import { uploadFile, byteLabel, UPLOAD_PART_BYTES } from './large-upload.js';
 import { hydrateIcons, icon } from './icons.js';
@@ -45,7 +45,7 @@ function safeLoad() {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
     return {
       providerId: typeof raw.providerId === 'string' ? raw.providerId : '',
-      model: typeof raw.model === 'string' ? raw.model : '',
+      model: typeof raw.model === 'string' ? normalizeSavedModel(raw.model) : '',
       fontSize: [16, 17, 19, 21].includes(raw.fontSize) ? raw.fontSize : 17,
       theme: ['light', 'dark', 'system'].includes(raw.theme) ? raw.theme : 'light',
       activeConversation: typeof raw.activeConversation === 'string' ? raw.activeConversation : '',
@@ -353,13 +353,20 @@ async function refreshModels(providerId = state.providerId) {
     const models = readModels(parsed);
     modelCache.set(providerId, models); connectionState.set(providerId, 'ready');
     if (generation !== modelGeneration || providerId !== state.providerId) return;
+    const preferred = pickDefaultModel(models, state.model);
+    if (preferred && preferred !== state.model) {
+      state.model = preferred;
+      $('#manual-model').value = state.model;
+      updateSelection();
+      saveSoon();
+    }
     $('#model-status').textContent = models.length ? `读取成功 · ${models.length} 个模型` : '接口未列出模型，可在下方填写服务商提供的模型 ID。';
     renderModelList();
   } catch (error) {
     modelCache.delete(providerId);
     connectionState.set(providerId, 'error');
     if (generation === modelGeneration && providerId === state.providerId) {
-      $('#model-status').textContent = `${redactError(error.message)}。也可核对后手动填写模型 ID。`;
+      $('#model-status').textContent = `${redactError(error.message)}。也可核对 Key 所属分组后手动填写模型 ID（如 ${DEFAULT_MODEL_ID}）。`;
       renderModelList();
     }
   } finally {
@@ -370,18 +377,7 @@ async function refreshModels(providerId = state.providerId) {
   }
 }
 function httpError(status, text, hasImage = false, hasFile = false) {
-  if (status === 401 || status === 403) return `HTTP ${status}：Key 无效、无权限或接口受限，请检查服务商设置`;
-  if (hasFile && [400, 404, 410, 413, 415, 422].includes(status)) {
-    return 'HTTP ' + status + '：服务商未接受文件引用，请检查文件是否仍有效，以及所选模型、协议是否支持该文件。';
-  }
-  if (status === 404) return 'HTTP 404：接口路径或模型不存在，请检查 API 地址与协议';
-  if (status === 429) return 'HTTP 429：额度、余额或频率受限，请查看服务商账户';
-  if (status >= 500) return `HTTP ${status}：服务商暂时异常，请稍后重试`;
-  if (status === 413) return 'HTTP 413：服务商限制了请求大小，请减小附件或新建会话后再试';
-  if (hasImage && status >= 300 && status < 400) return '图像请求发生跳转，请填写最终的 HTTPS API 地址后重试';
-  if (hasImage && [400, 415, 422].includes(status)) return `HTTP ${status}：当前模型或接口未接受随消息发送的照片`;
-  try { const parsed = JSON.parse(text); return `HTTP ${status}：${redactError(parsed.error?.message || parsed.message || '请求未成功')}`; }
-  catch { return `HTTP ${status}：服务商未接受请求，请核对配置`; }
+  return formatHttpError(status, text, { hasImage, hasFile });
 }
 function openModels(fetch = false) {
   if (request) { toast('请先停止生成，再切换服务商或模型'); return; }

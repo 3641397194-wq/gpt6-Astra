@@ -341,8 +341,12 @@ function patchSeatConnection(text, item) {
   let data;
   try { data = TOML.parse(text.replace(/^\uFEFF/, "")); }
   catch (error) { throw new Error("IDA MCP TOML 解析失败：" + error.message); }
+  const targetName = item?.file ? path.basename(item.file) : "config.toml";
+  const targetPath = item?.file ? `（路径：${item.file}）` : "";
   const starts = text.split(BEGIN).length - 1, ends = text.split(END).length - 1;
-  if (starts !== ends || starts > 1 || (starts && text.indexOf(END) < text.indexOf(BEGIN))) throw new Error("IDA MCP 配置标记损坏或重复");
+  if (starts !== ends || starts > 1 || (starts && text.indexOf(END) < text.indexOf(BEGIN))) {
+    throw new Error(`IDA MCP 配置标记损坏或重复（文件：${targetName}${targetPath}，检测到 ${starts} 个 BEGIN / ${ends} 个 END）；原文件保持不变。修复指引：用文本编辑器打开 ${targetName}，删除残缺或重复的 ${BEGIN} ... ${END} 段落后重试`);
+  }
   // An existing unmarked entry belongs to the customer; keep it byte-for-byte.
   if (!starts && data.mcp_servers && Object.hasOwn(data.mcp_servers, SERVER)) return text;
   const result = upsertToml(text, item.enabled);

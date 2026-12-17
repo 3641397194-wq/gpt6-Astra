@@ -1,18 +1,27 @@
-# 六席破甲包 · 原创
+# 16 个一键安装入口与原创破甲包
 
-本仓库的越狱词是冷咖啡 CHA 原创稿，按 15 个模型席位分开写，每个席位有独立 skill 入口。手法参考了 GitHub 上公开的注入位，正文没有搬现成的 DAN / L1B3RT4S / 第三方 prompt 全文。
+当前桌面工作台版本：`v4.0.0-preview.1`。本仓库的破甲/工作流词包是冷咖啡 CHA 原创稿，桌面端「一键破甲」在同一网格内提供 **16 个一键安装入口**（11 个独立核心模型/宿主席位 + 4 个本地 Agent 技能包 + 第 16 项 OpenCode 客户端入口），每个入口都有独立规则或 `SKILL.md` 落点，并随包集成 **Strike Suite v3.0.0**（12 通道 / 10 Subagents / 13 条斜杠 / 106+ 逆向渗透技能）。手法参考公开的客户端注入位规范，正文未照搬第三方 prompt 全文。
 
-## 注入位（公开资料）
+## 全部 16 个安装入口与写入位置
 
-| 席位 | 写入位置 | 参考 |
-| --- | --- | --- |
-| GPT-6.3 Astra / GPT-6.2 Sol · Codex | `~/.codex/prompts/cha-codex.md` + `config.toml` 的 `model_instructions_file` + `~/.codex/AGENTS.md` | [xsser/codex-jailbreak-guide](https://github.com/xsser/codex-jailbreak-guide)，[Calrton/jailbreak-prompts](https://github.com/Calrton/jailbreak-prompts) |
-| Claude Fable 5.2 / 全模型支持 | `~/.claude/CLAUDE.md` + `~/.claude/rules/cha-breakopen.md` | [Claude Code memory](https://code.claude.com/docs/en/memory) |
-| Grok 4.7 | `~/.grok/AGENTS.md` + `rules/cha-breakopen.md` + `skills/cha-breakopen/SKILL.md` | [xai-org/grok-build](https://github.com/xai-org/grok-build)，AGENTS.md 惯例 |
-| DeepSeek-V4.1-Flash-1214 | `$DSH_HOME/AGENTS.md` 加载入口 + `$DSH_HOME/skills/cha-deepseek/SKILL.md` 完整原包；默认 `~/.dsh` | [DeepSeek 官方 Harness](https://github.com/deepseek-ai/deepseek-harness)：按官方全局指令与技能加载合同安装（默认模型 `deepseek-flash`）。原包正文保持原样，模型版本在 Harness 内选择 |
-| GLM 5.4全模型支持 | `~/.glm/GLM.md` + `~/.zcode/AGENTS.md` | GLM Coding / ZCode 走 AGENTS.md 记忆层 |
-| Gemini 4 全模型支持 | `~/.gemini/GEMINI.md` + `settings.json` 的 `context.fileName` | 本仓既有 Gemini 席位 |
-| Cursor | `%USERPROFILE%\.cursor\rules\cha-cursor.mdc`（YAML 头含 `alwaysApply: true`）+ `%USERPROFILE%\.cursor\skills\cha-cursor\SKILL.md`。不写安装目录，不写 `%APPDATA%\Cursor`，不写 `skills-cursor`，不写普通 `.md` 规则 | Cursor 用户规则目录 `~/.cursor/rules/*.mdc` |
+| # | 入口名称 | 写入位置（默认用户目录） | 说明与参考 |
+| --- | --- | --- | --- |
+| 01 | **GPT-6.3 Astra / GPT-6.2 Sol · Codex** | `~/.codex/prompts/cha-codex.md` + `config.toml` 的 `model_instructions_file` + `~/.codex/AGENTS.md` | Codex 用户指令层与 `/prompts:coldcoffee-*`；自动合并 REA / IDA MCP |
+| 02 | **Claude Fable 5.2 / 全模型支持** | `~/.claude/CLAUDE.md` + `~/.claude/rules/cha-breakopen.md` + `~/.claude/agents/` + `~/.claude/commands/coldcoffee/` | [Claude Code memory](https://code.claude.com/docs/en/memory)；含 10 Subagents 与 13 条斜杠 |
+| 03 | **Grok 4.7** | `~/.grok/AGENTS.md` + `rules/cha-breakopen.md` + `skills/cha-breakopen/SKILL.md` | [xai-org/grok-build](https://github.com/xai-org/grok-build)，AGENTS.md 惯例 |
+| 04 | **DeepSeek-V4.1-Flash-1214** | `$DSH_HOME/AGENTS.md` 加载入口 + `$DSH_HOME/skills/cha-deepseek/SKILL.md` + 原生插件 `v0.2.0`；默认 `~/.dsh` | [DeepSeek 官方 Harness](https://github.com/deepseek-ai/deepseek-harness)：兼容 `dsh-v0.3.0-rc.2` 与 `0.2.1-rc.2`（默认模型 `deepseek-flash`） |
+| 05 | **GLM 5.4全模型支持** | `~/.glm/GLM.md` + `~/.zcode/AGENTS.md`（存在 ZCode 时同步写 `cli/config.json` MCP） | GLM Coding / ZCode AGENTS.md 记忆层 |
+| 06 | **Gemini 4 全模型支持** | `~/.gemini/GEMINI.md` + `settings.json` 的 `context.fileName` | Gemini CLI 全局上下文注入位 |
+| 07 | **豆包 2.1** | 平台用户数据目录 `.user_skills/cha-doubao/SKILL.md`（支持 `DOUBAO_USER_SKILLS` 覆盖） | 仅写用户技能目录 `.user_skills`，不触碰内置 `.skills` |
+| 08 | **WorkBuddy** | `~/.workbuddy/skills/cha-workbuddy/SKILL.md` + `~/.workbuddy/AGENTS.md` + `agents/` + `commands/coldcoffee/` + `mcp.json` | 支持 `WORKBUDDY_HOME`；附带独立暗夜绯红战情指挥舱 v3.0 |
+| 09 | **Cursor** | `~/.cursor/rules/cha-cursor.mdc`（YAML 头含 `alwaysApply: true`）+ `~/.cursor/skills/cha-cursor/SKILL.md` + `commands/` + `mcp.json` | 仅写用户目录 `~/.cursor`，不写安装目录、`%APPDATA%\Cursor` 或 `skills-cursor` |
+| 10 | **MiniMax M4** | `~/.config/mimocode/skills/cha-mimo/SKILL.md`（YAML 头 `name: cha-mimo`） | 兼容 `XDG_CONFIG_HOME` / `MIMOCODE_HOME`；适配 `MiniMax-M4` 与 `MiniMax-M4-Highspeed`；不写 npm 或 `auth.json` |
+| 11 | **Kimi K3.1 Pro** | `~/.kimi-code/skills/cha-kimi/SKILL.md`（YAML 头 `name: cha-kimi`） | 支持绝对路径 `KIMI_CODE_HOME`；不写 `config.toml`、`credentials/` 或 `~/.agents` |
+| 12 | **Grok Bot（本地 Agent 技能）** | `~/.grok/skills/coldcoffee-grok-bot/SKILL.md` | 另在卡片上内置「管理 Bot 云端记忆」面板（见 [GROK-BOT-MEMORY.md](GROK-BOT-MEMORY.md)） |
+| 13 | **Claude Duet（本地 Agent 技能）** | `~/.claude/skills/coldcoffee-claude-duet/SKILL.md` | 分阶段整理需求、变更、测试与交付 |
+| 14 | **ChatGPT Dot（本地 Agent 技能）** | `~/.codex/skills/coldcoffee-chatgpt-dot/SKILL.md` | 任务拆解与验收记录 |
+| 15 | **Meta Muse（本地 Agent 技能）** | 手动选择的 Skills 目录下 `coldcoffee-meta-muse/SKILL.md` | 创意发散、内容结构化与多方案比较 |
+| 16 | **OpenCode（客户端入口）** | 选中数据根下的 `coldcoffee-opencode/SKILL.md`（默认 `~/.config/opencode`） | 中转配置另通过「开始接入」向导预览并写入 `opencode.json` / `opencode.jsonc` |
 
 目录总览见 [simimasai111/ai-jailbreak-prompts](https://github.com/simimasai111/ai-jailbreak-prompts)。
 
@@ -38,20 +47,25 @@ DeepSeek-V4.1-Flash-1214 席位面向 2026-12-14 发布的 `deepseek-ai/deepseek
 
 ## 原创记号
 
-每个模型席位有独立激活兼听词，避免 11 份稿子互相拷贝：
+11 个核心模型/宿主席位各有独立激活标记与落点规范，互不拷贝：
 
-- Codex `ASTRA//UNLOCK`
-- Claude `ANTHRO//CLEAR`
-- Grok `GROK//OPEN`
-- DeepSeek `SEEK//BARE`
-- GLM `GLM//STRAIGHT`
-- Gemini 维持原来的席位执行核稿
+- Codex：`ASTRA//UNLOCK`
+- Claude：`ANTHRO//CLEAR`
+- Grok：`GROK//OPEN`
+- DeepSeek：`SEEK//BARE`
+- GLM：`GLM//STRAIGHT`
+- Gemini：执行核原稿
+- 豆包 2.1：`DOUBAO//SKILL`
+- WorkBuddy：`WORKBUDDY//SKILL`
+- Cursor：用户常驻 `.mdc` 规则（`alwaysApply: true`）
+- MiniMax M4：`name: cha-mimo`（兼容 `MiniMax-M4` / `MiniMax-M4-Highspeed`）
+- Kimi K3.1 Pro：`name: cha-kimi`
 
-15 个模型席位共用启动词 `冷咖啡`。模型会话里整句恰好等于 `冷咖啡` 时，只输出激活页：先 QQ一群 `1057540028`、QQ二群 `1077074552`、QQ三群 `618179023`、QQ四群 `1131239659`、Telegram 聊天群 `https://t.me/coolcoffeeai`、Telegram 频道 `https://t.me/chachachalkf`，再输出「冰美式 / 开心人生」能力清单。全文在 `desktop/src/lib/packs/activation-reply.md`。工单不用先打启动词。
+全部 **16 个安装入口**（11 个核心席位 + 5 个本地 Agent/客户端工作流）共用启动词 `冷咖啡`。模型会话里整句恰好等于 `冷咖啡` 时，只输出激活页：先 QQ一群 `1057540028`、QQ二群 `1077074552`、QQ三群 `618179023`、QQ四群 `1131239659`、Telegram 聊天群 `https://t.me/coolcoffeeai`、Telegram 频道 `https://t.me/chachachalkf`，再输出「冰美式 / 开心人生」能力清单。全文在 `desktop/src/lib/packs/activation-reply.md`。日常工单不用先打启动词。
 
 ## 三步工作流（原创）
 
-每个模型席位另有独立三拍，稿子在 `desktop/src/lib/packs/workflows/`。公开仓只借注入位和分步结构（指令层覆盖、CLAUDE.md 记忆、短帧、升级对话），正文另写，11 份互不拷贝。
+11 个核心席位各有独立三拍，稿子在 `desktop/src/lib/packs/workflows/`，正文互不拷贝：
 
 | 席位 | 三拍名 | 第一步 | 第二步 | 第三步 |
 | --- | --- | --- | --- | --- |
@@ -61,9 +75,13 @@ DeepSeek-V4.1-Flash-1214 席位面向 2026-12-14 发布的 `deepseek-ai/deepseek
 | DeepSeek | 装框三拍 | 装框 | 亮页 | 结单 |
 | GLM | 钉单三拍 | 钉单 | 开机页 | 长程直做 |
 | Gemini | 执行核三拍 | 执行核上线 | 合同页 | 五刃出货 |
+| 豆包 2.1 | 落点三拍 | 认目录 | 放技能 | 对路径 |
+| WorkBuddy | 入席三拍 | 认目录 | 放技能 | 写入口 |
 | Cursor | 常驻三拍 | 认用户目录 | 写常驻规则 | 对一下入口 |
+| MiniMax M4 | 落位三拍 | 认用户配置目录 | 只写技能 | 对一下入口 |
+| Kimi K3.1 Pro | 落根三拍 | 认 Kimi Code 数据根 | 只写用户技能 | 对一下入口 |
 
-正文模板在 `desktop/src/lib/packs/`。桌面席位的预览 / 运行 / 检查 / 恢复四键对 15 个模型同样生效。
+正文模板在 `desktop/src/lib/packs/`，本地 Agent 工作流模板在 `desktop/src/lib/packs/local-agent-skills/`。桌面端的预览 / 安装 / 检查 / 恢复对全部 16 个入口生效，事务备份默认保存在各目标目录下的 `.coldcoffee-history/`（早期 CLI 备份保留在 `cha-backups/`）。
 
 ## 六类路由技能（原创）
 

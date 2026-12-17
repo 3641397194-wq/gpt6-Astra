@@ -47,8 +47,11 @@ function assertOrdinaryPath(file) {
   }
   for (const current of chain.reverse()) {
     const stat = lstatMaybe(current);
-    if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) {
-      throw new ReaError('REA_PATH_ESCAPE', 'REA 路径含符号链接、目录联接或硬链接；请使用独立的普通目录。');
+    if (stat?.isSymbolicLink()) {
+      throw new ReaError('REA_PATH_ESCAPE', `REA 路径含符号链接或目录联接（命中的目录/路径：${current}）；常见于 OneDrive 重定向或目录联接，请解除联接或改用独立的普通本地目录。`);
+    }
+    if (stat?.isFile() && stat.nlink > 1) {
+      throw new ReaError('REA_PATH_ESCAPE', `REA 路径含硬链接（路径：${current}）；请使用独立的普通目录。`);
     }
   }
 }

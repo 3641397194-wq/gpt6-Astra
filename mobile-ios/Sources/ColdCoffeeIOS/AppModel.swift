@@ -759,7 +759,7 @@ final class AppModel: ObservableObject {
         guard let data = defaults.data(forKey: settingsKey),
               let record = try? JSONDecoder().decode(SettingsRecord.self, from: data) else { return }
         provider = record.provider
-        selectedModel = record.selectedModel
+        selectedModel = ModelCatalog.normalizeSavedModel(record.selectedModel)
         fontScale = record.fontScale
         colorScheme = record.dark ? .dark : nil
         provider.hasKey = !apiKey.isEmpty

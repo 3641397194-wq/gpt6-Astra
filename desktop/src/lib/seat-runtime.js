@@ -75,11 +75,16 @@ function posixPath(value) {
 }
 
 function upsertTomlString(src, key, value) {
+  if (typeof value === "string" && /[\r\n]/.test(value)) {
+    throw new Error(`写入 config.toml 的字段 ${key} 不能包含换行符`);
+  }
+  const bom = src.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = src.slice(bom.length);
   const line = `${key} = ${JSON.stringify(value)}`;
   const re = new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*.*$`, "m");
-  if (re.test(src)) return src.replace(re, line);
-  const trimmed = !src || src.endsWith("\n") ? src : `${src}\n`;
-  return `${trimmed}\n# CHA managed\n${line}\n`;
+  if (re.test(body)) return bom + body.replace(re, line);
+  const trimmed = !body || body.endsWith("\n") ? body : `${body}\n`;
+  return `${bom}${trimmed}\n# CHA managed\n${line}\n`;
 }
 
 function patchJsonFileName(file, name) {

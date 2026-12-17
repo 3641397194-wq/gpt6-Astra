@@ -6,8 +6,10 @@ const path = require('node:path');
 const { SERVER } = require('./upstream-skills');
 
 function patchJson(text, item) {
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const clean = text.slice(bom.length);
   const errors = [];
-  const tree = text.trim() ? JSONC.parseTree(text, errors, { allowTrailingComma: true }) : null;
+  const tree = clean.trim() ? JSONC.parseTree(clean, errors, { allowTrailingComma: true }) : null;
   if (errors.length || (tree && tree.type !== 'object')) throw new Error('MCP 配置不是有效 JSON 对象；原文件保持不变');
   function unique(node) {
     if (!node) return;
@@ -34,14 +36,16 @@ function patchJson(text, item) {
   // Keep caller-specific environment/timeouts while replacing our own command.
   const value = current && typeof current === 'object' && !Array.isArray(current) ? { ...current, ...item.entry } : item.entry;
   if (JSON.stringify(current) === JSON.stringify(value)) return text;
-  const input = tree ? text : '{}\n';
-  return JSONC.applyEdits(input, JSONC.modify(input, keys, value, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: text.includes('\r\n') ? '\r\n' : '\n' } }));
+  const input = tree ? clean : '{}\n';
+  return bom + JSONC.applyEdits(input, JSONC.modify(input, keys, value, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: clean.includes('\r\n') ? '\r\n' : '\n' } }));
 }
 
 function patchToml(text, item) {
+  const targetName = item?.file ? path.basename(item.file) : 'config.toml';
+  const targetPath = item?.file ? `（路径：${item.file}）` : '';
   let data;
-  try { data = TOML.parse(text.replace(/^\uFEFF/, '')); } catch (error) { throw new Error(`MCP TOML 解析失败：${error.message}`); }
-  if (Array.isArray(data.disabled_mcp_servers) && data.disabled_mcp_servers.includes(SERVER)) throw new Error('REA 被当前客户端的 disabled_mcp_servers 禁用；请先在该客户端取消禁用');
+  try { data = TOML.parse(text.replace(/^\uFEFF/, '')); } catch (error) { throw new Error(`MCP TOML 解析失败（文件：${targetName}${targetPath}）：${error.message}`); }
+  if (Array.isArray(data.disabled_mcp_servers) && data.disabled_mcp_servers.includes(SERVER)) throw new Error(`REA 被当前客户端的 disabled_mcp_servers 禁用（文件：${targetName}）；请先在该客户端取消禁用`);
   const begin = '# COLDCOFFEE-REA:BEGIN';
   const end = '# COLDCOFFEE-REA:END';
   const block = [begin, `[mcp_servers.${SERVER}]`, 'command = "node"', `args = ${JSON.stringify(item.entry.args)}`, 'enabled = true', end].join('\n') + '\n';
@@ -49,14 +53,16 @@ function patchToml(text, item) {
   const ends = text.split(end).length - 1;
   let result;
   if (starts || ends) {
-    if (starts !== 1 || ends !== 1 || text.indexOf(end) < text.indexOf(begin)) throw new Error('REA 配置标记损坏或重复；原文件保持不变');
+    if (starts !== 1 || ends !== 1 || text.indexOf(end) < text.indexOf(begin)) {
+      throw new Error(`REA 配置标记损坏或重复（文件：${targetName}${targetPath}，检测到 ${starts} 个 BEGIN / ${ends} 个 END）；原文件保持不变。修复指引：用文本编辑器打开 ${targetName}，删除残缺或重复的 ${begin} ... ${end} 段落后重新点击「一键破甲」`);
+    }
     const stop = text.indexOf(end) + end.length;
     result = text.slice(0, text.indexOf(begin)) + block.trimEnd() + text.slice(stop);
   } else {
-    if (data.mcp_servers && Object.hasOwn(data.mcp_servers, SERVER)) throw new Error('存在未由本安装器管理的同名 REA 连接；请先重命名或移除该项');
+    if (data.mcp_servers && Object.hasOwn(data.mcp_servers, SERVER)) throw new Error(`存在未由本安装器管理的同名 REA 连接（文件：${targetName}）；请先重命名或移除该项`);
     result = text + (text && !text.endsWith('\n') ? '\n' : '') + (text && !text.endsWith('\n\n') ? '\n' : '') + block;
   }
-  try { TOML.parse(result.replace(/^\uFEFF/, '')); } catch (error) { throw new Error(`合并后的 MCP TOML 校验失败：${error.message}`); }
+  try { TOML.parse(result.replace(/^\uFEFF/, '')); } catch (error) { throw new Error(`合并后的 MCP TOML 校验失败（文件：${targetName}）：${error.message}`); }
   return result;
 }
 

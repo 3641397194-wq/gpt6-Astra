@@ -101,6 +101,8 @@ public enum EndpointNormalizer {
 }
 
 public enum ModelCatalog {
+    public static let defaultModelID = "gpt-6.3-astra"
+    public static let deprecatedDefaultModels: Set<String> = ["gpt-6-astra", "gpt-6-nano"]
     public static let featured = [
         "GPT-6.3 Astra",
         "GPT-6.2 Sol",
@@ -115,8 +117,16 @@ public enum ModelCatalog {
         var list = featured
         list.insert("GPT-6.2 Astra", at: 1)
         list.append("DeepSeek-V4.1-Flash-1214")
+        list.append("DeepSeek-V4.1-Flash-1017")
         return list
     }()
+
+    public static func normalizeSavedModel(_ id: String) -> String {
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return "" }
+        if deprecatedDefaultModels.contains(clean.lowercased()) { return defaultModelID }
+        return clean
+    }
 
     public static func family(for id: String) -> String? {
         let leaf = String(id.split(separator: "/", omittingEmptySubsequences: false).last ?? "")
@@ -128,6 +138,7 @@ public enum ModelCatalog {
         case "gpt62sol": return "GPT-6.2 Sol"
         case "gpt62astra": return "GPT-6.2 Astra"
         case "deepseekv41flash1214", "deepseekv41flash", "deepseekflash": return "DeepSeek-V4.1-Flash-1214"
+        case "deepseekv41flash1017": return "DeepSeek-V4.1-Flash-1017"
         default: break
         }
         let rules: [(String, String)] = [
@@ -683,7 +694,9 @@ public final class OpenAIClient: Sendable {
         let request = try makeRequest(provider: provider, key: key, path: "/models", method: "GET", body: nil)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ColdCoffeeError.invalidResponse }
-        guard (200..<300).contains(http.statusCode) else { throw ColdCoffeeError.provider("读取模型失败（\(http.statusCode)）") }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ColdCoffeeError.provider(Self.httpErrorMessage(status: http.statusCode, body: data))
+        }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ColdCoffeeError.invalidResponse }
         return ModelCatalog.ids(from: json)
     }
@@ -696,26 +709,28 @@ public final class OpenAIClient: Sendable {
                     let request = try makeRequest(provider: provider, key: key, path: provider.apiProtocol == .chat ? "/chat/completions" : "/responses", method: "POST", body: body)
                     let hasReference = messages.contains { $0.referencedFileID != nil }
                     let hasFile = hasReference || messages.contains { $0.attachment != nil }
+                    let hasImage = messages.contains { $0.imageDataBase64 != nil || $0.attachment?.isImage == true }
                     let (bytes, response) = try await session.bytes(for: request, delegate: hasFile ? AttachmentRedirectPolicy() : nil)
+                    defer { bytes.task.cancel() }
                     guard let http = response as? HTTPURLResponse else { throw ColdCoffeeError.invalidResponse }
                     guard (200..<300).contains(http.statusCode) else {
-                        if hasFile && (300..<400).contains(http.statusCode) {
-                            throw ColdCoffeeError.provider("附件接口发生跳转，请填写最终的 HTTPS API 地址后重试")
+                        var errorData = Data()
+                        if !(300..<400).contains(http.statusCode) {
+                            for try await byte in bytes {
+                                if errorData.count >= 64 * 1024 { break }
+                                errorData.append(byte)
+                            }
                         }
-                        if hasReference && [400, 404, 410, 413, 415, 422].contains(http.statusCode) {
-                            throw ColdCoffeeError.provider("服务商未接受文件引用（HTTP \(http.statusCode)），请检查文件是否仍有效，以及所选模型、协议是否支持该文件")
-                        }
-                        if http.statusCode == 413 {
-                            throw ColdCoffeeError.provider("服务商限制了请求大小（HTTP 413），请减小附件或新建会话后再试")
-                        }
-                        if hasFile && [400, 415, 422].contains(http.statusCode) {
-                            throw ColdCoffeeError.provider("服务商未接受带附件的请求（HTTP \(http.statusCode)），请核对模型、协议和文件格式")
-                        }
-                        throw ColdCoffeeError.provider("模型请求失败（\(http.statusCode)）")
+                        throw ColdCoffeeError.provider(Self.httpErrorMessage(
+                            status: http.statusCode,
+                            body: errorData,
+                            hasImage: hasImage,
+                            hasFile: hasFile,
+                            hasReference: hasReference
+                        ))
                     }
                     // AsyncBytes.lines drops blank lines, but a blank line is
                     // what commits an SSE frame. Keep the actual wire delimiters.
-                    defer { bytes.task.cancel() }
                     var frames = EventStreamFrames()
                     for try await byte in bytes {
                         guard let data = try frames.consume(byte) else { continue }
@@ -724,9 +739,13 @@ public final class OpenAIClient: Sendable {
                         let event = frame["type"] as? String
                         if event == "response.completed" { break }
                         if (frame["error"] != nil && !(frame["error"] is NSNull)) || event == "error" || event == "response.failed" {
-                            throw ColdCoffeeError.provider(hasReference
-                                ? "服务商未完成文件提问，请检查文件是否有效和模型是否支持文件引用"
-                                : "服务商返回生成错误，请重试")
+                            if hasReference {
+                                throw ColdCoffeeError.provider("服务商未完成文件提问，请检查文件是否有效和模型是否支持文件引用")
+                            }
+                            if let detail = Self.extractStreamErrorMessage(from: frame), !detail.isEmpty {
+                                throw ColdCoffeeError.provider("服务商返回生成错误：\(Self.redactError(detail))")
+                            }
+                            throw ColdCoffeeError.provider("服务商返回生成错误，请重试")
                         }
                         if let text = Self.delta(from: frame, protocol: provider.apiProtocol), !text.isEmpty { continuation.yield(text) }
                     }
@@ -736,6 +755,168 @@ public final class OpenAIClient: Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    public static func redactError(_ message: String) -> String {
+        var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return "请求失败" }
+        text = text.replacingOccurrences(of: #"(?i)Bearer\s+\S+"#, with: "Bearer [已隐藏]", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\b(?:sk|sk-proj|ghp|github_pat)-[a-zA-Z0-9_-]{8,}"#, with: "[密钥已隐藏]", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"https?://[^\s<>"']+"#, with: "[服务商地址]", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        if text.count > 360 { return String(text.prefix(360)) }
+        return text
+    }
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static func stringifyField(_ value: Any?) -> String {
+        if let string = value as? String { return string.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let number = value as? NSNumber { return number.stringValue }
+        return ""
+    }
+
+    private static func extractStreamErrorMessage(from frame: [String: Any]) -> String? {
+        if let error = frame["error"] as? String { return error.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let error = frame["error"] as? [String: Any], let message = error["message"] as? String {
+            return message.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let response = frame["response"] as? [String: Any] {
+            if let error = response["error"] as? String { return error.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if let error = response["error"] as? [String: Any], let message = error["message"] as? String {
+                return message.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let message = frame["message"] as? String { return message.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return nil
+    }
+
+    private static func parseErrorPayload(_ data: Data) -> (message: String, type: String, code: String, isHTML: Bool) {
+        guard !data.isEmpty, let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return ("", "", "", false)
+        }
+        if let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            var message = ""
+            var type = ""
+            var code = ""
+            if let err = json["error"] as? String {
+                message = err
+            } else if let err = json["error"] as? [String: Any] {
+                message = (err["message"] as? String) ?? ""
+                type = stringifyField(err["type"])
+                code = stringifyField(err["code"])
+            }
+            if message.isEmpty {
+                message = (json["message"] as? String) ?? (json["detail"] as? String) ?? ""
+            }
+            if type.isEmpty { type = stringifyField(json["type"]) }
+            if code.isEmpty { code = stringifyField(json["code"]) }
+            return (message.trimmingCharacters(in: .whitespacesAndNewlines), type, code, false)
+        }
+        let isHTML = matches(raw, #"^<!doctype\s+html\b|^<html\b|<title>|<body\b"#)
+            || (matches(raw, #"<[a-z][\s\S]*>"#) && matches(raw, #"cloudflare|just a moment|attention required|turnstile|cf-ray|waf|captcha|access denied|forbidden"#))
+        return (isHTML ? "" : raw, "", "", isHTML)
+    }
+
+    public static func httpErrorMessage(status: Int, body: Data, hasImage: Bool = false, hasFile: Bool = false, hasReference: Bool = false) -> String {
+        let info = parseErrorPayload(body)
+        let detail = info.message.isEmpty ? "" : redactError(info.message)
+        let suffix = detail.isEmpty ? "" : "（\(detail)）"
+        let signal = "\(info.type) \(info.code) \(info.message)".lowercased()
+
+        if hasFile && (300..<400).contains(status) {
+            return "附件接口发生跳转，请填写最终的 HTTPS API 地址后重试"
+        }
+        if hasReference && [400, 404, 410, 413, 415, 422].contains(status) {
+            return "服务商未接受文件引用（HTTP \(status)），请检查文件是否仍有效，以及所选模型、协议是否支持该文件"
+        }
+        if status == 413 {
+            return "服务商限制了请求大小（HTTP 413），请减小附件或新建会话后再试\(suffix)"
+        }
+        if hasFile && [400, 415, 422].contains(status) {
+            return "服务商未接受带附件的请求（HTTP \(status)），请核对模型、协议和文件格式"
+        }
+        if hasImage && (300..<400).contains(status) {
+            return "图像请求发生跳转，请填写最终的 HTTPS API 地址后重试"
+        }
+        if hasImage && [400, 415, 422].contains(status) {
+            return "HTTP \(status)：当前模型或接口未接受随消息发送的照片\(suffix)"
+        }
+        if status == 401 {
+            return "HTTP 401：API Key 无效、已停用或未正确填入，请在接入设置中核对并重新保存 Key\(suffix)"
+        }
+        if status == 403 {
+            if info.isHTML || matches(signal, #"cloudflare|turnstile|cf-ray|just a moment|attention required|\bwaf\b|captcha"#) {
+                return "HTTP 403：请求被网页防火墙 / WAF 或人机验证拦截（非 API 正常响应），请切换代理节点或网络，并核对 API 地址是否包含正确的 /v1"
+            }
+            if matches(signal, #"insufficient[_\s-]*(?:account[_\s-]*)?balance|insufficient[_\s-]*quota|billing_error|余额不足|额度不足|balance"#) {
+                return "HTTP 403：账户余额或可用额度不足（长上下文会按预扣门槛校验），请先前往中转站点查询余额并充值后重试\(suffix)"
+            }
+            if matches(signal, #"cyber_policy|session_blocked|denied the session|cyber risk"#) {
+                return "HTTP 403：上游策略已锁定当前会话，请新建会话后重试，不要在原会话继续重发\(suffix)"
+            }
+            if matches(signal, #"/v1/messages|does not allow|permission_error|group|model|not allowed|not supported|分组|无权限|不支持"#) {
+                return "HTTP 403：当前 Key 所属分组不支持此模型或接口协议（如旧默认模型 gpt-6-astra / gpt-6-nano 或跨组混用 Key），请重新读取模型列表改选本分组可用模型（如 \(ModelCatalog.defaultModelID)）或核对分组 Key\(suffix)"
+            }
+            return "HTTP 403：无权限访问（常见原因：账户余额不足、Key 分组与模型/协议不匹配，或网络节点被 WAF 拦截），请核对余额、分组 Key 与模型 ID（主力推荐 \(ModelCatalog.defaultModelID)）\(suffix)"
+        }
+        if status == 400 || status == 422 {
+            if matches(signal, #"reasoning[_\s-]*effort|adaptive thinking|budget_tokens|\bthinking\b"#) {
+                return "HTTP \(status)：思考/推理参数与当前模型不兼容（如 gpt-6.3-astra / gpt-6.1-sol / minimax-m4 不支持 reasoning_effort=none，claude-fable-5-2 需用 adaptive thinking），请调整或关闭思考参数后重试\(suffix)"
+            }
+            if matches(signal, #"\btemperature\b|\btop_p\b|sampling"#) {
+                return "HTTP \(status)：采样参数（如 temperature / top_p）不被当前模型支持，请恢复默认或留空后重试\(suffix)"
+            }
+            if matches(signal, #"set stream to true|stream must be true|only supports streaming|streaming"#) {
+                return "HTTP \(status)：当前分组要求开启流式输出（stream: true），请勿关闭流式\(suffix)"
+            }
+            if matches(signal, #"requires responses|chat completions|platform is not|unsupported endpoint|responses api|endpoint"#) {
+                return "HTTP \(status)：接口协议与当前分组不匹配，请在接入设置中切换 Chat Completions / Responses 协议或核对分组平台\(suffix)"
+            }
+            if matches(signal, #"text-only|text only|search,\s*maps|media.*disabled"#) {
+                return "HTTP \(status)：当前模型仅支持纯文本（如 Gemini 4 Neon），请移除图片、附件或联网工具，或改用支持多模态的模型\(suffix)"
+            }
+            if matches(signal, #"encrypted.*function output|no tool output|followup_task|namespace tool|这次请求没有被接受"#) {
+                return "HTTP \(status)：当前会话的上下文或工具状态已失效，请新建会话后重试\(suffix)"
+            }
+            if matches(signal, #"context[_\s-]*length|maximum context|too long|超过渠道上限|token.*(?:limit|exceed|上限)|exceed.*token"#) {
+                return "HTTP \(status)：请求上下文超过模型或渠道上限，请新建会话、精简历史消息或缩减附件后重试\(suffix)"
+            }
+            if matches(signal, #"role ['"]?system['"]?|system role|developer role"#) {
+                return "HTTP \(status)：当前模型不支持该系统提示词角色，请调整系统提示词或切换模型后重试\(suffix)"
+            }
+            return "HTTP \(status)：请求参数或接口协议与当前模型不匹配（请核对 Chat Completions / Responses 协议、模型 ID 与上下文长度）\(suffix)"
+        }
+        if status == 404 {
+            if matches(signal, #"model|not supported|does not exist|模型|不支持"#) {
+                return "HTTP 404：所选模型在当前分组不可用或模型名拼写有误（请勿多加前缀、勿选已下线旧模型，先重新读取模型列表选择本组返回 ID）\(suffix)"
+            }
+            return "HTTP 404：接口路径或模型不存在，请检查 API 地址（避免重复 /v1/v1）与所选协议、模型 ID\(suffix)"
+        }
+        if status == 429 {
+            if matches(signal, #"api key|额度已用完|key.*limit|quota"#) {
+                return "HTTP 429：当前 API Key 独立额度已用完，请前往中转后台调高该 Key 限额或更换新 Key\(suffix)"
+            }
+            if matches(signal, #"concurrency|pending requests|rate[_\s-]*limit|too many"#) {
+                return "HTTP 429：请求并发或频率超限，请稍等几秒降低频率后重试\(suffix)"
+            }
+            return "HTTP 429：请求频率受限、并发超限或单 Key 额度已用完，请稍后重试并查看服务商账户\(suffix)"
+        }
+        if status == 502 {
+            if matches(signal, #"not supported|unsupported|模型"#) {
+                return "HTTP 502：当前分组上游不支持此模型，请重新读取模型列表核对本组可用模型\(suffix)"
+            }
+            return "HTTP 502：上游网关或长流连接暂时波动，请稍后重试或切换同组备用模型\(suffix)"
+        }
+        if status == 503 {
+            return "HTTP 503：中转路由或上游号池暂时不可用，请稍等片刻后重试\(suffix)"
+        }
+        if status >= 500 {
+            return "HTTP \(status)：服务商暂时异常，请稍后重试\(suffix)"
+        }
+        return detail.isEmpty ? "模型请求失败（HTTP \(status)）" : "HTTP \(status)：\(detail)"
     }
 
     public static func requestBody(protocol apiProtocol: APIProtocol, model: String, messages: [ChatMessage], system: String = "") throws -> Data {

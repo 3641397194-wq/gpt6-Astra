@@ -107,7 +107,7 @@
   });
   el('cc-agent').addEventListener('click', async () => {
     if (local.task && !terminal.has(local.task.status)) return;
-    try { local.logs = []; log('AI 自动任务 · 使用中转页当前模型'); const task = await call('agent', { goal: value('cc-goal'), target: value('cc-ai-target'), maxRounds: number('cc-rounds'), modelId: el('relay-provider')?.value || 'gpt-6-astra', ...(el('cc-use-ida').checked ? { idaUrl: value('cc-ida-url') } : {}) }); render(task); poll(task.id); } catch (error) { fail(error); }
+    try { local.logs = []; log('AI 自动任务 · 使用中转页当前模型'); const task = await call('agent', { goal: value('cc-goal'), target: value('cc-ai-target'), maxRounds: number('cc-rounds'), modelId: el('relay-provider')?.value || 'gpt-6.3-astra', ...(el('cc-use-ida').checked ? { idaUrl: value('cc-ida-url') } : {}) }); render(task); poll(task.id); } catch (error) { fail(error); }
   });
   el('cc-cancel').addEventListener('click', async () => { try { await call('cancel', { id: local.task.id }); log('停止请求已发送'); } catch (error) { fail(error); } });
   el('cc-report').addEventListener('click', () => call('report', { id: local.task.id }).catch(fail));

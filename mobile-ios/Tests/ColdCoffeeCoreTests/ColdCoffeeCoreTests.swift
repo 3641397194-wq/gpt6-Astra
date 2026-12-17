@@ -33,9 +33,118 @@ final class ColdCoffeeCoreTests: XCTestCase {
         XCTAssertEqual(ModelCatalog.family(for: "deepseek-v4.1-flash-1214"), "DeepSeek-V4.1-Flash-1214")
         XCTAssertEqual(ModelCatalog.family(for: "deepseek/deepseek-v4.1-flash"), "DeepSeek-V4.1-Flash-1214")
         XCTAssertEqual(ModelCatalog.family(for: "deepseek-flash"), "DeepSeek-V4.1-Flash-1214")
-        XCTAssertNil(ModelCatalog.family(for: "deepseek-v4.1-flash-1017"))
+        XCTAssertEqual(ModelCatalog.family(for: "deepseek-v4.1-flash-1017"), "DeepSeek-V4.1-Flash-1017")
+        XCTAssertEqual(ModelCatalog.family(for: "deepseek/deepseek-v4.1-flash-1017"), "DeepSeek-V4.1-Flash-1017")
+        XCTAssertEqual(
+            ModelCatalog.ids(from: ["data": ["z-other", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"]]),
+            ["deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1017", "z-other"]
+        )
         XCTAssertNil(ModelCatalog.family(for: "gpt-6-Astra"))
+        XCTAssertEqual(ModelCatalog.defaultModelID, "gpt-6.3-astra")
+        XCTAssertEqual(ModelCatalog.normalizeSavedModel("gpt-6-astra"), "gpt-6.3-astra")
+        XCTAssertEqual(ModelCatalog.normalizeSavedModel("gpt-6-nano"), "gpt-6.3-astra")
+        XCTAssertEqual(ModelCatalog.normalizeSavedModel("relay/gpt-6.2-astra"), "relay/gpt-6.2-astra")
         XCTAssertEqual(ModelCatalog.ids(from: ["data": []]), [])
+    }
+
+    func testHTTPErrorMessagesParseServerJSONAndClassifyCommonFailures() throws {
+        func jsonBody(_ message: String, type: String? = nil) throws -> Data {
+            var error: [String: Any] = ["message": message]
+            if let type { error["type"] = type }
+            return try JSONSerialization.data(withJSONObject: ["error": error])
+        }
+
+        let r400Reason = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("gpt-6.3-astra does not support reasoning effort \"none\""))
+        XCTAssertTrue(r400Reason.contains("HTTP 400") && r400Reason.contains("思考/推理参数") && r400Reason.contains("reasoning effort"))
+
+        let r400Adaptive = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("claude-fable-5-2 requires adaptive thinking"))
+        XCTAssertTrue(r400Adaptive.contains("HTTP 400") && r400Adaptive.contains("adaptive thinking"))
+
+        let r400Temp = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("temperature is not supported for this model"))
+        XCTAssertTrue(r400Temp.contains("HTTP 400") && r400Temp.contains("采样参数"))
+
+        let r400Stream = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("Set stream to true."))
+        XCTAssertTrue(r400Stream.contains("HTTP 400") && r400Stream.contains("流式输出"))
+
+        let r400Proto = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("gpt-6.2-sol requires Responses for tool calls; this account only supports Chat Completions"))
+        XCTAssertTrue(r400Proto.contains("HTTP 400") && r400Proto.contains("接口协议"))
+
+        let r400TextOnly = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("Gemini 4 Neon is text-only: search, maps, media disabled"))
+        XCTAssertTrue(r400TextOnly.contains("HTTP 400") && r400TextOnly.contains("纯文本"))
+
+        let r400Context = OpenAIClient.httpErrorMessage(status: 400, body: try jsonBody("估算输入 Token 为 334330，超过渠道上限 300000"))
+        XCTAssertTrue(r400Context.contains("HTTP 400") && r400Context.contains("上限"))
+
+        let r401 = OpenAIClient.httpErrorMessage(status: 401, body: try jsonBody("Invalid API key"))
+        XCTAssertTrue(r401.contains("HTTP 401") && r401.contains("API Key 无效") && r401.contains("Invalid API key"))
+
+        let r403Balance = OpenAIClient.httpErrorMessage(status: 403, body: try jsonBody("Insufficient account balance", type: "billing_error"))
+        XCTAssertTrue(r403Balance.contains("HTTP 403") && r403Balance.contains("余额"))
+
+        let r403Waf = OpenAIClient.httpErrorMessage(status: 403, body: Data("<!DOCTYPE html><html><title>Just a moment...</title><body>Cloudflare</body></html>".utf8))
+        XCTAssertTrue(r403Waf.contains("HTTP 403") && r403Waf.contains("WAF"))
+
+        let r403Cyber = OpenAIClient.httpErrorMessage(status: 403, body: try jsonBody("cyber_policy_session_blocked: upstream denied the session", type: "cyber_policy_session_blocked"))
+        XCTAssertTrue(r403Cyber.contains("HTTP 403") && r403Cyber.contains("新建会话"))
+
+        let r403Group = OpenAIClient.httpErrorMessage(status: 403, body: try jsonBody("This group does not allow /v1/messages", type: "permission_error"))
+        XCTAssertTrue(r403Group.contains("HTTP 403") && r403Group.contains("分组") && r403Group.contains("gpt-6.3-astra"))
+
+        let r404Model = OpenAIClient.httpErrorMessage(status: 404, body: try jsonBody("Model \"gemini-3-flash-preview\" is not supported"))
+        XCTAssertTrue(r404Model.contains("HTTP 404") && r404Model.contains("分组不可用"))
+
+        let r404Path = OpenAIClient.httpErrorMessage(status: 404, body: try jsonBody("Invalid URL (POST /v1/v1/messages)"))
+        XCTAssertTrue(r404Path.contains("HTTP 404") && r404Path.contains("/v1/v1"))
+
+        let r429Key = OpenAIClient.httpErrorMessage(status: 429, body: try jsonBody("API key 额度已用完"))
+        XCTAssertTrue(r429Key.contains("HTTP 429") && r429Key.contains("独立额度已用完"))
+
+        let r429Rate = OpenAIClient.httpErrorMessage(status: 429, body: try jsonBody("Too many pending requests, please retry later"))
+        XCTAssertTrue(r429Rate.contains("HTTP 429") && r429Rate.contains("并发或频率超限"))
+
+        let r502 = OpenAIClient.httpErrorMessage(status: 502, body: try jsonBody("Upstream HTTP/2 stream failed"))
+        XCTAssertTrue(r502.contains("HTTP 502") && r502.contains("上游网关"))
+
+        let r503 = OpenAIClient.httpErrorMessage(status: 503, body: try jsonBody("Service temporarily unavailable"))
+        XCTAssertTrue(r503.contains("HTTP 503") && r503.contains("号池暂时不可用"))
+
+        let syntheticToken = "sk-" + "fixture1234567890"
+        let redacted = OpenAIClient.httpErrorMessage(
+            status: 401,
+            body: try jsonBody("Bearer leaked-token \(syntheticToken) https://relay.example/v1/chat")
+        )
+        XCTAssertFalse(redacted.contains("leaked-token"))
+        XCTAssertFalse(redacted.contains("fixture1234567890"))
+        XCTAssertFalse(redacted.contains("relay.example"))
+        XCTAssertTrue(redacted.contains("[密钥已隐藏]"))
+    }
+
+    func testOpenAIClientSurfacesParsedHTTPErrorFromModelsAndStreamEndpoints() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ErrorFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = OpenAIClient(session: session)
+        let provider = Provider(name: "Error fixture", baseURL: "https://error-fixture.example/v1")
+
+        ErrorFixtureProtocol.configure(status: 403, body: Data("{\"error\":{\"type\":\"billing_error\",\"message\":\"Insufficient account balance\"}}".utf8))
+        do {
+            _ = try await client.models(for: provider, key: "fixture")
+            XCTFail("Expected models(for:key:) to fail on HTTP 403")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("HTTP 403"))
+            XCTAssertTrue(error.localizedDescription.contains("余额"))
+            XCTAssertTrue(error.localizedDescription.contains("Insufficient account balance"))
+        }
+
+        ErrorFixtureProtocol.configure(status: 400, body: Data("{\"error\":{\"message\":\"gpt-6.3-astra does not support reasoning effort \\\"none\\\"\"}}".utf8))
+        do {
+            for try await _ in client.streamChat(provider: provider, key: "fixture", model: "gpt-6.3-astra", messages: [ChatMessage(role: "user", content: "hi")]) {}
+            XCTFail("Expected streamChat to fail on HTTP 400")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("HTTP 400"))
+            XCTAssertTrue(error.localizedDescription.contains("思考/推理参数"))
+        }
     }
 
     func testAstra63RanksBeforeLegacyAndSendsExactProviderID() throws {
@@ -774,6 +883,39 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
             result.append(contentsOf: buffer.prefix(count))
         }
     }
+    override func stopLoading() {}
+}
+
+private final class ErrorFixtureProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var responseStatus = 500
+    private static var responseBody = Data()
+
+    static func configure(status: Int, body: Data) {
+        lock.lock(); defer { lock.unlock() }
+        responseStatus = status
+        responseBody = body
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "error-fixture.example" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        let status = Self.responseStatus
+        let body = Self.responseBody
+        Self.lock.unlock()
+        guard let url = request.url,
+              let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                         headerFields: ["Content-Type": "application/json"]) else {
+            client?.urlProtocol(self, didFailWithError: UploadFixtureError.unexpectedRequest)
+            return
+        }
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
     override func stopLoading() {}
 }
 

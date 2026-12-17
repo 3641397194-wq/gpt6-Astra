@@ -123,22 +123,33 @@ function relayInput(id, fallback='') {
   const el=$(id);
   return el && typeof el.value==='string' && el.value.trim() ? el.value.trim() : fallback;
 }
+function relaySanitizedKey() {
+  const key=relayInput('relay-api-key');
+  if(!key) return '';
+  if(/[\r\n]/.test(key)) throw new Error('API Key 不能包含换行符，请重新复制单行纯文本密钥');
+  if(/[^\x00-\x7f]/.test(key)) throw new Error('API Key 包含中文、全角字符或其他非 ASCII 字符，请重新复制纯英文/数字密钥');
+  if(/[^\x21-\x7e]/.test(key)) throw new Error('API Key 包含空格或不可见控制字符，请去除多余空白后重试');
+  return key;
+}
 function relayBaseUrl() {
   const value=relayInput('relay-api-base');
+  if(/[\r\n]/.test(value)) throw new Error('API 地址不能包含换行符，请填写单行地址');
+  if(/[^\x00-\x7f]/.test(value)) throw new Error('API 地址包含中文或全角字符，请改用纯英文符号（例如 https://coldcoffeeai.com/v1）');
+  if(/[\s\x00-\x1f\x7f]/.test(value)) throw new Error('API 地址不能包含空格或控制字符，请检查粘贴内容');
   let url;
-  try { url=new URL(value); } catch { throw new Error('地址要带 https://，像现在框里这样'); }
+  try { url=new URL(value); } catch { throw new Error('API 地址要带 https://，像现在框里这样'); }
   if(url.username||url.password||value.includes('?')||value.includes('#')) {
-    throw new Error('地址里别带账号密码，Key 贴在下面');
+    throw new Error('API 地址里别带账号密码，Key 贴在下面');
   }
   const key=relayInput('relay-api-key');
   let decoded=value;
-  try { decoded=decodeURIComponent(value); } catch { throw new Error('地址里有认不出的字符'); }
+  try { decoded=decodeURIComponent(value); } catch { throw new Error('API 地址里有认不出的字符'); }
   if(key&&[value,decoded].some(part=>part.includes(key)||part.includes(encodeURIComponent(key)))) {
-    throw new Error('Key 贴在下面那个框，别写进地址');
+    throw new Error('Key 贴在下面那个框，别写进 API 地址');
   }
   const loopback=/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:\/|$)/i.test(value);
   if(url.protocol!=='https:'&&!(url.protocol==='http:'&&loopback)) {
-    throw new Error('地址要用 https://');
+    throw new Error('API 地址要用 https://');
   }
   return url.href.replace(/\/+$/, '');
 }
@@ -149,7 +160,8 @@ function relayConfigText() {
   const baseUrl=relayBaseUrl();
   const modelId=relayInput('relay-provider');
   if (!state.relayReady || !state.relayModels.includes(modelId)) throw new Error('先测试接入，再从模型目录选择。');
-  const effort=['gpt-6-astra','gpt-6.1-sol','gpt-6.2-astra','gpt-6.2-sol'].includes(modelId.toLowerCase())?'model_reasoning_effort = "xhigh"\n':'';
+  if (/[\r\n\x00-\x1f]/.test(modelId)) throw new Error('模型名称包含非法换行或控制字符，请重新选择模型。');
+  const effort=['gpt-6-astra','gpt-6.1-sol','gpt-6.2-astra','gpt-6.2-sol','gpt-6.3-astra'].includes(modelId.toLowerCase())?'model_reasoning_effort = "xhigh"\n':'';
   const configPath=window.coldbrew?.platform==='win32'?'%USERPROFILE%\\.codex\\config.toml':'~/.codex/config.toml';
   return `# 贴进 Codex 的 ${configPath}
 # 已有的同名项留一份就行。
@@ -166,7 +178,7 @@ requires_openai_auth = false
 # 完全访问在 Codex 里打开。`;
 }
 function relayEnvText() {
-  const key=relayInput('relay-api-key');
+  const key=relaySanitizedKey();
   if(!key) throw new Error('先贴上 Key');
   if(window.coldbrew?.platform==='win32') {
     const quoted="'"+key.replace(/'/g,"''")+"'";
@@ -245,9 +257,9 @@ async function refreshRelayStatus({probe=false}={}) {
 }
 async function configureRelayFromForm() {
   if(state.relayTesting||state.relayBusy) return;
-  const key=relayInput('relay-api-key');
-  let base;
+  let key, base;
   try { base=relayBaseUrl(); } catch(error) {setRelayConnection('error','地址看起来不对',error.message);return;}
+  try { key=relaySanitizedKey(); } catch(error) {setRelayConnection('error','API Key 格式不对',error.message);return;}
   if(!key){setRelayConnection('idle','还差 Key','贴上买到的 Key，再点测试。');return;}
   if(!window.coldbrew?.relay){setRelayConnection('preview','用打开的这个软件再测','网页里只能看样子。');return;}
   state.relayTesting=true;

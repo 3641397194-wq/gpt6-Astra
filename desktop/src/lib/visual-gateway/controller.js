@@ -2,11 +2,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { KeyVault } = require('./vault');
-const { CredentialBridge, baseUrl } = require('./bridge');
+const { CredentialBridge, baseUrl, sanitizeApiKey } = require('./bridge');
 const { MagpieEngine } = require('./engine');
 const { ClientConnector } = require('./clients');
 const { projector, totalsView, groupRevision } = require('./trace-view');
 const { readConfig, object } = require('./config-store');
+const { diagnoseRelayHttpError } = require('../relay-adapter');
 const PIN = require('./upstream.json');
 const RECOVERY_REQUIRED = '中转更新与恢复未完成，网关接入已停用。请检查本机存储权限后重新验证该中转。';
 
@@ -81,14 +82,27 @@ class VisualGateway {
     if (id === 'local-demo') throw new Error('该标识用于本机演示');
     if (this.transactionFailureId && this.transactionFailureId !== id) throw new Error(RECOVERY_REQUIRED);
     const old = this.providers.find(p => p.id === id);
-    const key = String(input.key || '') || this.vault.get(id);
-    if (!key || /[\r\n]/.test(key)) throw new Error('请先填入自己的 API Key');
+    const providedKey = input.key === undefined || input.key === null ? '' : String(input.key);
+    const key = providedKey.trim() === ''
+      ? sanitizeApiKey(this.vault.get(id))
+      : sanitizeApiKey(providedKey);
     const base = baseUrl(String(input.baseUrl || 'https://coldcoffeeai.com/v1'));
     let decodedBase = base;
     try { decodedBase = decodeURIComponent(base); } catch {}
     if (base.includes(key) || decodedBase.includes(key)) throw new Error('API Key 请填写在密钥栏，API 地址只保留服务路径');
     const response = await this.fetchImpl(`${base}/models`, { headers: { authorization: `Bearer ${key}` }, redirect: 'error', signal: AbortSignal.timeout(25000) });
-    if (!response.ok) throw new Error(`中转验证未通过（HTTP ${response.status}），请检查 Key、余额与 API 地址`);
+    if (!response.ok) {
+      let detail = '';
+      const contentType = response.headers?.get?.('content-type') || '';
+      try {
+        const raw = typeof response.text === 'function' ? await response.text() : '';
+        try { const parsed = JSON.parse(raw); detail = parsed?.error?.message || parsed?.message || ''; }
+        catch { detail = raw.slice(0, 300); }
+      } catch {}
+      const safeDetail = this.vault.scrub(detail).split(key).join('[API Key 已隐藏]');
+      const hint = diagnoseRelayHttpError({ status: response.status, detail: safeDetail, contentType, url: `${base}/models` });
+      throw new Error(`中转验证未通过（HTTP ${response.status}）${hint ? `：${hint}` : '，请检查 Key、余额与 API 地址'}`);
+    }
     let data; try { data = await response.json(); } catch { throw new Error('模型接口返回格式有误，请核对 API 地址'); }
     const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
     const models = [...new Set(list.map(m => typeof m === 'string' ? m : m?.id).filter(m => typeof m === 'string' && m.length > 0 && m.length < 300 && !/[\s\x00-\x1f]/.test(m)))];
@@ -228,7 +242,18 @@ class VisualGateway {
       body: JSON.stringify({ model, messages, stream: true, max_tokens: demo ? 512 : 256, ...(demo ? { tools: [{ type: 'function', function: { name: 'connection_status', description: '读取本机演示连接状态；此工具仅为展示上下文结构', parameters: { type: 'object', properties: {} } } }] } : {}) }),
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error(`模型请求未完成（HTTP ${response.status}），请查看请求记录`);
+    if (!response.ok) {
+      let detail = '';
+      const contentType = response.headers?.get?.('content-type') || '';
+      try {
+        const raw = typeof response.text === 'function' ? await response.text() : '';
+        try { const parsed = JSON.parse(raw); detail = parsed?.error?.message || parsed?.message || ''; }
+        catch { detail = raw.slice(0, 300); }
+      } catch {}
+      const safeDetail = this.vault.scrub(detail);
+      const hint = diagnoseRelayHttpError({ status: response.status, detail: safeDetail, contentType, url: `${this.engine.url}/v1/chat/completions` });
+      throw new Error(`模型请求未完成（HTTP ${response.status}）${hint ? `：${hint}` : '，请查看请求记录'}`);
+    }
     let buffer = '';
     const decoder = new TextDecoder();
     const line = value => {

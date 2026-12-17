@@ -1,6 +1,6 @@
 # 冷咖啡 DeepSeek Harness 原生插件
 
-插件复用现有 REA、reverse-skill 完整快照、适配入口和 REA MCP 配置。它通过官方 Cordis 扩展在 Harness Desktop / Web 的图形文档中注入全局冰蓝皮肤、开屏与侧面板，并通过官方会话服务提交任务。工作台 `3.2.0-preview.6` 内置插件 `0.1.1`；技能原文、已有欢迎词和客户的模型配置保持原样。
+插件复用现有 REA、reverse-skill 完整快照、适配入口和 REA MCP 配置。它通过官方 Cordis 扩展在 Harness Desktop / Web 的图形文档中注入全局冰蓝皮肤、开屏与右上角可拖动侧面板，并通过官方会话服务提交任务。当前桌面工作台 `v4.0.0-preview.1` 内置插件 **`0.2.0`**（已完成 `dsh-v0.3.0-rc.2` 源码合同核对，向后兼容 `0.2.1-rc.2`）；技能原文、已有欢迎词和客户的模型配置保持原样。
 
 ## 官方源代码核验
 
@@ -103,6 +103,16 @@ Desktop 的 `profiles/desktop` 和 CLI 使用同一个 Home 根。工作台继�
 工作流与实际复用的已有入口：`web → cc-rs-pentest-tools`，`api → cc-rs-api-security`，`chain → cc-rs-attack-chain`，`reverse → cc-rs-reverse-engineering`，`audit → cc-rs-code-audit`，`report → cc-rs-docs-generator`。安装状态以实际 `SKILL.md` 为准；提交的 prompt 以 `/<skill-name>` 开头，由 Harness 的官方技能机制加载正文。
 
 “技能文件已安装”不标记成“会话目录已验证”。REA 的 `ready` 来自已有 launcher 的锁文件与依赖校验；`registered` 来自实际 tools schema；`connected` 只有收到真实 REA 工具的成功 `tools/result` 后才成立。模型调用失败或工具缺失保留原错误状态，不用演示数据填充成功状态。显示的任务历史为当前进程内存记录；Harness 自己仍负责实际会话的持久化。
+
+## 自定义模型 API 与传输排错边界
+
+插件只负责 UI 皮肤、激活门闩、技能入口与任务提交，**不接管或篡改 Harness 本身的模型 Provider 认证与网络层**。使用冷咖啡中转或其他第三方 OpenAI 兼容服务时，须在 Harness 设置中切换到 **「自定义模型 API / Custom Provider」**（不要停留在 `amazon-bedrock` 等内置云商页）：
+
+- **协议类型**：选择 `OpenAI Chat Completions`（不要向 OpenAI/国模分组发送 Messages 协议请求）；
+- **Base URL**：`https://coldcoffeeai.com/v1`（国内免梯直连，切勿拼出 `/v1/v1`）；
+- **Model ID**：使用当前 Key 的 `GET /v1/models` 返回的纯小写 ID（如 `deepseek-v4.1-flash-1214` / `deepseek-flash`，旧版 10.17 为 `deepseek-v4.1-flash-1017`，严禁私自加 `coldcoffee/` 或 `cn/` 前缀）。
+
+若出现 **`DeepSeek Messages transport failed`**，优先依次排查：① Provider 协议是否误选 Messages 端点而非 `OpenAI Chat Completions`；② Base URL 是否多写 `/v1/v1` 或缺少 `/v1`；③ API Key 是否属于对应模型分组且余额充足；④ 本地代理是否触发 WAF 拦截（尝试切直连）。若首字延迟偏高，建议关闭暂不使用的 MCP 服务器、适度降低推理档位并定期新开会话。
 
 ## 验证边界
 

@@ -3,9 +3,27 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
 
+function sanitizeApiKey(value, { allowEmpty = false } = {}) {
+  const cleaned = typeof value === 'string' ? value.trim() : '';
+  if (!cleaned) {
+    if (allowEmpty) return '';
+    throw new Error('请先填入自己的 API Key');
+  }
+  if (cleaned.length > 16000) throw new Error('API Key 长度异常，请重新复制粘贴');
+  if (/[\r\n]/.test(cleaned)) throw new Error('API Key 不能包含换行符，请重新复制单行纯文本密钥');
+  if (/[^\x00-\x7f]/.test(cleaned)) throw new Error('API Key 包含中文、全角字符或其他非 ASCII 字符，请重新复制纯英文/数字密钥（勿误复制提示文字或中文标点）');
+  if (/[^\x21-\x7e]/.test(cleaned)) throw new Error('API Key 包含空格或不可见控制字符，请去除多余空白后重试');
+  return cleaned;
+}
+
 function baseUrl(value) {
+  const cleaned = typeof value === 'string' ? value.trim() : '';
+  if (!cleaned) throw new Error('请填写有效的 API 地址（例如 https://coldcoffeeai.com/v1）');
+  if (/[\r\n]/.test(cleaned)) throw new Error('API 地址不能包含换行符，请填写单行地址（例如 https://coldcoffeeai.com/v1）');
+  if (/[^\x00-\x7f]/.test(cleaned)) throw new Error('API 地址包含中文、全角字符或其他非 ASCII 字符，请改用纯英文符号（例如将全角冒号/斜杠改为英文 : 和 /）');
+  if (/[\s\x00-\x1f\x7f]/.test(cleaned)) throw new Error('API 地址不能包含空格或不可见控制字符，请检查是否多粘贴了说明文字');
   let url;
-  try { url = new URL(value); } catch { throw new Error('中转地址格式有误'); }
+  try { url = new URL(cleaned); } catch { throw new Error('中转地址格式有误'); }
   if (url.username || url.password || url.search || url.hash) throw new Error('中转地址只填写主机与 API 路径');
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('中转地址请使用 HTTPS');
   return url.href.replace(/\/+$/, '');
@@ -33,8 +51,14 @@ class CredentialBridge {
     const provider = match && this.providers().find(p => p.id === match[1]);
     if (!provider) { res.writeHead(404); res.end(); return; }
     if (provider.demo) return this.demo(req, res, match[2]);
-    const key = this.vault.get(provider.id);
-    if (!key) { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: '请在冷咖啡中重新填写 API Key' } })); return; }
+    let key;
+    try {
+      key = sanitizeApiKey(this.vault.get(provider.id));
+    } catch (error) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: error.message || '请在冷咖啡中重新填写 API Key' } }));
+      return;
+    }
     const base = baseUrl(provider.baseUrl);
     const target = new URL(match[2] + parsed.search, base + '/');
     if (target.origin !== new URL(base).origin || !target.pathname.startsWith(new URL(base).pathname.replace(/\/$/, '') + '/')) throw new Error('API 路径有误');
@@ -70,4 +94,4 @@ class CredentialBridge {
   }
   async stop() { if (this.server) { this.server.closeAllConnections(); await new Promise(resolve => this.server.close(resolve)); this.server = null; } }
 }
-module.exports = { CredentialBridge, baseUrl };
+module.exports = { CredentialBridge, baseUrl, sanitizeApiKey };

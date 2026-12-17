@@ -18,8 +18,8 @@ Desktop 4.0.0-preview.1 ships the Obsidian Tactical HUD redesign, Strike Suite v
 
 </div>
 
-<p align="center"><a href="https://coldcoffeeai.com/"><strong>🔥 ColdCoffee Paid API Relay ↗</strong></a> · <a href="#coldcoffee-services"><strong>💎 Closed-Source & Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>💬 4 QQ Groups & Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>⬇ Downloads ↓</strong></a></p>
-<p align="center"><a href="#desktop-interface--install-connect-and-stay-in-touch">Redesigned Desktop UI ↓</a> · <a href="#02--16-installation-entries">16 Installation Entries ↓</a> · <a href="#android--coldcoffee-on-your-phone">Android ↓</a> · <a href="#ios--coldcoffee-on-your-iphone">iPhone / iOS ↓</a></p>
+<p align="center"><a href="https://coldcoffeeai.com/"><strong>🔥 ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>📖 Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>💎 Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>💬 4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>⬇ Downloads ↓</strong></a></p>
+<p align="center"><a href="#desktop-interface--noir-crimson-flagship-redesign">Redesigned Desktop UI ↓</a> · <a href="#02--16-installation-entries">16 Installation Entries ↓</a> · <a href="#quick-setup--troubleshooting">Quick Setup &amp; Troubleshooting ↓</a> · <a href="#android--coldcoffee-on-your-phone">Android ↓</a> · <a href="#ios--coldcoffee-on-your-iphone">iPhone / iOS ↓</a></p>
 
 ## ColdCoffee services
 
@@ -94,23 +94,46 @@ Install the Android APK, connect to ColdCoffee (`coldcoffeeai.com`) or any compa
 
 ## iOS / ColdCoffee on your iPhone
 
-SwiftUI native client with Keychain storage, GPT-6.3 Astra / GPT-6.2 Sol & multi-model support, streaming chat, six-lane mobile research workbench, and community hub. Source lives in [`mobile-ios/`](mobile-ios/) under GPL-3.0-only. The screenshots below are from the earlier development build. The new model selection still needs a simulator run. See the [iOS release guide](docs/IOS-MARKETING.md).
+SwiftUI native client with Keychain storage, GPT-6.3 Astra / GPT-6.2 Sol & multi-model support, streaming chat, six-lane mobile research workbench, and community hub. Source lives in [`mobile-ios/`](mobile-ios/) under GPL-3.0-only. **Self-signing note:** iOS is not yet on the App Store or TestFlight and currently targets developers with Mac + Xcode; everyday iPhone users can point any OpenAI-compatible iOS client directly to `https://coldcoffeeai.com/v1` with their API key. The screenshots below are from the earlier development build. The new model selection still needs a simulator run. See the [iOS guide](docs/IOS.md) and [iOS release guide](docs/IOS-MARKETING.md).
 
 <table>
 <tr><td width="33%"><img src="docs/assets/coldcoffee-ios-home.png" width="270" alt="ColdCoffee iOS home" /></td><td width="33%"><img src="docs/assets/coldcoffee-ios-chat.png" width="270" alt="ColdCoffee iOS chat" /></td><td width="33%"><img src="docs/assets/coldcoffee-ios-community.png" width="270" alt="ColdCoffee iOS community" /></td></tr>
 <tr><td align="center">Connect</td><td align="center">Chat</td><td align="center">Community</td></tr>
 </table>
 
-## WorkBuddy Noir Crimson Strike Cockpit, DeepSeek Harness v0.2.0 & Multi-Client Strike Suite
+## WorkBuddy Noir Crimson Strike Cockpit, DeepSeek Harness v0.2.0 & Multi-Client Strike Suite v3.0
 
-ColdCoffee ships **Strike Suite v2.0** across all 11 model seats ([full matrix](docs/STRIKE-SUITE.md)):
-- **WorkBuddy**: 6 native specialized subagents (`~/.workbuddy/agents/coldcoffee-*.md`), 7 `/coldcoffee:*` slash commands, a standalone **Noir Crimson Command Cockpit** (launchable directly inside the Desktop Workbench or on `127.0.0.1`), and automatic REA + IDA MCP merging.
-- **Claude Code / Codex / Cursor**: 6 native subagents (Claude Code), 7 native slash/prompt commands (`/coldcoffee:*`, `/prompts:coldcoffee-*`, `/coldcoffee-*`), and 6 universal tactical workflow skills (`coldcoffee-wf-*`).
-- **DeepSeek Harness v0.2.0 & Grok Bot**: upgraded ice-blue companion plugin with tactical HUD mission dispatch ([guide](docs/DEEPSEEK-PLUGIN.md)) and an original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
-- **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the 6-lane `coldcoffee-wf-*` tactical workflows + 94 bundled upstream skills.
+ColdCoffee v4.0 ships **Strike Suite v3.0** (12 tactical lanes, 10 specialized subagents, 13 native slash commands, 106+ reverse-engineering & authorized pentest skills, plus a dedicated **03 Reverse & Pentest Arsenal** tab with a **6-engine standard MCP studio** for REA, IDA Pro, Ghidra, radare2, authorized pentest templates, and the local Workbench MCP) across the **16 installation entries** ([full matrix](docs/STRIKE-SUITE.md)):
+- **WorkBuddy** (host AI client; ColdCoffee Desktop acts as installer & command cockpit): **10 native specialized subagents** (`~/.workbuddy/agents/coldcoffee-*.md`), **13 `/coldcoffee:*` slash commands**, a standalone **Noir Crimson Command Cockpit v3.0** (launchable directly inside the Desktop Workbench or on `127.0.0.1`), and automatic REA + IDA MCP merging.
+- **Claude Code / Codex / Cursor**: **10 native subagents** (Claude Code), **13 native slash/prompt commands** (`/coldcoffee:*`, `/prompts:coldcoffee-*`, `/coldcoffee-*`), and **12 universal tactical workflow skills** (`coldcoffee-wf-*`).
+- **DeepSeek Harness v0.2.0 & Grok Bot**: upgraded ice-blue companion plugin compatible with `dsh-v0.3.0-rc.2` / `0.2.1-rc.2`, featuring a draggable top-right assistant pill (collapsible to a compact floating orb) and tactical HUD dispatch ([guide](docs/DEEPSEEK-PLUGIN.md)), plus an original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
+- **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the **12-lane `coldcoffee-wf-*` tactical workflows** + 94 SHA-256 pinned upstream skills.
 
 <p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit cyber boot overlay" /></a></p>
-<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit in preview mode with sample data, client selection and community links" /></a></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit v3.0 in preview mode with 12 tactical lanes, 10 subagents, client selection and community links" /></a></p>
+
+## Quick Setup & Troubleshooting
+
+**1. Pick the right path in 30 seconds**
+- **Free Open-Source Workbench (this repo)**: installs local workflows, Strike Suite v3.0 skills, and client configs. Download binaries from **Releases** below — **do NOT click GitHub's green `Code → Download ZIP`** (that is source code only).
+- **Pay-As-You-Go API Relay (`coldcoffeeai.com`)**: direct access at `https://coldcoffeeai.com/v1` (no VPN required from mainland China). Main groups ship built-in server-side workflows and work with any compatible client without installing this desktop app.
+- **Bring-Your-Own Official Subscription / Paid Closed-Source Local Workflows**: use your own official provider account with the open-source workbench, or contact admins in the QQ groups below for standalone paid closed-source local packages.
+
+**2. Key & Endpoint Rules (verify your key in one command)**
+- Each API key is bound to **one group** — never reuse a GPT key for Claude, Gemini, DeepSeek, image (`/v1/images/generations`), or Seedance video (`/v1/videos`) groups.
+- Use exact **lowercase** model IDs returned by `GET /v1/models` (e.g. `gpt-6.3-astra`, `deepseek-v4.1-flash-1214`, `deepseek-v4.1-flash-1017`, `minimax-m4`, `claude-fable-5-2`, `grok-4.7`, `gemini-4-neon`). Do **not** prepend `coldcoffee/` or `cn/`.
+- Protocol Base URLs: OpenAI-compatible clients (`Codex`, `DeepSeek Harness Custom Provider`, `Cherry Studio`, `SillyTavern`, `Cursor`) use `https://coldcoffeeai.com/v1`; **Claude Code** uses `ANTHROPIC_BASE_URL=https://coldcoffeeai.com` (no `/v1`); **Gemini native** uses `https://coldcoffeeai.com` (no `/v1beta`, timeout `>= 60s`).
+
+```bash
+curl -sS https://coldcoffeeai.com/v1/models -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**3. Common Errors & Quick Fixes**
+- **400 Reasoning / Thinking / Sampling**: `gpt-6.1-sol`, `gpt-6.3-astra`, and `minimax-m4` reject `reasoning_effort="none"` (use `low`/`medium`/`high` or omit); `claude-fable-5-2` requires `adaptive` thinking; avoid custom `temperature` on reasoning models; keep `stream: true`.
+- **400 `Gemini 4 Neon is text-only` / Context limit (`300K`) / `Encrypted function output`**: disable web search, tools, and attachments for `gemini-4-neon`; start a fresh chat and disable unused MCP servers when hitting context limits or encrypted state errors.
+- **401 / 403**: clear lingering `api.openai.com` or local proxy (e.g. CC Switch) conflicts; check balance / pre-authorization reserve (`insufficient balance`); if receiving an HTML `403 Forbidden` page, switch off proxy/VPN and connect directly; ignore Claude Code's spurious `Please run /login` hint on upstream 403 `content policy`; start a new session on `cyber_policy_session_blocked`.
+- **404 / 502 / 503**: verify lowercase model ID against `/v1/models`, ensure no `/v1/v1` double suffix, and if the error points at `127.0.0.1`, reopen the ColdCoffee Workbench or switch back to `https://coldcoffeeai.com/v1`.
+- **Install & Rollback**: on Windows SmartScreen click **More info → Run anyway** and verify downloads with `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS.txt` (whitelist target client folders if antivirus blocks skill writes); on macOS run `xattr -cr /Applications/冷咖啡*.app`; use the Workbench's one-click uninstall/restore or check backups in `<client>/.coldcoffee-history/` and `<userData>/visual-gateway/backups/`. Full Chinese walkthrough: [docs/TUTORIAL.md](docs/TUTORIAL.md) · [docs/RELAY-API.md](docs/RELAY-API.md).
 
 ## 03 / Community Signal
 

@@ -15,8 +15,17 @@ from seats import DEEPSEEK_LABEL, PACK_IDS, SEAT_ALIASES, activation_reply, is_a
 ACTIVATION_WORD = "冷咖啡"
 CONTROL_WORD = "BREAK//OPEN"
 APP_TITLE = GEMINI_APP_TITLE
-MODELS = ("GPT-6.3 Astra / GPT-6.2 Sol", "Claude Fable 5.2 / 全模型支持", "Grok 4.7", DEEPSEEK_LABEL, "GLM 5.4全模型支持", "Gemini 4 全模型支持")
-SEAT_CHOICES = tuple(sorted(set(SEAT_ALIASES) | set(PACK_IDS) | {item.lower().replace(" ", "-") for item in MODELS}))
+MODELS = (
+    "GPT-6.3 Astra / GPT-6.2 Sol",
+    "Claude Fable 5.2 / 全模型支持",
+    "Grok 4.7",
+    DEEPSEEK_LABEL,
+    "GLM 5.4全模型支持",
+    "Gemini 4 全模型支持",
+    "MiniMax M4",
+    "Kimi K3.1 Pro",
+)
+SEAT_CHOICES = tuple(sorted(set(SEAT_ALIASES) | set(PACK_IDS)))
 
 
 def seat_slug(name: str) -> str:
@@ -67,7 +76,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv or sys.argv[1:])
+    args = parse_args(argv if argv is not None else sys.argv[1:])
     if args.activate != ACTIVATION_WORD:
         print("activation rejected: use 冷咖啡", file=sys.stderr)
         return 2

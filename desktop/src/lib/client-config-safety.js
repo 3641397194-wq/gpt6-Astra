@@ -48,7 +48,12 @@ function parseConfig(bytes, format, label = '客户端配置') {
       return value;
     }
     throw new Error('format');
-  } catch { throw new Error(`${label} 语法错误或结构错误；请先检查原配置，本次未覆盖`); }
+  } catch (error) {
+    const detail = format === 'toml' && /new line|newline|unterminated/i.test(String(error?.message || ''))
+      ? '（检测到字符串存在未转义换行或未闭合引号，请检查粘贴的 API 地址/密钥是否断行）'
+      : '';
+    throw new Error(`${label} 语法错误或结构错误${detail}；请先检查原配置，本次未覆盖`);
+  }
 }
 
 function formatFor(relative) {

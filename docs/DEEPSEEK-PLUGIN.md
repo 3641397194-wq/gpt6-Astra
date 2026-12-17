@@ -2,7 +2,7 @@
 
 冷咖啡工作台为整个 DeepSeek Harness Desktop / Web 图形界面增加冰蓝皮肤，并提供冰晶看板娘开屏、技能状态、工作流入口和任务记录。插件复用软件已经附带的 REA 与 reverse-skill，没有另建一套重复技能包；原启动词、完整欢迎词、四个 QQ 群和 Telegram 入口继续保留。
 
-当前为 **3.2.0-preview.7**，内置插件版本 **0.1.2**。本版新增 QQ 四群 `1131239659` 与随插件安装的原图二维码，社群面板统一为四个 QQ 群及 Telegram 聊天群/频道，共六个入口；点「QQ 四群 · 展开二维码」可扫码加入。Desktop 沿用原生协议请求路径，Windows 官方成品的八项运行验收已复测通过。
+当前桌面工作台版本为 **`v4.0.0-preview.1`**，内置插件版本 **`0.2.0`**（升级战术 HUD 编排、低拒答直出指令与右上角可拖动防遮挡悬浮胶囊，并已完成对 2026-12-14 官方 **`dsh-v0.3.0-rc.2`** 路径/技能/默认模型 `deepseek-flash` 合同的源码复核，同时向后兼容 `0.2.1-rc.2`）。社群面板内置四个 QQ 群（含四群 `1131239659` 原图二维码）及 Telegram 聊天群/频道共六个入口；Desktop 沿用 `dsh-app://app` 原生协议请求路径，历史 Windows 官方成品的八项运行验收记录保留在下文。
 
 <p align="center"><a href="assets/deepseek-harness-opening.png"><img src="assets/deepseek-harness-opening.png" width="100%" alt="冷咖啡插件冰晶开屏，包含中转、社群与工作空间入口" /></a></p>
 
@@ -29,6 +29,35 @@
 5. 在「记录」查看接收、运行、完成或错误状态；「社群」集中展示四个 QQ 群与 Telegram 群/频道，「外观」管理整个 Harness 的皮肤、背景强度与开屏动画。
 
 模型 API 仍由使用者在 Harness 中配置。插件随包携带的是界面、技能和工具适配，发行文件中没有客户 API Key。
+
+### 在 Harness 中配置「自定义模型 API」（新手必看，勿停在内置云商页）
+
+很多新手第一次配置冷咖啡中转时，会误停在 `amazon-bedrock` 等内置云服务商页面里找不到输入框。请按下面步骤切到自定义入口：
+
+1. 打开官方 DeepSeek Harness 设置 → **模型 / Providers** → 切换到 **「自定义模型 API / Custom Provider」** 标签页（不要选 `amazon-bedrock`）。
+2. 按下表填写必填项：
+
+| 配置项 | 填写值 | 说明 |
+| --- | --- | --- |
+| **Provider ID** | `coldcoffee`（任意纯英文标识） | 切勿包含中文或空格 |
+| **API 协议 / 类型** | **`OpenAI Chat Completions`** | 接冷咖啡国模/OpenAI 分组必选此项，勿选 Anthropic/Messages 协议 |
+| **Base URL** | `https://coldcoffeeai.com/v1` | 国内免梯直连；不要多写 `/v1/v1` |
+| **API Key** | 你在官网新建的对应分组 Key | 一把 Key 仅绑定单个分组，不可跨组混用；注意去首尾空格换行 |
+| **Model ID** | `deepseek-v4.1-flash-1214`（或 `deepseek-flash`） | 如需旧版 10.17 线路填 `deepseek-v4.1-flash-1017`；MiniMax 标准版填 `minimax-m4`；**严禁私自加 `coldcoffee/` 或 `cn/` 前缀** |
+
+3. 保存并在对话顶部选中刚添加的自定义模型后发消息测试。
+
+### `DeepSeek Messages transport failed` 排错与首字提速提示
+
+- **遇到 `DeepSeek Messages transport failed`**：
+  1. **核对协议类型**：确认在自定义 Provider 中选的是 **`OpenAI Chat Completions`**，而不是 Anthropic/Messages 端点（拿国模/OpenAI 分组 Key 走 `/v1/messages` 会直接被拒或传输失败）；
+  2. **核对 Base URL 与网络**：确认地址精确为 `https://coldcoffeeai.com/v1`（不要重复 `/v1/v1`）；若开了梯子/系统代理触发 WAF 403 或断流，尝试**关闭梯子国内直连**；
+  3. **核对 Key 分组与模型 ID**：用 [RELAY-API.md](RELAY-API.md#四一键-curl-key-测活复制即跑) 的 `curl` 测活命令确认该 Key 下 `GET /v1/models` 确实返回你填写的模型 ID；
+  4. **核对参数**：`gpt-6.3-astra` / `gpt-6.1-sol` / `minimax-m4` **禁止传 `reasoning_effort="none"`**；`gemini-4-neon` 为纯文本模型，在 Harness 里带工具调用会报 400。
+- **首字响应很慢（每次先读很多文件/规则）提速建议**：
+  1. 关闭当前任务暂时用不到的外部 MCP 服务器，避免每轮请求把数万 Token 的工具描述全塞进上下文；
+  2. 非复杂推理任务不必拉满最高推理档位（高推理档位首字等待时间可达数分钟）；
+  3. 单次会话很长时及时**新开对话**，减少上下文重算耗时与 Token 消耗。
 
 ### 官方 Desktop 的接入方式
 
@@ -135,7 +164,7 @@ Windows 官方 Desktop 的八项实际运行验收全部通过：
 
 预览使用项目自己的 `desktop/work/deepseek-plugin-preview`，独立 Harness Home、工作目录和浏览器资料目录。它不复用个人 Harness 配置或浏览器登录态，也不继承模型凭证环境变量。
 
-准备一个独立目录，安装官方 `@deepseek-ai/dsh@0.2.1-rc.2` 和 `node@24.14.1`，然后执行：
+准备一个独立目录，安装官方 `@deepseek-ai/dsh@0.3.0-rc.2`（或既有基线 `@deepseek-ai/dsh@0.2.1-rc.2`）和 `node@24.14.1`，然后执行：
 
 ```text
 node tools/preview/deepseek-plugin-preview.cjs --runtime=ABSOLUTE_RUNTIME_DIRECTORY --port=8784

@@ -228,12 +228,16 @@ test('launcher lookup only returns matching shortcuts', () => {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cc-lnk-'));
   fs.writeFileSync(path.join(dir, 'Codex.lnk'), '');
   fs.writeFileSync(path.join(dir, 'Cursor.lnk'), '');
+  fs.writeFileSync(path.join(dir, 'MiniMax Code.lnk'), '');
+  fs.writeFileSync(path.join(dir, 'MiMo CLI.lnk'), '');
   fs.writeFileSync(path.join(dir, '冷咖啡破甲工作台.lnk'), '');
   fs.writeFileSync(path.join(dir, 'notes.txt'), '');
   const hits = findLaunchers('codex', { platform: 'win32', roots: [dir] });
   assert.deepEqual(hits.map((item) => item.name), ['Codex']);
   const cursorHits = findLaunchers('cursor', { platform: 'win32', roots: [dir] });
   assert.deepEqual(cursorHits.map((item) => item.name), ['Cursor']);
+  const mimoHits = findLaunchers('mimo', { platform: 'win32', roots: [dir] });
+  assert.deepEqual(mimoHits.map((item) => item.name).sort(), ['MiMo CLI', 'MiniMax Code']);
   const hit = matchLauncher('codex', hits[0].path, { platform: 'win32', roots: [dir] });
   assert.equal(hit.name, 'Codex');
   assert.throws(() => matchLauncher('codex', path.join(dir, 'notes.txt'), { platform: 'win32', roots: [dir] }), /快捷方式/);

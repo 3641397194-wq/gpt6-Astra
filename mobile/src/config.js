@@ -1,4 +1,5 @@
 export const VERSION = '3.3.0-preview.10';
+export const DEFAULT_MODEL_ID = 'gpt-6.3-astra';
 export const SOURCE_URL = 'https://github.com/3641397194-wq/gpt6-Astra/tree/main/mobile';
 export const SERVICES = Object.freeze({
   website: 'https://coldcoffeeai.com/',

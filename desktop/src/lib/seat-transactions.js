@@ -8,7 +8,34 @@ const runtime = require('./seat-runtime');
 const { parseConfig, formatFor } = require('./client-config-safety');
 const hash = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
 const MAX_FILE = 64 * 1024 * 1024;
-const FILE_READ_ERRORS = new Set(['ENOENT', 'ENOTDIR', 'EPERM', 'EACCES', 'EBUSY', 'EIO', 'EMFILE', 'ENFILE', 'ETXTBSY', 'EAGAIN']);
+const MAX_TEXT_CONFIG = 16 * 1024 * 1024;
+const WRITE_BLOCKED_ERRORS = new Set(['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES']);
+const FILE_READ_ERRORS = new Set(['ENOENT', 'ENOTDIR', 'UNKNOWN', 'EPERM', 'EACCES', 'EBUSY', 'EIO', 'EMFILE', 'ENFILE', 'ETXTBSY', 'EAGAIN']);
+
+function friendlyFsWriteError(error, targetPath = '') {
+  const rawMessage = String(error?.message || error || '');
+  if (rawMessage.includes('白名单') || rawMessage.startsWith('文件核验读取失败')) return null;
+  const code = error && typeof error.code === 'string' && WRITE_BLOCKED_ERRORS.has(error.code)
+    ? error.code
+    : (rawMessage.match(/\b(UNKNOWN|EPERM|EBUSY|EACCES)\b/)?.[1] || '');
+  if (!code) return null;
+  const filePath = targetPath || (typeof error?.path === 'string' ? error.path : '');
+  const isSecurityDoc = /(?:\.coldcoffee-upstream|\.coldcoffee-history|pentest|payload|rce|reverse-skill)/i.test(filePath);
+  const reason = code === 'EBUSY'
+    ? '目标文件正被目标客户端或其他程序占用'
+    : isSecurityDoc || code === 'UNKNOWN'
+      ? '写入被拦截，疑似 Windows Defender / 火绒等杀毒软件实时查杀拦截，或目标客户端正在占用该文件'
+      : '文件写入被系统拒绝，可能是目标客户端正在占用、目录权限不足，或被 Windows Defender / 火绒拦截';
+  const pathPart = filePath ? `（触发路径：${filePath}，错误码：${code}）` : `（错误码：${code}）`;
+  return `${reason}${pathPart}。请先完全关闭目标 AI 客户端，将对应配置目录加入 Windows Defender / 火绒信任区（白名单）后重试`;
+}
+
+function symlinkError(linkPath) {
+  const hint = /onedrive/i.test(linkPath)
+    ? '检测到可能为 OneDrive 重定向目录，请先在 OneDrive 中取消该目录的同步/文件夹重定向，或改选非 OneDrive 下的普通本地目录'
+    : '常见于 OneDrive 重定向目录或手动创建的目录联接，请解除该符号链接/目录联接，或改选其他普通本地目录';
+  return new Error(`目标路径包含符号链接或目录联接（命中的目录/路径：${linkPath}）；${hint}`);
+}
 
 function absolutePath(value) {
   // DOS/UNC namespace prefixes change spelling, not directory identity. Strip
@@ -23,8 +50,8 @@ function guardPath(file) {
   for (let part = absolutePath(file); ; part = path.dirname(part)) {
     let stat;
     try { stat = fs.lstatSync(part); } catch (error) { if (error.code === 'ENOENT' && path.dirname(part) !== part) continue; throw error; }
-    if (stat.isSymbolicLink()) throw new Error('目标路径包含符号链接或目录联接，请选择普通目录');
-    if (stat.isFile() && stat.nlink > 1) throw new Error('目标文件包含硬链接，请先使用独立副本');
+    if (stat.isSymbolicLink()) throw symlinkError(part);
+    if (stat.isFile() && stat.nlink > 1) throw new Error(`目标文件包含硬链接（路径：${part}），请先使用独立副本`);
     // Keep the common path at one lstat + native realpath, without caching a
     // "safe" bit that could miss a junction swap between sibling writes.
     // A native spelling change can also be an ordinary Windows 8.3 expansion;
@@ -32,7 +59,7 @@ function guardPath(file) {
     // Inspecting the canonical chain instead would hide the links being tested.
     if (normalize(fs.realpathSync.native(part)) !== normalize(part)) {
       for (let ancestor = path.dirname(part); ; ancestor = path.dirname(ancestor)) {
-        if (fs.lstatSync(ancestor).isSymbolicLink()) throw new Error('目标路径包含符号链接或目录联接，请选择普通目录');
+        if (fs.lstatSync(ancestor).isSymbolicLink()) throw symlinkError(ancestor);
         if (path.dirname(ancestor) === ancestor) break;
       }
     }
@@ -65,7 +92,11 @@ function readState(file, limit = MAX_FILE, collectErrors = false) {
     }
     exists = true;
     bytes = stat.size;
-    if (!stat.isFile() || stat.size > limit) throw new Error(`目标不是普通文件或超过 ${Math.round(limit / 1024 / 1024)} MB`);
+    if (!stat.isFile() || stat.size > limit) {
+      const name = path.basename(file);
+      const reason = !stat.isFile() ? (stat.isDirectory() ? '是目录而非普通文件' : '不是普通文件') : `实际大小 ${stat.size} 字节，超过 ${Math.round(limit / 1024 / 1024)} MB 上限`;
+      throw new Error(`目标文件 ${name} ${reason}（路径：${file}）`);
+    }
     const buffer = fs.readFileSync(file);
     return { buffer, mode: stat.mode & 0o777, exists: true, bytes: buffer.length };
   } catch (error) {
@@ -78,7 +109,7 @@ function readState(file, limit = MAX_FILE, collectErrors = false) {
       code: error.code,
       message: error.code === 'ENOENT' ? '目标文件在核验期间缺失'
         : error.code === 'ENOTDIR' ? '目标路径的父级不是目录'
-          : `读取文件失败（${error.code}）；请检查文件占用、访问权限或系统保护记录`,
+          : `读取文件失败（${error.code}）；请检查目标客户端是否占用该文件、访问权限，或是否被 Windows Defender / 火绒拦截`,
     } };
   }
 }
@@ -103,24 +134,35 @@ function display(buffer) {
 function atomic(file, buffer, mode = 0o600) {
   if (!Number.isInteger(mode) || mode < 0 || mode > 0o777) throw new Error('文件权限模式无效');
   guardPath(file);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  guardPath(path.dirname(file));
   const temp = file + '.' + crypto.randomUUID() + '.tmp';
   try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    guardPath(path.dirname(file));
     fs.writeFileSync(temp, buffer, { flag: 'wx', mode });
     // writeFile's mode is masked by the process umask on POSIX; preserve the
     // original permission bits exactly for both deployment and restoration.
     if (process.platform !== 'win32') fs.chmodSync(temp, mode);
     guardPath(file);
     fs.renameSync(temp, file);
-  } finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
+  } catch (error) {
+    const friendly = friendlyFsWriteError(error, file);
+    if (friendly) throw Object.assign(new Error(friendly, { cause: error }), { code: error?.code, path: file });
+    throw error;
+  } finally {
+    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {}
+  }
 }
 
-function marked(previous, pack, begin, end) {
+function marked(previous, pack, begin, end, file = '') {
   const n1 = previous.split(begin).length - 1;
   const n2 = previous.split(end).length - 1;
   if (!n1 && !n2) return previous + (previous && !previous.endsWith('\n') ? '\n' : '') + (previous ? '\n' : '') + pack;
-  if (n1 !== 1 || n2 !== 1 || previous.indexOf(end) < previous.indexOf(begin)) throw new Error('检测到损坏或重复的席位标记，请先检查原文件');
+  if (n1 !== 1 || n2 !== 1 || previous.indexOf(end) < previous.indexOf(begin)) {
+    const name = file ? path.basename(file) : '目标文件';
+    const fileInfo = file ? `（文件：${name}，路径：${file}，检测到 ${n1} 个起始标记 / ${n2} 个结束标记）` : '';
+    const label = begin.includes('COLDCOFFEE-UPSTREAM') ? 'REA / 扩展技能配置标记损坏或重复' : '席位标记损坏或重复';
+    throw new Error(`检测到${label}${fileInfo}；原文件保持不变。修复指引：用文本编辑器打开 ${name}，删除残缺或重复的 ${begin} ... ${end} 段落后重试`);
+  }
   const stop = previous.indexOf(end) + end.length;
   const body = pack.slice(pack.indexOf(begin), pack.indexOf(end) + end.length);
   return previous.slice(0, previous.indexOf(begin)) + body + previous.slice(stop);
@@ -129,20 +171,25 @@ function marked(previous, pack, begin, end) {
 function nextText(item, previous, spec) {
   if (item.kind === 'skill') return item.body.endsWith('\n') ? item.body : item.body + '\n';
   if (item.kind === 'file') return item.body ?? spec.pack;
-  if (item.kind === 'marked') return marked(previous, item.body ?? spec.pack, item.begin ?? spec.begin, item.end ?? spec.end);
+  if (item.kind === 'marked') return marked(previous, item.body ?? spec.pack, item.begin ?? spec.begin, item.end ?? spec.end, item.file);
   if (item.kind === 'upstream-mcp') return require('./upstream-config').patchMcp(previous, item);
   if (item.kind === 'harness-plugin') return require('./upstream-config').patchHarnessPlugin(previous, item);
   if (item.kind === 'ida-mcp') return require('./ida-mcp').patchSeatConnection(previous, item);
   if (item.kind === 'toml') {
+    if (typeof item.value === 'string' && /[\r\n]/.test(item.value)) {
+      throw new Error(`写入 ${item.file ? path.basename(item.file) : 'config.toml'} 的字段 ${item.key} 不能包含换行符，请清理换行后重试`);
+    }
+    const bom = previous.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const content = previous.slice(bom.length);
     const line = `${item.key} = ${JSON.stringify(item.value)}`;
-    const table = previous.search(/^\s*\[/m);
-    const split = table < 0 ? previous.length : table;
-    const head = previous.slice(0, split), tail = previous.slice(split);
+    const table = content.search(/^\s*\[/m);
+    const split = table < 0 ? content.length : table;
+    const head = content.slice(0, split), tail = content.slice(split);
     const pattern = new RegExp(`^[ \\t]*${item.key}[ \\t]*=.*$`, 'gm');
     const found = [...head.matchAll(pattern)];
     if (found.length > 1) throw new Error('配置包含重复顶层字段，请先整理');
-    if (found.length) return head.replace(pattern, () => line) + tail;
-    return head + (head && !head.endsWith('\n') ? '\n' : '') + line + '\n' + tail;
+    if (found.length) return bom + head.replace(pattern, () => line) + tail;
+    return bom + head + (head && !head.endsWith('\n') ? '\n' : '') + line + '\n' + tail;
   }
   if (item.kind === 'settings') {
     const JSONC = require('jsonc-parser');
@@ -184,7 +231,10 @@ function nextBuffer(item, previous, spec) {
     if (![0o644, 0o755].includes(item.mode) || item.data.length > MAX_FILE) throw new Error('上游资源权限模式或文件大小无效');
     return Buffer.from(item.data);
   }
-  if (previous && previous.length > 5 * 1024 * 1024) throw new Error('用户文本配置超过 5 MB，请先检查');
+  if (previous && previous.length > MAX_TEXT_CONFIG) {
+    const name = item.file ? path.basename(item.file) : '配置文件';
+    throw new Error(`用户文本配置 ${name} 实际大小为 ${previous.length} 字节，超过 ${Math.round(MAX_TEXT_CONFIG / 1024 / 1024)} MB 上限，请先检查`);
+  }
   return Buffer.from(nextText(item, decode(previous), spec));
 }
 
@@ -235,7 +285,7 @@ class SeatTransactions {
       const key = process.platform === 'win32' ? file.toLowerCase() : file;
       let row = grouped.get(key);
       if (!row) {
-        const current = readState(file, item.kind === 'asset' ? MAX_FILE : 5 * 1024 * 1024, collectErrors);
+        const current = readState(file, item.kind === 'asset' ? MAX_FILE : MAX_TEXT_CONFIG, collectErrors);
         const before = current.buffer, beforeMode = current.mode;
         row = { path: rel.replace(/\\/g, '/'), kind: item.kind, kinds: [], sources: [], before, after: before, beforeMode, afterMode: beforeMode ?? 0o600,
           assetHash: null, assetMode: null, exists: current.exists, bytes: current.bytes, readError: current.error };
@@ -344,7 +394,7 @@ class SeatTransactions {
         }
       } catch (error) {
         if (!FILE_READ_ERRORS.has(error.code)) throw error;
-        throw new Error(`文件核验读取失败：${file.path}（${error.code}）；请检查文件占用、访问权限或系统保护记录`, { cause: error });
+        throw new Error(`文件核验读取失败：${file.path}（${error.code}）；请先关闭目标客户端，检查文件占用、访问权限，或将目录加入 Windows Defender / 火绒白名单后重试`, { cause: error });
       }
     }
   }
@@ -388,15 +438,18 @@ class SeatTransactions {
     const snapshot = { schemaVersion: 2, id: crypto.randomUUID(), seat: plan.seat, root: plan.root, at: new Date(this.now()).toISOString(), status: 'preparing', files: retained };
     this.save(snapshot);
     const written = [];
+    let currentTarget = '';
     try {
       for (const file of changes) {
+        currentTarget = within(this.root, file.path);
         this.validateCurrent([file], 'beforeHash');
         // Register before calling an injected writer: it may commit the
         // atomic rename and then report a failure. The rollback below checks
         // both recorded states rather than assuming a throw wrote nothing.
         written.push(file);
-        this.write(within(this.root, file.path), file.after, file.afterMode);
+        this.write(currentTarget, file.after, file.afterMode);
       }
+      currentTarget = '';
       // A successful atomic rename is not a completed installation: another
       // process can remove an earlier resource while later files are written.
       // Re-read the full plan, including unchanged files, before reporting it
@@ -418,9 +471,10 @@ class SeatTransactions {
       }
       snapshot.status = conflicts.length ? 'partial' : 'rolled-back';
       snapshot.conflicts = conflicts;
-      this.save(snapshot);
+      try { this.save(snapshot); } catch { conflicts.push('.coldcoffee-history'); }
       this.pending.clear();
-      throw new Error(`写入失败：${error.message}；${conflicts.length ? '部分文件需人工检查' : '本次已写文件已回滚'}`);
+      const detail = friendlyFsWriteError(error, currentTarget) || error.message;
+      throw new Error(`写入失败：${detail}；${conflicts.length ? '部分文件需人工检查' : '本次已写文件已回滚'}`);
     }
     if (!this.preservePending) this.pending.clear();
     return { ok: true, id: snapshot.id, changed: changes.length, root: this.root, upstream: plan.upstream, backup: this.journal(snapshot.id), message: '原词包与完整技能已写入，去重备份已保存；客户端加载与模型效果需另行验证' };
@@ -489,12 +543,13 @@ class SeatTransactions {
     } catch (error) {
       snapshot.status = 'partial';
       snapshot.restoredPaths = restored.map((file) => file.path);
-      this.save(snapshot);
-      throw new Error(`恢复中断：${error.message}；备份保留，请检查目录`);
+      try { this.save(snapshot); } catch {}
+      const detail = friendlyFsWriteError(error) || error.message;
+      throw new Error(`恢复中断：${detail}；备份保留，请检查目录`);
     }
     this.pending.clear();
     return { ok: true, restored: restored.length, message: '原文件已按字节恢复；本次新增文件已移除，空目录、备份及派生依赖缓存保留' };
   }
 }
 
-module.exports = { SeatTransactions, guardPath, within, nextText, nextBuffer, atomic };
+module.exports = { SeatTransactions, guardPath, within, nextText, nextBuffer, atomic, friendlyFsWriteError, MAX_TEXT_CONFIG };

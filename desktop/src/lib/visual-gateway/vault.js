@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { sanitizeApiKey } = require('./bridge');
 
 // The renderer can ask whether a key exists, never ask to retrieve it.
 class KeyVault {
@@ -15,23 +16,23 @@ class KeyVault {
   }
   put(id, key, remember) {
     this.file(id);
-    if (!key || key.length > 16000 || /[\r\n]/.test(key)) throw new Error('请填写有效的 API Key');
+    const cleanKey = sanitizeApiKey(key);
     if (remember && !this.persistent()) throw new Error('系统加密存储尚未就绪，请取消记住 Key 后连接');
     if (remember) {
       fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
       const file = this.file(id);
       try {
-        fs.writeFileSync(file + '.tmp', this.storage.encryptString(key), { mode: 0o600 });
+        fs.writeFileSync(file + '.tmp', this.storage.encryptString(cleanKey), { mode: 0o600 });
         fs.renameSync(file + '.tmp', file);
       } finally { try { fs.unlinkSync(file + '.tmp'); } catch {} }
     } else if (fs.existsSync(this.file(id))) fs.unlinkSync(this.file(id));
-    this.memory.set(id, key);
+    this.memory.set(id, cleanKey);
   }
   get(id) {
     if (this.memory.has(id)) return this.memory.get(id);
     const file = this.file(id);
     if (!fs.existsSync(file) || !this.persistent()) return '';
-    try { const key = this.storage.decryptString(fs.readFileSync(file)); this.memory.set(id, key); return key; }
+    try { const key = this.storage.decryptString(fs.readFileSync(file)).trim(); this.memory.set(id, key); return key; }
     catch { return ''; }
   }
   has(id) { return !!this.get(id); }

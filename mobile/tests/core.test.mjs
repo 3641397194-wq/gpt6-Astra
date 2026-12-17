@@ -2,14 +2,34 @@
 // All inputs are synthetic. No test sends a model/API request.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const bundled = await build({
-  entryPoints: [fileURLToPath(new URL('../src/core.js', import.meta.url))],
-  bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
-});
-const core = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+async function loadCore() {
+  try {
+    const { build } = await import('esbuild');
+    const bundled = await build({
+      entryPoints: [fileURLToPath(new URL('../src/core.js', import.meta.url))],
+      bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
+    });
+    return await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier.startsWith('.') && context.parentURL?.includes('/vendor/chatbox/')) {
+          const tsUrl = new URL(`${specifier}.ts`, context.parentURL);
+          if (fs.existsSync(tsUrl)) return { url: tsUrl.href, shortCircuit: true };
+        }
+        return nextResolve(specifier, context);
+      },
+    });
+    return await import(new URL('../src/core.js', import.meta.url).href);
+  }
+}
+
+const core = await loadCore();
 const encoder = new TextEncoder();
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
 const delta = text => event({ choices: [{ index: 0, delta: { content: text } }] });
@@ -178,9 +198,28 @@ test('featured model labels rank only provider-returned IDs without rewriting re
   assert.equal(core.modelFamily('deepseek-v4.1-flash-1214'), 'DeepSeek-V4.1-Flash-1214');
   assert.equal(core.modelFamily('deepseek/deepseek-v4.1-flash'), 'DeepSeek-V4.1-Flash-1214');
   assert.equal(core.modelFamily('deepseek-flash'), 'DeepSeek-V4.1-Flash-1214');
-  assert.equal(core.modelFamily('deepseek-v4.1-flash-1017'), '');
+  assert.equal(core.modelFamily('deepseek-v4.1-flash-1017'), 'DeepSeek-V4.1-Flash-1017');
+  assert.equal(core.modelFamily('deepseek/deepseek-v4.1-flash-1017'), 'DeepSeek-V4.1-Flash-1017');
+  assert.deepEqual(
+    core.readModels({ data: ['z-other', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214'] }),
+    ['deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1017', 'z-other'],
+  );
   assert.equal(core.modelFamily('gpt-6-Astra'), '');
   assert.equal(core.requestBody({ model: ids[0], protocol: 'chat', messages: [] }).model, ids[0]);
+});
+
+test('default model aligns to gpt-6.3-astra and migrates legacy default IDs without touching custom IDs', () => {
+  assert.equal(core.DEFAULT_MODEL_ID, 'gpt-6.3-astra');
+  assert.equal(core.normalizeSavedModel('gpt-6-astra'), 'gpt-6.3-astra');
+  assert.equal(core.normalizeSavedModel('gpt-6-nano'), 'gpt-6.3-astra');
+  assert.equal(core.normalizeSavedModel('legacy-custom-id'), 'legacy-custom-id');
+  assert.equal(core.normalizeSavedModel('relay/gpt-6.2-astra'), 'relay/gpt-6.2-astra');
+  assert.equal(core.normalizeSavedModel(''), '');
+  assert.equal(core.pickDefaultModel(['gpt-6.2-sol', 'gpt-6.3-astra'], ''), 'gpt-6.3-astra');
+  assert.equal(core.pickDefaultModel(['chat-fixture', 'vision-fixture'], ''), '');
+  assert.equal(core.pickDefaultModel(['gpt-6.3-astra', 'gpt-6.2-sol'], 'gpt-6-astra'), 'gpt-6.3-astra');
+  assert.equal(core.pickDefaultModel(['deepseek-v4.1-flash-1214'], 'gpt-6-nano'), 'deepseek-v4.1-flash-1214');
+  assert.equal(core.pickDefaultModel(['gpt-6.3-astra'], 'relay/gpt-6.2-astra'), 'relay/gpt-6.2-astra');
 });
 
 test('chat and Responses requests preserve images with their own protocol types', () => {
@@ -252,4 +291,49 @@ test('error redaction removes bearer values, common token patterns and URLs', ()
   const text = core.redactError(`Bearer test-only-value ${fake} https://relay.example/private?token=fixture`);
   assert.doesNotMatch(text, /test-only-value|abcdef123|relay\.example/);
   assert.match(text, /隐藏/);
+});
+
+test('formatHttpError produces actionable Chinese guidance for 400, 401, 403, 404, 429, 502 and 503', () => {
+  const json = (message, extra = {}) => JSON.stringify({ error: { message, ...extra } });
+  // 400 parameter & protocol conflicts
+  assert.match(core.formatHttpError(400, json('gpt-6.3-astra does not support reasoning effort "none"')), /HTTP 400.*思考\/推理参数.*reasoning_effort=none/);
+  assert.match(core.formatHttpError(400, json('claude-fable-5-2 requires adaptive thinking')), /HTTP 400.*思考\/推理参数.*adaptive thinking/);
+  assert.match(core.formatHttpError(400, json('temperature is not supported for this model')), /HTTP 400.*采样参数/);
+  assert.match(core.formatHttpError(400, json('This group only supports streaming requests. Set stream to true.')), /HTTP 400.*流式输出/);
+  assert.match(core.formatHttpError(400, json('gpt-6.2-sol requires Responses for tool calls; this account only supports Chat Completions')), /HTTP 400.*接口协议/);
+  assert.match(core.formatHttpError(400, json('Gemini 4 Neon is text-only: search, maps, other tools, media disabled')), /HTTP 400.*纯文本/);
+  assert.match(core.formatHttpError(400, json('Encrypted function output content could not be decrypted')), /HTTP 400.*新建会话/);
+  assert.match(core.formatHttpError(400, json('估算输入 Token 为 334330，超过渠道上限 300000')), /HTTP 400.*上限/);
+  assert.match(core.formatHttpError(400, json("role 'system' is not supported")), /HTTP 400.*系统提示词/);
+  assert.match(core.formatHttpError(400, json('Upstream request failed')), /HTTP 400.*请求参数或接口协议/);
+
+  // 401 invalid key
+  assert.match(core.formatHttpError(401, json('Invalid API key')), /HTTP 401.*API Key 无效/);
+
+  // 403 balance vs WAF HTML vs cyber_policy vs group mismatch
+  assert.match(core.formatHttpError(403, json('Insufficient account balance', { type: 'billing_error' })), /HTTP 403.*余额/);
+  assert.match(core.formatHttpError(403, '<!DOCTYPE html><html><title>Just a moment...</title><body>Cloudflare</body></html>'), /HTTP 403.*WAF|人机验证/);
+  assert.match(core.formatHttpError(403, json('cyber_policy_session_blocked: upstream denied the session', { type: 'cyber_policy_session_blocked' })), /HTTP 403.*新建会话/);
+  assert.match(core.formatHttpError(403, json('This group does not allow /v1/messages for model gpt-6-astra', { type: 'permission_error' })), /HTTP 403.*分组.*gpt-6\.3-astra/);
+  assert.match(core.formatHttpError(403, ''), /HTTP 403.*余额.*分组.*WAF/);
+
+  // 404 model vs path
+  assert.match(core.formatHttpError(404, json('Model "gemini-3-flash-preview" is not supported')), /HTTP 404.*模型.*分组不可用/);
+  assert.match(core.formatHttpError(404, json('Invalid URL (POST /v1/v1/messages)')), /HTTP 404.*接口路径.*\/v1\/v1/);
+
+  // 429 key quota vs concurrency
+  assert.match(core.formatHttpError(429, json('API key 额度已用完')), /HTTP 429.*独立额度已用完/);
+  assert.match(core.formatHttpError(429, json('Too many pending requests, please retry later')), /HTTP 429.*并发或频率超限/);
+
+  // 502 / 503
+  assert.match(core.formatHttpError(502, json('Upstream HTTP/2 stream failed')), /HTTP 502.*上游网关/);
+  assert.match(core.formatHttpError(502, json('Model is not supported by upstream group')), /HTTP 502.*上游不支持此模型/);
+  assert.match(core.formatHttpError(503, json('Service temporarily unavailable')), /HTTP 503.*号池暂时不可用/);
+
+  // File / image specific & redaction
+  assert.match(core.formatHttpError(400, json('bad file'), { hasFile: true }), /文件引用/);
+  assert.match(core.formatHttpError(400, json('no vision'), { hasImage: true }), /照片/);
+  const fake = ['sk', 'abcdef1234567890abcdef1234'].join('-');
+  const redacted = core.formatHttpError(401, json(`Bearer leaked-val ${fake} https://relay.example/v1`));
+  assert.doesNotMatch(redacted, /leaked-val|abcdef123456|relay\.example/);
 });

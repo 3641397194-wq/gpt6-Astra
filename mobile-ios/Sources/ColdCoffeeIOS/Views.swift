@@ -139,7 +139,7 @@ struct ChatView: View {
                     }
                     .font(.subheadline.weight(.semibold))
                     .alert("手动填写模型 ID", isPresented: $showingManualModel) {
-                        TextField("服务商实际支持的模型 ID", text: $manualModelId)
+                        TextField("例如 gpt-6.3-astra（填服务商实际支持的模型 ID）", text: $manualModelId)
                         Button("使用此模型") { model.selectModel(manualModelId, manuallyEntered: true) }
                         Button("取消", role: .cancel) {}
                     } message: {

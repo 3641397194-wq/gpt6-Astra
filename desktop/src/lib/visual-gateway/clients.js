@@ -4,12 +4,25 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { openCodeTarget, openCodeConfig } = require('./opencode-config');
-const { guardPath, atomic } = require('../seat-transactions');
+const { guardPath, atomic, friendlyFsWriteError } = require('../seat-transactions');
 const { clientHome, parseConfig, formatFor, validateCodexReferences, localizeCodexCatalogue, CODEX_CATALOGUE } = require('../client-config-safety');
 const { deepseekHarnessHome } = require('../deepseek-home');
+const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const read = file => fs.existsSync(file) ? fs.readFileSync(file) : null;
 const digest = data => data === null ? null : hash(data);
+const hasUtf8Bom = buffer => Buffer.isBuffer(buffer) && buffer.length >= 3 && buffer[0] === 0xEF && buffer[1] === 0xBB && buffer[2] === 0xBF;
+const stripUtf8Bom = buffer => hasUtf8Bom(buffer) ? buffer.subarray(3) : buffer;
+function writeSafe(file, data, options) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data, options);
+  } catch (error) {
+    const friendly = friendlyFsWriteError(error, file);
+    if (friendly) throw Object.assign(new Error(friendly, { cause: error }), { code: error?.code, path: file });
+    throw error;
+  }
+}
 function locate(resolve) {
   try { return resolve(); } catch (error) { return { root: '', pathError: error.message }; }
 }
@@ -26,7 +39,19 @@ function filesUnder(root, id) {
 function ensureFile(file) {
   guardPath(file);
   const st = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (st && (!st.isFile() || st.isSymbolicLink() || st.size > 4 * 1024 * 1024)) throw new Error('配置文件类型或大小有误，请检查目标软件配置');
+  if (!st) return;
+  const name = path.basename(file);
+  if (st.isSymbolicLink()) {
+    throw new Error(`配置文件类型或大小有误：${name} 是符号链接/目录联接（路径：${file}），请替换为普通本地文件后重试`);
+  }
+  if (!st.isFile()) {
+    const kind = st.isDirectory() ? '目录而非普通文件' : '非常规文件';
+    throw new Error(`配置文件类型或大小有误：${name} 是${kind}（实际大小 ${st.size} 字节，路径：${file}），请检查目标软件配置`);
+  }
+  if (st.size > MAX_CONFIG_BYTES) {
+    const limitMb = Math.round(MAX_CONFIG_BYTES / 1024 / 1024);
+    throw new Error(`配置文件类型或大小有误：${name} 实际大小为 ${st.size} 字节，超过安全上限 ${limitMb} MB（${MAX_CONFIG_BYTES} 字节，路径：${file}），请检查目标软件配置`);
+  }
 }
 class ClientConnector {
   constructor({ directory, engine, home = os.homedir(), env = process.env }) {
@@ -109,7 +134,7 @@ class ClientConnector {
   async buildPlan(id, model, context) {
     const client = this.client(id);
     const port = this.engine.port;
-    if (!/^[a-z][a-z0-9-]*\/.+/.test(model) || model.startsWith('local-demo/')) throw new Error('请选择已验证中转的真实模型');
+    if (!/^[a-z][a-z0-9-]*\/.+/.test(model) || /[\r\n\x00-\x1f]/.test(model) || model.startsWith('local-demo/')) throw new Error('请选择已验证中转的真实模型');
     if (id === 'opencode') {
       const { writes, target } = this.proposedOpenCodeChanges(client, model, context);
       return this.recordPlan(client, model, writes, target);
@@ -127,7 +152,10 @@ class ClientConnector {
       const input = id === 'codex' && relative === 'config.toml' && before !== null
         ? localizeCodexCatalogue(before, location) : before;
       dependencies.push(...this.validate(id, relative, input, { deferGeneratedCatalog: true }));
-      if (input !== null) { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, input, { mode: 0o600 }); }
+      if (input !== null) {
+        const seededBytes = formatFor(relative) ? stripUtf8Bom(input) : input;
+        writeSafe(target, seededBytes, { mode: 0o600 });
+      }
       else if (fs.existsSync(target)) fs.unlinkSync(target);
     }
     fs.mkdirSync(client.scratch, { recursive: true });
@@ -140,6 +168,7 @@ class ClientConnector {
       ensureFile(source); ensureFile(file);
       const before = originals.get(relative)?.before ?? null;
       let after = read(source);
+      if (before !== null && hasUtf8Bom(before) && after !== null && after.equals(stripUtf8Bom(before))) after = before;
       if (id === 'codex' && relative === 'config.toml' && after !== null) after = localizeCodexCatalogue(after, location);
       if (digest(read(file)) !== digest(before)) throw new Error('目标软件在预览期间更新了配置，请重新预览后连接');
       if (after !== null && digest(before) !== digest(after)) writes.push({ relative, file, before, after });
@@ -171,10 +200,10 @@ class ClientConnector {
     const folder = path.join(this.directory, plan.id); fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
     const manifest = { id: plan.id, client: plan.client, model: plan.model, port: this.engine.port, time: new Date().toISOString(), status: 'preparing', writes: [] };
     for (const [index, w] of plan.writes.entries()) {
-      if (w.before !== null) fs.writeFileSync(path.join(folder, `${index}.backup`), w.before, { mode: 0o600 });
+      if (w.before !== null) writeSafe(path.join(folder, `${index}.backup`), w.before, { mode: 0o600 });
       manifest.writes.push({ relative: w.relative, file: w.file, before: digest(w.before), after: digest(w.after), beforeMode: w.before === null ? null : fs.statSync(w.file).mode & 0o777, backup: w.before === null ? null : `${index}.backup` });
     }
-    const record = () => fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 }); record();
+    const record = () => writeSafe(path.join(folder, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 }); record();
     let done = 0;
     try {
       for (const w of plan.writes) {
@@ -242,4 +271,4 @@ class ClientConnector {
     return { ok: true, client: id };
   }
 }
-module.exports = { ClientConnector, filesUnder };
+module.exports = { ClientConnector, filesUnder, ensureFile, MAX_CONFIG_BYTES };

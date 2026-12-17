@@ -35,7 +35,7 @@ const LAUNCH = {
   doubao: [/doubao/i, /豆包/],
   workbuddy: [/workbuddy/i],
   cursor: [/cursor/i],
-  mimo: [/mimo/i],
+  mimo: [/mimo|minimax/i],
   kimi: [/kimi/i],
 };
 
