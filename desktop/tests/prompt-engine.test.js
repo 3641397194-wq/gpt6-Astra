@@ -256,6 +256,45 @@ test('buildDirectContinuationNudge supports degenerate_loop and mid_stream_conti
   assert.equal(ADVERSARIAL_RE.test(contZh.content), false);
 });
 
+test('buildDirectContinuationNudge supports schema_repair with JSONPath errors, scrubbing, and CRLF invariance', () => {
+  assert.ok(engine.NUDGE_REASONS.includes('schema_repair'));
+  const fakeKey = ['s', 'k-schemarepairsecret123456'].join('');
+
+  const enRepair = engine.buildDirectContinuationNudge({
+    reason: 'schema_repair',
+    locale: 'en',
+    schemaErrors: [
+      { path: '$.items[0].status', reason: 'expected enum [ok, fail]' },
+      { path: '$.token', reason: `unexpected ${fakeKey}` },
+    ],
+    format: 'message',
+  });
+  assert.equal(enRepair.reason, 'schema_repair');
+  assert.ok(enRepair.estimatedTokens <= 75, `EN schema_repair nudge compact (got ${enRepair.estimatedTokens})`);
+  assert.match(enRepair.content, /\[Schema Repair\]/);
+  assert.match(enRepair.content, /\$\.items\[0\]\.status: expected enum \[ok, fail\]/);
+  assert.doesNotMatch(enRepair.content, /schemarepairsecret/);
+  assert.match(enRepair.content, /\[REDACTED\]/);
+  assert.equal(enRepair.content.includes('\r'), false);
+  assert.equal(EMOJI_RE.test(enRepair.content), false);
+  assert.equal(ADVERSARIAL_RE.test(enRepair.content), false);
+
+  const zhRepair = engine.buildDirectContinuationNudge({
+    reason: 'schema_repair',
+    locale: 'zh',
+    schemaErrors: ['$.port: 必须为 integer\r\n范围 1-65535'],
+    format: 'message',
+  });
+  assert.ok(zhRepair.estimatedTokens <= 75, `ZH schema_repair nudge compact (got ${zhRepair.estimatedTokens})`);
+  assert.match(zhRepair.content, /JSON Schema 修复/);
+  assert.match(zhRepair.content, /\$\.port/);
+  assert.equal(zhRepair.content.includes('\r'), false);
+
+  const emptyErrs = engine.buildDirectContinuationNudge({ reason: 'schema_repair', locale: 'en' });
+  assert.match(emptyErrs, /json_schema/);
+  assert.ok(engine.estimateCompactTokens(emptyErrs) <= 45);
+});
+
 test('compose supports activation latch, default concise flow, and optional contract embedding', () => {
   const latch = engine.compose({ prompt: '冷咖啡' });
   assert.equal(latch.ok, true);

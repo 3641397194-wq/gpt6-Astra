@@ -479,7 +479,7 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v5.4',
+    schema: 'coldcoffee-telemetry-v5.5',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
@@ -610,6 +610,8 @@ function waterfallView(rawWaterfall, routes = []) {
           continued: Boolean(f.continued),
           cacheHit: Boolean(f.cacheHit),
           hedged: Boolean(f.hedged),
+          schemaHealed: Boolean(f.schemaHealed),
+          escalated: Boolean(f.escalated),
         },
       };
     });
@@ -631,7 +633,7 @@ function waterfallView(rawWaterfall, routes = []) {
       ttftMs,
       phases: { queueMs: Math.round(count(r?.queued || 6)), normalizeMs: 4, ttftMs, streamMs, healMs: healed ? 28 : 0, toolRepairMs: 0, continueMs: 0 },
       cacheHitPct: cachePct,
-      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false },
+      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false },
     };
   });
 }
@@ -655,7 +657,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -783,6 +785,15 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const streamContinuations = count(km?.streamContinuations);
   const continuationOverlapTrimmedChars = count(km?.continuationOverlapTrimmedChars);
   const headroomLowEvents = count(km?.headroomLowEvents);
+  const schemaValidationsFailed = count(km?.schemaValidationsFailed);
+  const schemaHealsLocal = count(km?.schemaHealsLocal);
+  const schemaHealsRetry = count(km?.schemaHealsRetry);
+  const escalationsTriggered = count(km?.escalationsTriggered);
+  const escalationsSucceeded = count(km?.escalationsSucceeded);
+  const rawEscRate = Number(km?.escalationRate);
+  const escalationRate = Number.isFinite(rawEscRate)
+    ? Math.round(Math.min(1, Math.max(0, rawEscRate > 1 ? rawEscRate / 100 : rawEscRate)) * 1000) / 1000
+    : 0;
   const waterfall = waterfallView(km?.waterfall || km?.omni?.waterfall, recent);
   const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
   const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
@@ -819,7 +830,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     ? 'HEALING'
     : protocolFallbacks > 0
       ? 'FALLBACK'
-      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0 || toolJsonRepaired > 0 || loopsBroken > 0 || streamContinuations > 0
+      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0 || toolJsonRepaired > 0 || loopsBroken > 0 || streamContinuations > 0 || schemaHealsLocal > 0 || schemaHealsRetry > 0 || escalationsSucceeded > 0
         ? 'RECOVERED'
         : 'ARMED';
   const mergedShield = {
@@ -840,6 +851,12 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     streamContinuations,
     continuationOverlapTrimmedChars,
     headroomLowEvents,
+    schemaValidationsFailed,
+    schemaHealsLocal,
+    schemaHealsRetry,
+    escalationsTriggered,
+    escalationsSucceeded,
+    escalationRate,
     shieldState,
   };
   return {
@@ -879,6 +896,12 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     streamContinuations,
     continuationOverlapTrimmedChars,
     headroomLowEvents,
+    schemaValidationsFailed,
+    schemaHealsLocal,
+    schemaHealsRetry,
+    escalationsTriggered,
+    escalationsSucceeded,
+    escalationRate,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
     waterfall,

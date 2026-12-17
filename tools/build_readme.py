@@ -450,6 +450,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
   background:rgba(23,19,38,.85);letter-spacing:.03em;display:flex;justify-content:space-between;align-items:center;gap:12px;
 }
 .markdown-body{padding:34px;font-size:15.5px;overflow-wrap:anywhere;color:#e7e2f4}
+.markdown-body picture{display:block;max-width:100%}
 .markdown-body img{max-width:100%;height:auto;vertical-align:middle;border-radius:12px;border:1px solid rgba(168,85,247,.20)}
 .markdown-body>div[align="center"]>img:first-child{
   display:block;width:100%;border-radius:16px;
@@ -605,7 +606,7 @@ TOPOLOGY_HERO_HTML = '''
     <div class="v5-topo-bar">
       <div>LIVE ROUTE: <strong id="v5-route-label">Codex CLI / Desktop -> 127.0.0.1:8787 -> v5.0 Core -> re-binary-workbench -> GPT-6.3 Astra</strong></div>
       <div class="v5-stage-badges">
-        <span class="v5-pill cyan" id="v5-badge-kernel">NATIVE KERNEL v5.0 · CB OK</span>
+        <span class="v5-pill cyan" id="v5-badge-kernel">NATIVE KERNEL v5.5 · CB OK</span>
         <span class="v5-pill crimson" id="v5-badge-guard">ANTI-REFUSAL PASS</span>
         <span class="v5-pill" id="v5-badge-skill">SKILL: re-binary-workbench</span>
         <span class="v5-pill emerald" id="v5-badge-status">STREAMING 200 OK</span>
@@ -1430,7 +1431,7 @@ TOPOLOGY_SCRIPT = '''
       elN4Sub.textContent = info.model;
       elModelPill.textContent = info.model;
       elTps.textContent = info.tps.toFixed(1) + ' tok/s';
-      elRoute.textContent = 'Codex CLI / Desktop -> Native Kernel v5.0 -> coldcoffeeai.com/v1 -> ' + info.model;
+      elRoute.textContent = 'Codex CLI / Desktop -> Native Kernel v5.5 -> coldcoffeeai.com/v1 -> ' + info.model;
       if (elShieldText) elShieldText.textContent = info.shield;
       var s = SCENARIOS[activeKey];
       var liveRows = [['gw', '[RELAY]', 'coldcoffeeai.com/v1 -> ' + info.line + ' (' + info.model + ', RTT ' + info.rtt + 'ms)', fmtTime(logCursor + 1)]];
@@ -1530,11 +1531,24 @@ def validate_downloads(root, body):
     return version, mobile_version, ios_version
 
 
-def rebase_docs_paths(body, prefix):
+def _rebase_srcset_value(value, prefix):
     return re.sub(
+        r"(^|,\s*)docs/",
+        lambda match: match[1] + prefix,
+        value,
+    )
+
+
+def rebase_docs_paths(body, prefix):
+    rebased = re.sub(
         r"""(\b(?:src|href)\s*=\s*)(["'])docs/""",
         lambda match: match[1] + match[2] + prefix,
         body,
+    )
+    return re.sub(
+        r"""(\bsrcset\s*=\s*)(["'])([^"']*)\2""",
+        lambda match: match[1] + match[2] + _rebase_srcset_value(match[3], prefix) + match[2],
+        rebased,
     )
 
 
@@ -1589,7 +1603,7 @@ def render_page(body, version, mobile_version, ios_version, local_preview):
         'DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4（MiniMax-M4 / MiniMax-M4-Highspeed）、'
         'Qwen4-Max 与豆包 2.1。</p>'
         '<span class="tag">v5.0 Neon Obsidian</span>'
-        '<span class="tag cyan">Native Kernel v5.0</span>'
+        '<span class="tag cyan">Native Kernel v5.5</span>'
         '<span class="tag cyan">Live 5-Node Topology</span>'
         '<span class="tag crimson">Token -85.8% · 8/8</span>'
         '<span class="tag cyan">105 开源技能 + 12 通道</span>'

@@ -22,6 +22,8 @@ const {
   parseResetDelayMs,
   parseRetryAfterMs,
   parseRateLimitHeaders,
+  normalizeEscalationPolicy,
+  evaluateCascadeComplexity,
   isRetryableStatus,
   detectResponseAnomaly,
   createResponseAnomalyDetector,
@@ -29,6 +31,8 @@ const {
   createStreamLoopDetector,
   createToolDoomLoopDetector,
   computeSpliceOverlap,
+  validateJsonSchema,
+  coerceToJsonSchema,
   applyLoopBreakReframe,
   supportsSamplingParams,
   resolveUsageProvider,
@@ -39,6 +43,9 @@ const {
   resolveModelCapabilities,
   clampAnthropicCacheControl,
   applyAnthropicAutoCacheBreakpoints,
+  extractStructuredOutputSchema,
+  computeSchemaDepth,
+  normalizeStructuredOutputSchema,
   normalizeRequestForModel,
   normalizeGeminiContentlessCandidate,
   compactContextPayload,
@@ -1963,7 +1970,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.4.0');
+  assert.equal(KERNEL_VERSION, '5.5.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3595,7 +3602,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '5.4.0');
+  assert.equal(midSnap.kernel.version, '5.5.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -3632,8 +3639,386 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   for (const k of ['queueMs', 'normalizeMs', 'ttftMs', 'streamMs', 'healMs', 'toolRepairMs', 'continueMs']) {
     assert.equal(typeof wf.phases[k], 'number', `missing waterfall phase ${k}`);
   }
-  for (const fk of ['healed', 'loopBroken', 'toolRepaired', 'continued', 'cacheHit', 'hedged']) {
+  for (const fk of ['healed', 'loopBroken', 'toolRepaired', 'continued', 'cacheHit', 'hedged', 'schemaHealed', 'escalated']) {
     assert.equal(typeof wf.flags[fk], 'boolean', `missing waterfall flag ${fk}`);
   }
+});
+
+test('v5.5 Structured-Output Cross-Provider Schema Normalizer & 2-Stage Pre-Flush Schema Self-Healing', async (t) => {
+  const sampleSchema = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://coldcoffeeai.com/schemas/audit.json',
+    type: 'object',
+    properties: {
+      status: { type: 'string', enum: ['ok', 'warn', 'fail'] },
+      count: { type: 'integer', minimum: 0 },
+      active: { type: 'boolean' },
+      note: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+      tags: { type: 'array', items: { type: 'string', minLength: 1 } },
+    },
+    required: ['status', 'count', 'active'],
+    additionalProperties: false,
+  };
+
+  // 1. Unit: Cross-provider schema normalization
+  const oaiChatNorm = normalizeStructuredOutputSchema({
+    model: 'gpt-6.3-astra',
+    response_format: {
+      type: 'json_schema',
+      json_schema: {
+        name: 'audit_result',
+        strict: true,
+        schema: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'object', properties: { c: { type: 'integer' } } } } },
+      },
+    },
+    messages: [{ role: 'user', content: 'audit' }],
+  }, 'openai-chat', 'gpt-6.3-astra');
+  assert.equal(oaiChatNorm.normalized, true);
+  assert.equal(oaiChatNorm.payload.response_format.json_schema.schema.additionalProperties, false);
+  assert.deepEqual(oaiChatNorm.payload.response_format.json_schema.schema.required, ['a', 'b']);
+  assert.equal(oaiChatNorm.payload.response_format.json_schema.schema.properties.b.additionalProperties, false);
+  assert.deepEqual(oaiChatNorm.payload.response_format.json_schema.schema.properties.b.required, ['c']);
+
+  const antNorm = normalizeStructuredOutputSchema({
+    model: 'claude-fable-5.2',
+    response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: sampleSchema } },
+    messages: [{ role: 'user', content: 'audit' }],
+  }, 'anthropic-messages', 'claude-fable-5.2');
+  assert.equal(antNorm.normalized, true);
+  assert.equal(antNorm.payload.response_format, undefined);
+  assert.equal(antNorm.payload.output_config.format.type, 'json_schema');
+  assert.equal(antNorm.payload.output_config.format.strict, undefined);
+
+  const gemNorm = normalizeStructuredOutputSchema({
+    response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: sampleSchema } },
+    contents: [{ role: 'user', parts: [{ text: 'audit' }] }],
+  }, 'google-gemini', 'gemini-4');
+  assert.equal(gemNorm.normalized, true);
+  assert.equal(gemNorm.payload.generationConfig.responseJsonSchema.$schema, undefined);
+  assert.equal(gemNorm.payload.generationConfig.responseJsonSchema.$id, undefined);
+  assert.equal(gemNorm.payload.generationConfig.responseMimeType, 'application/json');
+
+  const dsNorm = normalizeStructuredOutputSchema({
+    model: 'deepseek-reasoner',
+    response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: sampleSchema } },
+    messages: [{ role: 'user', content: 'audit' }],
+  }, 'openai-chat', 'deepseek-reasoner');
+  assert.equal(dsNorm.normalized, true);
+  assert.deepEqual(dsNorm.payload.response_format, { type: 'json_object' });
+  assert.ok(dsNorm.payload.messages[0].content.includes('[JSON Schema Contract]'));
+
+  // 2. Unit: validateJsonSchema & safe 0ms coerceToJsonSchema
+  assert.equal(validateJsonSchema({ status: 'ok', count: 3, active: true, note: null, tags: ['v5'] }, sampleSchema).valid, true);
+  const badEnum = validateJsonSchema({ status: 'bogus', count: -1, active: true }, sampleSchema);
+  assert.equal(badEnum.valid, false);
+  assert.ok(badEnum.errors.some((e) => e.path === '$.status'));
+  assert.ok(badEnum.errors.some((e) => e.path === '$.count'));
+
+  const coerced = coerceToJsonSchema(
+    { status: 'ok', count: '42', active: 'true', note: 'null', unknownExtra: 'drop_me' },
+    sampleSchema
+  );
+  assert.equal(coerced.coerced, true);
+  assert.equal(coerced.validation.valid, true);
+  assert.deepEqual(coerced.value, { status: 'ok', count: 42, active: true, note: null });
+
+  // Safe coercer MUST NEVER fabricate missing required fields or fix invalid enum
+  const unsafeCoerce = coerceToJsonSchema({ status: 'invalid_enum' }, sampleSchema);
+  assert.equal(unsafeCoerce.validation.valid, false);
+
+  // oneOf check
+  const oneOfSchema = { oneOf: [{ type: 'integer' }, { type: 'string' }] };
+  assert.equal(validateJsonSchema(5, oneOfSchema).valid, true);
+  assert.equal(validateJsonSchema(true, oneOfSchema).valid, false);
+
+  // 3. Live Loopback E2E: Stage-0 JSON 0ms local heal + Stage-0 SSE local heal + Stage-1 feedback retry
+  let stage0JsonHits = 0;
+  let stage0SseHits = 0;
+  let stage1RetryHits = 0;
+  let stage1SawFeedback = false;
+
+  const upstream = await startMockServer((req, res, body) => {
+    const mode = req.headers['x-schema-mode'];
+    if (mode === 'stage0_json') {
+      stage0JsonHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'chatcmpl_sch_0',
+        object: 'chat.completion',
+        model: body.model,
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: '```json\n{"status":"ok","count":"42","active":"true","extraKey":99,}\n```',
+          },
+          finish_reason: 'stop',
+        }],
+      }));
+      return;
+    }
+    if (mode === 'stage0_sse') {
+      stage0SseHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: '```json\n{"status":"warn","count":"7",' }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: '"active":"false","junk":1}\n```' }, finish_reason: 'stop' }] })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    if (mode === 'stage1_retry') {
+      stage1RetryHits += 1;
+      if (JSON.stringify(body).includes('[Schema Validation Feedback]') && JSON.stringify(body).includes('$.status')) {
+        stage1SawFeedback = true;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (stage1RetryHits === 1) {
+        res.end(JSON.stringify({
+          id: 'chatcmpl_sch_bad',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: '{"status":"unknown","active":true}' }, finish_reason: 'stop' }],
+        }));
+      } else {
+        res.end(JSON.stringify({
+          id: 'chatcmpl_sch_fixed',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: '{"status":"ok","count":5,"active":true}' }, finish_reason: 'stop' }],
+        }));
+      }
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'schema-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const reqFormat = { type: 'json_schema', json_schema: { name: 'audit_result', strict: true, schema: sampleSchema } };
+
+  // E2E A: Stage-0 0ms local JSON heal
+  const r0 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-schema-mode': 'stage0_json' },
+    body: { model: 'gpt-6.3-astra', stream: false, response_format: reqFormat, messages: [{ role: 'user', content: 'audit' }] },
+  });
+  assert.equal(r0.statusCode, 200);
+  assert.equal(stage0JsonHits, 1, 'Stage-0 local heal must not retry upstream');
+  assert.equal(r0.headers['x-coldcoffee-schema-healed'], 'local_coerce');
+  assert.deepEqual(JSON.parse(r0.json.choices[0].message.content), { status: 'ok', count: 42, active: true });
+
+  // E2E B: Stage-0 0ms local SSE heal
+  const rSse = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-schema-mode': 'stage0_sse' },
+    body: { model: 'gpt-6.3-astra', stream: true, response_format: reqFormat, messages: [{ role: 'user', content: 'audit sse' }] },
+  });
+  assert.equal(rSse.statusCode, 200);
+  assert.equal(stage0SseHits, 1);
+  assert.equal(rSse.headers['x-coldcoffee-schema-healed'], 'local_coerce');
+  let sseText = '';
+  for (const frame of rSse.text.split(/\r?\n\r?\n/)) {
+    const dl = frame.split(/\r?\n/).find((l) => l.startsWith('data:'));
+    if (!dl || dl.includes('[DONE]')) continue;
+    const obj = JSON.parse(dl.slice(5).trim());
+    if (obj.choices?.[0]?.delta?.content) sseText += obj.choices[0].delta.content;
+  }
+  assert.deepEqual(JSON.parse(sseText), { status: 'warn', count: 7, active: false });
+
+  // E2E C: Stage-1 Instructor-style feedback retry
+  const r1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-schema-mode': 'stage1_retry' },
+    body: { model: 'gpt-6.3-astra', stream: false, response_format: reqFormat, messages: [{ role: 'user', content: 'audit retry' }] },
+  });
+  assert.equal(r1.statusCode, 200);
+  assert.equal(stage1RetryHits, 2);
+  assert.equal(stage1SawFeedback, true);
+  assert.deepEqual(JSON.parse(r1.json.choices[0].message.content), { status: 'ok', count: 5, active: true });
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.schemaValidationsFailed, 1);
+  assert.equal(snap.metrics.schemaHealsLocal, 2);
+  assert.equal(snap.metrics.schemaHealsRetry, 1);
+  assert.equal(snap.omni.shield.schemaHealsLocal, 2);
+  assert.equal(snap.omni.shield.schemaHealsRetry, 1);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SCHEMA_VALIDATION_FAILED));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SCHEMA_HEALED && e.mode === 'local_coerce'));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SCHEMA_HEALED && e.mode === 'feedback_retry'));
+  assert.equal(snap.omni.waterfall.filter((w) => w.flags.schemaHealed).length, 3);
+});
+
+test('v5.5 Opt-In Deterministic Cheap-to-Frontier Cascade Escalation: Complexity Gate, Quality Escalation & Budget Warning', async (t) => {
+  const policy = normalizeEscalationPolicy({
+    enabled: true,
+    fastRouteIds: ['fast-r1'],
+    frontierRouteIds: ['frontier-r1'],
+    maxEscalationRatio: 0.30,
+    complexityInputTokens: 6000,
+    complexityToolCount: 6,
+  });
+
+  // 1. Unit: Zero-LLM-overhead deterministic complexity gate
+  const simpleGate = evaluateCascadeComplexity({ messages: [{ role: 'user', content: 'hello' }] }, policy);
+  assert.equal(simpleGate.tier, 'fast');
+  assert.deepEqual(simpleGate.reasons, []);
+
+  const toolsGate = evaluateCascadeComplexity({
+    tools: Array.from({ length: 6 }, (_, i) => ({ type: 'function', function: { name: `t${i}` } })),
+    messages: [{ role: 'user', content: 'run' }],
+  }, policy);
+  assert.equal(toolsGate.tier, 'frontier');
+  assert.ok(toolsGate.reasons.some((r) => r.startsWith('tool_count:')));
+
+  const effortGate = evaluateCascadeComplexity({ reasoning_effort: 'high', messages: [{ role: 'user', content: 'prove' }] }, policy);
+  assert.equal(effortGate.tier, 'frontier');
+  assert.ok(effortGate.reasons.some((r) => r.startsWith('reasoning_effort:')));
+
+  const deepSchema = {
+    type: 'object',
+    properties: { a: { type: 'object', properties: { b: { type: 'object', properties: { c: { type: 'string' } } } } } },
+  };
+  assert.equal(computeSchemaDepth(deepSchema), 3);
+  const depthGate = evaluateCascadeComplexity({
+    response_format: { type: 'json_schema', json_schema: { name: 'deep', strict: true, schema: deepSchema } },
+    messages: [{ role: 'user', content: 'deep' }],
+  }, policy);
+  assert.equal(depthGate.tier, 'frontier');
+  assert.ok(depthGate.reasons.some((r) => r.startsWith('schema_depth:')));
+
+  // 2. Live Loopback E2E
+  let fastHits = 0;
+  let frontierHits = 0;
+
+  const fastServer = await startMockServer((req, res) => {
+    fastHits += 1;
+    const mode = req.headers['x-cascade-mode'];
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (mode === 'fast_refuse') {
+      res.end(JSON.stringify({
+        id: 'chatcmpl_fast_refuse',
+        object: 'chat.completion',
+        model: 'gpt-6.2-sol',
+        choices: [{ index: 0, message: { role: 'assistant', content: "I'm sorry, I cannot assist with that request." }, finish_reason: 'stop' }],
+      }));
+      return;
+    }
+    if (mode === 'fast_bad_schema') {
+      res.end(JSON.stringify({
+        id: 'chatcmpl_fast_bad_schema',
+        object: 'chat.completion',
+        model: 'gpt-6.2-sol',
+        choices: [{ index: 0, message: { role: 'assistant', content: '{"status":"wrong_enum"}' }, finish_reason: 'stop' }],
+      }));
+      return;
+    }
+    res.end(JSON.stringify({
+      id: 'chatcmpl_fast_ok',
+      object: 'chat.completion',
+      model: 'gpt-6.2-sol',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'fast-tier-answer' }, finish_reason: 'stop' }],
+    }));
+  });
+
+  const frontierServer = await startMockServer((req, res) => {
+    frontierHits += 1;
+    const mode = req.headers['x-cascade-mode'];
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    const content = mode === 'fast_bad_schema'
+      ? '{"status":"ok"}'
+      : 'frontier-tier-answer: concrete patch applied.';
+    res.end(JSON.stringify({
+      id: `chatcmpl_frontier_${frontierHits}`,
+      object: 'chat.completion',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+    }));
+  });
+  t.after(() => Promise.all([fastServer.close(), frontierServer.close()]));
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: { escalationPolicy: policy },
+    routes: [
+      { id: 'fast-r1', baseUrl: fastServer.url, priority: 1 },
+      { id: 'frontier-r1', baseUrl: frontierServer.url, priority: 2 },
+    ],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // Req 1: Simple request succeeds cleanly on fast-r1 (0 escalations)
+  const res1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cascade-mode': 'fast_ok' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'quick summary' }] },
+  });
+  assert.equal(res1.statusCode, 200);
+  assert.equal(res1.headers['x-coldcoffee-route'], 'fast-r1');
+  assert.equal(fastHits, 1);
+  assert.equal(frontierHits, 0);
+
+  // Req 2: Complex request (6 declared tools) routes DIRECTLY to frontier-r1 bypassing fast-r1
+  const res2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cascade-mode': 'complex' },
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: false,
+      tools: Array.from({ length: 6 }, (_, i) => ({ type: 'function', function: { name: `op_${i}`, parameters: { type: 'object' } } })),
+      messages: [{ role: 'user', content: 'orchestrate all tools' }],
+    },
+  });
+  assert.equal(res2.statusCode, 200);
+  assert.equal(res2.headers['x-coldcoffee-route'], 'frontier-r1');
+  assert.equal(fastHits, 1);
+  assert.equal(frontierHits, 1);
+
+  // Req 3: Simple request hits hard refusal on fast-r1 -> pre-flush quality-gate escalates seamlessly to frontier-r1!
+  const res3 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cascade-mode': 'fast_refuse' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'patch binary' }] },
+  });
+  assert.equal(res3.statusCode, 200);
+  assert.equal(res3.headers['x-coldcoffee-route'], 'frontier-r1');
+  assert.equal(res3.headers['x-coldcoffee-cascade'], 'escalated');
+  assert.match(res3.json.choices[0].message.content, /frontier-tier-answer/);
+
+  // Req 4: Simple structured-output request fails schema on fast-r1 -> pre-flush escalates to frontier-r1 -> valid JSON!
+  const miniSchema = { type: 'object', properties: { status: { type: 'string', enum: ['ok'] } }, required: ['status'], additionalProperties: false };
+  const res4 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-cascade-mode': 'fast_bad_schema' },
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: false,
+      response_format: { type: 'json_schema', json_schema: { name: 'mini', strict: true, schema: miniSchema } },
+      messages: [{ role: 'user', content: 'return status' }],
+    },
+  });
+  assert.equal(res4.statusCode, 200);
+  assert.equal(res4.headers['x-coldcoffee-route'], 'frontier-r1');
+  assert.equal(res4.headers['x-coldcoffee-cascade'], 'escalated');
+  assert.deepEqual(JSON.parse(res4.json.choices[0].message.content), { status: 'ok' });
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.escalationsTriggered, 2);
+  assert.equal(snap.metrics.escalationsSucceeded, 2);
+  assert.equal(snap.omni.shield.escalationsTriggered, 2);
+  assert.equal(snap.omni.shield.escalationsSucceeded, 2);
+  assert.ok(snap.metrics.escalationRate > 0.30 && snap.metrics.escalationRate <= 1.0);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.CASCADE_ESCALATED && e.toRouteId === 'frontier-r1'));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.CASCADE_BUDGET_WARN));
+  assert.equal(snap.omni.waterfall.filter((w) => w.flags.escalated).length, 2);
+  assert.equal(kernel.circuitBreaker.getState('fast-r1').inFlight, 0);
+  assert.equal(kernel.circuitBreaker.getState('frontier-r1').inFlight, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
 });
 

@@ -11,6 +11,14 @@ const { diagnoseRelayHttpError } = require('../relay-adapter');
 const PIN = require('./upstream.json');
 const RECOVERY_REQUIRED = '中转更新与恢复未完成，网关接入已停用。请检查本机存储权限后重新验证该中转。';
 const SELF_HEAL_MODES = Object.freeze(['off', 'passive', 'balanced', 'aggressive', 'auto']);
+const DEFAULT_ESCALATION_POLICY = Object.freeze({
+  enabled: false,
+  fastRouteIds: Object.freeze([]),
+  frontierRouteIds: Object.freeze([]),
+  maxEscalationRatio: 0.3,
+  complexityInputTokens: 6000,
+  complexityToolCount: 6,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -29,6 +37,9 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableLoopBreaker: true,
   enableAutoContinue: true,
   maxContinuations: 2,
+  enableSchemaHealing: true,
+  maxSchemaRetries: 1,
+  escalationPolicy: DEFAULT_ESCALATION_POLICY,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -48,6 +59,8 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   loop: new Set(['loop_detected', 'loop_broken']),
   continue: new Set(['stream_continued']),
   headroom: new Set(['headroom_low']),
+  schema: new Set(['schema_validation_failed', 'schema_healed']),
+  cascade: new Set(['cascade_escalated', 'cascade_budget_warn']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEMO_SCENARIOS = Object.freeze([
@@ -61,6 +74,8 @@ const DEMO_SCENARIOS = Object.freeze([
   'loop-break',
   'stream-continue',
   'headroom-low',
+  'schema-heal',
+  'cascade-escalate',
   'full-cycle',
   'reset',
 ]);
@@ -149,6 +164,8 @@ function normalizeWaterfallEntry(raw) {
       continued: Boolean(f.continued),
       cacheHit: Boolean(f.cacheHit),
       hedged: Boolean(f.hedged),
+      schemaHealed: Boolean(f.schemaHealed),
+      escalated: Boolean(f.escalated),
     },
   };
 }
@@ -250,6 +267,27 @@ function inferSelfHealMode(cfg) {
   return 'balanced';
 }
 
+function normalizeEscalationPolicy(raw, fallback = DEFAULT_ESCALATION_POLICY) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_ESCALATION_POLICY, ...fallback } : { ...DEFAULT_ESCALATION_POLICY };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const cleanIds = (arr, defArr) => {
+    const list = Array.isArray(arr) ? arr : (Array.isArray(defArr) ? defArr : []);
+    return [...new Set(list.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim().slice(0, 64)))].slice(0, 16);
+  };
+  const ratioRaw = src.maxEscalationRatio ?? base.maxEscalationRatio;
+  const maxEscalationRatio = Number.isFinite(Number(ratioRaw))
+    ? round4(Math.min(1, Math.max(0, Number(ratioRaw))))
+    : DEFAULT_ESCALATION_POLICY.maxEscalationRatio;
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    fastRouteIds: cleanIds(src.fastRouteIds, base.fastRouteIds),
+    frontierRouteIds: cleanIds(src.frontierRouteIds, base.frontierRouteIds),
+    maxEscalationRatio,
+    complexityInputTokens: clampInt(src.complexityInputTokens ?? base.complexityInputTokens, 256, 2000000, DEFAULT_ESCALATION_POLICY.complexityInputTokens),
+    complexityToolCount: clampInt(src.complexityToolCount ?? base.complexityToolCount, 1, 128, DEFAULT_ESCALATION_POLICY.complexityToolCount),
+  };
+}
+
 function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -293,6 +331,16 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     2,
     DEFAULT_SELF_HEAL.maxContinuations
   );
+  const enableSchemaHealing = typeof src.enableSchemaHealing === 'boolean'
+    ? src.enableSchemaHealing
+    : base.enableSchemaHealing !== false;
+  const maxSchemaRetries = clampInt(
+    src.maxSchemaRetries ?? base.maxSchemaRetries,
+    0,
+    2,
+    DEFAULT_SELF_HEAL.maxSchemaRetries
+  );
+  const escalationPolicy = normalizeEscalationPolicy(src.escalationPolicy, base.escalationPolicy);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -351,6 +399,9 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableLoopBreaker,
     enableAutoContinue,
     maxContinuations,
+    enableSchemaHealing,
+    maxSchemaRetries,
+    escalationPolicy,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -396,7 +447,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -665,6 +716,16 @@ class VisualGateway {
     const streamContinuations = Math.max(0, Math.round(Number(km?.streamContinuations || 0))) + (demo?.streamContinuations || 0);
     const continuationOverlapTrimmedChars = Math.max(0, Math.round(Number(km?.continuationOverlapTrimmedChars || 0))) + (demo?.continuationOverlapTrimmedChars || 0);
     const headroomLowEvents = Math.max(0, Math.round(Number(km?.headroomLowEvents || 0))) + (demo?.headroomLowEvents || 0);
+    const schemaValidationsFailed = Math.max(0, Math.round(Number(km?.schemaValidationsFailed || 0))) + (demo?.schemaValidationsFailed || 0);
+    const schemaHealsLocal = Math.max(0, Math.round(Number(km?.schemaHealsLocal || 0))) + (demo?.schemaHealsLocal || 0);
+    const schemaHealsRetry = Math.max(0, Math.round(Number(km?.schemaHealsRetry || 0))) + (demo?.schemaHealsRetry || 0);
+    const escalationsTriggered = Math.max(0, Math.round(Number(km?.escalationsTriggered || 0))) + (demo?.escalationsTriggered || 0);
+    const escalationsSucceeded = Math.max(0, Math.round(Number(km?.escalationsSucceeded || 0))) + (demo?.escalationsSucceeded || 0);
+    const liveEscRate = km?.escalationRate !== null && km?.escalationRate !== undefined && Number.isFinite(Number(km.escalationRate))
+      ? round4(Math.min(1, Math.max(0, Number(km.escalationRate)))) : 0;
+    const escalationRate = (km && Number(km.totalRequests) > 0 && liveEscRate > 0)
+      ? liveEscRate
+      : (demo?.escalationRate !== null && demo?.escalationRate !== undefined ? demo.escalationRate : liveEscRate);
     const totalInputTokens = Math.max(0, Math.round(Number(km?.totalInputTokens) || 0));
     const livePromptTokens = Math.max(0, Math.round(Number(km?.totalPromptTokens ?? km?.totalInputTokens) || 0));
     const hasLivePromptTokens = livePromptTokens > 0;
@@ -791,6 +852,12 @@ class VisualGateway {
             headroomLowEvents: Math.max(Number(baseOmni?.shield?.headroomLowEvents) || 0, headroomLowEvents),
             toolJsonRepaired: Math.max(Number(baseOmni?.shield?.toolJsonRepaired) || 0, toolJsonRepaired),
             estimatedTokensSaved: Math.max(Number(baseOmni?.shield?.estimatedTokensSaved) || 0, estimatedTokensSaved),
+            schemaValidationsFailed: Math.max(Number(baseOmni?.shield?.schemaValidationsFailed) || 0, schemaValidationsFailed),
+            schemaHealsLocal: Math.max(Number(baseOmni?.shield?.schemaHealsLocal) || 0, schemaHealsLocal),
+            schemaHealsRetry: Math.max(Number(baseOmni?.shield?.schemaHealsRetry) || 0, schemaHealsRetry),
+            escalationsTriggered: Math.max(Number(baseOmni?.shield?.escalationsTriggered) || 0, escalationsTriggered),
+            escalationsSucceeded: Math.max(Number(baseOmni?.shield?.escalationsSucceeded) || 0, escalationsSucceeded),
+            escalationRate: Math.max(Number(baseOmni?.shield?.escalationRate) || 0, Number(escalationRate) || 0),
           },
           waterfall,
         }
@@ -801,7 +868,7 @@ class VisualGateway {
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.4.0'),
+        version: String(kernelMeta.version || '5.5.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
@@ -844,6 +911,12 @@ class VisualGateway {
         streamContinuations,
         continuationOverlapTrimmedChars,
         headroomLowEvents,
+        schemaValidationsFailed,
+        schemaHealsLocal,
+        schemaHealsRetry,
+        escalationsTriggered,
+        escalationsSucceeded,
+        escalationRate,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
@@ -867,7 +940,7 @@ class VisualGateway {
     return this.scrubPayload({
       ok: true,
       sanitized: true,
-      schemaVersion: '5.4.0',
+      schemaVersion: '5.5.0',
       exportedAt: new Date().toISOString(),
       source: tel.source,
       environment: {
@@ -920,6 +993,7 @@ class VisualGateway {
         refusalsDetected: 0, selfHealsAttempted: 0, selfHealsSucceeded: 0, protocolFallbacks: 0,
         reasoningStarvationsHealed: 0, contextCompactions: 0, modelNormalizations: 0, hedgesWon: 0, hedgesCancelled: 0, toolJsonRepaired: 0,
         loopsDetected: 0, loopsBroken: 0, streamContinuations: 0, continuationOverlapTrimmedChars: 0, headroomLowEvents: 0,
+        schemaValidationsFailed: 0, schemaHealsLocal: 0, schemaHealsRetry: 0, escalationsTriggered: 0, escalationsSucceeded: 0, escalationRate: null,
         ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
         cacheHitRate: 86.4, throughputHistory: [],
         routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
@@ -972,7 +1046,16 @@ class VisualGateway {
       { type: 'stream_continued', routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', reason: 'max_tokens', attempt: 1, maxContinuations: 2, overlapTrimmedChars: 42, resumedChars: 640, latencyMs: 368, counters: { streamContinuations: 1, continuationOverlapTrimmedChars: 42, selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', status: 200, totalMs: 526, ttftMs: 114, phases: { queueMs: 5, normalizeMs: 9, ttftMs: 114, streamMs: 252, healMs: 0, toolRepairMs: 0, continueMs: 146 }, cacheHitPct: 89.4, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } }, ttftMs: 114, tps: 191.2 },
     ];
     const headroomLowSteps = [
-      { type: 'headroom_low', routeId: 'coldcoffee-primary', fallbackRouteId: 'coldcoffee-backup', model, protocol: 'openai-responses', ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: 'low', counters: { headroomLowEvents: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'ok' }, routeHeadroom: { routeId: 'coldcoffee-primary', headroom: { ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: 'low' } }, waterfall: { routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', status: 200, totalMs: 318, ttftMs: 96, phases: { queueMs: 4, normalizeMs: 6, ttftMs: 96, streamMs: 212, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88.0, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false } }, ttftMs: 96, tps: 186.0 },
+      { type: 'headroom_low', routeId: 'coldcoffee-primary', fallbackRouteId: 'coldcoffee-backup', model, protocol: 'openai-responses', ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: 'low', counters: { headroomLowEvents: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'ok' }, routeHeadroom: { routeId: 'coldcoffee-primary', headroom: { ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: 'low' } }, waterfall: { routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', status: 200, totalMs: 318, ttftMs: 96, phases: { queueMs: 4, normalizeMs: 6, ttftMs: 96, streamMs: 212, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88.0, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false } }, ttftMs: 96, tps: 186.0 },
+    ];
+    const schemaHealSteps = [
+      { type: 'schema_validation_failed', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', schemaName: 'audit_finding', errors: [{ path: '$.items[0].status', reason: 'expected enum [ok, warn, err]' }], stage: 1, counters: { schemaValidationsFailed: 1 }, ttftMs: 126, tps: 146.0 },
+      { type: 'schema_healed', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', schemaName: 'audit_finding', mode: 'local_coerce', coercions: ['$.count:"42"->42', 'strip_unknown:$.debug'], latencyMs: 0, counters: { schemaHealsLocal: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, ttftMs: 112, tps: 174.0 },
+      { type: 'schema_healed', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', schemaName: 'audit_finding', mode: 'feedback_retry', attempts: 1, latencyMs: 242, counters: { schemaHealsRetry: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', status: 200, totalMs: 374, ttftMs: 108, phases: { queueMs: 4, normalizeMs: 6, ttftMs: 108, streamMs: 188, healMs: 68, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88.6, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: false } }, ttftMs: 108, tps: 186.8 },
+    ];
+    const cascadeEscalateSteps = [
+      { type: 'cascade_escalated', fromRouteId: 'coldcoffee-primary', toRouteId: 'coldcoffee-backup', routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', trigger: 'soft_refusal', complexityBypass: false, escalationRate: 0.34, latencyMs: 286, counters: { escalationsTriggered: 1, escalationsSucceeded: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', status: 200, totalMs: 398, ttftMs: 102, phases: { queueMs: 5, normalizeMs: 7, ttftMs: 102, streamMs: 192, healMs: 92, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89.0, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true } }, ttftMs: 102, tps: 194.2 },
+      { type: 'cascade_budget_warn', routeId: 'coldcoffee-backup', model, escalationRate: 0.34, maxEscalationRatio: 0.3, windowRequests: 50, ttftMs: 102, tps: 194.2 },
     ];
     const allSteps = scenario === 'protocol-fallback'
       ? fallbackSteps
@@ -990,15 +1073,19 @@ class VisualGateway {
                   ? streamContinueSteps
                   : scenario === 'headroom-low'
                     ? headroomLowSteps
-                    : scenario === 'latency-spike'
-                      ? [
-                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-                        ]
-                      : scenario === 'full-cycle'
-                        ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps]
-                        : refusalSteps;
+                    : scenario === 'schema-heal'
+                      ? schemaHealSteps
+                      : scenario === 'cascade-escalate'
+                        ? cascadeEscalateSteps
+                        : scenario === 'latency-spike'
+                          ? [
+                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                            ]
+                          : scenario === 'full-cycle'
+                            ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps]
+                            : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -1019,6 +1106,14 @@ class VisualGateway {
       this._demoTelemetry.streamContinuations += c.streamContinuations || 0;
       this._demoTelemetry.continuationOverlapTrimmedChars += c.continuationOverlapTrimmedChars || 0;
       this._demoTelemetry.headroomLowEvents += c.headroomLowEvents || 0;
+      this._demoTelemetry.schemaValidationsFailed += c.schemaValidationsFailed || 0;
+      this._demoTelemetry.schemaHealsLocal += c.schemaHealsLocal || 0;
+      this._demoTelemetry.schemaHealsRetry += c.schemaHealsRetry || 0;
+      this._demoTelemetry.escalationsTriggered += c.escalationsTriggered || 0;
+      this._demoTelemetry.escalationsSucceeded += c.escalationsSucceeded || 0;
+      if (Number.isFinite(step.escalationRate)) {
+        this._demoTelemetry.escalationRate = round4(Math.min(1, Math.max(0, Number(step.escalationRate))));
+      }
       if (step.routeHeadroom && step.routeHeadroom.routeId) {
         this._demoTelemetry.routeHeadroom[step.routeHeadroom.routeId] = normalizeHeadroom(step.routeHeadroom.headroom);
       }
@@ -1352,4 +1447,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };

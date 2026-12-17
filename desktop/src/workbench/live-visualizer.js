@@ -331,6 +331,12 @@
         streamContinuations: 2,
         continuationOverlapTrimmedChars: 48,
         headroomLowEvents: 1,
+        schemaValidationsFailed: 1,
+        schemaHealsLocal: 2,
+        schemaHealsRetry: 1,
+        escalationsTriggered: 2,
+        escalationsSucceeded: 2,
+        escalationRate: 0.14,
         totalPromptTokens: 86400,
         totalCachedTokens: 69120,
         totalCacheWriteTokens: 5400,
@@ -343,7 +349,7 @@
         },
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'Pre-Token Buffer 240c Armed · v5.4 Loop-Breaker, Continuation & Headroom',
+        lastEventText: 'Pre-Token Buffer 240c Armed · v5.5 Schema Healing, Cascade Escalation & Headroom',
         avgTtftMs: 159,
         p50TtftMs: 149,
         p95TtftMs: 286,
@@ -351,12 +357,12 @@
         savedPct: 86,
       },
       waterfall: [
-        { id: 'req-v54-06', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 412, ttftMs: 134, phases: { queueMs: 12, normalizeMs: 6, ttftMs: 134, streamMs: 186, healMs: 0, toolRepairMs: 18, continueMs: 56 }, cacheHitPct: 88, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: true, cacheHit: true, hedged: false } },
-        { id: 'req-v54-05', ts: Date.now() - 2400, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 528, ttftMs: 168, phases: { queueMs: 14, normalizeMs: 8, ttftMs: 168, streamMs: 244, healMs: 94, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false } },
-        { id: 'req-v54-04', ts: Date.now() - 4200, routeId: 'blue-team-direct', model: 'GPT-6.3 Direct', protocol: '/v1/chat', status: 200, totalMs: 284, ttftMs: 112, phases: { queueMs: 8, normalizeMs: 4, ttftMs: 112, streamMs: 160, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 79, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: true } },
-        { id: 'req-v54-03', ts: Date.now() - 6100, routeId: 'cn-flagship', model: 'DeepSeek-V4.1', protocol: '/v1/chat', status: 200, totalMs: 366, ttftMs: 142, phases: { queueMs: 16, normalizeMs: 5, ttftMs: 142, streamMs: 171, healMs: 0, toolRepairMs: 32, continueMs: 0 }, cacheHitPct: 84, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: false, cacheHit: true, hedged: false } },
-        { id: 'req-v54-02', ts: Date.now() - 8900, routeId: 'gemini-4', model: 'Gemini 4 Pro', protocol: '/v1beta', status: 200, totalMs: 492, ttftMs: 184, phases: { queueMs: 11, normalizeMs: 7, ttftMs: 184, streamMs: 206, healMs: 0, toolRepairMs: 0, continueMs: 84 }, cacheHitPct: 74, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false } },
-        { id: 'req-v54-01', ts: Date.now() - 11500, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 348, ttftMs: 126, phases: { queueMs: 9, normalizeMs: 5, ttftMs: 126, streamMs: 162, healMs: 46, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 86, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false } },
+        { id: 'req-v55-06', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 412, ttftMs: 134, phases: { queueMs: 12, normalizeMs: 6, ttftMs: 134, streamMs: 186, healMs: 0, toolRepairMs: 18, continueMs: 56 }, cacheHitPct: 88, flags: { healed: false, loopBroken: false, toolRepaired: true, continued: true, cacheHit: true, hedged: false, schemaHealed: true, escalated: false } },
+        { id: 'req-v55-05', ts: Date.now() - 2400, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 528, ttftMs: 168, phases: { queueMs: 14, normalizeMs: 8, ttftMs: 168, streamMs: 244, healMs: 94, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true } },
+        { id: 'req-v55-04', ts: Date.now() - 4200, routeId: 'blue-team-direct', model: 'GPT-6.3 Direct', protocol: '/v1/chat', status: 200, totalMs: 284, ttftMs: 112, phases: { queueMs: 8, normalizeMs: 4, ttftMs: 112, streamMs: 160, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 79, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: true, schemaHealed: false, escalated: false } },
+        { id: 'req-v55-03', ts: Date.now() - 6100, routeId: 'cn-flagship', model: 'DeepSeek-V4.1', protocol: '/v1/chat', status: 200, totalMs: 366, ttftMs: 142, phases: { queueMs: 16, normalizeMs: 5, ttftMs: 142, streamMs: 171, healMs: 32, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 84, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: false } },
+        { id: 'req-v55-02', ts: Date.now() - 8900, routeId: 'gemini-4', model: 'Gemini 4 Pro', protocol: '/v1beta', status: 200, totalMs: 492, ttftMs: 184, phases: { queueMs: 11, normalizeMs: 7, ttftMs: 184, streamMs: 206, healMs: 0, toolRepairMs: 0, continueMs: 84 }, cacheHitPct: 74, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: true, cacheHit: true, hedged: false, schemaHealed: false, escalated: true } },
+        { id: 'req-v55-01', ts: Date.now() - 11500, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 348, ttftMs: 126, phases: { queueMs: 9, normalizeMs: 5, ttftMs: 126, streamMs: 162, healMs: 46, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 86, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false } },
       ],
       toastTimer: null,
       surgeTimer: null,
@@ -381,9 +387,9 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.4 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v5.5 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.4 实时路由、防死循环、无缝续流、限流余量与 7 阶段瀑布图"><i aria-hidden="true"></i>NATIVE KERNEL v5.4 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.5 结构化 Schema 自愈、确定性级联升档、防死循环与 7 阶段瀑布图"><i aria-hidden="true"></i>NATIVE KERNEL v5.5 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -508,10 +514,10 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v5.4 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v5.5 -86% TOKEN</span>
               </div>
             </div>
-            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.4 自愈、压缩、竞速、工具修复、防死循环与无缝续流遥测">
+            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.5 自愈、压缩、竞速、Schema 自愈与级联升档遥测">
               <span class="lv-v52-pill starve">STARVATION HEALED <b id="lv-v52-starve">1</b></span>
               <span class="lv-v52-pill compact">COMPACTIONS <b id="lv-v52-compact">1</b></span>
               <span class="lv-v52-pill hedge">HEDGES WON <b id="lv-v52-hedge">2</b></span>
@@ -520,6 +526,8 @@
               <span class="lv-v52-pill loop">LOOP BREAK <b id="lv-v54-loop">1</b></span>
               <span class="lv-v52-pill cont">AUTO CONT <b id="lv-v54-cont">2</b></span>
               <span class="lv-v52-pill hr">HEADROOM LOW <b id="lv-v54-hr">1</b></span>
+              <span class="lv-v52-pill schema">SCHEMA HEAL <b id="lv-v55-schema">3</b></span>
+              <span class="lv-v52-pill cascade">CASCADE ESC <b id="lv-v55-cascade">2</b></span>
             </div>
           </div>
 
@@ -568,7 +576,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.4 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.5 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -952,11 +960,11 @@
       const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
       const payload = {
         ...base,
-        schema: 'coldcoffee-telemetry-v5.4',
+        schema: 'coldcoffee-telemetry-v5.5',
         exportedAt: new Date().toISOString(),
         mode: state.mode,
         theme: state.theme,
-        kernelVersion: state.kernelStatus?.kernel?.version || '5.4.0',
+        kernelVersion: state.kernelStatus?.kernel?.version || '5.5.0',
         metrics: {
           ...(base.metrics || {}),
           refusalsDetected: st.refusalsDetected || 0,
@@ -969,6 +977,12 @@
           streamContinuations: st.streamContinuations || 0,
           continuationOverlapTrimmedChars: st.continuationOverlapTrimmedChars || 0,
           headroomLowEvents: st.headroomLowEvents || 0,
+          schemaValidationsFailed: st.schemaValidationsFailed || 0,
+          schemaHealsLocal: st.schemaHealsLocal || 0,
+          schemaHealsRetry: st.schemaHealsRetry || 0,
+          escalationsTriggered: st.escalationsTriggered || 0,
+          escalationsSucceeded: st.escalationsSucceeded || 0,
+          escalationRate: st.escalationRate || 0,
           estimatedTokensSaved: st.estimatedTokensSaved || 0,
           cacheByProvider: st.cacheByProvider || {},
           protocolFallbacks: st.protocolFallbacks || 0,
@@ -1114,6 +1128,8 @@
         ['#lv-v54-loop', st.loopsBroken || 0],
         ['#lv-v54-cont', st.streamContinuations || 0],
         ['#lv-v54-hr', st.headroomLowEvents || 0],
+        ['#lv-v55-schema', (Number(st.schemaHealsLocal) || 0) + (Number(st.schemaHealsRetry) || 0)],
+        ['#lv-v55-cascade', st.escalationsTriggered || 0],
       ];
       for (const [sel, val] of v52Map) {
         const el = q(sel);
@@ -1313,10 +1329,10 @@
             const idx = Number(li.dataset.wfIdx);
             const target = state.waterfall[idx];
             if (!target) return;
-            const kind = target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
+            const kind = target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
             openReplayDrawer({
               time: formatClock(new Date(target.ts || Date.now())),
-              op: target.flags?.loopBroken || target.flags?.toolRepaired ? 'PATCH' : 'VERIFY',
+              op: target.flags?.loopBroken || target.flags?.toolRepaired || target.flags?.schemaHealed ? 'PATCH' : 'VERIFY',
               detail: `${target.model} · ${target.protocol} (${target.totalMs}ms · TTFT ${target.ttftMs}ms)`,
               diff: kind.toUpperCase(),
               meta: `${target.totalMs}ms`,
@@ -1337,13 +1353,15 @@
         const flagsEl = li.querySelector('.lv-wf-flags');
         if (flagsEl) {
           const tags = [];
+          if (row.flags?.schemaHealed) tags.push(['SCH', 'sch']);
+          if (row.flags?.escalated) tags.push(['ESC', 'esc']);
           if (row.flags?.loopBroken) tags.push(['LOOP', 'loop']);
           if (row.flags?.healed) tags.push(['HEAL', 'heal']);
           if (row.flags?.toolRepaired) tags.push(['TOOL', 'tool']);
           if (row.flags?.continued) tags.push(['CONT', 'cont']);
           if (row.flags?.hedged) tags.push(['HEDGE', 'hedge']);
           if (row.flags?.cacheHit && row.cacheHitPct != null) tags.push([`KV ${row.cacheHitPct}%`, 'cache']);
-          flagsEl.replaceChildren(...tags.slice(0, 3).map(([txt, cls]) => {
+          flagsEl.replaceChildren(...tags.slice(0, 4).map(([txt, cls]) => {
             const sp = document.createElement('i'); sp.className = `lv-wff ${cls}`; sp.textContent = txt; return sp;
           }));
         }
@@ -1402,6 +1420,45 @@
       renderRelayLinkDeck(null);
       triggerShieldSurge('healing');
       showDiagToast('HEADROOM PRE-429 SHIFT FIRED');
+    }
+
+    function triggerSchemaHealDemo() {
+      const st = state.shieldTelemetry;
+      st.schemaValidationsFailed = (Number(st.schemaValidationsFailed) || 0) + 1;
+      st.schemaHealsLocal = (Number(st.schemaHealsLocal) || 0) + 1;
+      const totalHeals = (Number(st.schemaHealsLocal) || 0) + (Number(st.schemaHealsRetry) || 0);
+      renderShieldRadar({
+        schemaValidationsFailed: st.schemaValidationsFailed,
+        schemaHealsLocal: st.schemaHealsLocal,
+        shieldState: 'RECOVERED',
+        lastEventText: `Structured-Output Schema Auto-Healed (#${totalHeals}) · 0ms Local Coercion + Strict JSON Match`,
+      });
+      setNodeState('core', 'done', 'SCHEMA OK', 'v5.5 2-Stage Schema Healer', `Healed #${totalHeals} · 0ms Coerce + Feedback`, 'SHIELD OK', 'ok');
+      pushEvent('PATCH', 'schema_healed · local_coerce stripped unknown key + coerced $.score "98" -> 98', 'SCH FIX', '1ms', undefined, 'v5.5 Schema Auto-Heal', { kind: 'schema', anomalyType: 'SCHEMA_VALIDATION_FAILED', strategy: 'Stage-0 0ms Local Coercion + Stage-1 JSONPath Retry', model: state.relayLink.activeModel || 'gpt-6.3-astra' });
+      pushWaterfallSpan({ id: `wf-sch-${Date.now().toString(36)}`, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 362, ttftMs: 122, phases: { queueMs: 9, normalizeMs: 6, ttftMs: 122, streamMs: 196, healMs: 29, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: false } });
+      pushTelemetrySample({ tps: 168, ttftMs: 122, activeStreams: 3, healEvents: 1, kind: 'schema', model: 'GPT-6.3 Astra' });
+      triggerShieldSurge('recovered');
+      showDiagToast('SCHEMA AUTO-HEAL FIRED');
+    }
+
+    function triggerCascadeEscalateDemo() {
+      const st = state.shieldTelemetry;
+      st.escalationsTriggered = (Number(st.escalationsTriggered) || 0) + 1;
+      st.escalationsSucceeded = (Number(st.escalationsSucceeded) || 0) + 1;
+      st.escalationRate = Math.min(0.42, Math.round(((Number(st.escalationRate) || 0.14) + 0.04) * 100) / 100);
+      renderShieldRadar({
+        escalationsTriggered: st.escalationsTriggered,
+        escalationsSucceeded: st.escalationsSucceeded,
+        escalationRate: st.escalationRate,
+        shieldState: 'RECOVERED',
+        lastEventText: `Deterministic Cascade Escalated (#${st.escalationsTriggered}) · fast-route -> frontier GPT-6.3 Astra (${Math.round(st.escalationRate * 100)}% rate)`,
+      });
+      setNodeState('gateway', 'active', 'CASCADE ESC', 'Fast -> Frontier Escalation', `Rate ${Math.round(st.escalationRate * 100)}% · Quality Gate OK`, 'ESC OK', 'ok');
+      pushEvent('VERIFY', 'cascade_escalated · fast-tier soft deflection -> pre-flush escalated to GPT-6.3 Astra', 'CASCADE', '164ms', undefined, 'v5.5 Deterministic Cascade', { kind: 'cascade', anomalyType: 'QUALITY_GATE_ESCALATION', strategy: 'Pre-Flush Abort Fast Route -> Best Healthy Frontier Route', routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra' });
+      pushWaterfallSpan({ id: `wf-esc-${Date.now().toString(36)}`, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 468, ttftMs: 152, phases: { queueMs: 10, normalizeMs: 6, ttftMs: 152, streamMs: 218, healMs: 82, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 86, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true } });
+      pushTelemetrySample({ tps: 174, ttftMs: 152, activeStreams: 3, healEvents: 1, kind: 'cascade', model: 'GPT-6.3 Astra' });
+      triggerShieldSurge('recovered');
+      showDiagToast('CASCADE ESCALATION FIRED');
     }
 
     function triggerToolJsonRepairDemo() {
@@ -1627,6 +1684,8 @@
     function inferEventKind(op, detail, diff) {
       const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
       if (/loop_detected|loop_broken|loop fix|degenerate_loop/.test(text)) return 'loop';
+      if (/schema_healed|schema_validation_failed|sch fix/.test(text)) return 'schema';
+      if (/cascade_escalated|cascade_budget_warn|cascade/.test(text)) return 'cascade';
       if (/stream_continued|cont \+1|continuation/.test(text)) return 'continued';
       if (/headroom_low|pre-429|headroom/.test(text)) return 'headroom';
       if (/tool_json_repaired|tool fix|malformed_tool|ida_decompile|apply_patch|exec_command|tool_call|mcp/.test(text)) return 'tool';
@@ -1643,11 +1702,11 @@
       const fk = String(filterKey || 'all').toLowerCase();
       if (fk === 'all') return true;
       const k = String(ev?.kind || 'normal').toLowerCase();
-      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'loop' || k === 'error';
-      if (fk === 'fallback') return k === 'fallback' || k === 'headroom';
+      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'loop' || k === 'schema' || k === 'error';
+      if (fk === 'fallback') return k === 'fallback' || k === 'headroom' || k === 'cascade';
       if (fk === 'compact') return k === 'compacted' || k === 'continued';
       if (fk === 'hedge') return k === 'hedged';
-      if (fk === 'tool') return k === 'tool';
+      if (fk === 'tool') return k === 'tool' || k === 'schema';
       return true;
     }
 
@@ -1803,6 +1862,8 @@
         loop: ['LOOP AUTO-BREAK', 'Chanting Cycle Caught', 'Drain + Fence Seal', 'Clean Terminal Stop'],
         continued: ['SEAMLESS CONTINUE', 'Length Truncation', 'Tail Splice Dedupe', 'Same-SSE Resumed'],
         headroom: ['HEADROOM SHIFT', 'RPM/TPM < 10%', 'Score Penalty +50K', 'Pre-429 Avoided'],
+        schema: ['SCHEMA HEAL', 'Schema Drift Caught', '0ms Coerce / Retry', 'Strict JSON Emitted'],
+        cascade: ['CASCADE ESCALATION', 'Fast-Tier Gate Miss', 'Pre-Flush Frontier Shift', 'Frontier 200 OK'],
         error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
         normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
       };
@@ -1826,7 +1887,7 @@
         ],
         scrubbed: scrubDiagValue({
           sanitized: true,
-          schema: 'coldcoffee-trace-v5.4',
+          schema: 'coldcoffee-trace-v5.5',
           timestamp: entry?.time || formatClock(),
           kind: kindLabel,
           op: entry?.op || 'VERIFY',
@@ -1939,7 +2000,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.4 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.5 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -2447,7 +2508,7 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.4 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.5 -${saved}% TOKEN`;
       }
       if (xray.cacheByProvider || xray.estimatedTokensSaved !== undefined) {
         renderCacheEconomics(xray.cacheByProvider, xray.estimatedTokensSaved);
@@ -3544,7 +3605,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.4 Self-Heal Shield · Loop/Cont', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v5.5 Schema Heal · Cascade · Loop', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -4005,6 +4066,12 @@
         ...(Number.isFinite(metrics.streamContinuations) ? { streamContinuations: metrics.streamContinuations } : {}),
         ...(Number.isFinite(metrics.continuationOverlapTrimmedChars) ? { continuationOverlapTrimmedChars: metrics.continuationOverlapTrimmedChars } : {}),
         ...(Number.isFinite(metrics.headroomLowEvents) ? { headroomLowEvents: metrics.headroomLowEvents } : {}),
+        ...(Number.isFinite(metrics.schemaValidationsFailed) ? { schemaValidationsFailed: metrics.schemaValidationsFailed } : {}),
+        ...(Number.isFinite(metrics.schemaHealsLocal) ? { schemaHealsLocal: metrics.schemaHealsLocal } : {}),
+        ...(Number.isFinite(metrics.schemaHealsRetry) ? { schemaHealsRetry: metrics.schemaHealsRetry } : {}),
+        ...(Number.isFinite(metrics.escalationsTriggered) ? { escalationsTriggered: metrics.escalationsTriggered } : {}),
+        ...(Number.isFinite(metrics.escalationsSucceeded) ? { escalationsSucceeded: metrics.escalationsSucceeded } : {}),
+        ...(Number.isFinite(metrics.escalationRate) ? { escalationRate: metrics.escalationRate } : {}),
         ...(Number.isFinite(metrics.totalPromptTokens) ? { totalPromptTokens: metrics.totalPromptTokens } : {}),
         ...(Number.isFinite(metrics.totalCachedTokens) ? { totalCachedTokens: metrics.totalCachedTokens } : {}),
         ...(Number.isFinite(metrics.totalCacheWriteTokens) ? { totalCacheWriteTokens: metrics.totalCacheWriteTokens } : {}),
@@ -4155,7 +4222,7 @@
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -4274,6 +4341,42 @@
           pushEvent('EXEC', `headroom_low · ${event.routeId || 'route'} HR ${event.pct ?? 8}% (RST ${Math.round((event.resetInMs || 14000) / 1000)}s)`, 'PRE-429', '4ms', undefined, 'v5.4 Header-Aware Headroom', { kind: 'headroom', anomalyType: 'RATE_LIMIT_HEADROOM_LOW', routeId: event.routeId, model: event.model });
           renderRelayLinkDeck(null);
           triggerShieldSurge('healing');
+        } else if (normEvent === 'schema_validation_failed' || normEvent === 'schema_healed') {
+          const isHealed = normEvent === 'schema_healed';
+          const nextFail = Number.isFinite(m.schemaValidationsFailed) ? m.schemaValidationsFailed : (st.schemaValidationsFailed || 0) + (isHealed ? 0 : 1);
+          const nextLocal = Number.isFinite(m.schemaHealsLocal) ? m.schemaHealsLocal : (st.schemaHealsLocal || 0) + (isHealed && event.mode !== 'feedback_retry' ? 1 : 0);
+          const nextRetry = Number.isFinite(m.schemaHealsRetry) ? m.schemaHealsRetry : (st.schemaHealsRetry || 0) + (isHealed && event.mode === 'feedback_retry' ? 1 : 0);
+          renderShieldRadar({
+            schemaValidationsFailed: nextFail,
+            schemaHealsLocal: nextLocal,
+            schemaHealsRetry: nextRetry,
+            shieldState: isHealed ? 'RECOVERED' : 'HEALING',
+            lastEventText: isHealed
+              ? `Schema Auto-Healed (${event.mode || 'local_coerce'}) · Strict JSON Contract Valid`
+              : `Schema Validation Failed · Dispatching JSONPath Feedback Retry`,
+          });
+          setNodeState('core', isHealed ? 'done' : 'retry', isHealed ? 'SCHEMA OK' : 'SCH RETRY', 'v5.5 2-Stage Schema Healer', `${nextLocal + nextRetry} Healed · ${event.mode || 'strict'}`, 'SHIELD OK', isHealed ? 'ok' : 'half-open');
+          pushEvent('PATCH', `${normEvent} · ${event.mode || event.reason || 'strict json_schema'} (${event.model || 'structured'})`, isHealed ? 'SCH FIX' : 'SCH FAIL', `${Math.round(event.latencyMs || (isHealed ? 2 : 18))}ms`, undefined, 'v5.5 Schema Healer', { kind: 'schema', anomalyType: 'SCHEMA_VALIDATION_FAILED', strategy: event.mode || 'local_coerce', routeId: event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 166), ttftMs: Number(event.ttftMs || 126), activeStreams: 1, healEvents: 1, kind: 'schema', model: event.model });
+          triggerShieldSurge(isHealed ? 'recovered' : 'healing');
+        } else if (normEvent === 'cascade_escalated' || normEvent === 'cascade_budget_warn') {
+          const isWarn = normEvent === 'cascade_budget_warn';
+          const nextEsc = Number.isFinite(m.escalationsTriggered) ? m.escalationsTriggered : (st.escalationsTriggered || 0) + (isWarn ? 0 : 1);
+          const nextEscOk = Number.isFinite(m.escalationsSucceeded) ? m.escalationsSucceeded : (st.escalationsSucceeded || 0) + (isWarn ? 0 : 1);
+          const nextRate = Number.isFinite(m.escalationRate) ? m.escalationRate : (Number.isFinite(event.escalationRate) ? event.escalationRate : st.escalationRate || 0);
+          renderShieldRadar({
+            escalationsTriggered: nextEsc,
+            escalationsSucceeded: nextEscOk,
+            escalationRate: nextRate,
+            shieldState: isWarn ? 'FALLBACK' : 'RECOVERED',
+            lastEventText: isWarn
+              ? `Cascade Escalation Budget Advisory (${Math.round(nextRate * 100)}% > threshold)`
+              : `Cascade Escalated · ${event.fromRouteId || 'fast'} -> ${event.toRouteId || 'frontier'} (${event.reason || 'quality_gate'})`,
+          });
+          setNodeState('gateway', 'active', isWarn ? 'ESC WARN' : 'CASCADE ESC', 'v5.5 Deterministic Cascade', `Rate ${Math.round(nextRate * 100)}% · ${event.toRouteId || 'frontier'}`, isWarn ? 'WARN' : 'ESC OK', isWarn ? 'half-open' : 'ok');
+          pushEvent(isWarn ? 'EXEC' : 'VERIFY', `${normEvent} · ${event.fromRouteId || 'fast'} -> ${event.toRouteId || 'frontier'} (${event.reason || `${Math.round(nextRate * 100)}%`})`, isWarn ? 'ESC WARN' : 'CASCADE', `${Math.round(event.latencyMs || 148)}ms`, undefined, 'v5.5 Cascade Escalation', { kind: 'cascade', anomalyType: 'QUALITY_GATE_ESCALATION', strategy: `${event.fromRouteId || 'fast'} -> ${event.toRouteId || 'frontier'}`, routeId: event.toRouteId || event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 172), ttftMs: Number(event.ttftMs || 148), activeStreams: 1, healEvents: 1, kind: 'cascade', model: event.model });
+          triggerShieldSurge(isWarn ? 'healing' : 'recovered');
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
@@ -4375,6 +4478,12 @@
             ...(Number.isFinite(m.loopsBroken) ? { loopsBroken: m.loopsBroken } : {}),
             ...(Number.isFinite(m.streamContinuations) ? { streamContinuations: m.streamContinuations } : {}),
             ...(Number.isFinite(m.headroomLowEvents) ? { headroomLowEvents: m.headroomLowEvents } : {}),
+            ...(Number.isFinite(m.schemaValidationsFailed) ? { schemaValidationsFailed: m.schemaValidationsFailed } : {}),
+            ...(Number.isFinite(m.schemaHealsLocal) ? { schemaHealsLocal: m.schemaHealsLocal } : {}),
+            ...(Number.isFinite(m.schemaHealsRetry) ? { schemaHealsRetry: m.schemaHealsRetry } : {}),
+            ...(Number.isFinite(m.escalationsTriggered) ? { escalationsTriggered: m.escalationsTriggered } : {}),
+            ...(Number.isFinite(m.escalationsSucceeded) ? { escalationsSucceeded: m.escalationsSucceeded } : {}),
+            ...(Number.isFinite(m.escalationRate) ? { escalationRate: m.escalationRate } : {}),
             ...(Number.isFinite(m.totalPromptTokens) ? { totalPromptTokens: m.totalPromptTokens } : {}),
             ...(Number.isFinite(m.totalCachedTokens) ? { totalCachedTokens: m.totalCachedTokens } : {}),
             ...(Number.isFinite(m.totalCacheWriteTokens) ? { totalCacheWriteTokens: m.totalCacheWriteTokens } : {}),
@@ -4603,6 +4712,8 @@
         { id: 'heal-passive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => { stage.querySelector('[data-heal-mode="passive"]')?.click(); } },
         { id: 'heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈直通', kbd: 'OFF', run: () => { stage.querySelector('[data-heal-mode="off"]')?.click(); } },
         { id: 'demo-tool-json', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireKernelDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+        { id: 'demo-schema-heal', cat: 'DEMO', label: 'Fire v5.5 Demo: Schema Auto-Heal', hint: '结构化输出 0ms 本地强转与 JSONPath 自愈演练', kbd: 'v5.5', run: () => fireKernelDemoScenario('schema-heal', triggerSchemaHealDemo) },
+        { id: 'demo-cascade-esc', cat: 'DEMO', label: 'Fire v5.5 Demo: Cascade Escalation', hint: '快速路到旗舰路确定性质量门升档演练', kbd: 'v5.5', run: () => fireKernelDemoScenario('cascade-escalate', triggerCascadeEscalateDemo) },
         { id: 'demo-loop-break', cat: 'DEMO', label: 'Fire v5.4 Demo: Loop Auto-Break', hint: '死循环流式检测与自动熔断演练', kbd: 'v5.4', run: () => fireKernelDemoScenario('loop-break', triggerLoopBreakDemo) },
         { id: 'demo-stream-cont', cat: 'DEMO', label: 'Fire v5.4 Demo: Seamless Stream Continuation', hint: '断流无缝续写与重叠裁剪演练', kbd: 'v5.4', run: () => fireKernelDemoScenario('stream-continue', triggerStreamContinueDemo) },
         { id: 'demo-headroom', cat: 'DEMO', label: 'Fire v5.4 Demo: Headroom Pre-429 Shift', hint: '限流余量预警提前切路演练', kbd: 'v5.4', run: () => fireKernelDemoScenario('headroom-low', triggerHeadroomShiftDemo) },
@@ -5074,6 +5185,8 @@
       triggerLoopBreakDemo,
       triggerStreamContinueDemo,
       triggerHeadroomShiftDemo,
+      triggerSchemaHealDemo,
+      triggerCascadeEscalateDemo,
       renderWaterfall,
       inspectNode: key => renderNodeDrilldown(key || null),
       replay: () => q('#lv-replay').click(),

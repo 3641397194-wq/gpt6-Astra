@@ -1,5 +1,10 @@
 'use strict';
 
+const {
+  extractStructuredOutputSchema,
+  computeSchemaDepth,
+} = require('./model-capabilities');
+
 const STATES = Object.freeze({
   CLOSED: 'CLOSED',
   OPEN: 'OPEN',
@@ -867,16 +872,126 @@ class CircuitBreaker {
   }
 }
 
+const DEFAULT_ESCALATION_POLICY = Object.freeze({
+  enabled: false,
+  fastRouteIds: Object.freeze([]),
+  frontierRouteIds: Object.freeze([]),
+  maxEscalationRatio: 0.30,
+  complexityInputTokens: 6000,
+  complexityToolCount: 6,
+});
+
+function normalizeEscalationPolicy(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      enabled: false,
+      fastRouteIds: [],
+      frontierRouteIds: [],
+      maxEscalationRatio: DEFAULT_ESCALATION_POLICY.maxEscalationRatio,
+      complexityInputTokens: DEFAULT_ESCALATION_POLICY.complexityInputTokens,
+      complexityToolCount: DEFAULT_ESCALATION_POLICY.complexityToolCount,
+    };
+  }
+  const ratioRaw = Number(raw.maxEscalationRatio);
+  const maxEscalationRatio = Number.isFinite(ratioRaw)
+    ? Math.max(0.01, Math.min(1, round4(ratioRaw)))
+    : DEFAULT_ESCALATION_POLICY.maxEscalationRatio;
+  const tokRaw = Number(raw.complexityInputTokens);
+  const complexityInputTokens = Number.isFinite(tokRaw) && tokRaw >= 64
+    ? Math.floor(tokRaw)
+    : DEFAULT_ESCALATION_POLICY.complexityInputTokens;
+  const toolRaw = Number(raw.complexityToolCount);
+  const complexityToolCount = Number.isFinite(toolRaw) && toolRaw >= 1
+    ? Math.floor(toolRaw)
+    : DEFAULT_ESCALATION_POLICY.complexityToolCount;
+  return {
+    enabled: Boolean(raw.enabled),
+    fastRouteIds: Array.isArray(raw.fastRouteIds)
+      ? [...new Set(raw.fastRouteIds.map((id) => String(id || '').trim()).filter(Boolean))]
+      : [],
+    frontierRouteIds: Array.isArray(raw.frontierRouteIds)
+      ? [...new Set(raw.frontierRouteIds.map((id) => String(id || '').trim()).filter(Boolean))]
+      : [],
+    maxEscalationRatio,
+    complexityInputTokens,
+    complexityToolCount,
+  };
+}
+
+/**
+ * Zero-LLM-Overhead (<0.1ms) Deterministic Cascade Complexity Gate:
+ * Routes directly to frontier tier when input tokens >= complexityInputTokens,
+ * declaredTools >= complexityToolCount, reasoningEffort in ['high','max','xhigh'],
+ * or strict json_schema nesting depth >= 3; otherwise routes to fast tier first.
+ */
+function evaluateCascadeComplexity(payload = {}, policy = null, inspection = null) {
+  const cfg = normalizeEscalationPolicy(policy);
+  const body = payload && typeof payload === 'object' ? payload : {};
+
+  let estimatedInputTok = Number(inspection?.contextEstimate?.estimatedInputTok || 0);
+  if (!Number.isFinite(estimatedInputTok) || estimatedInputTok <= 0) {
+    try {
+      estimatedInputTok = Math.ceil(JSON.stringify(body).length / 4);
+    } catch {
+      estimatedInputTok = 0;
+    }
+  }
+
+  const declaredTools = Array.isArray(inspection?.declaredTools)
+    ? inspection.declaredTools.length
+    : (Array.isArray(body.tools) ? body.tools.length : 0);
+
+  const rawEffort = String(
+    body.reasoning?.effort ||
+    body.reasoning_effort ||
+    body.output_config?.effort ||
+    (body.thinking && (body.thinking.type === 'enabled' || body.thinking.type === 'adaptive') ? 'high' : '') ||
+    inspection?.reasoningEffort ||
+    ''
+  ).trim().toLowerCase();
+
+  const schemaInfo = extractStructuredOutputSchema(body, inspection?.protocol || '');
+  const schemaDepth = schemaInfo?.schema ? computeSchemaDepth(schemaInfo.schema) : 0;
+
+  const reasons = [];
+  if (estimatedInputTok >= cfg.complexityInputTokens) {
+    reasons.push(`input_tokens:${estimatedInputTok}>=${cfg.complexityInputTokens}`);
+  }
+  if (declaredTools >= cfg.complexityToolCount) {
+    reasons.push(`tool_count:${declaredTools}>=${cfg.complexityToolCount}`);
+  }
+  if (rawEffort === 'high' || rawEffort === 'max' || rawEffort === 'xhigh') {
+    reasons.push(`reasoning_effort:${rawEffort}`);
+  }
+  if (schemaDepth >= 3) {
+    reasons.push(`schema_depth:${schemaDepth}>=3`);
+  }
+
+  return {
+    tier: reasons.length > 0 ? 'frontier' : 'fast',
+    reasons,
+    metrics: {
+      estimatedInputTok,
+      declaredTools,
+      reasoningEffort: rawEffort || 'medium',
+      schemaDepth,
+    },
+  };
+}
+
 module.exports = {
   STATES,
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
+  DEFAULT_ESCALATION_POLICY,
   RETRYABLE_STATUS_CODES,
   MAX_RATE_LIMIT_DELAY_MS,
   parseGoDurationMs,
   parseResetDelayMs,
   parseRetryAfterMs,
   parseRateLimitHeaders,
+  normalizeEscalationPolicy,
+  evaluateCascadeComplexity,
   classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,

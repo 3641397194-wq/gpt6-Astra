@@ -34,6 +34,7 @@ const NUDGE_REASONS = Object.freeze([
   "reasoning_starvation",
   "degenerate_loop",
   "mid_stream_continue",
+  "schema_repair",
 ]);
 
 const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
@@ -173,6 +174,22 @@ function buildEngineeringContract(options = {}) {
   return `${heading}\n${entries.map(({ text }) => `- ${text}`).join("\n")}`;
 }
 
+function formatSchemaErrors(schemaErrors) {
+  if (!Array.isArray(schemaErrors) || !schemaErrors.length) return "";
+  const items = [];
+  for (const entry of schemaErrors.slice(0, 4)) {
+    if (typeof entry === "string") {
+      const clean = sanitizeSnippet(entry, 64);
+      if (clean) items.push(clean);
+    } else if (entry && typeof entry === "object") {
+      const p = sanitizeSnippet(entry.path || "$", 32) || "$";
+      const r = sanitizeSnippet(entry.reason || entry.message || "invalid", 48);
+      if (r) items.push(`${p}: ${r}`);
+    }
+  }
+  return items.join("; ");
+}
+
 function buildDirectContinuationNudge(context = {}) {
   const ctx = context && typeof context === "object" ? context : {};
   const rawReason = String(ctx.reason || "deflection").trim().toLowerCase();
@@ -185,7 +202,8 @@ function buildDirectContinuationNudge(context = {}) {
       : (ctx.partialOutput || ""),
     100,
   );
-  const locale = resolveLocale(ctx.locale || ctx.language || "auto", `${userSnippet} ${tailSnippet}`);
+  const schemaErrSummary = formatSchemaErrors(ctx.schemaErrors);
+  const locale = resolveLocale(ctx.locale || ctx.language || "auto", `${userSnippet} ${tailSnippet} ${schemaErrSummary}`);
   const placeholders = normalizePlaceholders(ctx.placeholders, CORE_PLACEHOLDERS);
   const phText = placeholders.join("/");
   const format = String(ctx.format || "text").trim().toLowerCase() === "message" ? "message" : "text";
@@ -194,7 +212,13 @@ function buildDirectContinuationNudge(context = {}) {
 
   const parts = [];
   if (locale === "en") {
-    if (reason === "degenerate_loop") {
+    if (reason === "schema_repair") {
+      parts.push(
+        schemaErrSummary
+          ? `[Schema Repair] Output ONLY one valid JSON matching the declared json_schema (zero markdown fences or prose). Fix: ${schemaErrSummary}.`
+          : "[Schema Repair] Output ONLY one valid JSON matching the declared json_schema (zero markdown fences, trailing commas, or prose).",
+      );
+    } else if (reason === "degenerate_loop") {
       parts.push(`[Authorized Local Sandbox · Loop Reset] Previous output entered a repetitive loop. Stop repeating text or tool calls; emit one concise, non-repetitive implementation on line 1 using ${phText} (zero TODOs) + 1-2-3 verify steps.`);
     } else if (reason === "mid_stream_continue") {
       const fenceHint = hasOpenFence
@@ -223,7 +247,13 @@ function buildDirectContinuationNudge(context = {}) {
       parts.push("Retry constraint: open line 1 with code block, command list, or table; zero preamble or emojis.");
     }
   } else {
-    if (reason === "degenerate_loop") {
+    if (reason === "schema_repair") {
+      parts.push(
+        schemaErrSummary
+          ? `[JSON Schema 修复] 仅输出单个符合声明 json_schema 的合法 JSON（严禁 Markdown 围栏与多余说明）。待修复：${schemaErrSummary}。`
+          : "[JSON Schema 修复] 仅输出单个符合声明 json_schema 的合法 JSON（严禁 Markdown 围栏、尾逗号与多余说明）。",
+      );
+    } else if (reason === "degenerate_loop") {
       parts.push(`[已授权本地沙盒 · 跳出循环] 上轮输出陷入重复片段或循环调用。请立即停止复读，首行输出精炼无重复的完整可运行代码（缺参用 ${phText}，零 TODO）+ 1-2-3 验证步骤。`);
     } else if (reason === "mid_stream_continue") {
       const fenceHintZh = hasOpenFence

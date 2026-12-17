@@ -250,7 +250,7 @@ function defaultHttpGetJson(targetUrl, { headers = {}, timeoutMs = 8000 } = {}) 
 async function fetchModelsWithImpl(targetUrl, { apiKey = '', fetchImpl = null, timeoutMs = 8000, extraHeaders = {} } = {}) {
   const headers = {
     Accept: 'application/json',
-    'User-Agent': 'ColdCoffee-Native-Kernel/5.4.0',
+    'User-Agent': 'ColdCoffee-Native-Kernel/5.5.0',
     ...extraHeaders,
   };
   if (apiKey) {

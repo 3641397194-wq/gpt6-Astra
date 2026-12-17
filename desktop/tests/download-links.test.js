@@ -138,8 +138,11 @@ test('isolated preview generation preserves the complete canonical README and is
   for (const [relative, prefix] of [['docs/readme-preview.html', '/docs/'], ['docs/index.html', '']]) {
     const page = fs.readFileSync(path.join(dir, relative), 'utf8');
     first.set(relative, page);
-    const rebased = canonical.replace(/(\b(?:src|href)\s*=\s*)(["'])docs\//g,
-      (_, attribute, quote) => attribute + quote + prefix);
+    const rebased = canonical
+      .replace(/(\b(?:src|href)\s*=\s*)(["'])docs\//g,
+        (_, attribute, quote) => attribute + quote + prefix)
+      .replace(/(\bsrcset\s*=\s*)(["'])([^"']*)\2/g,
+        (_, attribute, quote, value) => attribute + quote + value.replace(/(^|,\s*)docs\//g, `$1${prefix}`) + quote);
     assert.equal(generatedBody(page), rebased);
     assert.deepEqual(downloadLinks(page), expected);
     for (const preserved of ['免责声明 · Disclaimer', 'https://t.me/coolcoffeeai',

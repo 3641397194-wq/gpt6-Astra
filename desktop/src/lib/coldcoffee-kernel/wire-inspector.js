@@ -1905,6 +1905,322 @@ function computeSpliceOverlap(emittedTail, incomingText, { insideOpenFence = fal
   };
 }
 
+// --- Zero-Dep Structured-Output JSON Schema Validator & Safe 0ms Local Coercer ---
+
+function deepEqualJson(a, b, depth = 0) {
+  if (a === b) return true;
+  if (depth > 16 || a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqualJson(a[i], b[i], depth + 1)) return false;
+    }
+    return true;
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!deepEqualJson(a[k], b[k], depth + 1)) return false;
+  }
+  return true;
+}
+
+function matchesJsonSchemaType(value, expectedType) {
+  if (expectedType === 'null') return value === null;
+  if (expectedType === 'boolean') return typeof value === 'boolean';
+  if (expectedType === 'string') return typeof value === 'string';
+  if (expectedType === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (expectedType === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  if (expectedType === 'array') return Array.isArray(value);
+  if (expectedType === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return true;
+}
+
+function validateJsonSchema(value, schema, { maxDepth = 16, maxErrors = 16 } = {}) {
+  const errors = [];
+
+  const pushErr = (path, reason) => {
+    if (errors.length < maxErrors) {
+      errors.push({ path, reason });
+    }
+  };
+
+  const walk = (val, sch, path, depth) => {
+    if (errors.length >= maxErrors) return;
+    if (!sch || typeof sch !== 'object') return;
+    if (depth > maxDepth) {
+      pushErr(path, `max schema depth (${maxDepth}) exceeded`);
+      return;
+    }
+
+    // 1. const
+    if (Object.prototype.hasOwnProperty.call(sch, 'const')) {
+      if (!deepEqualJson(val, sch.const)) {
+        pushErr(path, `expected const ${JSON.stringify(sch.const)}`);
+      }
+      return;
+    }
+
+    // 2. enum
+    if (Array.isArray(sch.enum)) {
+      const ok = sch.enum.some((opt) => deepEqualJson(val, opt));
+      if (!ok) {
+        const preview = sch.enum.slice(0, 8).map((v) => JSON.stringify(v)).join(', ');
+        pushErr(path, `expected enum [${preview}]`);
+        return;
+      }
+    }
+
+    // 3. anyOf
+    if (Array.isArray(sch.anyOf) && sch.anyOf.length > 0) {
+      const anyMatch = sch.anyOf.some((sub) => validateJsonSchema(val, sub, { maxDepth: maxDepth - depth, maxErrors: 1 }).valid);
+      if (!anyMatch) {
+        pushErr(path, 'does not match anyOf schemas');
+        return;
+      }
+    }
+
+    // 4. oneOf
+    if (Array.isArray(sch.oneOf) && sch.oneOf.length > 0) {
+      let matchCount = 0;
+      for (const sub of sch.oneOf) {
+        if (validateJsonSchema(val, sub, { maxDepth: maxDepth - depth, maxErrors: 1 }).valid) {
+          matchCount += 1;
+        }
+      }
+      if (matchCount === 0) {
+        pushErr(path, 'does not match any oneOf schema');
+        return;
+      }
+      if (matchCount > 1) {
+        pushErr(path, `matched ${matchCount} oneOf schemas (expected 1)`);
+        return;
+      }
+    }
+
+    // 5. type
+    if (sch.type !== undefined) {
+      const allowedTypes = Array.isArray(sch.type) ? sch.type : [sch.type];
+      const typeOk = allowedTypes.some((t) => matchesJsonSchemaType(val, t));
+      if (!typeOk) {
+        const actualType = val === null ? 'null' : (Array.isArray(val) ? 'array' : typeof val);
+        pushErr(path, `expected type ${allowedTypes.join('|')}, got ${actualType}`);
+        return;
+      }
+    }
+
+    // 6. String bounds
+    if (typeof val === 'string') {
+      if (Number.isFinite(Number(sch.minLength)) && val.length < Number(sch.minLength)) {
+        pushErr(path, `string length ${val.length} < minLength ${sch.minLength}`);
+      }
+      if (Number.isFinite(Number(sch.maxLength)) && val.length > Number(sch.maxLength)) {
+        pushErr(path, `string length ${val.length} > maxLength ${sch.maxLength}`);
+      }
+      return;
+    }
+
+    // 7. Numeric bounds
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      if (Number.isFinite(Number(sch.minimum)) && val < Number(sch.minimum)) {
+        pushErr(path, `value ${val} < minimum ${sch.minimum}`);
+      }
+      if (Number.isFinite(Number(sch.maximum)) && val > Number(sch.maximum)) {
+        pushErr(path, `value ${val} > maximum ${sch.maximum}`);
+      }
+      if (Number.isFinite(Number(sch.exclusiveMinimum)) && val <= Number(sch.exclusiveMinimum)) {
+        pushErr(path, `value ${val} <= exclusiveMinimum ${sch.exclusiveMinimum}`);
+      }
+      if (Number.isFinite(Number(sch.exclusiveMaximum)) && val >= Number(sch.exclusiveMaximum)) {
+        pushErr(path, `value ${val} >= exclusiveMaximum ${sch.exclusiveMaximum}`);
+      }
+      return;
+    }
+
+    // 8. Array items & bounds
+    if (Array.isArray(val)) {
+      if (Number.isFinite(Number(sch.minItems)) && val.length < Number(sch.minItems)) {
+        pushErr(path, `array length ${val.length} < minItems ${sch.minItems}`);
+      }
+      if (Number.isFinite(Number(sch.maxItems)) && val.length > Number(sch.maxItems)) {
+        pushErr(path, `array length ${val.length} > maxItems ${sch.maxItems}`);
+      }
+      if (sch.items && typeof sch.items === 'object') {
+        if (Array.isArray(sch.items)) {
+          for (let i = 0; i < Math.min(val.length, sch.items.length); i += 1) {
+            walk(val[i], sch.items[i], `${path}[${i}]`, depth + 1);
+          }
+        } else {
+          for (let i = 0; i < val.length; i += 1) {
+            walk(val[i], sch.items, `${path}[${i}]`, depth + 1);
+          }
+        }
+      }
+      return;
+    }
+
+    // 9. Object required / properties / additionalProperties
+    if (val !== null && typeof val === 'object') {
+      if (Array.isArray(sch.required)) {
+        for (const reqKey of sch.required) {
+          if (!Object.prototype.hasOwnProperty.call(val, reqKey) || val[reqKey] === undefined) {
+            pushErr(`${path}.${reqKey}`, 'missing required property');
+          }
+        }
+      }
+      const props = sch.properties && typeof sch.properties === 'object' ? sch.properties : {};
+      for (const [k, v] of Object.entries(val)) {
+        if (Object.prototype.hasOwnProperty.call(props, k)) {
+          walk(v, props[k], `${path}.${k}`, depth + 1);
+        } else if (sch.additionalProperties === false) {
+          pushErr(`${path}.${k}`, 'additional property not allowed');
+        } else if (sch.additionalProperties && typeof sch.additionalProperties === 'object') {
+          walk(v, sch.additionalProperties, `${path}.${k}`, depth + 1);
+        }
+      }
+    }
+  };
+
+  walk(value, schema, '$', 0);
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Safe 0ms Local Schema Coercer:
+ * - Strips unknown keys when additionalProperties === false
+ * - Coerces stringified primitives ("42" -> 42, "true" -> true, "null" -> null) when schema explicitly requires them
+ * - NEVER fabricates missing required properties or invalid enum values
+ */
+function coerceToJsonSchema(value, schema, { maxDepth = 16 } = {}) {
+  const fixes = [];
+  const addFix = (tag) => {
+    if (!fixes.includes(tag)) fixes.push(tag);
+  };
+
+  const coerceNode = (val, sch, depth) => {
+    if (!sch || typeof sch !== 'object' || depth > maxDepth) return val;
+
+    // Resolve anyOf / oneOf target branch when scalar coercion can satisfy a branch
+    if ((Array.isArray(sch.anyOf) && sch.anyOf.length > 0) || (Array.isArray(sch.oneOf) && sch.oneOf.length > 0)) {
+      const branches = Array.isArray(sch.anyOf) ? sch.anyOf : sch.oneOf;
+      if (branches.some((b) => validateJsonSchema(val, b, { maxDepth: maxDepth - depth, maxErrors: 1 }).valid)) {
+        return val;
+      }
+      for (const b of branches) {
+        const snapLen = fixes.length;
+        const candidate = coerceNode(val, b, depth + 1);
+        if (validateJsonSchema(candidate, b, { maxDepth: maxDepth - depth, maxErrors: 1 }).valid) {
+          return candidate;
+        }
+        fixes.length = snapLen;
+      }
+    }
+
+    const allowedTypes = sch.type !== undefined
+      ? (Array.isArray(sch.type) ? sch.type : [sch.type])
+      : [];
+
+    // Safe string -> primitive coercions
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (allowedTypes.includes('null') && trimmed.toLowerCase() === 'null') {
+        addFix('coerce_string_to_null');
+        return null;
+      }
+      if (allowedTypes.includes('boolean') && !allowedTypes.includes('string')) {
+        if (trimmed.toLowerCase() === 'true') {
+          addFix('coerce_string_to_boolean');
+          return true;
+        }
+        if (trimmed.toLowerCase() === 'false') {
+          addFix('coerce_string_to_boolean');
+          return false;
+        }
+      }
+      if ((allowedTypes.includes('integer') || allowedTypes.includes('number')) && !allowedTypes.includes('string')) {
+        if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+          const n = Number(trimmed);
+          if (Number.isFinite(n) && (!allowedTypes.includes('integer') || allowedTypes.includes('number') || Number.isInteger(n))) {
+            addFix('coerce_string_to_number');
+            return n;
+          }
+        }
+      }
+      return val;
+    }
+
+    // Safe primitive -> string coercion when schema explicitly demands string only
+    if ((typeof val === 'number' || typeof val === 'boolean') && allowedTypes.length === 1 && allowedTypes[0] === 'string') {
+      addFix('coerce_primitive_to_string');
+      return String(val);
+    }
+
+    // Array recursion
+    if (Array.isArray(val)) {
+      if (!sch.items || typeof sch.items !== 'object') return [...val];
+      if (Array.isArray(sch.items)) {
+        return val.map((item, idx) => (idx < sch.items.length ? coerceNode(item, sch.items[idx], depth + 1) : item));
+      }
+      return val.map((item) => coerceNode(item, sch.items, depth + 1));
+    }
+
+    // Object recursion + additionalProperties: false stripping
+    if (val !== null && typeof val === 'object') {
+      const props = sch.properties && typeof sch.properties === 'object' ? sch.properties : {};
+      const out = {};
+      for (const [k, v] of Object.entries(val)) {
+        if (Object.prototype.hasOwnProperty.call(props, k)) {
+          out[k] = coerceNode(v, props[k], depth + 1);
+        } else if (sch.additionalProperties === false) {
+          addFix('strip_additional_property');
+        } else if (sch.additionalProperties && typeof sch.additionalProperties === 'object') {
+          out[k] = coerceNode(v, sch.additionalProperties, depth + 1);
+        } else {
+          out[k] = v;
+        }
+      }
+      return out;
+    }
+
+    return val;
+  };
+
+  let cloned = value;
+  if (value !== null && typeof value === 'object') {
+    try {
+      cloned = JSON.parse(JSON.stringify(value));
+    } catch {
+      cloned = value;
+    }
+  }
+  const coercedValue = coerceNode(cloned, schema, 0);
+  const validation = validateJsonSchema(coercedValue, schema, { maxDepth });
+  return {
+    coerced: fixes.length > 0,
+    value: coercedValue,
+    fixes,
+    validation,
+  };
+}
+
+function formatSchemaErrorsCompact(errors, maxChars = 220) {
+  if (!Array.isArray(errors) || errors.length === 0) return '';
+  const parts = [];
+  let len = 0;
+  for (const err of errors.slice(0, 6)) {
+    const piece = `${err.path || '$'}: ${err.reason || 'invalid'}`;
+    if (len + piece.length + 2 > maxChars && parts.length > 0) break;
+    parts.push(piece);
+    len += piece.length + 2;
+  }
+  return parts.join('; ');
+}
+
 function buildContextXray({ contextEstimate, usage }) {
   const est = contextEstimate || {};
   const inputTok = usage.inputTokens > 0 ? usage.inputTokens : (est.estimatedInputTok || 0);
@@ -2928,6 +3244,9 @@ module.exports = {
   createStreamLoopDetector,
   createToolDoomLoopDetector,
   computeSpliceOverlap,
+  validateJsonSchema,
+  coerceToJsonSchema,
+  formatSchemaErrorsCompact,
   classifyMcpServer,
   classifyFileAction,
   extractTargetPath,

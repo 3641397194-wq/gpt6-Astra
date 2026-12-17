@@ -7,7 +7,10 @@ const { URL } = require('node:url');
 const {
   STATES,
   FAILURE_CLASSES,
+  DEFAULT_ESCALATION_POLICY,
   parseRetryAfterMs,
+  normalizeEscalationPolicy,
+  evaluateCascadeComplexity,
   classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,
@@ -21,6 +24,9 @@ const {
   createStreamLoopDetector,
   createToolDoomLoopDetector,
   computeSpliceOverlap,
+  validateJsonSchema,
+  coerceToJsonSchema,
+  formatSchemaErrorsCompact,
   inspectRequest,
   createStreamTap,
   inspectJsonResponse,
@@ -28,6 +34,8 @@ const {
 const {
   MODEL_FAMILIES,
   resolveModelCapabilities,
+  extractStructuredOutputSchema,
+  normalizeStructuredOutputSchema,
   stripCacheControlRecursive,
   stripEncryptedReasoning,
   normalizeGeminiContentlessCandidate,
@@ -38,7 +46,7 @@ const {
 } = require('./model-capabilities');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.4.0';
+const KERNEL_VERSION = '5.5.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -58,6 +66,9 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enableLoopBreaker: true,
   enableAutoContinue: true,
   maxContinuations: 2,
+  enableSchemaHealing: true,
+  maxSchemaRetries: 1,
+  escalationPolicy: DEFAULT_ESCALATION_POLICY,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -85,6 +96,8 @@ const SELF_HEAL_STRATEGIES = Object.freeze({
   ENCRYPTED_REASONING_STRIP: 'encrypted_reasoning_strip',
   SPECULATIVE_HEDGE: 'speculative_hedge',
   LOOP_BREAK_REFRAME: 'loop_break_reframe',
+  SCHEMA_FEEDBACK_RETRY: 'schema_feedback_retry',
+  CASCADE_ESCALATION: 'cascade_escalation',
 });
 
 const SELF_HEAL_ENGINEERING_CONTRACT =
@@ -226,6 +239,11 @@ function normalizeSelfHealOptions(raw) {
     maxContinuations: raw.maxContinuations !== undefined && Number.isFinite(Number(raw.maxContinuations))
       ? Math.max(0, Math.min(2, Math.floor(Number(raw.maxContinuations))))
       : DEFAULT_SELF_HEAL_OPTIONS.maxContinuations,
+    enableSchemaHealing: raw.enableSchemaHealing !== false,
+    maxSchemaRetries: raw.maxSchemaRetries !== undefined && Number.isFinite(Number(raw.maxSchemaRetries))
+      ? Math.max(0, Math.min(2, Math.floor(Number(raw.maxSchemaRetries))))
+      : DEFAULT_SELF_HEAL_OPTIONS.maxSchemaRetries,
+    escalationPolicy: normalizeEscalationPolicy(raw.escalationPolicy),
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
@@ -637,19 +655,29 @@ function translateResponsesToAnthropicRequest(body) {
 
 function translateRequestPayload(body, fromProtocol, toProtocol) {
   if (fromProtocol === toProtocol) return body;
+  let translated = body;
   if (fromProtocol === 'openai-responses' && toProtocol === 'openai-chat') {
-    return translateResponsesToChatRequest(body);
+    translated = translateResponsesToChatRequest(body);
+  } else if (fromProtocol === 'openai-chat' && toProtocol === 'openai-responses') {
+    translated = translateChatToResponsesRequest(body);
+  } else if (fromProtocol === 'anthropic-messages' && toProtocol === 'openai-responses') {
+    translated = translateAnthropicToResponsesRequest(body);
+  } else if (fromProtocol === 'openai-responses' && toProtocol === 'anthropic-messages') {
+    translated = translateResponsesToAnthropicRequest(body);
   }
-  if (fromProtocol === 'openai-chat' && toProtocol === 'openai-responses') {
-    return translateChatToResponsesRequest(body);
+  // Preserve structured json_schema losslessly across protocol translation
+  const origSchema = extractStructuredOutputSchema(body, fromProtocol);
+  if (origSchema && !extractStructuredOutputSchema(translated, toProtocol)) {
+    const carrier = {
+      ...translated,
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: origSchema.name, strict: origSchema.strict, schema: origSchema.schema },
+      },
+    };
+    translated = normalizeStructuredOutputSchema(carrier, toProtocol, body?.model || '').payload;
   }
-  if (fromProtocol === 'anthropic-messages' && toProtocol === 'openai-responses') {
-    return translateAnthropicToResponsesRequest(body);
-  }
-  if (fromProtocol === 'openai-responses' && toProtocol === 'anthropic-messages') {
-    return translateResponsesToAnthropicRequest(body);
-  }
-  return body;
+  return translated;
 }
 
 function translateJsonResponsePayload(json, fromProtocol, toProtocol, fallbackModel = '') {
@@ -2222,6 +2250,205 @@ function buildContinuationRequestPayload(baseBody, protocol, { tailText = '', in
   return clone;
 }
 
+// --- Structured-Output 2-Stage Pre-Flush Healing Helpers ---
+
+function extractAssistantTextFromJson(json, protocol) {
+  if (!json || typeof json !== 'object') return null;
+
+  // Never treat tool-call responses as final structured-output payloads
+  if (Array.isArray(json.choices)) {
+    const msg = json.choices[0]?.message;
+    if (!msg || (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0)) return null;
+    if (typeof msg.content === 'string') return msg.content;
+    return null;
+  }
+  if (Array.isArray(json.output)) {
+    if (json.output.some((item) => item && (item.type === 'function_call' || item.type === 'custom_tool_call' || item.type === 'mcp_call'))) {
+      return null;
+    }
+    if (typeof json.output_text === 'string' && json.output_text.length > 0) return json.output_text;
+    const parts = [];
+    for (const item of json.output) {
+      if (item?.type === 'message' && Array.isArray(item.content)) {
+        for (const c of item.content) {
+          if (typeof c?.text === 'string') parts.push(c.text);
+        }
+      }
+    }
+    return parts.length > 0 ? parts.join('') : null;
+  }
+  if (typeof json.output_text === 'string') {
+    return json.output_text;
+  }
+  if (Array.isArray(json.content)) {
+    if (json.content.some((b) => b && b.type === 'tool_use')) return null;
+    const parts = json.content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text);
+    return parts.length > 0 ? parts.join('') : null;
+  }
+  if (protocol === 'google-gemini' || Array.isArray(json.candidates)) {
+    const parts = json.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return null;
+    if (parts.some((p) => p?.functionCall)) return null;
+    const texts = parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text);
+    return texts.length > 0 ? texts.join('') : null;
+  }
+  return null;
+}
+
+function replaceAssistantTextInJson(json, protocol, nextText) {
+  if (!json || typeof json !== 'object') return false;
+  if (Array.isArray(json.choices) && json.choices[0]?.message) {
+    json.choices[0].message.content = nextText;
+    return true;
+  }
+  if (Array.isArray(json.output)) {
+    let replaced = false;
+    for (const item of json.output) {
+      if (item?.type === 'message' && Array.isArray(item.content)) {
+        for (const c of item.content) {
+          if (typeof c?.text === 'string') {
+            c.text = nextText;
+            replaced = true;
+            break;
+          }
+        }
+        if (replaced) break;
+      }
+    }
+    if (typeof json.output_text === 'string' || !replaced) {
+      json.output_text = nextText;
+      replaced = true;
+    }
+    return replaced;
+  }
+  if (typeof json.output_text === 'string') {
+    json.output_text = nextText;
+    return true;
+  }
+  if (Array.isArray(json.content)) {
+    const textBlock = json.content.find((b) => b && b.type === 'text');
+    if (textBlock) {
+      textBlock.text = nextText;
+      return true;
+    }
+  }
+  if ((protocol === 'google-gemini' || Array.isArray(json.candidates)) && Array.isArray(json.candidates?.[0]?.content?.parts)) {
+    const part = json.candidates[0].content.parts.find((p) => p && !p.thought && typeof p.text === 'string');
+    if (part) {
+      part.text = nextText;
+      return true;
+    }
+  }
+  return false;
+}
+
+function runStructuredOutputStage0(rawText, schema) {
+  if (typeof rawText !== 'string' || !schema || typeof schema !== 'object') {
+    return { status: 'skip' };
+  }
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { status: 'invalid', errors: [{ path: '$', reason: 'empty structured output' }] };
+  }
+
+  // Fast path: already valid JSON satisfying schema -> zero mutation
+  try {
+    const direct = JSON.parse(rawText);
+    const val = validateJsonSchema(direct, schema, { maxDepth: 16 });
+    if (val.valid) {
+      return { status: 'valid_untouched', parsed: direct };
+    }
+    // Valid JSON but fails schema -> try safe 0ms local coercion (strip unknown keys, coerce stringified numbers/bools)
+    const coerced = coerceToJsonSchema(direct, schema, { maxDepth: 16 });
+    if (coerced.validation.valid) {
+      return {
+        status: 'healed_local',
+        text: JSON.stringify(coerced.value),
+        parsed: coerced.value,
+        fixes: coerced.fixes,
+      };
+    }
+    return { status: 'invalid', errors: coerced.validation.errors };
+  } catch {
+    // Malformed JSON -> repairToolCallJson first (fences, trailing commas, unclosed braces), then coerce
+  }
+
+  const repaired = repairToolCallJson(rawText);
+  if (!repaired.valid) {
+    return { status: 'invalid', errors: [{ path: '$', reason: 'response is not valid JSON' }] };
+  }
+  const valAfterRepair = validateJsonSchema(repaired.parsed, schema, { maxDepth: 16 });
+  if (valAfterRepair.valid) {
+    return {
+      status: 'healed_local',
+      text: repaired.text,
+      parsed: repaired.parsed,
+      fixes: repaired.fixes,
+    };
+  }
+  const coerced = coerceToJsonSchema(repaired.parsed, schema, { maxDepth: 16 });
+  if (coerced.validation.valid) {
+    return {
+      status: 'healed_local',
+      text: JSON.stringify(coerced.value),
+      parsed: coerced.value,
+      fixes: [...repaired.fixes, ...coerced.fixes],
+    };
+  }
+  return { status: 'invalid', errors: coerced.validation.errors };
+}
+
+function applySchemaFeedbackRetry(body, protocol, { errorSummary = '', schemaName = 'response' } = {}) {
+  const clone = JSON.parse(JSON.stringify(body || {}));
+  const feedback = `[Schema Validation Feedback] Previous JSON failed "${schemaName}": ${String(errorSummary || 'schema mismatch').slice(0, 220)}. Return ONLY valid JSON matching the exact schema with zero markdown fences or prose.`;
+  if (protocol === 'openai-responses') {
+    const existingInput = Array.isArray(clone.input)
+      ? [...clone.input]
+      : (typeof clone.input === 'string' && clone.input ? [{ role: 'user', content: clone.input }] : []);
+    existingInput.push({ role: 'user', content: feedback });
+    clone.input = existingInput;
+    return clone;
+  }
+  if (protocol === 'anthropic-messages') {
+    const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+    msgs.push({ role: 'user', content: feedback });
+    clone.messages = coalesceSameRoleMessages(msgs);
+    return clone;
+  }
+  const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+  msgs.push({ role: 'user', content: feedback });
+  clone.messages = msgs;
+  return clone;
+}
+
+function rewriteBufferedSseStructuredOutput(chunks, protocol, healedJsonText, model = '') {
+  const rawSse = Buffer.concat(chunks).toString('utf8');
+  const frames = rawSse.split(/\r?\n\r?\n/);
+  const out = [];
+  let emittedText = false;
+  for (const frame of frames) {
+    if (!frame.trim()) continue;
+    const cls = classifySseFrameForContinuation(frame, protocol);
+    if (cls.textDelta) {
+      if (!emittedText) {
+        emittedText = true;
+        const synth = buildSyntheticTextDeltaFrame(protocol, healedJsonText, model);
+        if (synth) out.push(synth.toString('utf8').trimEnd());
+      }
+      if (cls.isTerminal && cls.heldBuf) {
+        out.push(cls.heldBuf.toString('utf8').trimEnd());
+      }
+      continue;
+    }
+    out.push(frame);
+  }
+  if (!emittedText) {
+    const synth = buildSyntheticTextDeltaFrame(protocol, healedJsonText, model);
+    if (synth) out.unshift(synth.toString('utf8').trimEnd());
+  }
+  return [Buffer.from(`${out.join('\n\n')}\n\n`, 'utf8')];
+}
+
 class ProtocolRouter {
   constructor({
     circuitBreaker,
@@ -2367,7 +2594,14 @@ class ProtocolRouter {
     } else if (patch === true) {
       this.selfHeal = { ...this.selfHeal, enabled: true };
     } else if (patch && typeof patch === 'object') {
-      this.selfHeal = normalizeSelfHealOptions({ ...this.selfHeal, ...patch });
+      const merged = { ...this.selfHeal, ...patch };
+      if (patch.escalationPolicy && typeof patch.escalationPolicy === 'object') {
+        merged.escalationPolicy = {
+          ...(this.selfHeal.escalationPolicy || DEFAULT_ESCALATION_POLICY),
+          ...patch.escalationPolicy,
+        };
+      }
+      this.selfHeal = normalizeSelfHealOptions(merged);
     }
     const cfg = this.getSelfHeal();
     this.scheduler.emitKernelEvent('kernel:self_heal_config', { selfHeal: cfg });
@@ -3162,6 +3396,8 @@ class ProtocolRouter {
     toProtocol,
     contentLength = null,
     toolJsonRepairedCount = 0,
+    schemaHealedMode = '',
+    cascadeEscalated = false,
   }) {
     const outHeaders = {};
     for (const [k, v] of Object.entries(upstreamRes.headers || {})) {
@@ -3190,6 +3426,12 @@ class ProtocolRouter {
     }
     if (toolJsonRepairedCount > 0) {
       outHeaders['x-coldcoffee-tool-json-repaired'] = String(toolJsonRepairedCount);
+    }
+    if (schemaHealedMode) {
+      outHeaders['x-coldcoffee-schema-healed'] = String(schemaHealedMode);
+    }
+    if (cascadeEscalated) {
+      outHeaders['x-coldcoffee-cascade'] = 'escalated';
     }
     if (isEventStream) {
       outHeaders['cache-control'] = 'no-cache, no-transform';
@@ -4049,16 +4291,94 @@ class ProtocolRouter {
     };
     res.once('close', onClientClose);
 
+    const structuredSchema = extractStructuredOutputSchema(parsedBody, inspection.protocol);
     const attemptedRoutes = new Set();
     const usedStrategies = new Set();
     let healTriggered = false;
     let healTriggerType = '';
     let healAttempts = 0;
+    let schemaRetriesDone = 0;
     let attemptIndex = 0;
     let lastAnomalyFallback = null;
 
+    // Opt-in Deterministic Cheap-to-Frontier Cascade Complexity Gate (<0.1ms)
+    const escPolicy = this.selfHeal.escalationPolicy || DEFAULT_ESCALATION_POLICY;
+    let initialRoute = initialCandidates[0];
+    const cascadeState = {
+      active: false,
+      onFastRoute: false,
+      escalated: false,
+      fastRouteId: '',
+      tier: 'default',
+    };
+    if (
+      selfHealActive &&
+      escPolicy.enabled &&
+      escPolicy.fastRouteIds.length > 0 &&
+      escPolicy.frontierRouteIds.length > 0
+    ) {
+      const fastSet = new Set(escPolicy.fastRouteIds);
+      const frontierSet = new Set(escPolicy.frontierRouteIds);
+      const fastCandidates = initialCandidates.filter((r) => fastSet.has(r.id));
+      const frontierCandidates = initialCandidates.filter((r) => frontierSet.has(r.id));
+      const complexity = evaluateCascadeComplexity(activeBaseBody, escPolicy, inspection);
+      cascadeState.active = true;
+      cascadeState.tier = complexity.tier;
+      if (complexity.tier === 'frontier' && frontierCandidates.length > 0) {
+        initialRoute = frontierCandidates[0];
+        cascadeState.onFastRoute = false;
+      } else if (fastCandidates.length > 0) {
+        initialRoute = fastCandidates[0];
+        cascadeState.onFastRoute = true;
+        cascadeState.fastRouteId = fastCandidates[0].id;
+      } else if (frontierCandidates.length > 0) {
+        initialRoute = frontierCandidates[0];
+        cascadeState.onFastRoute = false;
+      }
+    }
+
+    const tryEscalateToFrontier = (trigger, reason) => {
+      if (!cascadeState.active || !cascadeState.onFastRoute || cascadeState.escalated) {
+        return null;
+      }
+      const frontierSet = new Set(escPolicy.frontierRouteIds);
+      attemptedRoutes.add(currentAttempt.route.id);
+      const healthyFrontier = this.circuitBreaker
+        .selectCandidates(this._routes, inspection.model, { excludeRouteIds: attemptedRoutes })
+        .filter((r) => frontierSet.has(r.id));
+      if (healthyFrontier.length === 0) return null;
+      const targetRoute = healthyFrontier[0];
+      cascadeState.escalated = true;
+      cascadeState.onFastRoute = false;
+      healTriggered = true;
+      healTriggerType = healTriggerType || trigger;
+      healAttempts += 1;
+      this.scheduler.recordCascadeEscalated(session.sessionId, {
+        fromRouteId: currentAttempt.route.id,
+        toRouteId: targetRoute.id,
+        protocol: currentAttempt.protocol,
+        trigger,
+        reason,
+        maxEscalationRatio: escPolicy.maxEscalationRatio,
+      });
+      this.scheduler.recordSelfHealStarted(session.sessionId, {
+        routeId: targetRoute.id,
+        protocol: currentAttempt.protocol,
+        trigger,
+        strategy: SELF_HEAL_STRATEGIES.CASCADE_ESCALATION,
+        attempt: healAttempts,
+        maxAttempts: this.selfHeal.maxHealAttempts,
+        reason: `Cascade escalated ${currentAttempt.route.id} -> ${targetRoute.id}: ${reason}`,
+      });
+      return {
+        ...currentAttempt,
+        route: targetRoute,
+        strategy: SELF_HEAL_STRATEGIES.CASCADE_ESCALATION,
+      };
+    };
+
     let currentAttempt = {
-      route: initialCandidates[0],
+      route: initialRoute,
       protocol: inspection.protocol,
       endpoint: inspection.endpoint,
       bodyObj: activeBaseBody,
@@ -4750,6 +5070,11 @@ class ProtocolRouter {
 
         // Pre-First-Token Smart Buffer & Anomaly Inspection path
         const canRetryMore = selfHealActive && healAttempts < this.selfHeal.maxHealAttempts;
+        const canSchemaRetry =
+          selfHealActive &&
+          this.selfHeal.enableSchemaHealing &&
+          Boolean(structuredSchema) &&
+          (schemaRetriesDone < this.selfHeal.maxSchemaRetries || (cascadeState.active && cascadeState.onFastRoute && !cascadeState.escalated));
         const relayResult = isEventStream
           ? await this._relayEventStreamBuffered({
               req,
@@ -4764,6 +5089,9 @@ class ProtocolRouter {
               startTimeMs,
               attemptStartMs,
               canRetryMore,
+              canSchemaRetry,
+              structuredSchema,
+              cascadeEscalated: cascadeState.escalated,
               healTriggered,
               healAttempts,
               onAbortRegister: (fn) => { activeAbortFn = fn; },
@@ -4782,6 +5110,9 @@ class ProtocolRouter {
               startTimeMs,
               attemptStartMs,
               canRetryMore,
+              canSchemaRetry,
+              structuredSchema,
+              cascadeEscalated: cascadeState.escalated,
               healTriggered,
               healAttempts,
               onAbortRegister: (fn) => { activeAbortFn = fn; },
@@ -4814,27 +5145,48 @@ class ProtocolRouter {
                 reason: finalAnomaly.reason || finalAnomaly.type,
               });
             }
-          } else if (healTriggered) {
-            if (typeof this.circuitBreaker.recordSelfHeal === 'function') {
-              this.circuitBreaker.recordSelfHeal(route.id);
+          } else {
+            if (cascadeState.escalated) {
+              this.scheduler.recordCascadeSucceeded(session.sessionId, {
+                routeId: route.id,
+                latencyMs: this.now() - startTimeMs,
+              });
+            } else if (cascadeState.active) {
+              this.scheduler.recordCascadeNonEscalated(session.sessionId);
             }
-            if (currentAttempt.strategy === SELF_HEAL_STRATEGIES.BUDGET_BOOST_AND_EFFORT_STEPDOWN) {
-              this.scheduler.recordReasoningStarvationHealed(session.sessionId, {
+            if (currentAttempt.strategy === SELF_HEAL_STRATEGIES.SCHEMA_FEEDBACK_RETRY && !relayResult.schemaFailed) {
+              this.scheduler.recordSchemaHealed(session.sessionId, {
                 routeId: route.id,
                 protocol: currentAttempt.protocol,
+                schemaName: structuredSchema?.name || 'response',
+                mode: 'feedback_retry',
+                fixes: ['schema_feedback_retry'],
+                attempts: schemaRetriesDone,
+                healMs: this.now() - attemptStartMs,
+              });
+            }
+            if (healTriggered) {
+              if (typeof this.circuitBreaker.recordSelfHeal === 'function') {
+                this.circuitBreaker.recordSelfHeal(route.id);
+              }
+              if (currentAttempt.strategy === SELF_HEAL_STRATEGIES.BUDGET_BOOST_AND_EFFORT_STEPDOWN) {
+                this.scheduler.recordReasoningStarvationHealed(session.sessionId, {
+                  routeId: route.id,
+                  protocol: currentAttempt.protocol,
+                  attempts: healAttempts,
+                  changes: currentAttempt.starvationChanges || [],
+                  latencyMs: this.now() - startTimeMs,
+                });
+              }
+              this.scheduler.recordSelfHealSucceeded(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                trigger: healTriggerType || 'anomaly',
+                strategy: currentAttempt.strategy,
                 attempts: healAttempts,
-                changes: currentAttempt.starvationChanges || [],
                 latencyMs: this.now() - startTimeMs,
               });
             }
-            this.scheduler.recordSelfHealSucceeded(session.sessionId, {
-              routeId: route.id,
-              protocol: currentAttempt.protocol,
-              trigger: healTriggerType || 'anomaly',
-              strategy: currentAttempt.strategy,
-              attempts: healAttempts,
-              latencyMs: this.now() - startTimeMs,
-            });
           }
           return;
         }
@@ -4843,11 +5195,94 @@ class ProtocolRouter {
           return;
         }
 
+        if (relayResult.outcome === 'schema_validation_failed') {
+          const { schemaErrors, errorSummary, fallbackResponse } = relayResult;
+          lastAnomalyFallback = fallbackResponse;
+          if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+            this.circuitBreaker.releaseInFlight(route.id);
+          }
+          const escAttempt = tryEscalateToFrontier('schema_validation_failed', errorSummary || 'schema validation failed');
+          if (escAttempt) {
+            this.scheduler.recordAttemptFailure(session.sessionId, {
+              routeId: route.id,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+              reason: `schema_validation_failed:${errorSummary}`,
+              willRetry: true,
+            });
+            currentAttempt = escAttempt;
+            attemptIndex += 1;
+            continue;
+          }
+          if (schemaRetriesDone < this.selfHeal.maxSchemaRetries && healAttempts < this.selfHeal.maxHealAttempts) {
+            schemaRetriesDone += 1;
+            healTriggered = true;
+            healTriggerType = healTriggerType || 'schema_validation_failed';
+            healAttempts += 1;
+            const feedbackBody = applySchemaFeedbackRetry(currentAttempt.bodyObj, currentAttempt.protocol, {
+              errorSummary,
+              schemaName: structuredSchema?.name || 'response',
+            });
+            this.scheduler.recordAttemptFailure(session.sessionId, {
+              routeId: route.id,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+              reason: `schema_validation_failed:${errorSummary}`,
+              willRetry: true,
+            });
+            this.scheduler.recordSelfHealStarted(session.sessionId, {
+              routeId: route.id,
+              protocol: currentAttempt.protocol,
+              trigger: 'schema_validation_failed',
+              strategy: SELF_HEAL_STRATEGIES.SCHEMA_FEEDBACK_RETRY,
+              attempt: healAttempts,
+              maxAttempts: this.selfHeal.maxHealAttempts,
+              reason: errorSummary || `${(schemaErrors || []).length} schema error(s)`,
+            });
+            currentAttempt = {
+              ...currentAttempt,
+              bodyObj: feedbackBody,
+              bodyBuffer: Buffer.from(JSON.stringify(feedbackBody), 'utf8'),
+              strategy: SELF_HEAL_STRATEGIES.SCHEMA_FEEDBACK_RETRY,
+            };
+            attemptIndex += 1;
+            continue;
+          }
+          if (fallbackResponse && !res.headersSent && !res.destroyed) {
+            res.writeHead(fallbackResponse.statusCode, fallbackResponse.headers);
+            for (const c of fallbackResponse.chunks) {
+              if (c && c.length > 0) res.write(c);
+            }
+            res.end();
+          }
+          this.scheduler.completeSession(session.sessionId, {
+            statusCode: fallbackResponse?.statusCode || 200,
+            metrics: fallbackResponse?.metrics || null,
+            latencyMs: this.now() - startTimeMs,
+            routeId: route.id,
+          });
+          return;
+        }
+
         if (relayResult.outcome === 'loop_detected') {
           const { loopInfo, fallbackResponse } = relayResult;
           lastAnomalyFallback = fallbackResponse;
           if (typeof this.circuitBreaker.releaseInFlight === 'function') {
             this.circuitBreaker.releaseInFlight(route.id);
+          }
+          const escLoopAttempt = tryEscalateToFrontier('degenerate_loop', `degenerate_loop:${loopInfo?.kind || 'content_chanting'}`);
+          if (escLoopAttempt) {
+            this.scheduler.recordLoopBroken(session.sessionId, {
+              routeId: route.id,
+              protocol: currentAttempt.protocol,
+              kind: loopInfo?.kind || 'content_chanting',
+              mode: 'cascade_escalation',
+              closedCodeFence: false,
+              reason: 'Escalated pre-flush degenerate loop from fast tier to frontier tier',
+            });
+            currentAttempt = escLoopAttempt;
+            attemptIndex += 1;
+            continue;
           }
           if (canRetryMore && !usedStrategies.has(SELF_HEAL_STRATEGIES.LOOP_BREAK_REFRAME)) {
             usedStrategies.add(SELF_HEAL_STRATEGIES.LOOP_BREAK_REFRAME);
@@ -4929,6 +5364,19 @@ class ProtocolRouter {
             latencyMs: this.now() - attemptStartMs,
           });
           attemptedRoutes.add(route.id);
+          const escStreamAttempt = tryEscalateToFrontier('stream_error', reason);
+          if (escStreamAttempt) {
+            this.scheduler.recordAttemptFailure(session.sessionId, {
+              routeId: route.id,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+              reason,
+              willRetry: true,
+            });
+            currentAttempt = escStreamAttempt;
+            attemptIndex += 1;
+            continue;
+          }
           const nextRoute = canRetryMore ? this._selectNextRoute(inspection.model, attemptedRoutes) : null;
           this.scheduler.recordAttemptFailure(session.sessionId, {
             routeId: route.id,
@@ -5008,6 +5456,20 @@ class ProtocolRouter {
               status: statusCode,
               latencyMs: this.now() - attemptStartMs,
             });
+          }
+
+          const escAnomAttempt = tryEscalateToFrontier(anomaly.type, anomaly.reason || anomaly.type);
+          if (escAnomAttempt) {
+            this.scheduler.recordAttemptFailure(session.sessionId, {
+              routeId: route.id,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+              reason: `anomaly:${anomaly.type}`,
+              willRetry: true,
+            });
+            currentAttempt = escAnomAttempt;
+            attemptIndex += 1;
+            continue;
           }
 
           const nextAttempt = canRetryMore
@@ -5419,6 +5881,9 @@ class ProtocolRouter {
     startTimeMs,
     attemptStartMs,
     canRetryMore,
+    canSchemaRetry = false,
+    structuredSchema = null,
+    cascadeEscalated = false,
     healTriggered,
     healAttempts,
     onAbortRegister,
@@ -5429,6 +5894,7 @@ class ProtocolRouter {
       let committed = false;
       let continuing = false;
       let loopBroken = false;
+      let schemaHealedMode = '';
       let bufferTimer = null;
       let firstContentTimer = null;
       let interChunkTimer = null;
@@ -5798,6 +6264,8 @@ class ProtocolRouter {
         fromProtocol: inspection.protocol,
         toProtocol: currentAttempt.protocol,
         toolJsonRepairedCount,
+        schemaHealedMode,
+        cascadeEscalated,
       });
 
       const commitAndFlush = (exhausted = false) => {
@@ -5912,6 +6380,14 @@ class ProtocolRouter {
           }
           if (tap.hasVerifiedToolCall()) {
             commitAndFlush();
+          } else if (
+            structuredSchema &&
+            this.selfHeal.enableSchemaHealing &&
+            !tap.hasToolCalls() &&
+            bufferedBytes < this.selfHeal.maxBufferBytes
+          ) {
+            // Hold structured JSON stream in pre-flush buffer until stream end (up to maxBufferBytes)
+            // so Stage-0 local repair / Stage-1 feedback retry completes before flushing any invalid byte
           } else if (tap.hasToolCalls() && !tap.hasVerifiedToolCall() && bufferedBytes < this.selfHeal.maxBufferBytes) {
             // Hold in-progress tool-call args in pre-flush buffer up to bufferMaxMs / maxBufferBytes
             // so malformed tool-call JSON (fences, trailing commas, truncation) can be repaired before commit
@@ -5998,6 +6474,61 @@ class ProtocolRouter {
             }
             finalDetectedAnomaly = anomaly;
           }
+
+          // Structured-Output 2-Stage Pre-Flush Healing on buffered SSE streams
+          if (structuredSchema && this.selfHeal.enableSchemaHealing && !tap.hasToolCalls() && !finalDetectedAnomaly) {
+            const rawText = tap.getOutputText();
+            const stage0 = runStructuredOutputStage0(rawText, structuredSchema.schema);
+            if (stage0.status === 'healed_local') {
+              const rewritten = rewriteBufferedSseStructuredOutput(
+                bufferedChunks,
+                inspection.protocol,
+                stage0.text,
+                inspection.model
+              );
+              bufferedChunks.length = 0;
+              bufferedBytes = 0;
+              for (const b of rewritten) {
+                bufferedChunks.push(b);
+                bufferedBytes += b.length;
+              }
+              schemaHealedMode = 'local_coerce';
+              this.scheduler.recordSchemaHealed(session.sessionId, {
+                routeId: route.id,
+                protocol: inspection.protocol,
+                schemaName: structuredSchema.name,
+                mode: 'local_coerce',
+                fixes: stage0.fixes,
+                attempts: 0,
+                healMs: 0,
+              });
+            } else if (stage0.status === 'invalid') {
+              const errorSummary = formatSchemaErrorsCompact(stage0.errors);
+              this.scheduler.recordSchemaValidationFailed(session.sessionId, {
+                routeId: route.id,
+                protocol: inspection.protocol,
+                schemaName: structuredSchema.name,
+                errorCount: stage0.errors.length,
+                errors: stage0.errors,
+                summary: errorSummary,
+              });
+              if (canSchemaRetry) {
+                finish({
+                  outcome: 'schema_validation_failed',
+                  schemaErrors: stage0.errors,
+                  errorSummary,
+                  fallbackResponse: {
+                    statusCode,
+                    headers: buildHeaders(true),
+                    chunks: [...bufferedChunks],
+                    metrics: finalMetrics,
+                  },
+                });
+                return;
+              }
+            }
+          }
+
           commitAndFlush(Boolean(finalDetectedAnomaly));
         } else if (this.selfHeal.enableToolJsonRepair && !tap.sawDoneFrame() && tap.hasBrokenToolCalls()) {
           // Post-flush append-only recovery for truncated SSE tool-call arguments
@@ -6196,6 +6727,9 @@ class ProtocolRouter {
     startTimeMs,
     attemptStartMs,
     canRetryMore,
+    canSchemaRetry = false,
+    structuredSchema = null,
+    cascadeEscalated = false,
     healTriggered,
     healAttempts,
     onAbortRegister,
@@ -6364,6 +6898,41 @@ class ProtocolRouter {
           }
         }
 
+        let schemaHealedMode = '';
+        let schemaFailure = null;
+        if (clientObj && structuredSchema && this.selfHeal.enableSchemaHealing) {
+          const assistantText = extractAssistantTextFromJson(clientObj, inspection.protocol);
+          if (assistantText !== null) {
+            const stage0 = runStructuredOutputStage0(assistantText, structuredSchema.schema);
+            if (stage0.status === 'healed_local') {
+              if (replaceAssistantTextInJson(clientObj, inspection.protocol, stage0.text)) {
+                outBuf = Buffer.from(JSON.stringify(clientObj), 'utf8');
+                schemaHealedMode = 'local_coerce';
+                this.scheduler.recordSchemaHealed(session.sessionId, {
+                  routeId: route.id,
+                  protocol: inspection.protocol,
+                  schemaName: structuredSchema.name,
+                  mode: 'local_coerce',
+                  fixes: stage0.fixes,
+                  attempts: 0,
+                  healMs: 0,
+                });
+              }
+            } else if (stage0.status === 'invalid') {
+              const errorSummary = formatSchemaErrorsCompact(stage0.errors);
+              schemaFailure = { errors: stage0.errors, errorSummary };
+              this.scheduler.recordSchemaValidationFailed(session.sessionId, {
+                routeId: route.id,
+                protocol: inspection.protocol,
+                schemaName: structuredSchema.name,
+                errorCount: stage0.errors.length,
+                errors: stage0.errors,
+                summary: errorSummary,
+              });
+            }
+          }
+        }
+
         const metrics = inspectJsonResponse({
           protocol: inspection.protocol,
           json: clientObj,
@@ -6387,6 +6956,8 @@ class ProtocolRouter {
           toProtocol: currentAttempt.protocol,
           contentLength: outBuf.length,
           toolJsonRepairedCount,
+          schemaHealedMode,
+          cascadeEscalated,
         });
 
         // Pre-flush degenerate loop detection on non-streaming JSON responses
@@ -6468,6 +7039,21 @@ class ProtocolRouter {
           return;
         }
 
+        if (schemaFailure && canSchemaRetry) {
+          finish({
+            outcome: 'schema_validation_failed',
+            schemaErrors: schemaFailure.errors,
+            errorSummary: schemaFailure.errorSummary,
+            fallbackResponse: {
+              statusCode,
+              headers: outHeaders,
+              chunks: [outBuf],
+              metrics,
+            },
+          });
+          return;
+        }
+
         if (!clientRes.headersSent && !clientRes.destroyed) {
           clientRes.writeHead(statusCode, outHeaders);
         }
@@ -6492,7 +7078,13 @@ class ProtocolRouter {
           latencyMs: totalLatency,
           routeId: route.id,
         });
-        finish({ outcome: 'completed', metrics, statusCode, anomaly: anomaly.detected ? anomaly : null });
+        finish({
+          outcome: 'completed',
+          metrics,
+          statusCode,
+          anomaly: anomaly.detected ? anomaly : null,
+          schemaFailed: Boolean(schemaFailure),
+        });
       });
 
       upstreamRes.once('error', (err) => {

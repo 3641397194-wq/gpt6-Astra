@@ -23,6 +23,14 @@ const MIME = {
 };
 
 const SELF_HEAL_MODES = Object.freeze(['off', 'passive', 'balanced', 'aggressive', 'auto']);
+const DEFAULT_ESCALATION_POLICY = Object.freeze({
+  enabled: false,
+  fastRouteIds: Object.freeze([]),
+  frontierRouteIds: Object.freeze([]),
+  maxEscalationRatio: 0.3,
+  complexityInputTokens: 6000,
+  complexityToolCount: 6,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -41,6 +49,9 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableLoopBreaker: true,
   enableAutoContinue: true,
   maxContinuations: 2,
+  enableSchemaHealing: true,
+  maxSchemaRetries: 1,
+  escalationPolicy: DEFAULT_ESCALATION_POLICY,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -61,12 +72,17 @@ const V52_NAMED_EVENTS = new Set([
   'loop_broken',
   'stream_continued',
   'headroom_low',
+  'schema_validation_failed',
+  'schema_healed',
+  'cascade_escalated',
+  'cascade_budget_warn',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
 ]);
 const V53_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V54_NAMED_EVENTS = V52_NAMED_EVENTS;
+const V55_NAMED_EVENTS = V52_NAMED_EVENTS;
 
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -79,6 +95,8 @@ const DEMO_SCENARIOS = Object.freeze([
   'loop-break',
   'stream-continue',
   'headroom-low',
+  'schema-heal',
+  'cascade-escalate',
   'full-cycle',
   'reset',
 ]);
@@ -95,6 +113,8 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   loop: new Set(['loop_detected', 'loop_broken']),
   continue: new Set(['stream_continued']),
   headroom: new Set(['headroom_low']),
+  schema: new Set(['schema_validation_failed', 'schema_healed']),
+  cascade: new Set(['cascade_escalated', 'cascade_budget_warn']),
 });
 
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
@@ -246,6 +266,27 @@ function inferSelfHealMode(cfg) {
   return 'balanced';
 }
 
+function sanitizeEscalationPolicy(raw, fallback = DEFAULT_ESCALATION_POLICY) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_ESCALATION_POLICY, ...fallback } : { ...DEFAULT_ESCALATION_POLICY };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const cleanIds = (arr, defArr) => {
+    const list = Array.isArray(arr) ? arr : (Array.isArray(defArr) ? defArr : []);
+    return [...new Set(list.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim().slice(0, 64)))].slice(0, 16);
+  };
+  const ratioRaw = src.maxEscalationRatio ?? base.maxEscalationRatio;
+  const maxEscalationRatio = Number.isFinite(Number(ratioRaw))
+    ? round4(Math.min(1, Math.max(0, Number(ratioRaw))))
+    : DEFAULT_ESCALATION_POLICY.maxEscalationRatio;
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    fastRouteIds: cleanIds(src.fastRouteIds, base.fastRouteIds),
+    frontierRouteIds: cleanIds(src.frontierRouteIds, base.frontierRouteIds),
+    maxEscalationRatio,
+    complexityInputTokens: clampInt(src.complexityInputTokens ?? base.complexityInputTokens, 256, 2000000, DEFAULT_ESCALATION_POLICY.complexityInputTokens),
+    complexityToolCount: clampInt(src.complexityToolCount ?? base.complexityToolCount, 1, 128, DEFAULT_ESCALATION_POLICY.complexityToolCount),
+  };
+}
+
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -290,6 +331,16 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     2,
     DEFAULT_SELF_HEAL.maxContinuations
   );
+  const enableSchemaHealing = typeof src.enableSchemaHealing === 'boolean'
+    ? src.enableSchemaHealing
+    : base.enableSchemaHealing !== false;
+  const maxSchemaRetries = clampInt(
+    src.maxSchemaRetries ?? base.maxSchemaRetries,
+    0,
+    2,
+    DEFAULT_SELF_HEAL.maxSchemaRetries
+  );
+  const escalationPolicy = sanitizeEscalationPolicy(src.escalationPolicy, base.escalationPolicy);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -348,6 +399,9 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableLoopBreaker,
     enableAutoContinue,
     maxContinuations,
+    enableSchemaHealing,
+    maxSchemaRetries,
+    escalationPolicy,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -480,6 +534,8 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
       continued: Boolean(f.continued),
       cacheHit: Boolean(f.cacheHit),
       hedged: Boolean(f.hedged),
+      schemaHealed: Boolean(f.schemaHealed),
+      escalated: Boolean(f.escalated),
     },
   };
 }
@@ -629,7 +685,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -714,6 +770,14 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const streamContinuations = Math.max(0, Math.round(Number(m.streamContinuations) || 0));
   const continuationOverlapTrimmedChars = Math.max(0, Math.round(Number(m.continuationOverlapTrimmedChars) || 0));
   const headroomLowEvents = Math.max(0, Math.round(Number(m.headroomLowEvents) || 0));
+  const schemaValidationsFailed = Math.max(0, Math.round(Number(m.schemaValidationsFailed) || 0));
+  const schemaHealsLocal = Math.max(0, Math.round(Number(m.schemaHealsLocal) || 0));
+  const schemaHealsRetry = Math.max(0, Math.round(Number(m.schemaHealsRetry) || 0));
+  const escalationsTriggered = Math.max(0, Math.round(Number(m.escalationsTriggered) || 0));
+  const escalationsSucceeded = Math.max(0, Math.round(Number(m.escalationsSucceeded) || 0));
+  const escalationRate = m.escalationRate !== null && m.escalationRate !== undefined && Number.isFinite(Number(m.escalationRate))
+    ? round4(Math.min(1, Math.max(0, Number(m.escalationRate))))
+    : 0;
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -789,6 +853,12 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     streamContinuations,
     continuationOverlapTrimmedChars,
     headroomLowEvents,
+    schemaValidationsFailed,
+    schemaHealsLocal,
+    schemaHealsRetry,
+    escalationsTriggered,
+    escalationsSucceeded,
+    escalationRate,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
@@ -804,7 +874,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.4.0',
+      version: '5.5.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
@@ -824,7 +894,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.4.0', extraPaths),
+    version: scrubText(meta.version || '5.5.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
@@ -1133,6 +1203,12 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     streamContinuations: 0,
     continuationOverlapTrimmedChars: 0,
     headroomLowEvents: 0,
+    schemaValidationsFailed: 0,
+    schemaHealsLocal: 0,
+    schemaHealsRetry: 0,
+    escalationsTriggered: 0,
+    escalationsSucceeded: 0,
+    escalationRate: null,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
@@ -1173,6 +1249,12 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       streamContinuations: 0,
       continuationOverlapTrimmedChars: 0,
       headroomLowEvents: 0,
+      schemaValidationsFailed: 0,
+      schemaHealsLocal: 0,
+      schemaHealsRetry: 0,
+      escalationsTriggered: 0,
+      escalationsSucceeded: 0,
+      escalationRate: null,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
@@ -1334,6 +1416,14 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const streamContinuations = baseMetrics.streamContinuations + demoOverlay.streamContinuations;
     const continuationOverlapTrimmedChars = baseMetrics.continuationOverlapTrimmedChars + demoOverlay.continuationOverlapTrimmedChars;
     const headroomLowEvents = baseMetrics.headroomLowEvents + demoOverlay.headroomLowEvents;
+    const schemaValidationsFailed = baseMetrics.schemaValidationsFailed + demoOverlay.schemaValidationsFailed;
+    const schemaHealsLocal = baseMetrics.schemaHealsLocal + demoOverlay.schemaHealsLocal;
+    const schemaHealsRetry = baseMetrics.schemaHealsRetry + demoOverlay.schemaHealsRetry;
+    const escalationsTriggered = baseMetrics.escalationsTriggered + demoOverlay.escalationsTriggered;
+    const escalationsSucceeded = baseMetrics.escalationsSucceeded + demoOverlay.escalationsSucceeded;
+    const escalationRate = hasLiveTraffic && baseMetrics.escalationRate > 0
+      ? baseMetrics.escalationRate
+      : (demoOverlay.escalationRate !== null ? demoOverlay.escalationRate : baseMetrics.escalationRate);
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -1388,6 +1478,12 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       streamContinuations,
       continuationOverlapTrimmedChars,
       headroomLowEvents,
+      schemaValidationsFailed,
+      schemaHealsLocal,
+      schemaHealsRetry,
+      escalationsTriggered,
+      escalationsSucceeded,
+      escalationRate,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
       p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
@@ -1497,6 +1593,12 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       loopsBroken: Math.max(Number(baseShield.loopsBroken) || 0, mergedMetrics.loopsBroken),
       streamContinuations: Math.max(Number(baseShield.streamContinuations) || 0, mergedMetrics.streamContinuations),
       headroomLowEvents: Math.max(Number(baseShield.headroomLowEvents) || 0, mergedMetrics.headroomLowEvents),
+      schemaValidationsFailed: Math.max(Number(baseShield.schemaValidationsFailed) || 0, mergedMetrics.schemaValidationsFailed),
+      schemaHealsLocal: Math.max(Number(baseShield.schemaHealsLocal) || 0, mergedMetrics.schemaHealsLocal),
+      schemaHealsRetry: Math.max(Number(baseShield.schemaHealsRetry) || 0, mergedMetrics.schemaHealsRetry),
+      escalationsTriggered: Math.max(Number(baseShield.escalationsTriggered) || 0, mergedMetrics.escalationsTriggered),
+      escalationsSucceeded: Math.max(Number(baseShield.escalationsSucceeded) || 0, mergedMetrics.escalationsSucceeded),
+      escalationRate: Math.max(Number(baseShield.escalationRate) || 0, Number(mergedMetrics.escalationRate) || 0),
     };
     if (!baseOmni && !demoOverlay.active && waterfall.length === 0) return null;
     return { ...base, shield, waterfall };
@@ -1579,6 +1681,14 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       demoOverlay.streamContinuations += step.counters.streamContinuations || 0;
       demoOverlay.continuationOverlapTrimmedChars += step.counters.continuationOverlapTrimmedChars || 0;
       demoOverlay.headroomLowEvents += step.counters.headroomLowEvents || 0;
+      demoOverlay.schemaValidationsFailed += step.counters.schemaValidationsFailed || 0;
+      demoOverlay.schemaHealsLocal += step.counters.schemaHealsLocal || 0;
+      demoOverlay.schemaHealsRetry += step.counters.schemaHealsRetry || 0;
+      demoOverlay.escalationsTriggered += step.counters.escalationsTriggered || 0;
+      demoOverlay.escalationsSucceeded += step.counters.escalationsSucceeded || 0;
+    }
+    if (Number.isFinite(step.escalationRate)) {
+      demoOverlay.escalationRate = round4(Math.min(1, Math.max(0, Number(step.escalationRate))));
     }
     if (step.routeHeadroom && step.routeHeadroom.routeId) {
       demoOverlay.routeHeadroom[step.routeHeadroom.routeId] = sanitizeHeadroom(step.routeHeadroom.headroom);
@@ -1901,6 +2011,119 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         },
       ];
     }
+    if (scenario === 'schema-heal') {
+      return [
+        {
+          event: {
+            type: 'schema_validation_failed',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            schemaName: 'audit_finding',
+            errors: [{ path: '$.items[0].status', reason: 'expected enum [ok, warn, err]' }],
+            stage: 1,
+          },
+          counters: { schemaValidationsFailed: 1 },
+          ttftMs: 126, tps: 146.0, cacheHitRate: 87.6,
+          sample: { tps: 146.0, ttftMs: 126, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'schema_healed',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            schemaName: 'audit_finding',
+            mode: 'local_coerce',
+            coercions: ['$.count:"42"->42', 'strip_unknown:$.debug'],
+            latencyMs: 0,
+          },
+          counters: { schemaHealsLocal: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          ttftMs: 112, tps: 174.0, cacheHitRate: 88.2,
+          sample: { tps: 174.0, ttftMs: 112, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'schema_healed',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            schemaName: 'audit_finding',
+            mode: 'feedback_retry',
+            attempts: 1,
+            latencyMs: 242,
+            ttftMs: 108,
+            tps: 186.8,
+          },
+          counters: { schemaHealsRetry: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            status: 200,
+            totalMs: 374,
+            ttftMs: 108,
+            phases: { queueMs: 4, normalizeMs: 6, ttftMs: 108, streamMs: 188, healMs: 68, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 88.6,
+            flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: false },
+          },
+          ttftMs: 108, tps: 186.8, cacheHitRate: 88.6,
+          sample: { tps: 186.8, ttftMs: 108, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'cascade-escalate') {
+      return [
+        {
+          event: {
+            type: 'cascade_escalated',
+            fromRouteId: 'coldcoffee-primary',
+            toRouteId: 'coldcoffee-backup',
+            routeId: 'coldcoffee-backup',
+            model: safeModel,
+            protocol: 'openai-responses',
+            trigger: 'soft_refusal',
+            complexityBypass: false,
+            escalationRate: 0.34,
+            latencyMs: 286,
+            ttftMs: 102,
+            tps: 194.2,
+          },
+          counters: { escalationsTriggered: 1, escalationsSucceeded: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1 },
+          escalationRate: 0.34,
+          routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-backup',
+            model: safeModel,
+            protocol: 'openai-responses',
+            status: 200,
+            totalMs: 398,
+            ttftMs: 102,
+            phases: { queueMs: 5, normalizeMs: 7, ttftMs: 102, streamMs: 192, healMs: 92, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 89.0,
+            flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true },
+          },
+          ttftMs: 102, tps: 194.2, cacheHitRate: 89.0,
+          sample: { tps: 194.2, ttftMs: 102, activeStreams: 1, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'cascade_budget_warn',
+            routeId: 'coldcoffee-backup',
+            model: safeModel,
+            escalationRate: 0.34,
+            maxEscalationRatio: 0.3,
+            windowRequests: 50,
+            reason: 'Rolling 50-request cascade escalation ratio exceeded advisory threshold (demo)',
+          },
+          escalationRate: 0.34,
+          ttftMs: 102, tps: 194.2, cacheHitRate: 89.0,
+          sample: { tps: 194.2, ttftMs: 102, activeStreams: 1, healEvents: 0 },
+        },
+      ];
+    }
     if (scenario === 'latency-spike') {
       const wave = [
         { tps: 142.4, ttftMs: 112, activeStreams: 2, healEvents: 0 },
@@ -1930,6 +2153,8 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         ...buildDemoSteps('loop-break', safeModel),
         ...buildDemoSteps('stream-continue', safeModel),
         ...buildDemoSteps('headroom-low', safeModel),
+        ...buildDemoSteps('schema-heal', safeModel),
+        ...buildDemoSteps('cascade-escalate', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -1968,7 +2193,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
       `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
       `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
-      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate})`,
       `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}, estimatedTokensSaved=${m.estimatedTokensSaved}`,
       `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}, waterfallSpans=${(telemetry.waterfall || []).length}`,
     ].join('\n');
@@ -1976,7 +2201,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.4.0',
+      schemaVersion: '5.5.0',
       exportedAt,
       source,
       demoActive: telemetry.demoActive,
@@ -2359,6 +2584,7 @@ module.exports = {
   collectStatus,
   createCockpitServer,
   sanitizeSelfHealConfig,
+  sanitizeEscalationPolicy,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeCircuits,
@@ -2367,10 +2593,12 @@ module.exports = {
   sanitizeKernelStatus,
   filterTraces,
   DEFAULT_SELF_HEAL,
+  DEFAULT_ESCALATION_POLICY,
   SELF_HEAL_MODES,
   DEMO_SCENARIOS,
   TRACE_FILTER_GROUPS,
   V52_NAMED_EVENTS,
   V53_NAMED_EVENTS,
   V54_NAMED_EVENTS,
+  V55_NAMED_EVENTS,
 };

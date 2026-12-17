@@ -42,6 +42,10 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   LOOP_BROKEN: 'loop_broken',
   STREAM_CONTINUED: 'stream_continued',
   HEADROOM_LOW: 'headroom_low',
+  SCHEMA_VALIDATION_FAILED: 'schema_validation_failed',
+  SCHEMA_HEALED: 'schema_healed',
+  CASCADE_ESCALATED: 'cascade_escalated',
+  CASCADE_BUDGET_WARN: 'cascade_budget_warn',
 });
 
 function round1(value) {
@@ -80,6 +84,8 @@ class SessionScheduler extends EventEmitter {
     this._ttftSamples = [];
     this._throughputHistory = [];
     this._waterfall = [];
+    this._cascadeWindow = [];
+    this.maxCascadeWindow = 50;
     this._pendingHealEvents = 0;
     this._lastThroughputSampleMs = 0;
 
@@ -104,6 +110,11 @@ class SessionScheduler extends EventEmitter {
       streamContinuations: 0,
       continuationOverlapTrimmedChars: 0,
       headroomLowEvents: 0,
+      schemaValidationsFailed: 0,
+      schemaHealsLocal: 0,
+      schemaHealsRetry: 0,
+      escalationsTriggered: 0,
+      escalationsSucceeded: 0,
       totalInputTokens: 0,
       totalPromptTokens: 0,
       totalCachedTokens: 0,
@@ -230,6 +241,8 @@ class SessionScheduler extends EventEmitter {
       toolJsonRepaired: session.toolJsonRepaired,
       loopBroken: session.loopBroken,
       streamContinuations: session.streamContinuations,
+      schemaHealed: session.schemaHealed,
+      escalated: session.escalated,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -309,6 +322,9 @@ class SessionScheduler extends EventEmitter {
       loopBroken: false,
       streamContinuations: 0,
       hedgedWon: false,
+      schemaHealed: false,
+      escalated: false,
+      _cascadeRecorded: false,
       _phases: {
         queueMs: 0,
         normalizeMs: 0,
@@ -1053,6 +1069,188 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  _getEscalationRate() {
+    if (this._cascadeWindow.length === 0) return 0;
+    let esc = 0;
+    for (const flag of this._cascadeWindow) {
+      if (flag) esc += 1;
+    }
+    return Math.min(1, round4(esc / this._cascadeWindow.length));
+  }
+
+  _pushCascadeWindow(escalated) {
+    this._cascadeWindow.push(Boolean(escalated));
+    while (this._cascadeWindow.length > this.maxCascadeWindow) {
+      this._cascadeWindow.shift();
+    }
+  }
+
+  recordSchemaValidationFailed(sessionId, {
+    routeId = '',
+    protocol = '',
+    schemaName = 'response',
+    errorCount = 1,
+    errors = [],
+    summary = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.schemaValidationsFailed += 1;
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.SCHEMA_VALIDATION_FAILED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      schemaName: scrubText(schemaName).slice(0, 64),
+      errorCount: Math.max(1, Math.round(Number(errorCount) || 1)),
+      errors: Array.isArray(errors) ? errors.slice(0, 6).map((e) => ({
+        path: scrubText(e?.path || '$').slice(0, 64),
+        reason: scrubText(e?.reason || 'invalid').slice(0, 120),
+      })) : [],
+      summary: scrubText(summary).slice(0, 220),
+    });
+  }
+
+  recordSchemaHealed(sessionId, {
+    routeId = '',
+    protocol = '',
+    schemaName = 'response',
+    mode = 'local_coerce',
+    fixes = [],
+    attempts = 0,
+    healMs = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const isLocal = mode === 'local_coerce';
+    if (isLocal) {
+      this._totals.schemaHealsLocal += 1;
+    } else {
+      this._totals.schemaHealsRetry += 1;
+    }
+    this._pendingHealEvents += 1;
+    const hMs = Math.max(0, Math.round(Number(healMs) || 0));
+    if (session) {
+      session.schemaHealed = true;
+      session.selfHealed = true;
+      session.selfHealStrategy = isLocal ? 'schema_local_coerce' : 'schema_feedback_retry';
+      if (session._phases) {
+        session._phases.healMs = Math.max(session._phases.healMs || 0, hMs);
+      }
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      const wf = this._waterfall[i];
+      if (wf.id === sessionId) {
+        wf.flags.schemaHealed = true;
+        wf.flags.healed = true;
+        if (hMs > 0) {
+          wf.phases.healMs = Math.min(wf.totalMs, Math.max(wf.phases.healMs || 0, hMs));
+          wf.phases.streamMs = Math.max(
+            0,
+            wf.totalMs - wf.phases.queueMs - wf.phases.normalizeMs - wf.phases.ttftMs - wf.phases.healMs - wf.phases.toolRepairMs - wf.phases.continueMs
+          );
+        }
+        break;
+      }
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.SCHEMA_HEALED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      schemaName: scrubText(schemaName).slice(0, 64),
+      mode: scrubText(mode).slice(0, 32),
+      fixes: Array.isArray(fixes) ? fixes.slice(0, 12).map((f) => scrubText(f).slice(0, 48)) : [],
+      attempts: Math.max(0, Math.round(Number(attempts) || 0)),
+      healMs: hMs,
+    });
+  }
+
+  recordCascadeEscalated(sessionId, {
+    fromRouteId = '',
+    toRouteId = '',
+    protocol = '',
+    trigger = 'quality_gate',
+    reason = '',
+    maxEscalationRatio = 0.30,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.escalationsTriggered += 1;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.escalated = true;
+      session.selfHealStrategy = 'cascade_escalation';
+      if (!session._cascadeRecorded) {
+        session._cascadeRecorded = true;
+        this._pushCascadeWindow(true);
+      }
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    } else {
+      this._pushCascadeWindow(true);
+    }
+    const escalationRate = this._getEscalationRate();
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    const ev = this._pushEvent(TELEMETRY_EVENT_TYPES.CASCADE_ESCALATED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      fromRouteId: scrubText(fromRouteId).slice(0, 64),
+      toRouteId: scrubText(toRouteId).slice(0, 64),
+      routeId: scrubText(toRouteId).slice(0, 64),
+      trigger: scrubText(trigger).slice(0, 40),
+      reason: scrubText(reason).slice(0, 160),
+      escalationRate,
+    });
+    const budget = Number(maxEscalationRatio);
+    if (Number.isFinite(budget) && budget > 0 && escalationRate > budget) {
+      const escalationsInWindow = this._cascadeWindow.filter(Boolean).length;
+      this._pushEvent(TELEMETRY_EVENT_TYPES.CASCADE_BUDGET_WARN, {
+        sessionId: sessionId || '',
+        routeId: scrubText(toRouteId).slice(0, 64),
+        escalationRate,
+        maxEscalationRatio: round4(budget),
+        windowSize: this._cascadeWindow.length,
+        escalationsInWindow,
+      });
+    }
+    return ev;
+  }
+
+  recordCascadeSucceeded(sessionId, { routeId = '', latencyMs = 0 } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.escalationsSucceeded += 1;
+    if (session) {
+      session.escalated = true;
+      session.selfHealed = true;
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      const wf = this._waterfall[i];
+      if (wf.id === sessionId) {
+        wf.flags.escalated = true;
+        wf.flags.healed = true;
+        if (routeId) wf.routeId = scrubText(routeId).slice(0, 64);
+        break;
+      }
+    }
+    return { escalationsSucceeded: this._totals.escalationsSucceeded, latencyMs };
+  }
+
+  recordCascadeNonEscalated(sessionId) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      if (session._cascadeRecorded) return;
+      session._cascadeRecorded = true;
+    }
+    this._pushCascadeWindow(false);
+  }
+
   _pushWaterfallEntry(session) {
     if (!session) return;
     const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
@@ -1096,6 +1294,8 @@ class SessionScheduler extends EventEmitter {
         continued: Boolean(session.streamContinuations > 0),
         cacheHit: Boolean((session.usage?.cachedTokens || 0) > 0),
         hedged: Boolean(session.hedgedWon),
+        schemaHealed: Boolean(session.schemaHealed),
+        escalated: Boolean(session.escalated),
       },
     };
     this._waterfall.push(entry);
@@ -1384,6 +1584,12 @@ class SessionScheduler extends EventEmitter {
       loopsBroken: this._totals.loopsBroken,
       streamContinuations: this._totals.streamContinuations,
       headroomLowEvents: this._totals.headroomLowEvents,
+      schemaValidationsFailed: this._totals.schemaValidationsFailed,
+      schemaHealsLocal: this._totals.schemaHealsLocal,
+      schemaHealsRetry: this._totals.schemaHealsRetry,
+      escalationsTriggered: this._totals.escalationsTriggered,
+      escalationsSucceeded: this._totals.escalationsSucceeded,
+      escalationRate: this._getEscalationRate(),
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -1474,7 +1680,7 @@ class SessionScheduler extends EventEmitter {
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.4.0',
+        version: kernelMeta.version || '5.5.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -1505,6 +1711,12 @@ class SessionScheduler extends EventEmitter {
         streamContinuations: this._totals.streamContinuations,
         continuationOverlapTrimmedChars: this._totals.continuationOverlapTrimmedChars,
         headroomLowEvents: this._totals.headroomLowEvents,
+        schemaValidationsFailed: this._totals.schemaValidationsFailed,
+        schemaHealsLocal: this._totals.schemaHealsLocal,
+        schemaHealsRetry: this._totals.schemaHealsRetry,
+        escalationsTriggered: this._totals.escalationsTriggered,
+        escalationsSucceeded: this._totals.escalationsSucceeded,
+        escalationRate: this._getEscalationRate(),
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

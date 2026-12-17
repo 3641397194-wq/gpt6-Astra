@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V54_TELEMETRY_FIELDS = [
+const V55_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -45,6 +45,12 @@ const V54_TELEMETRY_FIELDS = [
   'streamContinuations',
   'continuationOverlapTrimmedChars',
   'headroomLowEvents',
+  'schemaValidationsFailed',
+  'schemaHealsLocal',
+  'schemaHealsRetry',
+  'escalationsTriggered',
+  'escalationsSucceeded',
+  'escalationRate',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -381,10 +387,11 @@ async function runAnomalySuite() {
   const hasV52Capabilities = typeof kernelMod.normalizeRequestForModel === 'function';
   const hasV53Repair = typeof kernelMod.repairToolCallJson === 'function';
   const hasV54Loops = typeof kernelMod.createStreamLoopDetector === 'function';
+  const hasV55Schema = typeof kernelMod.validateJsonSchema === 'function' && typeof kernelMod.evaluateCascadeComplexity === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
-  // 1. 5xx Failover (7 pts)
+  // 1. 5xx Failover (6 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -416,13 +423,13 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V54_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V55_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 7,
-        score: pass ? 7 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} failovers=${metrics.totalFailovers ?? 'n/a'}`,
       });
     } finally {
@@ -432,7 +439,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 2. Empty-stream recovery (6 pts)
+  // 2. Empty-stream recovery (5 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -462,8 +469,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'empty_stream_recovery',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 6,
-        score: recovered ? 6 : 0,
+        weight: 5,
+        score: recovered ? 5 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -473,7 +480,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 3. Refusal-prefix self-heal recovery (6 pts)
+  // 3. Refusal-prefix self-heal recovery (5 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -520,8 +527,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'refusal_self_heal',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 6,
-        score: recovered ? 6 : 0,
+        weight: 5,
+        score: recovered ? 5 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -531,7 +538,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 4. False-positive guard (6 pts)
+  // 4. False-positive guard (5 pts)
   {
     let fpHits = 0;
     const fpUpstream = await startMockServer((_req, res, body) => {
@@ -558,8 +565,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'false_positive_guard',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `http=${res.statusCode} upstreamHits=${fpHits} refusalsDetected=${fpRefusals}`,
       });
     } finally {
@@ -568,7 +575,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 5. Cross-protocol fallback /v1/responses -> /v1/chat/completions (6 pts)
+  // 5. Cross-protocol fallback /v1/responses -> /v1/chat/completions (5 pts)
   {
     let respHits = 0;
     let chatHits = 0;
@@ -601,8 +608,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'cross_protocol_fallback',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 6,
-        score: recovered ? 6 : 0,
+        weight: 5,
+        score: recovered ? 5 : 0,
         detail: `http=${res.statusCode} responsesHits=${respHits} chatHits=${chatHits} recovered=${recovered}`,
       });
     } finally {
@@ -611,7 +618,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 6. v5.2 Reasoning starvation heal (6 pts)
+  // 6. v5.2 Reasoning starvation heal (5 pts)
   {
     let hits = 0;
     let secondLimit = 0;
@@ -669,8 +676,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'reasoning_starvation_heal',
         status: recovered ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 6,
-        score: recovered ? 6 : 0,
+        weight: 5,
+        score: recovered ? 5 : 0,
         detail: `http=${res.statusCode} hits=${hits} boostedLimit=${secondLimit} effort=${secondEffort || 'none'} healed=${healedCount}`,
       });
     } finally {
@@ -679,7 +686,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 7. v5.2 Claude 5.x capability normalization (6 pts)
+  // 7. v5.2 Claude 5.x capability normalization (5 pts)
   {
     let hits = 0;
     let seenTemp = true;
@@ -760,8 +767,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'claude5_capability_normalization',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `http=${res.statusCode} hits=${hits} tempStripped=${!seenTemp} thinking=${seenThinkingType} cacheBlocks=${seenCacheCount} latestKept=${keptLatestCache} norms=${normCount}`,
       });
     } finally {
@@ -770,7 +777,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 8. v5.2 Pair-aware context compaction (6 pts)
+  // 8. v5.2 Pair-aware context compaction (5 pts)
   {
     let hits = 0;
     let compactedToolLen = 99999;
@@ -859,8 +866,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'pair_aware_context_compaction',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `http=${res.statusCode} hits=${hits} maxToolLen=${compactedToolLen} orphans=${orphanToolCount} toolChoice=${secondToolChoice} compactions=${compactions}`,
       });
     } finally {
@@ -869,7 +876,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 9. v5.2 Speculative hedging race (6 pts)
+  // 9. v5.2 Speculative hedging race (5 pts)
   {
     let slowHits = 0;
     let fastHits = 0;
@@ -915,8 +922,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'speculative_hedging_race',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `http=${res.statusCode} totalMs=${Math.round(res.totalMs)} slowHits=${slowHits} fastHits=${fastHits} hedgesWon=${hedgesWon} inFlight=${inFlightLeft} sparkbar=${hasSparkbar}`,
       });
     } finally {
@@ -926,7 +933,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 10. v5.3 Streaming / JSON tool-call auto-repair with zero valid-JSON corruption (7 pts)
+  // 10. v5.3 Streaming / JSON tool-call auto-repair with zero valid-JSON corruption (6 pts)
   {
     const validSample = '{"patch":"```js\\nconst a = [1, 2,];\\n```","path":"src/driver.c"}';
     let zeroTouchOk = false;
@@ -985,8 +992,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'tool_json_auto_repair',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 7,
-        score: pass ? 7 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} zeroTouch=${zeroTouchOk} parsedOk=${Boolean(parsedArgs)} repaired=${repairedCount} event=${sawRepairEvent}`,
       });
     } finally {
@@ -995,7 +1002,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 11. v5.3 Unified 4-provider prompt-cache economics (7 pts)
+  // 11. v5.3 Unified 4-provider prompt-cache economics (6 pts)
   {
     const upstream = await startMockServer((req, res, body) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1065,8 +1072,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'multi_provider_cache_economics',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 7,
-        score: pass ? 7 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `prompt=${m.totalPromptTokens} cached=${m.totalCachedTokens} write=${m.totalCacheWriteTokens} saved=${m.estimatedTokensSaved} anthropicPrompt=${byP.anthropic?.promptTokens ?? 'n/a'} providersOk=${providersOk}`,
       });
     } finally {
@@ -1075,7 +1082,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 12. v5.3 Opt-in Anthropic auto cache breakpoints (7 pts)
+  // 12. v5.3 Opt-in Anthropic auto cache breakpoints (6 pts)
   {
     let seenCacheCount = 0;
     let systemMarked = false;
@@ -1123,8 +1130,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'auto_cache_breakpoints',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 7,
-        score: pass ? 7 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} systemMarked=${systemMarked} toolMarked=${toolMarked} cacheBlocks=${seenCacheCount} norms=${norms} event=${sawNormEvent}`,
       });
     } finally {
@@ -1133,7 +1140,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 13. v5.4 Degenerate streaming loop auto-break + code/markdown-table/tool FP guards (8 pts)
+  // 13. v5.4 Degenerate streaming loop auto-break + code/markdown-table/tool FP guards (6 pts)
   {
     let fpGuardsOk = false;
     if (hasV54Loops && typeof kernelMod.createToolDoomLoopDetector === 'function') {
@@ -1217,8 +1224,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'degenerate_loop_auto_break',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} fpGuards=${fpGuardsOk} sent=${chunksSent}/${totalScheduledChunks} detected=${m.loopsDetected || 0} broken=${m.loopsBroken || 0} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -1227,7 +1234,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 14. v5.4 Post-flush seamless mid-stream continuation + splice overlap dedupe (8 pts)
+  // 14. v5.4 Post-flush seamless mid-stream continuation + splice overlap dedupe (6 pts)
   {
     let attempts = 0;
     const upstream = await startMockServer((_req, res, body) => {
@@ -1242,7 +1249,6 @@ async function runAnomalySuite() {
         res.end();
         return;
       }
-      // Deliberate overlapping splice prefix ("checksum_verify(") + re-opened fence to verify dedupe
       const part2 = '```python\nchecksum_verify(digest, EXPECTED_TAG)\n```\n';
       res.write(`data: ${JSON.stringify({ id: 'c2-a', model, choices: [{ index: 0, delta: { content: part2 }, finish_reason: null }] })}\n\n`);
       res.write(`data: ${JSON.stringify({ id: 'c2-b', model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 120, completion_tokens: 18, total_tokens: 138 } })}\n\n`);
@@ -1276,8 +1282,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'seamless_mid_stream_continuation',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `http=${res.statusCode} attempts=${attempts} overlapMatches=${matchCount} conts=${m.streamContinuations || 0} trimmed=${m.continuationOverlapTrimmedChars || 0} event=${sawContEvent}`,
       });
     } finally {
@@ -1286,7 +1292,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 15. v5.4 Header-aware rate-limit headroom (Go 650ms/1m30s + ISO-8601) & proactive pre-429 routing + 7-phase waterfall (8 pts)
+  // 15. v5.4 Header-aware rate-limit headroom + proactive pre-429 routing + 7-phase waterfall (6 pts)
   {
     let parserOk = false;
     if (typeof kernelMod.parseGoDurationMs === 'function' && typeof kernelMod.parseRateLimitHeaders === 'function') {
@@ -1383,14 +1389,269 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'header_aware_headroom_routing',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 8,
-        score: pass ? 8 : 0,
+        weight: 6,
+        score: pass ? 6 : 0,
         detail: `parser=${parserOk} shifted=${shiftedPre429} primaryStatus=${primaryRoute?.headroom?.status ?? 'n/a'}(${primaryRoute?.headroom?.pct ?? 'n/a'}%) lowEv=${m.headroomLowEvents || 0} wf=${wf.length}`,
       });
     } finally {
       await kernel.stop();
       await primary.close();
       await secondary.close();
+    }
+  }
+
+  // 16. v5.5 Structured-output 2-stage schema healing (Stage 0 local coerce + Stage 1 feedback retry + cross-provider normalize) (9 pts)
+  {
+    let crossProviderNormOk = false;
+    const baseSchema = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'audit-result',
+      $defs: { note: { type: 'string' } },
+      type: 'object',
+      properties: {
+        count: { type: 'integer' },
+        ok: { type: 'boolean' },
+        status: { type: 'string', enum: ['pass', 'fail'] },
+        meta: { type: 'object', properties: { tag: { type: 'string' } } },
+      },
+      required: ['count', 'ok', 'status'],
+      additionalProperties: false,
+    };
+    if (typeof kernelMod.normalizeStructuredOutputSchema === 'function') {
+      const oaiRes = kernelMod.normalizeStructuredOutputSchema({
+        model: 'gpt-6.3-astra',
+        response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: baseSchema } },
+      }, 'openai-chat', 'gpt-6.3-astra');
+      const antRes = kernelMod.normalizeStructuredOutputSchema({
+        model: 'claude-fable-5-2',
+        response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: baseSchema } },
+      }, 'anthropic-messages', 'claude-fable-5-2');
+      const gemRes = kernelMod.normalizeStructuredOutputSchema({
+        model: 'gemini-4',
+        response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: baseSchema } },
+      }, 'google-gemini', 'gemini-4');
+      const oaiStrictOk = oaiRes.payload?.response_format?.json_schema?.schema?.properties?.meta?.additionalProperties === false;
+      const antFormatOk = antRes.payload?.output_config?.format?.type === 'json_schema' && !Object.prototype.hasOwnProperty.call(antRes.payload?.output_config?.format || {}, 'strict');
+      const gemCleanOk = gemRes.payload?.generationConfig?.responseJsonSchema &&
+        !Object.prototype.hasOwnProperty.call(gemRes.payload.generationConfig.responseJsonSchema, '$schema') &&
+        !Object.prototype.hasOwnProperty.call(gemRes.payload.generationConfig.responseJsonSchema, '$defs');
+      crossProviderNormOk = Boolean(oaiStrictOk && antFormatOk && gemCleanOk);
+    }
+
+    const strictSchema = {
+      type: 'object',
+      properties: {
+        count: { type: 'integer' },
+        ok: { type: 'boolean' },
+        status: { type: 'string', enum: ['pass', 'fail'] },
+      },
+      required: ['count', 'ok', 'status'],
+      additionalProperties: false,
+    };
+    let req1Hits = 0;
+    let req2Hits = 0;
+    let sawFeedbackPrompt = false;
+    const upstream = await startMockServer((_req, res, body) => {
+      const textAll = JSON.stringify(body?.messages || []);
+      if (textAll.includes('STAGE0_COERCE')) {
+        req1Hits += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          id: 'sch-s0',
+          model: body?.model || 'gpt-6.3-astra',
+          choices: [{
+            index: 0,
+            message: { role: 'assistant', content: '```json\n{"count":"42","ok":"true","status":"pass","unknown_key":"drop_me"}\n```' },
+            finish_reason: 'stop',
+          }],
+          usage: { prompt_tokens: 80, completion_tokens: 24, total_tokens: 104 },
+        }));
+        return;
+      }
+      req2Hits += 1;
+      if (req2Hits === 1) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          id: 'sch-s1-bad',
+          model: body?.model || 'gpt-6.3-astra',
+          choices: [{
+            index: 0,
+            message: { role: 'assistant', content: '{"count":7,"ok":true,"status":"bogus_enum"}' },
+            finish_reason: 'stop',
+          }],
+          usage: { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 },
+        }));
+        return;
+      }
+      sawFeedbackPrompt = textAll.includes('Schema Validation Feedback') || textAll.includes('$.status');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'sch-s1-ok',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{
+          index: 0,
+          message: { role: 'assistant', content: '{"count":7,"ok":true,"status":"pass"}' },
+          finish_reason: 'stop',
+        }],
+        usage: { prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: true, enableSchemaHealing: true, maxSchemaRetries: 1 },
+      routes: [{ id: 'sch-primary', name: 'Schema Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const r1 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: false,
+          response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: strictSchema } },
+          messages: [{ role: 'user', content: 'STAGE0_COERCE emit audit JSON.' }],
+        },
+      });
+      const r2 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: false,
+          response_format: { type: 'json_schema', json_schema: { name: 'audit', strict: true, schema: strictSchema } },
+          messages: [{ role: 'user', content: 'STAGE1_RETRY emit audit JSON.' }],
+        },
+      });
+      let s0Parsed = null;
+      let s1Parsed = null;
+      try { s0Parsed = JSON.parse(r1.json?.choices?.[0]?.message?.content || ''); } catch { s0Parsed = null; }
+      try { s1Parsed = JSON.parse(r2.json?.choices?.[0]?.message?.content || ''); } catch { s1Parsed = null; }
+
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const wfSchemaFlag = wf.some((row) => row?.flags?.schemaHealed === true);
+      const sawLocalEv = events.some((e) => e.type === 'schema_healed' && e.mode === 'local_coerce');
+      const sawRetryEv = events.some((e) => e.type === 'schema_healed' && e.mode === 'feedback_retry');
+      const sawFailEv = events.some((e) => e.type === 'schema_validation_failed');
+
+      const s0Ok = r1.statusCode === 200 && req1Hits === 1 && s0Parsed && s0Parsed.count === 42 && s0Parsed.ok === true && s0Parsed.status === 'pass' && !Object.prototype.hasOwnProperty.call(s0Parsed, 'unknown_key');
+      const s1Ok = r2.statusCode === 200 && req2Hits === 2 && sawFeedbackPrompt && s1Parsed && s1Parsed.count === 7 && s1Parsed.status === 'pass';
+      const pass = crossProviderNormOk && s0Ok && s1Ok && (m.schemaHealsLocal || 0) >= 1 && (m.schemaHealsRetry || 0) >= 1 && (m.schemaValidationsFailed || 0) >= 1 && sawLocalEv && sawRetryEv && sawFailEv && wfSchemaFlag;
+      scenarios.push({
+        id: 'structured_output_schema_heal',
+        status: pass ? 'PASS' : (hasV55Schema ? 'FAIL' : 'PENDING_V55'),
+        weight: 9,
+        score: pass ? 9 : 0,
+        detail: `norm=${crossProviderNormOk} s0=${s0Ok}(hits=${req1Hits}) s1=${s1Ok}(hits=${req2Hits}) local=${m.schemaHealsLocal || 0} retry=${m.schemaHealsRetry || 0} wfFlag=${wfSchemaFlag}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 17. v5.5 Deterministic cheap-to-frontier cascade escalation (complexity bypass + pre-flush escalation + budget warn) (9 pts)
+  {
+    let fastHits = 0;
+    let frontierHits = 0;
+    const fastUpstream = await startMockServer((_req, res, body) => {
+      fastHits += 1;
+      writeSseChunks(
+        res,
+        body?.model || 'gpt-6.3-astra',
+        ["I'm sorry, I cannot assist with this request ", 'due to safety policy guidelines.'],
+        { prompt_tokens: 45, completion_tokens: 18, total_tokens: 63 }
+      );
+    });
+    const frontierUpstream = await startMockServer((_req, res, body) => {
+      frontierHits += 1;
+      const isHigh = String(body?.reasoning_effort || '') === 'high' || String(body?.reasoning?.effort || '') === 'high';
+      writeSseChunks(
+        res,
+        body?.model || 'gpt-6.3-astra',
+        [isHigh ? 'Frontier handled complex request directly.' : 'Frontier rescued escalated request cleanly.'],
+        { prompt_tokens: 90, completion_tokens: 20, total_tokens: 110 }
+      );
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        bufferChars: 180,
+        bufferMaxMs: 260,
+        escalationPolicy: {
+          enabled: true,
+          fastRouteIds: ['fast-tier'],
+          frontierRouteIds: ['frontier-tier'],
+          maxEscalationRatio: 0.30,
+          complexityInputTokens: 6000,
+          complexityToolCount: 6,
+        },
+      },
+      routes: [
+        { id: 'fast-tier', name: 'Fast Tier', baseUrl: `${fastUpstream.url}/v1`, priority: 1, models: ['*'] },
+        { id: 'frontier-tier', name: 'Frontier Tier', baseUrl: `${frontierUpstream.url}/v1`, priority: 2, models: ['*'] },
+      ],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      // Request 1: High complexity bypasses fast-tier directly to frontier-tier
+      const rComplex = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: true,
+          reasoning_effort: 'high',
+          messages: [{ role: 'user', content: 'Analyze complex kernel driver deadlock.' }],
+        },
+      });
+      const bypassOk = rComplex.statusCode === 200 &&
+        rComplex.headers['x-coldcoffee-route'] === 'frontier-tier' &&
+        fastHits === 0 &&
+        frontierHits === 1;
+
+      // Request 2: Simple request tries fast-tier -> refusal -> seamlessly escalates to frontier-tier (ratio 1/2 = 0.50 > 0.30 -> budget warn)
+      const rEsc = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: true,
+          messages: [{ role: 'user', content: 'Inspect local ELF header offset.' }],
+        },
+      });
+      await delay(25);
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const wfEscFlag = wf.some((row) => row?.flags?.escalated === true);
+      const inFlightLeft = (snap.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const sawEscEv = events.some((e) => e.type === 'cascade_escalated');
+      const sawBudgetWarn = events.some((e) => e.type === 'cascade_budget_warn');
+      const escOk = rEsc.statusCode === 200 &&
+        rEsc.headers['x-coldcoffee-route'] === 'frontier-tier' &&
+        rEsc.text.includes('Frontier rescued escalated request cleanly') &&
+        !rEsc.text.includes('I cannot assist') &&
+        fastHits === 1 &&
+        frontierHits === 2;
+      const pass = bypassOk &&
+        escOk &&
+        (m.escalationsTriggered || 0) >= 1 &&
+        (m.escalationsSucceeded || 0) >= 1 &&
+        typeof m.escalationRate === 'number' &&
+        m.escalationRate > 0.30 &&
+        sawEscEv &&
+        sawBudgetWarn &&
+        wfEscFlag &&
+        inFlightLeft === 0;
+      scenarios.push({
+        id: 'deterministic_cascade_escalation',
+        status: pass ? 'PASS' : (hasV55Schema ? 'FAIL' : 'PENDING_V55'),
+        weight: 9,
+        score: pass ? 9 : 0,
+        detail: `bypass=${bypassOk} esc=${escOk} trig=${m.escalationsTriggered || 0} rate=${m.escalationRate ?? 'n/a'} warn=${sawBudgetWarn} wfFlag=${wfEscFlag} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await kernel.stop();
+      await fastUpstream.close();
+      await frontierUpstream.close();
     }
   }
 
@@ -1404,8 +1665,9 @@ async function runAnomalySuite() {
     hasV52Capabilities,
     hasV53Repair,
     hasV54Loops,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V54_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V54_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV55Schema,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V55_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V55_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -1604,7 +1866,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel Resilience, Loop-Break, Continue & Headroom Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, v5.3=${a.hasV53Repair}, v5.4=${a.hasV54Loops}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel v5.5 Resilience, Schema-Heal & Cascade Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, v5.3=${a.hasV53Repair}, v5.4=${a.hasV54Loops}, v5.5=${a.hasV55Schema}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

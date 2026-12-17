@@ -270,6 +270,286 @@ function applyAnthropicAutoCacheBreakpoints(payload, { minPrefixChars = 1024, ma
   return { added, clamped, skipped: null };
 }
 
+// --- Cross-Provider Structured-Output (json_schema) Normalizer ---
+
+function extractStructuredOutputSchema(body, protocol = '') {
+  if (!body || typeof body !== 'object') return null;
+
+  // 1. OpenAI Chat: response_format: { type: 'json_schema', json_schema: { name, strict, schema } }
+  if (body.response_format && typeof body.response_format === 'object' && body.response_format.type === 'json_schema') {
+    const js = body.response_format.json_schema && typeof body.response_format.json_schema === 'object'
+      ? body.response_format.json_schema
+      : body.response_format;
+    if (js.schema && typeof js.schema === 'object') {
+      return {
+        name: String(js.name || 'response').trim() || 'response',
+        strict: js.strict !== false,
+        schema: js.schema,
+        source: 'openai-chat',
+      };
+    }
+  }
+
+  // 2. OpenAI Responses: text.format: { type: 'json_schema', name, strict, schema }
+  if (body.text?.format && typeof body.text.format === 'object' && body.text.format.type === 'json_schema') {
+    const fmt = body.text.format;
+    if (fmt.schema && typeof fmt.schema === 'object') {
+      return {
+        name: String(fmt.name || 'response').trim() || 'response',
+        strict: fmt.strict !== false,
+        schema: fmt.schema,
+        source: 'openai-responses',
+      };
+    }
+  }
+
+  // 3. Anthropic Messages: output_config.format: { type: 'json_schema', schema }
+  if (body.output_config?.format && typeof body.output_config.format === 'object' && body.output_config.format.type === 'json_schema') {
+    const fmt = body.output_config.format;
+    if (fmt.schema && typeof fmt.schema === 'object') {
+      return {
+        name: String(fmt.name || 'response').trim() || 'response',
+        strict: false,
+        schema: fmt.schema,
+        source: 'anthropic-messages',
+      };
+    }
+  }
+
+  // 4. Google Gemini: generationConfig.responseJsonSchema / responseJsonSchema / generationConfig.responseSchema
+  const gemSchema =
+    body.generationConfig?.responseJsonSchema ||
+    body.responseJsonSchema ||
+    body.generationConfig?.responseSchema;
+  if (gemSchema && typeof gemSchema === 'object') {
+    return {
+      name: 'response',
+      strict: false,
+      schema: gemSchema,
+      source: protocol || 'google-gemini',
+    };
+  }
+
+  return null;
+}
+
+function computeSchemaDepth(schema, depth = 0) {
+  if (!schema || typeof schema !== 'object' || depth >= 16) return depth;
+  let maxD = depth;
+  if (schema.properties && typeof schema.properties === 'object') {
+    for (const sub of Object.values(schema.properties)) {
+      if (sub && typeof sub === 'object') {
+        maxD = Math.max(maxD, computeSchemaDepth(sub, depth + 1));
+      }
+    }
+  }
+  if (schema.items && typeof schema.items === 'object') {
+    if (Array.isArray(schema.items)) {
+      for (const sub of schema.items) {
+        maxD = Math.max(maxD, computeSchemaDepth(sub, depth + 1));
+      }
+    } else {
+      maxD = Math.max(maxD, computeSchemaDepth(schema.items, depth + 1));
+    }
+  }
+  for (const comb of ['anyOf', 'oneOf', 'allOf']) {
+    if (Array.isArray(schema[comb])) {
+      for (const sub of schema[comb]) {
+        maxD = Math.max(maxD, computeSchemaDepth(sub, depth + 1));
+      }
+    }
+  }
+  return maxD;
+}
+
+function enforceOpenAiStrictSchema(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 16) return node;
+  if (Array.isArray(node)) {
+    return node.map((item) => enforceOpenAiStrictSchema(item, depth + 1));
+  }
+  const copy = { ...node };
+  const isObjectNode =
+    copy.type === 'object' ||
+    (Array.isArray(copy.type) && copy.type.includes('object')) ||
+    (copy.properties && typeof copy.properties === 'object');
+  if (isObjectNode) {
+    if (copy.additionalProperties === undefined) {
+      copy.additionalProperties = false;
+    }
+    if (copy.properties && typeof copy.properties === 'object') {
+      const nextProps = {};
+      for (const [k, v] of Object.entries(copy.properties)) {
+        nextProps[k] = enforceOpenAiStrictSchema(v, depth + 1);
+      }
+      copy.properties = nextProps;
+      const existingReq = Array.isArray(copy.required) ? copy.required.map(String) : [];
+      const merged = [...existingReq];
+      for (const key of Object.keys(nextProps)) {
+        if (!merged.includes(key)) merged.push(key);
+      }
+      copy.required = merged;
+    }
+  }
+  if (copy.items && typeof copy.items === 'object') {
+    copy.items = enforceOpenAiStrictSchema(copy.items, depth + 1);
+  }
+  for (const comb of ['anyOf', 'oneOf', 'allOf']) {
+    if (Array.isArray(copy[comb])) {
+      copy[comb] = copy[comb].map((sub) => enforceOpenAiStrictSchema(sub, depth + 1));
+    }
+  }
+  return copy;
+}
+
+function stripUnsupportedSchemaKeywords(node, forbiddenKeys, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 16) return node;
+  if (Array.isArray(node)) {
+    return node.map((item) => stripUnsupportedSchemaKeywords(item, forbiddenKeys, depth + 1));
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (forbiddenKeys.has(k)) continue;
+    out[k] = stripUnsupportedSchemaKeywords(v, forbiddenKeys, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * Cross-Provider Structured-Output (json_schema) Normalizer:
+ * - OpenAI Chat / Responses: strict mode (additionalProperties: false + full required on object nodes)
+ * - Anthropic Messages: output_config.format = { type: 'json_schema', schema } (strips strict wrapper)
+ * - Google Gemini: generationConfig.responseJsonSchema (strips $schema/$id/$defs/definitions/strict)
+ * - DeepSeek / compat fallback: response_format = { type: 'json_object' } + compact schema contract
+ */
+function normalizeStructuredOutputSchema(payload, targetProtocol = 'openai-chat', model = '') {
+  if (!payload || typeof payload !== 'object') {
+    return { payload, normalized: false, schemaInfo: null, changes: [] };
+  }
+  const info = extractStructuredOutputSchema(payload, targetProtocol);
+  if (!info || !info.schema) {
+    return { payload, normalized: false, schemaInfo: null, changes: [] };
+  }
+
+  const clone = deepClone(payload);
+  const changes = [];
+  const lowerModel = String(model || clone.model || '').toLowerCase();
+
+  // DeepSeek Chat Completions compat fallback: json_object + compact schema contract
+  if (targetProtocol === 'openai-chat' && lowerModel.includes('deepseek')) {
+    clone.response_format = { type: 'json_object' };
+    delete clone.output_config;
+    if (clone.text?.format) delete clone.text.format;
+    const contractLine = `[JSON Schema Contract] Return ONLY valid JSON strictly matching this schema: ${JSON.stringify(info.schema).slice(0, 1500)}`;
+    const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+    const sysIdx = msgs.findIndex((m) => m && (m.role === 'system' || m.role === 'developer'));
+    if (sysIdx !== -1 && typeof msgs[sysIdx].content === 'string') {
+      if (!msgs[sysIdx].content.includes('[JSON Schema Contract]')) {
+        msgs[sysIdx] = { ...msgs[sysIdx], content: `${msgs[sysIdx].content.trim()}\n\n${contractLine}` };
+      }
+    } else {
+      msgs.unshift({ role: 'system', content: contractLine });
+    }
+    clone.messages = msgs;
+    changes.push('normalize_schema_deepseek_json_object_fallback');
+    return { payload: clone, normalized: true, schemaInfo: info, changes };
+  }
+
+  if (targetProtocol === 'anthropic-messages') {
+    const cleaned = stripUnsupportedSchemaKeywords(info.schema, new Set(['strict', '$schema', '$id']));
+    delete clone.response_format;
+    if (clone.text?.format) {
+      delete clone.text.format;
+      if (Object.keys(clone.text).length === 0) delete clone.text;
+    }
+    delete clone.responseJsonSchema;
+    if (clone.generationConfig?.responseJsonSchema) delete clone.generationConfig.responseJsonSchema;
+    clone.output_config = {
+      ...(clone.output_config && typeof clone.output_config === 'object' ? clone.output_config : {}),
+      format: { type: 'json_schema', schema: cleaned },
+    };
+    const changed =
+      info.source !== 'anthropic-messages' ||
+      JSON.stringify(clone.output_config.format.schema) !== JSON.stringify(info.schema) ||
+      Boolean(payload.output_config?.format?.strict !== undefined);
+    if (changed) changes.push('normalize_schema_anthropic_output_config');
+    return { payload: clone, normalized: changed, schemaInfo: info, changes };
+  }
+
+  if (targetProtocol === 'google-gemini') {
+    const cleaned = stripUnsupportedSchemaKeywords(
+      info.schema,
+      new Set(['$schema', '$id', '$defs', 'definitions', '$comment', 'strict'])
+    );
+    delete clone.response_format;
+    delete clone.output_config;
+    delete clone.responseJsonSchema;
+    if (clone.text?.format) {
+      delete clone.text.format;
+      if (Object.keys(clone.text).length === 0) delete clone.text;
+    }
+    clone.generationConfig = {
+      ...(clone.generationConfig && typeof clone.generationConfig === 'object' ? clone.generationConfig : {}),
+      responseMimeType: 'application/json',
+      responseJsonSchema: cleaned,
+    };
+    const changed =
+      info.source !== 'google-gemini' ||
+      JSON.stringify(cleaned) !== JSON.stringify(info.schema) ||
+      !payload.generationConfig?.responseJsonSchema;
+    if (changed) changes.push('normalize_schema_gemini_response_json_schema');
+    return { payload: clone, normalized: changed, schemaInfo: info, changes };
+  }
+
+  if (targetProtocol === 'openai-responses') {
+    const strictSchema = info.strict ? enforceOpenAiStrictSchema(info.schema) : deepClone(info.schema);
+    delete clone.response_format;
+    if (clone.output_config?.format) {
+      delete clone.output_config.format;
+      if (Object.keys(clone.output_config).length === 0) delete clone.output_config;
+    }
+    delete clone.responseJsonSchema;
+    clone.text = {
+      ...(clone.text && typeof clone.text === 'object' ? clone.text : {}),
+      format: {
+        type: 'json_schema',
+        name: info.name,
+        strict: info.strict,
+        schema: strictSchema,
+      },
+    };
+    const changed =
+      info.source !== 'openai-responses' ||
+      JSON.stringify(strictSchema) !== JSON.stringify(info.schema);
+    if (changed) changes.push('normalize_schema_openai_responses_strict');
+    return { payload: clone, normalized: changed, schemaInfo: { ...info, schema: strictSchema }, changes };
+  }
+
+  // Default: openai-chat strict mode
+  const strictSchema = info.strict ? enforceOpenAiStrictSchema(info.schema) : deepClone(info.schema);
+  if (clone.text?.format) {
+    delete clone.text.format;
+    if (Object.keys(clone.text).length === 0) delete clone.text;
+  }
+  if (clone.output_config?.format) {
+    delete clone.output_config.format;
+    if (Object.keys(clone.output_config).length === 0) delete clone.output_config;
+  }
+  delete clone.responseJsonSchema;
+  clone.response_format = {
+    type: 'json_schema',
+    json_schema: {
+      name: info.name,
+      strict: info.strict,
+      schema: strictSchema,
+    },
+  };
+  const changed =
+    info.source !== 'openai-chat' ||
+    JSON.stringify(strictSchema) !== JSON.stringify(info.schema);
+  if (changed) changes.push('normalize_schema_openai_chat_strict');
+  return { payload: clone, normalized: changed, schemaInfo: { ...info, schema: strictSchema }, changes };
+}
+
 function budgetToThinkingLevel(budgetTokens) {
   const n = Number(budgetTokens);
   if (!Number.isFinite(n) || n <= 0) return 'medium';
@@ -548,6 +828,14 @@ function normalizeRequestForModel(body, { protocol = 'openai-chat', model = '', 
         changes.push(`strip_deepseek_${key}`);
       }
     }
+  }
+
+  // 6. Cross-provider Structured-Output (json_schema) normalization
+  const schemaNorm = normalizeStructuredOutputSchema(payload, protocol, effectiveModel);
+  if (schemaNorm.normalized) {
+    Object.keys(payload).forEach((k) => { delete payload[k]; });
+    Object.assign(payload, schemaNorm.payload);
+    for (const c of schemaNorm.changes) changes.push(c);
   }
 
   // Cross-provider failover strips foreign encrypted reasoning blobs proactively
@@ -1222,6 +1510,9 @@ module.exports = {
   resolveModelCapabilities,
   clampAnthropicCacheControl,
   applyAnthropicAutoCacheBreakpoints,
+  extractStructuredOutputSchema,
+  computeSchemaDepth,
+  normalizeStructuredOutputSchema,
   stripCacheControlRecursive,
   isEncryptedReasoningError,
   stripEncryptedReasoning,

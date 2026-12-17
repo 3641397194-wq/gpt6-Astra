@@ -59,6 +59,8 @@ const KERNEL_DEMO_SCENARIOS = new Set([
   "loop-break",
   "stream-continue",
   "headroom-low",
+  "schema-heal",
+  "cascade-escalate",
   "full-cycle",
   "reset",
 ]);
@@ -71,6 +73,16 @@ const KERNEL_TRACE_FILTER_GROUPS = Object.freeze({
   loop: new Set(["loop_detected", "loop_broken"]),
   continue: new Set(["stream_continued"]),
   headroom: new Set(["headroom_low"]),
+  schema: new Set(["schema_validation_failed", "schema_healed"]),
+  cascade: new Set(["cascade_escalated", "cascade_budget_warn"]),
+});
+const DEFAULT_KERNEL_ESCALATION_POLICY = Object.freeze({
+  enabled: false,
+  fastRouteIds: Object.freeze([]),
+  frontierRouteIds: Object.freeze([]),
+  maxEscalationRatio: 0.3,
+  complexityInputTokens: 6000,
+  complexityToolCount: 6,
 });
 const DIAGNOSTICS_SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const kernelDemoTimers = new Set();
@@ -92,6 +104,9 @@ let kernelSelfHealState = {
   enableLoopBreaker: true,
   enableAutoContinue: true,
   maxContinuations: 2,
+  enableSchemaHealing: true,
+  maxSchemaRetries: 1,
+  escalationPolicy: DEFAULT_KERNEL_ESCALATION_POLICY,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 };
@@ -143,6 +158,27 @@ function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
     ? src.enableAutoContinue
     : base.enableAutoContinue !== false;
   const maxContinuations = clamp(src.maxContinuations ?? base.maxContinuations, 0, 2, 2);
+  const enableSchemaHealing = typeof src.enableSchemaHealing === "boolean"
+    ? src.enableSchemaHealing
+    : base.enableSchemaHealing !== false;
+  const maxSchemaRetries = clamp(src.maxSchemaRetries ?? base.maxSchemaRetries, 0, 2, 1);
+  const escBase = base.escalationPolicy && typeof base.escalationPolicy === "object"
+    ? { ...DEFAULT_KERNEL_ESCALATION_POLICY, ...base.escalationPolicy }
+    : { ...DEFAULT_KERNEL_ESCALATION_POLICY };
+  const escSrc = src.escalationPolicy && typeof src.escalationPolicy === "object" ? src.escalationPolicy : {};
+  const cleanIds = (arr, defArr) => {
+    const list = Array.isArray(arr) ? arr : (Array.isArray(defArr) ? defArr : []);
+    return [...new Set(list.filter((v) => typeof v === "string" && v.trim()).map((v) => v.trim().slice(0, 64)))].slice(0, 16);
+  };
+  const ratioRaw = escSrc.maxEscalationRatio ?? escBase.maxEscalationRatio;
+  const escalationPolicy = {
+    enabled: typeof escSrc.enabled === "boolean" ? escSrc.enabled : Boolean(escBase.enabled),
+    fastRouteIds: cleanIds(escSrc.fastRouteIds, escBase.fastRouteIds),
+    frontierRouteIds: cleanIds(escSrc.frontierRouteIds, escBase.frontierRouteIds),
+    maxEscalationRatio: Number.isFinite(Number(ratioRaw)) ? Math.round(Math.min(1, Math.max(0, Number(ratioRaw))) * 10000) / 10000 : 0.3,
+    complexityInputTokens: clamp(escSrc.complexityInputTokens ?? escBase.complexityInputTokens, 256, 2000000, 6000),
+    complexityToolCount: clamp(escSrc.complexityToolCount ?? escBase.complexityToolCount, 1, 128, 6),
+  };
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === "boolean"
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -190,6 +226,9 @@ function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
     enableLoopBreaker,
     enableAutoContinue,
     maxContinuations,
+    enableSchemaHealing,
+    maxSchemaRetries,
+    escalationPolicy,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -277,11 +316,11 @@ function buildKernelDiagnosticsBundle(options = {}) {
   const m = snap.metrics || {};
   const routes = Array.isArray(snap.circuits?.routes) ? snap.circuits.routes : [];
   const summaryMarkdown = [
-    "# ColdCoffee Desktop Diagnostics (v5.4.0)",
+    "# ColdCoffee Desktop Diagnostics (v5.5.0)",
     `- Exported: ${exportedAt}`,
-    `- Kernel: ${snap.kernel?.running ? "RUNNING" : "IDLE"} v${snap.kernel?.version || "5.4.0"} (port ${snap.kernel?.port || 0})`,
+    `- Kernel: ${snap.kernel?.running ? "RUNNING" : "IDLE"} v${snap.kernel?.version || "5.5.0"} (port ${snap.kernel?.port || 0})`,
     `- Self-Heal: ${selfHeal.enabled ? "ON" : "OFF"} (mode=${selfHeal.mode})`,
-    `- Counters: req=${m.totalRequests || 0} refusals=${m.refusalsDetected || 0} heals=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} fallbacks=${m.protocolFallbacks || 0} starvation=${m.reasoningStarvationsHealed || 0} compactions=${m.contextCompactions || 0} normalizations=${m.modelNormalizations || 0} hedgesWon=${m.hedgesWon || 0} toolJsonRepaired=${m.toolJsonRepaired || 0} loopsBroken=${m.loopsBroken || 0}/${m.loopsDetected || 0} continuations=${m.streamContinuations || 0} headroomLow=${m.headroomLowEvents || 0}`,
+    `- Counters: req=${m.totalRequests || 0} refusals=${m.refusalsDetected || 0} heals=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} fallbacks=${m.protocolFallbacks || 0} starvation=${m.reasoningStarvationsHealed || 0} compactions=${m.contextCompactions || 0} normalizations=${m.modelNormalizations || 0} hedgesWon=${m.hedgesWon || 0} toolJsonRepaired=${m.toolJsonRepaired || 0} loopsBroken=${m.loopsBroken || 0}/${m.loopsDetected || 0} continuations=${m.streamContinuations || 0} headroomLow=${m.headroomLowEvents || 0} schemaHeals=${m.schemaHealsLocal || 0}L+${m.schemaHealsRetry || 0}R/${m.schemaValidationsFailed || 0}F escalations=${m.escalationsSucceeded || 0}/${m.escalationsTriggered || 0}`,
     `- Latency/Cache: avg=${m.avgTtftMs ?? "-"}ms p95=${m.p95TtftMs ?? "-"}ms p99=${m.p99TtftMs ?? "-"}ms | TPS=${m.currentTps || 0} (peak ${m.peakTps || 0}) | savedTokens=${m.estimatedTokensSaved || 0}`,
     `- Routes: ${routes.length} (closed=${snap.circuits?.summary?.closed || 0}, halfOpen=${snap.circuits?.summary?.halfOpen || 0}, open=${snap.circuits?.summary?.open || 0}, waterfallSpans=${Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall.length : 0})`,
   ].join("\n");
@@ -292,7 +331,7 @@ function buildKernelDiagnosticsBundle(options = {}) {
   const rawBundle = {
     ok: true,
     sanitized: true,
-    schemaVersion: "5.4.0",
+    schemaVersion: "5.5.0",
     exportedAt,
     source: snap.kernel?.running ? "kernel" : "desktop-idle",
     environment: {
@@ -322,7 +361,7 @@ function buildKernelDiagnosticsBundle(options = {}) {
   )));
   pass2.sanitized = true;
   if (String(options?.format || "").trim().toLowerCase() === "markdown") {
-    return { ok: true, sanitized: true, schemaVersion: "5.4.0", exportedAt, format: "markdown", markdown: pass2.summaryMarkdown };
+    return { ok: true, sanitized: true, schemaVersion: "5.5.0", exportedAt, format: "markdown", markdown: pass2.summaryMarkdown };
   }
   return pass2;
 }
@@ -339,7 +378,7 @@ function queryKernelTraces(options = {}) {
     if (tok === "tool" && typeof ev?.toolName === "string" && ev.toolName.trim()) return true;
     return false;
   };
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(KERNEL_TRACE_FILTER_GROUPS)) {
       if (matchesToken(ev, grp)) countsByGroup[grp] += 1;
@@ -649,7 +688,7 @@ handleTrusted("coldbrew:kernel-stop", async () => {
       running: false,
       kernel: {
         name: "ColdCoffee Native Kernel",
-        version: "5.4.0",
+        version: "5.5.0",
         running: false,
         host: "127.0.0.1",
         port: 0,
@@ -824,6 +863,15 @@ handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
   const headroomLowSteps = [
     { type: "headroom_low", routeId: "coldcoffee-primary", fallbackRouteId: "coldcoffee-backup", model, protocol: "openai-responses", ratio: 0.08, pct: 8.0, remainingRequests: 4, limitRequests: 50, remainingTokens: 8200, limitTokens: 100000, resetInMs: 14000, status: "low", ttftMs: 96, tps: 186.0 },
   ];
+  const schemaHealSteps = [
+    { type: "schema_validation_failed", routeId: "coldcoffee-primary", model, protocol: "openai-chat", schemaName: "audit_finding", errors: [{ path: "$.items[0].status", reason: "expected enum [ok, warn, err]" }], stage: 1, ttftMs: 126, tps: 146.0 },
+    { type: "schema_healed", routeId: "coldcoffee-primary", model, protocol: "openai-chat", schemaName: "audit_finding", mode: "local_coerce", coercions: ["$.count:\"42\"->42", "strip_unknown:$.debug"], latencyMs: 0, ttftMs: 112, tps: 174.0 },
+    { type: "schema_healed", routeId: "coldcoffee-primary", model, protocol: "openai-chat", schemaName: "audit_finding", mode: "feedback_retry", attempts: 1, latencyMs: 242, ttftMs: 108, tps: 186.8 },
+  ];
+  const cascadeEscalateSteps = [
+    { type: "cascade_escalated", fromRouteId: "coldcoffee-primary", toRouteId: "coldcoffee-backup", routeId: "coldcoffee-backup", model, protocol: "openai-responses", trigger: "soft_refusal", complexityBypass: false, escalationRate: 0.34, latencyMs: 286, ttftMs: 102, tps: 194.2 },
+    { type: "cascade_budget_warn", routeId: "coldcoffee-backup", model, escalationRate: 0.34, maxEscalationRatio: 0.3, windowRequests: 50, ttftMs: 102, tps: 194.2 },
+  ];
   const steps = scenario === "protocol-fallback"
     ? fallbackSteps
     : scenario === "reasoning-starvation"
@@ -840,15 +888,19 @@ handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
                 ? streamContinueSteps
                 : scenario === "headroom-low"
                   ? headroomLowSteps
-                  : scenario === "full-cycle"
-                    ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps]
-                    : scenario === "latency-spike"
-                      ? [
-                          { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
-                          { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
-                          { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
-                        ]
-                      : refusalSteps;
+                  : scenario === "schema-heal"
+                    ? schemaHealSteps
+                    : scenario === "cascade-escalate"
+                      ? cascadeEscalateSteps
+                      : scenario === "full-cycle"
+                        ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps]
+                        : scenario === "latency-spike"
+                          ? [
+                              { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
+                              { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
+                              { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
+                            ]
+                          : refusalSteps;
   const intervalMs = payload?.instant === true || payload?.intervalMs === 0
     ? 0
     : Math.max(0, Math.min(2000, Math.round(Number(payload?.intervalMs) || 140)));

@@ -57,8 +57,18 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   loop: new Set(['loop_detected', 'loop_broken']),
   continue: new Set(['stream_continued']),
   headroom: new Set(['headroom_low']),
+  schema: new Set(['schema_validation_failed', 'schema_healed']),
+  cascade: new Set(['cascade_escalated', 'cascade_budget_warn']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
+const DEFAULT_ESCALATION_POLICY = Object.freeze({
+  enabled: false,
+  fastRouteIds: Object.freeze([]),
+  frontierRouteIds: Object.freeze([]),
+  maxEscalationRatio: 0.3,
+  complexityInputTokens: 6000,
+  complexityToolCount: 6,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -77,6 +87,9 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableLoopBreaker: true,
   enableAutoContinue: true,
   maxContinuations: 2,
+  enableSchemaHealing: true,
+  maxSchemaRetries: 1,
+  escalationPolicy: DEFAULT_ESCALATION_POLICY,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -98,6 +111,26 @@ function inferSelfHealMode(cfg) {
   if (!cfg.enableReframing) return 'passive';
   if (cfg.maxHealAttempts >= 4 || cfg.bufferChars >= 320) return 'aggressive';
   return 'balanced';
+}
+function sanitizeEscalationPolicy(raw, fallback = DEFAULT_ESCALATION_POLICY) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_ESCALATION_POLICY, ...fallback } : { ...DEFAULT_ESCALATION_POLICY };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const cleanIds = (arr, defArr) => {
+    const list = Array.isArray(arr) ? arr : (Array.isArray(defArr) ? defArr : []);
+    return [...new Set(list.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim().slice(0, 64)))].slice(0, 16);
+  };
+  const ratioRaw = src.maxEscalationRatio ?? base.maxEscalationRatio;
+  const maxEscalationRatio = Number.isFinite(Number(ratioRaw))
+    ? round4(Math.min(1, Math.max(0, Number(ratioRaw))))
+    : DEFAULT_ESCALATION_POLICY.maxEscalationRatio;
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    fastRouteIds: cleanIds(src.fastRouteIds, base.fastRouteIds),
+    frontierRouteIds: cleanIds(src.frontierRouteIds, base.frontierRouteIds),
+    maxEscalationRatio,
+    complexityInputTokens: clampInt(src.complexityInputTokens ?? base.complexityInputTokens, 256, 2000000, DEFAULT_ESCALATION_POLICY.complexityInputTokens),
+    complexityToolCount: clampInt(src.complexityToolCount ?? base.complexityToolCount, 1, 128, DEFAULT_ESCALATION_POLICY.complexityToolCount),
+  };
 }
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
@@ -142,6 +175,16 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     2,
     DEFAULT_SELF_HEAL.maxContinuations
   );
+  const enableSchemaHealing = typeof src.enableSchemaHealing === 'boolean'
+    ? src.enableSchemaHealing
+    : base.enableSchemaHealing !== false;
+  const maxSchemaRetries = clampInt(
+    src.maxSchemaRetries ?? base.maxSchemaRetries,
+    0,
+    2,
+    DEFAULT_SELF_HEAL.maxSchemaRetries
+  );
+  const escalationPolicy = sanitizeEscalationPolicy(src.escalationPolicy, base.escalationPolicy);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -191,6 +234,9 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableLoopBreaker,
     enableAutoContinue,
     maxContinuations,
+    enableSchemaHealing,
+    maxSchemaRetries,
+    escalationPolicy,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -329,7 +375,7 @@ function sanitizeWaterfall(raw, extraPaths = []) {
       ttftMs: item.ttftMs !== null && item.ttftMs !== undefined && Number.isFinite(Number(item.ttftMs)) ? round1(Math.max(0, Number(item.ttftMs))) : numMs(p.ttftMs),
       phases: { queueMs: numMs(p.queueMs), normalizeMs: numMs(p.normalizeMs), ttftMs: numMs(p.ttftMs ?? item.ttftMs), streamMs: numMs(p.streamMs), healMs: numMs(p.healMs), toolRepairMs: numMs(p.toolRepairMs), continueMs: numMs(p.continueMs) },
       cacheHitPct: optPct(item.cacheHitPct),
-      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged) },
+      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated) },
     };
   });
 }
@@ -445,7 +491,7 @@ function eventMatchesTraceToken(ev, token) {
 }
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -513,6 +559,13 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const streamContinuations = Math.max(0, Math.round(Number(m.streamContinuations) || 0));
   const continuationOverlapTrimmedChars = Math.max(0, Math.round(Number(m.continuationOverlapTrimmedChars) || 0));
   const headroomLowEvents = Math.max(0, Math.round(Number(m.headroomLowEvents) || 0));
+  const schemaValidationsFailed = Math.max(0, Math.round(Number(m.schemaValidationsFailed) || 0));
+  const schemaHealsLocal = Math.max(0, Math.round(Number(m.schemaHealsLocal) || 0));
+  const schemaHealsRetry = Math.max(0, Math.round(Number(m.schemaHealsRetry) || 0));
+  const escalationsTriggered = Math.max(0, Math.round(Number(m.escalationsTriggered) || 0));
+  const escalationsSucceeded = Math.max(0, Math.round(Number(m.escalationsSucceeded) || 0));
+  const escalationRate = m.escalationRate !== null && m.escalationRate !== undefined && Number.isFinite(Number(m.escalationRate))
+    ? round4(Math.min(1, Math.max(0, Number(m.escalationRate)))) : 0;
   const healRates = normalizeRateAndPct(m.selfHealSuccessRate, m.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted);
   const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
   const totalInputTokens = Math.max(0, Math.round(Number(m.totalInputTokens) || 0));
@@ -564,6 +617,12 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     streamContinuations,
     continuationOverlapTrimmedChars,
     headroomLowEvents,
+    schemaValidationsFailed,
+    schemaHealsLocal,
+    schemaHealsRetry,
+    escalationsTriggered,
+    escalationsSucceeded,
+    escalationRate,
     avgTtftMs: optNum(m.avgTtftMs),
     p50TtftMs: optNum(m.p50TtftMs),
     p95TtftMs: optNum(m.p95TtftMs),
@@ -820,7 +879,7 @@ export function createPluginRuntime(ctx, config = {}) {
       source,
       kernel: {
         running: Boolean(raw?.kernel?.running ?? raw?.running),
-        version: String(raw?.kernel?.version || '5.4.0'),
+        version: String(raw?.kernel?.version || '5.5.0'),
         port: Number(raw?.kernel?.port || 0) || 0,
       },
       selfHeal: { ...settings.selfHeal },
@@ -841,19 +900,19 @@ export function createPluginRuntime(ctx, config = {}) {
     const exportedAt = new Date().toISOString();
     const m = tel.metrics;
     const summaryMarkdown = [
-      '# ColdCoffee Harness Diagnostics (v5.4.0)',
+      '# ColdCoffee Harness Diagnostics (v5.5.0)',
       `- Exported: ${exportedAt}`,
       `- Source: ${tel.source}`,
       `- Kernel: ${tel.kernel.running ? 'RUNNING' : 'IDLE'} v${tel.kernel.version} (port ${tel.kernel.port})`,
       `- Self-Heal: ${tel.selfHeal.enabled ? 'ON' : 'OFF'} (mode=${tel.selfHeal.mode})`,
-      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents}`,
+      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered}`,
       `- Latency/Cache: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps}) | savedTokens=${m.estimatedTokensSaved}`,
       `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open}, waterfallSpans=${(tel.waterfall || []).length})`,
     ].join('\n');
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.4.0',
+      schemaVersion: '5.5.0',
       exportedAt,
       source: tel.source,
       environment: {

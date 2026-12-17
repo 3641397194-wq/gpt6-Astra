@@ -261,11 +261,11 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(snap.telemetry.circuits.routes[0].ttftEwmaMs, 108.5);
   assert.equal(snap.telemetry.circuits.routes[0].recentOutcomes.length, 12);
 
-  // export-diagnostics IPC action returns sanitized v5.4 bundle with zero leaks
+  // export-diagnostics IPC action returns sanitized v5.5 bundle with zero leaks
   const diag = await gateway.execute('export-diagnostics');
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.4.0');
+  assert.equal(diag.schemaVersion, '5.5.0');
   assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
   assert.equal(diag.metrics.contextCompactions, 2);
   assert.equal(diag.metrics.toolJsonRepaired, 4);
@@ -291,34 +291,53 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(quoted.posix, 'ENOENT: no such file or directory, open "[local-path]"');
   assert.equal(quoted.win, 'ENOENT: no such file or directory, open "[local-path]"');
 
-  // v5.2/v5.3/v5.4 selfHeal toggles sync to kernel
-  const updated = await gateway.execute('self-heal-set', { enableContextCompaction: false, autoCacheBreakpoints: true, enableLoopBreaker: false, enableAutoContinue: false, maxContinuations: 5, contextBudgetTokens: 16384 });
+  // v5.2/v5.3/v5.4/v5.5 selfHeal toggles sync to kernel
+  const updated = await gateway.execute('self-heal-set', {
+    enableContextCompaction: false,
+    autoCacheBreakpoints: true,
+    enableLoopBreaker: false,
+    enableAutoContinue: false,
+    maxContinuations: 5,
+    enableSchemaHealing: false,
+    maxSchemaRetries: 7,
+    escalationPolicy: { enabled: true, fastRouteIds: ['fast-1'], frontierRouteIds: ['front-1'], maxEscalationRatio: 0.25 },
+    contextBudgetTokens: 16384,
+  });
   assert.equal(updated.selfHeal.enableContextCompaction, false);
   assert.equal(updated.selfHeal.autoCacheBreakpoints, true);
   assert.equal(updated.selfHeal.enableLoopBreaker, false);
   assert.equal(updated.selfHeal.enableAutoContinue, false);
   assert.equal(updated.selfHeal.maxContinuations, 2);
+  assert.equal(updated.selfHeal.enableSchemaHealing, false);
+  assert.equal(updated.selfHeal.maxSchemaRetries, 2);
+  assert.equal(updated.selfHeal.escalationPolicy.enabled, true);
+  assert.deepEqual(updated.selfHeal.escalationPolicy.fastRouteIds, ['fast-1']);
   assert.equal(updated.selfHeal.contextBudgetTokens, 16384);
   assert.equal(kernelSelfHeal.autoCacheBreakpoints, true);
   assert.equal(kernelSelfHeal.maxContinuations, 2);
+  assert.equal(kernelSelfHeal.maxSchemaRetries, 2);
   assert.equal(kernelSelfHeal.contextBudgetTokens, 16384);
 
-  // v5.2/v5.3/v5.4 demo scenarios emit v5.4 events
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'full-cycle']) {
+  // v5.2/v5.3/v5.4/v5.5 demo scenarios emit v5.5 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'full-cycle']) {
     const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
     assert.equal(res.ok, true);
     assert.equal(res.scenario, sc);
   }
-  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low']) {
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn']) {
     assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
   }
-  const v54Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom' });
-  assert.equal(v54Traces.ok, true);
-  assert.ok(v54Traces.countsByGroup.loop >= 2);
-  assert.ok(v54Traces.countsByGroup.continue >= 1);
-  assert.ok(v54Traces.countsByGroup.headroom >= 1);
-  assert.ok(Array.isArray(v54Traces.waterfall) && v54Traces.waterfall.length >= 3);
-  assert.ok(Array.isArray(v54Traces.routeHeadroom));
+  const v55Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade' });
+  assert.equal(v55Traces.ok, true);
+  assert.ok(v55Traces.countsByGroup.loop >= 2);
+  assert.ok(v55Traces.countsByGroup.continue >= 1);
+  assert.ok(v55Traces.countsByGroup.headroom >= 1);
+  assert.ok(v55Traces.countsByGroup.schema >= 3);
+  assert.ok(v55Traces.countsByGroup.cascade >= 2);
+  assert.ok(Array.isArray(v55Traces.waterfall) && v55Traces.waterfall.length >= 5);
+  assert.ok(v55Traces.waterfall.some(w => w.flags.schemaHealed === true));
+  assert.ok(v55Traces.waterfall.some(w => w.flags.escalated === true));
+  assert.ok(Array.isArray(v55Traces.routeHeadroom));
   const reset = await gateway.execute('demo-self-heal', { scenario: 'reset' });
   assert.equal(reset.telemetry.demoActive, false);
   assert.ok(events.some(e => e.type === 'demo_reset'));
@@ -455,7 +474,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const diag = await diagRes.json();
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.4.0');
+  assert.equal(diag.schemaVersion, '5.5.0');
   assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
   assert.equal(JSON.stringify(diag).includes(home), false);
   assert.equal(JSON.stringify(diag).includes('/Users/alice'), false);
@@ -509,6 +528,8 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('scenario === "loop-break"'), 'main.js must handle loop-break demo scenario');
   assert.ok(mainSrc.includes('scenario === "stream-continue"'), 'main.js must handle stream-continue demo scenario');
   assert.ok(mainSrc.includes('scenario === "headroom-low"'), 'main.js must handle headroom-low demo scenario');
+  assert.ok(mainSrc.includes('scenario === "schema-heal"'), 'main.js must handle schema-heal demo scenario');
+  assert.ok(mainSrc.includes('scenario === "cascade-escalate"'), 'main.js must handle cascade-escalate demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
   assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
   assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
@@ -516,7 +537,10 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('enableLoopBreaker'), 'main.js must preserve v5.4 enableLoopBreaker');
   assert.ok(mainSrc.includes('enableAutoContinue'), 'main.js must preserve v5.4 enableAutoContinue');
   assert.ok(mainSrc.includes('maxContinuations'), 'main.js must preserve v5.4 maxContinuations');
-  assert.ok(mainSrc.includes('schemaVersion: "5.4.0"'), 'main.js diagnostics export must stamp schemaVersion 5.4.0');
+  assert.ok(mainSrc.includes('enableSchemaHealing'), 'main.js must preserve v5.5 enableSchemaHealing');
+  assert.ok(mainSrc.includes('maxSchemaRetries'), 'main.js must preserve v5.5 maxSchemaRetries');
+  assert.ok(mainSrc.includes('escalationPolicy'), 'main.js must preserve v5.5 escalationPolicy');
+  assert.ok(mainSrc.includes('schemaVersion: "5.5.0"'), 'main.js diagnostics export must stamp schemaVersion 5.5.0');
   assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
   assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });
@@ -556,13 +580,23 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   assert.ok(after.metrics.cacheByProvider.gemini.hitPct > 0);
   assert.ok(after.metrics.cacheByProvider.deepseek.hitPct > 0);
 
-  // Triggering v5.4 loop-break + headroom-low on idle kernel populates waterfall and route headroom cleanly
+  // Triggering v5.4/v5.5 demos on idle kernel populates waterfall, headroom, schema, and cascade metrics cleanly
   gateway.triggerDemoSelfHeal({ scenario: 'loop-break', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'headroom-low', instant: true });
-  const v54 = gateway.telemetry([]);
-  assert.equal(v54.metrics.loopsDetected, 1);
-  assert.equal(v54.metrics.loopsBroken, 1);
-  assert.equal(v54.metrics.headroomLowEvents, 1);
-  assert.equal(v54.omni.waterfall.length, 2);
-  assert.equal(v54.circuits.routes[0].headroom.status, 'low');
+  gateway.triggerDemoSelfHeal({ scenario: 'schema-heal', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'cascade-escalate', instant: true });
+  const v55 = gateway.telemetry([]);
+  assert.equal(v55.metrics.loopsDetected, 1);
+  assert.equal(v55.metrics.loopsBroken, 1);
+  assert.equal(v55.metrics.headroomLowEvents, 1);
+  assert.equal(v55.metrics.schemaValidationsFailed, 1);
+  assert.equal(v55.metrics.schemaHealsLocal, 1);
+  assert.equal(v55.metrics.schemaHealsRetry, 1);
+  assert.equal(v55.metrics.escalationsTriggered, 1);
+  assert.equal(v55.metrics.escalationsSucceeded, 1);
+  assert.equal(v55.metrics.escalationRate, 0.34);
+  assert.equal(v55.omni.waterfall.length, 4);
+  assert.equal(v55.omni.waterfall[2].flags.schemaHealed, true);
+  assert.equal(v55.omni.waterfall[3].flags.escalated, true);
+  assert.equal(v55.circuits.routes[0].headroom.status, 'low');
 });

@@ -10,6 +10,7 @@ const { EventEmitter } = require('node:events');
 const {
   createCockpitServer,
   sanitizeSelfHealConfig,
+  sanitizeEscalationPolicy,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeKernelMetrics,
@@ -21,6 +22,7 @@ const {
   V52_NAMED_EVENTS,
   V53_NAMED_EVENTS,
   V54_NAMED_EVENTS,
+  V55_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -408,10 +410,10 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(sse.frames.some(f => f.event === 'self_heal_started'), 'cockpit SSE must forward real kernel self_heal_started');
   assert.ok(sse.frames.some(f => f.event === 'self_heal_succeeded'), 'cockpit SSE must forward real kernel self_heal_succeeded');
 
-  // Verify cockpit /api/telemetry reflects real kernel v5.4.0 counters, waterfall, headroom, and recentOutcomes
+  // Verify cockpit /api/telemetry reflects real kernel v5.5.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.4.0');
+  assert.equal(KERNEL_VERSION, '5.5.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -425,6 +427,9 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.equal(tel.selfHeal.enableLoopBreaker, true);
   assert.equal(tel.selfHeal.enableAutoContinue, true);
   assert.equal(tel.selfHeal.maxContinuations, 2);
+  assert.equal(tel.selfHeal.enableSchemaHealing, true);
+  assert.equal(tel.selfHeal.maxSchemaRetries, 1);
+  assert.equal(tel.selfHeal.escalationPolicy.enabled, false);
   assert.equal(tel.selfHeal.autoCacheBreakpoints, false);
   assert.ok(Array.isArray(tel.circuits.routes) && tel.circuits.routes.length >= 1);
   assert.equal(tel.circuits.routes[0].routeId, 'primary');
@@ -432,6 +437,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(Array.isArray(tel.circuits.routes[0].recentOutcomes));
   assert.ok(Array.isArray(tel.omni?.waterfall) && tel.omni.waterfall.length >= 1);
   assert.equal(tel.omni.waterfall.at(-1).routeId, 'primary');
+  assert.equal(tel.omni.waterfall.at(-1).flags.healed, true);
   assert.equal(tel.omni.waterfall.at(-1).flags.cacheHit, true);
   assert.ok(tel.circuits.hedgeBudget && typeof tel.circuits.hedgeBudget.tokens === 'number');
   assert.ok(tel.watchdog && typeof tel.watchdog.connectTimeoutMs === 'number');
@@ -443,7 +449,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.4.0');
+  assert.equal(diagJson.schemaVersion, '5.5.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
 
@@ -699,7 +705,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.4.0');
+  assert.equal(bundle.schemaVersion, '5.5.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -1104,10 +1110,150 @@ test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream nam
   assert.equal(tracesJson.routeHeadroom.length, 2);
   assert.equal(tracesJson.routeHeadroom[0].headroom.status, 'low');
 
-  // Diagnostics export includes v5.4 waterfall + headroom
+  // Diagnostics export includes v5.5 waterfall + headroom
   const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.4.0');
+  assert.equal(diag.schemaVersion, '5.5.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.waterfall.length, 3);
   assert.equal(diag.circuits.routes[0].headroom.status, 'low');
+});
+
+test('v5.5 telemetry forwarding: schema healing & cascade escalation metrics, escalationPolicy controls, and schema-heal/cascade-escalate demos', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v55-');
+  const kernel = createFakeV51Kernel();
+  kernel.setSelfHeal({
+    enableSchemaHealing: true,
+    maxSchemaRetries: 1,
+    escalationPolicy: {
+      enabled: true,
+      fastRouteIds: ['fast-1'],
+      frontierRouteIds: ['frontier-1'],
+      maxEscalationRatio: 0.25,
+      complexityInputTokens: 8000,
+      complexityToolCount: 8,
+    },
+  });
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.5.0';
+    s.metrics.schemaValidationsFailed = 3;
+    s.metrics.schemaHealsLocal = 4;
+    s.metrics.schemaHealsRetry = 2;
+    s.metrics.escalationsTriggered = 5;
+    s.metrics.escalationsSucceeded = 5;
+    s.metrics.escalationRate = 0.22;
+    s.omni = {
+      shield: { schemaValidationsFailed: 3, schemaHealsLocal: 4, schemaHealsRetry: 2, escalationsTriggered: 5, escalationsSucceeded: 5, escalationRate: 0.22 },
+      waterfall: [{
+        id: 'wf-v55-1',
+        ts: '2026-12-18T07:50:00.000Z',
+        routeId: 'frontier-1',
+        model: 'gpt-6.3-astra',
+        protocol: 'openai-chat',
+        status: 200,
+        totalMs: 360,
+        ttftMs: 108,
+        phases: { queueMs: 4, normalizeMs: 6, ttftMs: 108, streamMs: 180, healMs: 62, toolRepairMs: 0, continueMs: 0 },
+        cacheHitPct: 88,
+        flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: true },
+      }],
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  for (const sc of ['schema-heal', 'cascade-escalate']) assert.ok(DEMO_SCENARIOS.includes(sc));
+  for (const ev of ['schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn']) assert.ok(V55_NAMED_EVENTS.has(ev));
+  assert.ok(TRACE_FILTER_GROUPS.schema.has('schema_healed'));
+  assert.ok(TRACE_FILTER_GROUPS.cascade.has('cascade_escalated'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.5.0');
+  assert.equal(tel.metrics.schemaValidationsFailed, 3);
+  assert.equal(tel.metrics.schemaHealsLocal, 4);
+  assert.equal(tel.metrics.schemaHealsRetry, 2);
+  assert.equal(tel.metrics.escalationsTriggered, 5);
+  assert.equal(tel.metrics.escalationsSucceeded, 5);
+  assert.equal(tel.metrics.escalationRate, 0.22);
+  assert.equal(tel.omni.waterfall[0].flags.schemaHealed, true);
+  assert.equal(tel.omni.waterfall[0].flags.escalated, true);
+  assert.deepEqual(tel.selfHeal.escalationPolicy.fastRouteIds, ['fast-1']);
+  assert.deepEqual(tel.selfHeal.escalationPolicy.frontierRouteIds, ['frontier-1']);
+
+  // POST /api/self-heal clamps maxSchemaRetries (0..2) and escalationPolicy fields
+  const shRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enableSchemaHealing: false,
+      maxSchemaRetries: 9,
+      escalationPolicy: { enabled: true, fastRouteIds: ['r-fast', 'r-fast'], frontierRouteIds: ['r-front'], maxEscalationRatio: 2.5, complexityInputTokens: 4000, complexityToolCount: 4 },
+    }),
+  });
+  assert.equal(shRes.status, 200);
+  const shJson = await shRes.json();
+  assert.equal(shJson.selfHeal.enableSchemaHealing, false);
+  assert.equal(shJson.selfHeal.maxSchemaRetries, 2);
+  assert.equal(shJson.selfHeal.escalationPolicy.maxEscalationRatio, 1);
+  assert.deepEqual(shJson.selfHeal.escalationPolicy.fastRouteIds, ['r-fast']);
+  assert.equal(shJson.selfHeal.escalationPolicy.complexityInputTokens, 4000);
+
+  // Direct sanitizer check
+  const pol = sanitizeEscalationPolicy({ enabled: true, maxEscalationRatio: -1, complexityToolCount: 999 });
+  assert.equal(pol.maxEscalationRatio, 0);
+  assert.equal(pol.complexityToolCount, 128);
+
+  // Standalone v5.5 demo scenarios stream named SSE frames + filter via /api/telemetry/traces?type=schema,cascade
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const ssePromise = readSseFrames(`${standaloneOrigin}/api/telemetry/stream`, { stopOnEvent: 'cascade_budget_warn', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  for (const sc of ['schema-heal', 'cascade-escalate']) {
+    const r = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: sc, instant: true }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).scenario, sc);
+  }
+
+  const sse = await ssePromise;
+  const evNames = new Set(sse.frames.map(f => f.event));
+  for (const name of ['schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn']) {
+    assert.ok(evNames.has(name), `missing v5.5 SSE named event ${name}`);
+  }
+
+  const demoTel = await (await fetch(`${standaloneOrigin}/api/telemetry`)).json();
+  assert.equal(demoTel.metrics.schemaValidationsFailed, 1);
+  assert.equal(demoTel.metrics.schemaHealsLocal, 1);
+  assert.equal(demoTel.metrics.schemaHealsRetry, 1);
+  assert.equal(demoTel.metrics.escalationsTriggered, 1);
+  assert.equal(demoTel.metrics.escalationsSucceeded, 1);
+  assert.equal(demoTel.metrics.escalationRate, 0.34);
+  assert.equal(demoTel.omni.waterfall.length, 2);
+  assert.equal(demoTel.omni.waterfall[0].flags.schemaHealed, true);
+  assert.equal(demoTel.omni.waterfall[1].flags.escalated, true);
+
+  const traces = await (await fetch(`${standaloneOrigin}/api/telemetry/traces?type=schema,cascade`)).json();
+  assert.equal(traces.ok, true);
+  assert.equal(traces.matched, 5);
+  assert.equal(traces.countsByGroup.schema, 3);
+  assert.equal(traces.countsByGroup.cascade, 2);
+
+  const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '5.5.0');
+  assert.equal(diag.sanitized, true);
+  assert.equal(diag.metrics.schemaHealsLocal, 1);
+  assert.equal(diag.metrics.escalationsTriggered, 1);
 });
