@@ -19,8 +19,12 @@ for attempt in 1 2; do
   fi
 
   echo "Instrumentation attempt ${attempt} failed; resetting the synthetic debug app before retry."
-  adb shell am force-stop com.coldcoffee.mobile.debug || true
-  adb shell pm clear com.coldcoffee.mobile.debug || true
-  adb logcat -d -t 200 > "$RUNNER_TEMP/android-log-attempt-${attempt}.txt" || true
+  timeout 15 adb shell am force-stop com.coldcoffee.mobile.debug || true
+  timeout 15 adb shell pm clear com.coldcoffee.mobile.debug || true
+  timeout 15 adb logcat -d -t 200 > "$RUNNER_TEMP/android-log-attempt-${attempt}.txt" || true
+  if ! timeout 15 adb get-state 2>/dev/null | grep -qx "device"; then
+    echo "::error::Android emulator is offline after attempt ${attempt}; aborting retry instead of hanging."
+    exit "$status"
+  fi
   sleep 8
 done

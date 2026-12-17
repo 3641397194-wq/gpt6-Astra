@@ -15,13 +15,6 @@
   <div id="cc-mobile-boot" class="cc-boot" role="button" tabindex="0" aria-label="冷咖啡 v5.0 启动动画，轻触跳过">
     <svg class="cc-boot-lightning" viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
-        <filter id="cc-boot-glow" x="-40%" y="-20%" width="180%" height="140%">
-          <feGaussianBlur stdDeviation="5" result="blur"/>
-          <feMerge>
-            <feMergeNode in="blur"/>
-            <feMergeNode in="SourceGraphic"/>
-          </feMerge>
-        </filter>
         <linearGradient id="cc-boot-bolt-grad" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="#A855F7"/>
           <stop offset="48%" stop-color="#E9D5FF"/>
@@ -29,8 +22,8 @@
           <stop offset="100%" stop-color="#F43F5E"/>
         </linearGradient>
       </defs>
-      <path class="cc-bolt-aura" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640" filter="url(#cc-boot-glow)"/>
-      <path class="cc-bolt-mid" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640" stroke="url(#cc-boot-bolt-grad)" filter="url(#cc-boot-glow)"/>
+      <path class="cc-bolt-aura" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640"/>
+      <path class="cc-bolt-mid" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640" stroke="url(#cc-boot-bolt-grad)"/>
       <path class="cc-bolt-core" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640"/>
       <path class="cc-bolt-fork" d="M164,96 L112,156 L128,184 L82,238"/>
       <path class="cc-bolt-fork crimson" d="M184,296 L246,348 L228,382 L286,438"/>
@@ -94,17 +87,10 @@
                   <stop offset="76%" stop-color="#22D3EE"/>
                   <stop offset="100%" stop-color="#F43F5E"/>
                 </linearGradient>
-                <filter id="hud-bolt-glow" x="-30%" y="-60%" width="160%" height="220%">
-                  <feGaussianBlur stdDeviation="2.6" result="blur"/>
-                  <feMerge>
-                    <feMergeNode in="blur"/>
-                    <feMergeNode in="SourceGraphic"/>
-                  </feMerge>
-                </filter>
               </defs>
               <line class="hud-link-base" x1="46" y1="30" x2="314" y2="30"/>
               <line class="hud-link-flow" x1="46" y1="30" x2="314" y2="30" stroke="url(#hud-beam-grad)"/>
-              <g class="hud-lightning-layer" filter="url(#hud-bolt-glow)">
+              <g class="hud-lightning-layer">
                 <path class="hud-bolt-aura" data-hop="1" d="M78,30 L88,21 L95,35 L103,23"/>
                 <path class="hud-bolt-core" data-hop="1" d="M78,30 L88,21 L95,35 L103,23"/>
                 <path class="hud-bolt-spark" data-hop="1" d="M88,21 L92,12 L100,15"/>

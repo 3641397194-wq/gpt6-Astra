@@ -94,7 +94,6 @@ body {
   background-image:
     radial-gradient(circle at 12% 0%, rgba(168, 85, 247, 0.16), transparent 44%),
     radial-gradient(circle at 92% 14%, rgba(244, 63, 94, 0.11), transparent 42%);
-  background-attachment: fixed;
   overflow-x: hidden;
 }
 
@@ -426,8 +425,8 @@ button > * {
   justify-content: space-between;
   gap: 10px;
   background: rgba(7, 6, 11, 0.80);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line-soft);
   position: sticky;
   top: 0;
@@ -639,7 +638,6 @@ html[data-theme="light"] .app-header {
   border: 1px solid rgba(168, 85, 247, 0.34);
   border-radius: 6px;
   padding: 7px 4px;
-  backdrop-filter: blur(8px);
 }
 
 /* Buttons */
@@ -703,8 +701,6 @@ html[data-theme="light"] .app-header {
   border-radius: 18px;
   padding: 14px 14px 12px;
   background: rgba(14, 11, 24, 0.90);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(168, 85, 247, 0.28);
   box-shadow: var(--shadow), inset 0 1px 0 rgba(192, 132, 252, 0.14);
   color: #F8F7FC;
@@ -1570,8 +1566,6 @@ html[data-theme="light"] .app-header {
 
 .steps > div {
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 13px 11px;
@@ -1607,8 +1601,6 @@ html[data-theme="light"] .app-header {
   align-items: center;
   gap: 12px;
   background: var(--surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--line);
   width: 100%;
   border-radius: 16px;
@@ -1673,8 +1665,6 @@ html[data-theme="light"] .app-header {
 .service-card {
   padding: 16px 14px;
   background: var(--surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--line);
   border-radius: 16px;
   display: flex;
@@ -1759,8 +1749,8 @@ html[data-theme="light"] .app-header {
   padding: 7px 10px calc(7px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: rgba(9, 7, 15, 0.90);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   display: flex;
   justify-content: space-around;
   align-items: flex-start;
@@ -1876,8 +1866,6 @@ html[data-theme="light"] .bottom-nav {
 
 .provider-card {
   background: var(--surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 16px;
@@ -1988,8 +1976,6 @@ html[data-theme="light"] .bottom-nav {
   align-items: center;
   gap: 12px;
   background: var(--surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   padding: 15px 14px;
   border-radius: 16px;
   border: 1px solid var(--line);
@@ -2031,8 +2017,6 @@ html[data-theme="light"] .bottom-nav {
 
 .qq-card {
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 12px;
@@ -2079,8 +2063,6 @@ html[data-theme="light"] .bottom-nav {
 .community-links {
   margin: 18px 0;
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 0 14px;
@@ -2283,8 +2265,6 @@ html[data-theme="light"] .bottom-nav {
 
 .suggestions button {
   background: var(--surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px 15px;
@@ -2499,8 +2479,6 @@ html[data-theme="light"] .message-error {
 .composer {
   padding: 10px 10px 8px;
   background: var(--surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--line);
   border-radius: 18px;
   box-shadow: var(--shadow);
@@ -2752,8 +2730,6 @@ html[data-theme="light"] .message-error {
   text-align: left;
   border: 1px solid var(--line);
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border-radius: 14px;
   color: var(--ink);
   transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
@@ -3005,7 +2981,6 @@ html[data-theme="light"] .message-error {
 .sheet::backdrop,
 .qr-dialog::backdrop {
   background: rgba(5, 3, 12, 0.72);
-  backdrop-filter: blur(6px);
 }
 
 .dialog-heading {
@@ -3603,9 +3578,13 @@ html[data-theme="light"] .inline-error {
   .cc-boot {
     display: none !important;
   }
-  * {
+  *,
+  *::before,
+  *::after {
     scroll-behavior: auto !important;
     transition: none !important;
     animation: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }

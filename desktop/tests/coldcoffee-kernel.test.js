@@ -904,10 +904,17 @@ test('Standalone CLI runner starts on 127.0.0.1, serves /healthz, and exits clea
   assert.equal(health.json.ok, true);
   assert.equal(health.json.version, KERNEL_VERSION);
 
-  const exitCode = await new Promise((resolve) => {
-    child.once('exit', (code) => resolve(code));
+  const { code: exitCode, signal: exitSignal } = await new Promise((resolve) => {
+    child.once('exit', (code, signal) => resolve({ code, signal }));
     child.kill('SIGTERM');
   });
-  assert.equal(exitCode, 0, `expected clean exit 0 on SIGTERM, got ${exitCode}`);
+  if (process.platform === 'win32') {
+    assert.ok(
+      exitCode === 0 || exitSignal === 'SIGTERM',
+      `expected clean exit 0 or SIGTERM termination on Windows, got code=${exitCode} signal=${exitSignal}`
+    );
+  } else {
+    assert.equal(exitCode, 0, `expected clean exit 0 on SIGTERM, got code=${exitCode} signal=${exitSignal}`);
+  }
 });
 
