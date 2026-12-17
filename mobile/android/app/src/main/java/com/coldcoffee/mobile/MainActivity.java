@@ -79,6 +79,9 @@ public final class MainActivity extends Activity {
         });
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(7, 6, 11));
+        if (BuildConfig.DEBUG && isSoftwareEmulator()) {
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -172,6 +175,13 @@ public final class MainActivity extends Activity {
             }
         });
         webView.loadUrl(START_URL);
+    }
+
+    private static boolean isSoftwareEmulator() {
+        String hardware = Build.HARDWARE == null ? "" : Build.HARDWARE.toLowerCase(Locale.ROOT);
+        String product = Build.PRODUCT == null ? "" : Build.PRODUCT.toLowerCase(Locale.ROOT);
+        return hardware.contains("ranchu") || hardware.contains("goldfish")
+                || product.contains("sdk_gphone") || product.contains("emulator");
     }
 
     private static boolean isControlledDocument(Uri uri) {
