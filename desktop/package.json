@@ -3,7 +3,7 @@
   "productName": "冷咖啡破甲工作台",
   "version": "4.0.0-preview.1",
   "private": true,
-  "description": "冷咖啡 · GPT-6.3 Astra / GPT-6.2 Sol · 官方付费中转与闭源定制 · 同步 GLM-5.4 / Claude Fable 5.2 / Gemini 4 / Kimi K3.1 Pro / MiniMax M4（MiniMax-M4 / MiniMax-M4-Highspeed） / Qwen4-Max / DeepSeek-V4.1-Flash-1214",
+  "description": "冷咖啡 v5.0 · 霓虹黑曜实时 AI 拓扑工作台 · GPT-6.3 Astra / GPT-6.2 Sol 官方付费中转与闭源定制 · 16 入口破甲与 105 项开源技能 · 同步 GLM-5.4 / Claude Fable 5.2 / Gemini 4 / Kimi K3.1 Pro / MiniMax M4（MiniMax-M4 / MiniMax-M4-Highspeed） / Qwen4-Max / DeepSeek-V4.1-Flash-1214",
   "main": "src/main.js",
   "author": {
     "name": "3641397194-wq",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/workbench/toolbox-view.js && node --check src/workbench/pack-controls.js && node --check src/workbench/newbie.js && node --check src/workbench/upstream-skills-view.js && node --check src/workbench/workbench.js && node --check src/shared/workbench-core.js && npm test && node --check src/main.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/lib/prompt-engine.js && node --check src/lib/beginner-install.js && node --check src/lib/gemini-seat.js && node --check src/lib/seat-packs.js && node --check src/lib/seat-runtime.js && node --check src/lib/upstream-skills.js && node --check src/lib/strike-suite.js && node --check src/lib/workbuddy-cockpit/cockpit-server.cjs && node --check src/lib/upstream-config.js && node --check src/lib/upstream-rea-runtime.js && node --check src/lib/upstream/rea-launcher.cjs && node --check src/lib/ida-toolbox.js && node --check src/lib/ida-mcp.js && node src/lib/seat-selftest.js && node scripts/run-seat-selftest.js",
+    "check": "node --check src/workbench/toolbox-view.js && node --check src/workbench/pack-controls.js && node --check src/workbench/newbie.js && node --check src/workbench/upstream-skills-view.js && node --check src/workbench/workbench.js && node --check src/workbench/live-visualizer.js && node --check src/shared/workbench-core.js && npm test && node --check src/main.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/lib/prompt-engine.js && node --check src/lib/beginner-install.js && node --check src/lib/gemini-seat.js && node --check src/lib/seat-packs.js && node --check src/lib/seat-runtime.js && node --check src/lib/upstream-skills.js && node --check src/lib/strike-suite.js && node --check src/lib/workbuddy-cockpit/cockpit-server.cjs && node --check src/lib/upstream-config.js && node --check src/lib/upstream-rea-runtime.js && node --check src/lib/upstream/rea-launcher.cjs && node --check src/lib/ida-toolbox.js && node --check src/lib/ida-mcp.js && node --check src/lib/coldcoffee-kernel/circuit-breaker.js && node --check src/lib/coldcoffee-kernel/wire-inspector.js && node --check src/lib/coldcoffee-kernel/session-scheduler.js && node --check src/lib/coldcoffee-kernel/protocol-router.js && node --check src/lib/coldcoffee-kernel/relay-link.js && node --check src/lib/coldcoffee-kernel/index.js && node src/lib/seat-selftest.js && node scripts/run-seat-selftest.js",
     "pack:win": "electron-builder --win portable --publish never",
     "pack:mac": "electron-builder --mac dmg zip --publish never",
     "pack:linux": "electron-builder --linux AppImage deb --publish never",

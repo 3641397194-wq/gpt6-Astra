@@ -1,33 +1,210 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
-  <meta name="theme-color" content="#f8f6f2">
-  <title>冷咖啡 · 随行</title>
+  <meta name="theme-color" content="#07060B">
+  <title>冷咖啡 · 随行 v5.0</title>
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="app.css">
   <script defer src="app.js"></script>
 </head>
 <body>
+  <div id="cc-mobile-boot" class="cc-boot" role="button" tabindex="0" aria-label="冷咖啡 v5.0 启动动画，轻触跳过">
+    <svg class="cc-boot-lightning" viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <filter id="cc-boot-glow" x="-40%" y="-20%" width="180%" height="140%">
+          <feGaussianBlur stdDeviation="5" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+        <linearGradient id="cc-boot-bolt-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#A855F7"/>
+          <stop offset="48%" stop-color="#E9D5FF"/>
+          <stop offset="72%" stop-color="#FFFFFF"/>
+          <stop offset="100%" stop-color="#F43F5E"/>
+        </linearGradient>
+      </defs>
+      <path class="cc-bolt-aura" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640" filter="url(#cc-boot-glow)"/>
+      <path class="cc-bolt-mid" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640" stroke="url(#cc-boot-bolt-grad)" filter="url(#cc-boot-glow)"/>
+      <path class="cc-bolt-core" d="M196,0 L164,96 L192,134 L148,248 L184,296 L142,418 L178,468 L138,640"/>
+      <path class="cc-bolt-fork" d="M164,96 L112,156 L128,184 L82,238"/>
+      <path class="cc-bolt-fork crimson" d="M184,296 L246,348 L228,382 L286,438"/>
+      <path class="cc-bolt-fork crimson" d="M148,248 L96,294 L112,324 L64,368"/>
+    </svg>
+    <div class="cc-boot-stage" aria-hidden="true">
+      <div class="cc-boot-ring r1"></div>
+      <div class="cc-boot-ring r2"></div>
+      <div class="cc-boot-emblem">
+        <img src="assets/avatar.png" alt="">
+      </div>
+      <div class="cc-boot-title">冷咖啡<span>.</span></div>
+      <div class="cc-boot-sub">v5.0 OBSIDIAN · ELECTRIC CORE</div>
+      <div class="cc-boot-track"><span class="cc-boot-fill"></span></div>
+      <div class="cc-boot-skip">轻触跳过</div>
+    </div>
+  </div>
   <div id="app">
     <header class="app-header">
-      <button class="brand" id="brand-home" aria-label="冷咖啡首页"><img src="assets/avatar.png" alt=""><span><strong>冷咖啡<span class="brand-dot">.</span></strong><small>随行 · 移动端</small></span></button>
-      <div class="header-actions"><span id="runtime-badge" class="runtime-badge">安卓客户端</span><button class="icon-button" id="settings-open" aria-label="打开设置" data-icon="settings"></button></div>
+      <button class="brand" id="brand-home" aria-label="冷咖啡首页"><img src="assets/avatar.png" alt=""><span><strong>冷咖啡<span class="brand-dot">.</span></strong><small>v5.0 OBSIDIAN · 随行</small></span></button>
+      <div class="header-actions"><span id="runtime-badge" class="runtime-badge">安卓客户端</span><button class="icon-button" id="settings-open" aria-label="打开设置" data-icon="settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 3-.6 2.4-2 .9L4 5.6l-2 3.5 1.7 1.8v2.2L2 14.9 4 18.4l2.4-.7 2 .9L9 21h4l.6-2.4 2-.9 2.4.7 2-3.5-1.7-1.8v-2.2L20 9.1l-2-3.5-2.4.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></svg></button></div>
     </header>
     <main id="main">
       <section id="page-home" class="page active" aria-label="首页">
         <div class="hero">
           <img class="hero-art" src="assets/hero.webp" alt="冷咖啡暗夜绯红原创角色封面">
-          <div class="hero-copy"><span class="eyebrow">冷咖啡 · 官方付费中转</span><h1>旗舰中转，<br>随时来杯<span>冷咖啡。</span></h1><p>GPT-6.3 Astra / GPT-6.2 Sol<br>连接后查看可用模型，保留上次选择。支持 GLM-5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4（MiniMax-M4 / Highspeed）和 Qwen4-Max。</p><button class="button primary" id="home-connect">接入冷咖啡中转 <span aria-hidden="true">↗</span></button><button class="text-button" id="home-other">已有其他中转？也能接入 →</button></div>
-          <span class="hero-edition">GPT-6.3 暗夜绯红</span>
+          <div class="hero-copy"><span class="eyebrow">COLDCOFFEE v5.0 · 暗夜紫晶</span><h1>旗舰中转，<br>随时来杯<span>冷咖啡。</span></h1><p>GPT-6.3 Astra / GPT-6.2 Sol<br>连接后查看可用模型，保留上次选择。支持 GLM-5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4（MiniMax-M4 / Highspeed）和 Qwen4-Max。</p><button class="button primary" id="home-connect">接入冷咖啡中转 <span aria-hidden="true">↗</span></button><button class="text-button" id="home-other">已有其他中转？也能接入 →</button></div>
+          <span class="hero-edition">v5.0 · 暗夜紫晶</span>
         </div>
-        <div class="intro-strip"><span data-icon="shield"></span><span>Key 本机加密</span><i></i><span>自由切换服务商</span><i></i><span>手机 · 电脑</span></div>
+
+        <section id="cc-mobile-hud-card" class="hud-card" data-phase="ready" aria-label="AI 实时执行态势">
+          <div class="hud-card-head">
+            <div class="hud-title-group">
+              <span class="hud-led" aria-hidden="true"></span>
+              <span class="hud-kicker">LIVE AI HUD</span>
+              <span id="hud-phase-pill" class="hud-phase-pill">READY</span>
+            </div>
+            <div class="hud-head-right">
+              <span id="hud-speed-pill" class="hud-speed-pill">0.0 tok/s</span>
+              <button id="hud-demo-toggle" class="hud-demo-btn" type="button" aria-pressed="false">演练</button>
+            </div>
+          </div>
+          <div id="hud-relay-link" class="hud-relay-link" data-relay-official="true" aria-label="冷咖啡官方中转专属联动">
+            <div class="hud-relay-top">
+              <span class="hud-relay-beacon" aria-hidden="true"></span>
+              <span id="hud-relay-badge" class="hud-relay-badge">COLDCOFFEE RELAY LINKED</span>
+              <span id="hud-relay-host" class="hud-relay-host">coldcoffeeai.com</span>
+              <span id="hud-relay-rtt" class="hud-relay-rtt">RTT --ms</span>
+            </div>
+            <div class="hud-relay-bottom">
+              <span id="hud-relay-synergy" class="hud-relay-synergy">云端工作流 × 本机协同 · -85.8% TOK</span>
+              <span id="hud-relay-tier" class="hud-relay-tier">GPT-6.3 满血</span>
+            </div>
+          </div>
+          <div class="hud-topology" aria-hidden="true">
+            <svg viewBox="0 0 360 70" width="100%" height="70" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <linearGradient id="hud-beam-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#A855F7"/>
+                  <stop offset="48%" stop-color="#E9D5FF"/>
+                  <stop offset="76%" stop-color="#22D3EE"/>
+                  <stop offset="100%" stop-color="#F43F5E"/>
+                </linearGradient>
+                <filter id="hud-bolt-glow" x="-30%" y="-60%" width="160%" height="220%">
+                  <feGaussianBlur stdDeviation="2.6" result="blur"/>
+                  <feMerge>
+                    <feMergeNode in="blur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                  </feMerge>
+                </filter>
+              </defs>
+              <line class="hud-link-base" x1="46" y1="30" x2="314" y2="30"/>
+              <line class="hud-link-flow" x1="46" y1="30" x2="314" y2="30" stroke="url(#hud-beam-grad)"/>
+              <g class="hud-lightning-layer" filter="url(#hud-bolt-glow)">
+                <path class="hud-bolt-aura" data-hop="1" d="M78,30 L88,21 L95,35 L103,23"/>
+                <path class="hud-bolt-core" data-hop="1" d="M78,30 L88,21 L95,35 L103,23"/>
+                <path class="hud-bolt-spark" data-hop="1" d="M88,21 L92,12 L100,15"/>
+
+                <path class="hud-bolt-aura" data-hop="2" d="M167,30 L176,38 L184,20 L193,31"/>
+                <path class="hud-bolt-core" data-hop="2" d="M167,30 L176,38 L184,20 L193,31"/>
+                <path class="hud-bolt-spark" data-hop="2" d="M184,20 L190,11 L198,16"/>
+
+                <path class="hud-bolt-aura" data-hop="3" d="M257,30 L266,20 L273,37 L282,28"/>
+                <path class="hud-bolt-core" data-hop="3" d="M257,30 L266,20 L273,37 L282,28"/>
+                <path class="hud-bolt-spark" data-hop="3" d="M266,20 L272,11 L280,15"/>
+              </g>
+              <g class="hud-node" data-node="client" transform="translate(46,30)">
+                <rect x="-32" y="-15" width="64" height="30" rx="8"/>
+                <text y="3">MOBILE</text>
+              </g>
+              <g class="hud-node" data-node="gateway" transform="translate(135,30)">
+                <rect x="-32" y="-15" width="64" height="30" rx="8"/>
+                <text y="3">RELAY</text>
+              </g>
+              <g class="hud-node" data-node="skill" transform="translate(225,30)">
+                <rect x="-32" y="-15" width="64" height="30" rx="8"/>
+                <text y="3">SKILL</text>
+              </g>
+              <g class="hud-node" data-node="model" transform="translate(314,30)">
+                <rect x="-32" y="-15" width="64" height="30" rx="8"/>
+                <text y="3">STREAM</text>
+              </g>
+              <text class="hud-sublabel" x="46" y="61">本地加密</text>
+              <text class="hud-sublabel" x="135" y="61">HTTPS 中转</text>
+              <text class="hud-sublabel" x="225" y="61">策略路由</text>
+              <text class="hud-sublabel" x="314" y="61">SSE 实时流</text>
+            </svg>
+          </div>
+          <div class="hud-metrics">
+            <div class="hud-metric">
+              <span class="hud-metric-label">ROUTE</span>
+              <strong id="hud-route-value">冷咖啡中转 · Chat</strong>
+            </div>
+            <div class="hud-metric">
+              <span class="hud-metric-label">MODEL</span>
+              <strong id="hud-model-value">gpt-6.3-astra</strong>
+            </div>
+            <div class="hud-metric">
+              <span class="hud-metric-label">SKILL</span>
+              <strong id="hud-skill-value">REA-REVERSE</strong>
+            </div>
+          </div>
+          <div id="hud-skills-panel" class="hud-skills-panel" aria-label="已命中技能矩阵">
+            <div class="hud-subhead">
+              <span>ACTIVE SKILLS · 技能透视</span>
+              <span id="hud-skill-hits" class="hud-substat">3 SKILLS · 4 HITS</span>
+            </div>
+            <div id="hud-skills-list" class="hud-skills-list">
+              <span class="hud-skill-chip is-live"><i class="hud-chip-dot" aria-hidden="true"></i><b>re-binary-workbench</b><em>×2</em></span>
+              <span class="hud-skill-chip"><i class="hud-chip-dot" aria-hidden="true"></i><b>live-workbench-telemetry</b><em>×1</em></span>
+              <span class="hud-skill-chip"><i class="hud-chip-dot" aria-hidden="true"></i><b>fullstack-api-protocol-lab</b><em>×1</em></span>
+            </div>
+          </div>
+          <div class="hud-omni-row">
+            <div id="hud-mcp-pill" class="hud-omni-chip mcp">
+              <span class="hud-omni-tag">MCP</span>
+              <strong id="hud-mcp-value">RELAY-SSE · ready</strong>
+            </div>
+            <div id="hud-shield-pill" class="hud-omni-chip shield">
+              <span class="hud-omni-tag">SHIELD</span>
+              <strong id="hud-shield-value">MAX · 0 拒答 · 0 拦截</strong>
+            </div>
+          </div>
+          <div class="hud-context-xray" aria-label="上下文与缓存解剖">
+            <div class="hud-subhead">
+              <span>CONTEXT &amp; CACHE X-RAY</span>
+              <span id="hud-cache-pill" class="hud-cache-pill">CACHE 84% · -85% TOK</span>
+            </div>
+            <svg id="hud-context-svg" class="hud-xray-bar" viewBox="0 0 320 8" preserveAspectRatio="none" aria-hidden="true">
+              <rect class="xray-bg" x="0" y="0" width="320" height="8" rx="4"/>
+              <rect id="xray-seg-sys" class="xray-sys" x="0" y="0" width="52" height="8" rx="3"/>
+              <rect id="xray-seg-skill" class="xray-skill" x="54" y="0" width="70" height="8" rx="2"/>
+              <rect id="xray-seg-ctx" class="xray-ctx" x="126" y="0" width="112" height="8" rx="2"/>
+              <rect id="xray-seg-out" class="xray-out" x="240" y="0" width="80" height="8" rx="3"/>
+            </svg>
+            <div class="hud-xray-legend">
+              <span><i class="dot-sys"></i>SYS <b id="xray-pct-sys">16%</b></span>
+              <span><i class="dot-skill"></i>SKILL <b id="xray-pct-skill">22%</b></span>
+              <span><i class="dot-ctx"></i>CTX <b id="xray-pct-ctx">35%</b></span>
+              <span><i class="dot-out"></i>OUT <b id="xray-pct-out">27%</b></span>
+            </div>
+          </div>
+          <div class="hud-footer">
+            <span id="hud-trace-note" class="hud-trace-note">链路待命 · 接入 Key 后自动采集真实速率</span>
+            <div id="hud-sparkline" class="hud-sparkline" aria-hidden="true">
+              <i style="--h:28%"></i><i style="--h:42%"></i><i style="--h:34%"></i><i style="--h:58%"></i><i style="--h:48%"></i><i style="--h:68%"></i><i style="--h:52%"></i><i style="--h:76%"></i><i style="--h:64%"></i><i style="--h:82%"></i>
+            </div>
+          </div>
+        </section>
+
+        <div class="intro-strip"><span data-icon="shield"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6Z"/><path d="m8 12 3 3 5-6"/></svg></span><span>Key 本机加密</span><i></i><span>自由切换服务商</span><i></i><span>手机 · 电脑</span></div>
         <div class="section-heading"><div><span class="eyebrow">轻松接入 · 即刻开聊</span><h2>三步，就能开聊</h2></div><span class="step-note">无需安装电脑工作流</span></div>
         <div class="steps"><div><b>01</b><strong>选择服务商</strong><span>推荐冷咖啡，也支持其他中转。</span></div><div><b>02</b><strong>填写自己的 Key</strong><span>检测连接，选择或填写模型。</span></div><div><b>03</b><strong>开始聊天</strong><span>流式回复、图片提问、本机会话。</span></div></div>
-        <button id="resume-chat" class="resume-card"><span class="resume-icon" data-icon="chat"></span><span><strong>继续你的对话</strong><small id="resume-description">接好模型，把第一个问题交给冷咖啡。</small></span><span aria-hidden="true">↗</span></button>
+        <button id="resume-chat" class="resume-card"><span class="resume-icon" data-icon="chat"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-9.5A8.5 8.5 0 0 1 10.5 4h2A8.5 8.5 0 0 1 21 11.5Z"/><path d="M7 10h9M7 14h6"/></svg></span><span><strong>继续你的对话</strong><small id="resume-description">接好模型，把第一个问题交给冷咖啡。</small></span><span class="resume-arrow" aria-hidden="true">↗</span></button>
         <div class="section-heading"><div><span class="eyebrow">你的专属冷咖啡</span><h2>从聊天，到你的专属工作流</h2></div></div>
         <div class="service-grid">
           <article class="service-card relay-service"><span class="pill">付费 API 服务</span><h3>冷咖啡中转</h3><p>模型接入、用量与充值，在冷咖啡站点查看。工作流效果以所选服务实际支持为准。</p><button class="text-button" data-external="website">访问冷咖啡站点 ↗</button></article>
@@ -35,8 +212,15 @@
         </div>
         <p class="quiet-note">客户端开放源码。模型 API 用量、独立闭源工作流与定制服务分别计费。</p>
       </section>
+
       <section id="page-chat" class="page chat-page" aria-label="聊天">
         <div class="chat-toolbar"><button class="icon-button" id="history-open" aria-label="会话记录" data-icon="history"></button><button id="model-open" class="model-selector"><strong id="selected-model">选择模型</strong><span id="selected-provider">接入自己的 API 后开始</span></button><button class="icon-button" id="new-chat" aria-label="新建会话" data-icon="plus"></button></div>
+        <div id="chat-live-hud" class="hud-strip" data-hud-strip data-phase="ready" aria-label="对话实时态势">
+          <span class="hud-strip-phase"><i class="hud-led" aria-hidden="true"></i><b data-hud-phase>READY</b></span>
+          <span class="hud-strip-chip skill" data-hud-skill>CHAT-STREAM</span>
+          <span class="hud-strip-chip model" data-hud-model>待选模型</span>
+          <span class="hud-strip-speed" data-hud-speed>0.0 tok/s</span>
+        </div>
         <div id="messages" class="messages" aria-live="polite" aria-atomic="false"></div>
         <div class="composer-wrap">
           <div id="attachment-preview" class="attachment-preview" hidden></div>
@@ -55,8 +239,15 @@
           <p id="attachment-help" class="composer-note">选中文件即上传；成功后可直接提问，草稿不会自动发送。</p>
         </div>
       </section>
+
       <section id="page-work" class="page work-page" aria-label="研究工作台">
         <div class="page-title"><span class="eyebrow">冷咖啡 · 移动工作台</span><h1>手机也能干活。</h1><p>把目标、主机、接口、样本说明或日志交给你选择的模型，流式查看结构化结果。适合逆向分析、红队任务、API 审计、游戏客户端研究、样本取证与报告整理。</p></div>
+        <div id="work-live-hud" class="hud-strip" data-hud-strip data-phase="ready" aria-label="工作台实时态势">
+          <span class="hud-strip-phase"><i class="hud-led" aria-hidden="true"></i><b data-hud-phase>READY</b></span>
+          <span class="hud-strip-chip skill" data-hud-skill>REA-REVERSE</span>
+          <span class="hud-strip-chip model" data-hud-model>待选模型</span>
+          <span class="hud-strip-speed" data-hud-speed>0.0 tok/s</span>
+        </div>
         <div class="work-callout"><span class="work-callout-icon" data-icon="shield"></span><div><strong>工作流请求</strong><small>使用当前接入的中转和模型；Key 仍只保存在本机。桌面端负责本机工具、文件和调试落地，手机端负责提交、跟踪和整理。</small></div></div>
         <div class="section-heading"><div><span class="eyebrow">选择任务类型</span><h2>研究工作流</h2></div><span id="work-provider-note" class="step-note">先接入服务商</span></div>
         <div id="work-mode-grid" class="work-mode-grid"></div>
@@ -73,6 +264,7 @@
         <div class="section-heading work-history-heading"><div><span class="eyebrow">本机记录</span><h2>最近工作流</h2></div><button id="work-history-clear" class="text-button" type="button">清空记录</button></div>
         <div id="work-history" class="work-history"></div>
       </section>
+
       <section id="page-providers" class="page" aria-label="服务商">
         <div class="page-title"><span class="eyebrow">模型由你选择</span><h1>连接你的 AI</h1><p>冷咖啡优先推荐，其他兼容中转也欢迎。</p></div>
         <article class="featured-provider"><div><span class="pill">冷咖啡推荐</span><h2>一个接入点，<br>打开更多可能。</h2><p>填写你自己的冷咖啡 Key。模型列表由接口实时返回，价格和可用模型以站点为准。</p></div><button class="button primary" id="provider-coldcoffee">接入冷咖啡 ↗</button><button class="text-button" data-external="website">查看站点 · 购买与充值 ↗</button></article>
@@ -80,6 +272,7 @@
         <div id="provider-list" class="provider-list"></div>
         <div class="privacy-card"><span data-icon="lock"></span><p>Key 在安卓本机加密保存，不会放进分享配置。聊天内容会发给你选择的服务商；请按对方的隐私政策使用。</p></div>
       </section>
+
       <section id="page-community" class="page" aria-label="冷咖啡社区">
         <div class="page-title"><span class="eyebrow">一杯咖啡 · 一群同路人</span><h1>一起，玩出点不同。</h1><p>接入答疑、工作流交流、付费方案与定制沟通。</p></div>
         <div class="community-banner"><img src="assets/avatar.png" alt=""><div><strong>冷咖啡社区</strong><span>四个 QQ 群 · Telegram · 微信咨询</span></div><span class="pill">欢迎来聊</span></div>
@@ -90,12 +283,20 @@
         <button class="website-footer" data-external="website"><span>冷咖啡付费 API 中转</span><strong>coldcoffeeai.com ↗</strong></button>
       </section>
     </main>
-    <nav class="bottom-nav" aria-label="主导航"><button data-page="home" class="selected"><span data-icon="home"></span><span>首页</span></button><button data-page="chat"><span data-icon="chat"></span><span>聊天</span></button><button data-page="work"><span data-icon="shield"></span><span>工作台</span></button><button data-page="providers"><span data-icon="nodes"></span><span>接入</span></button><button data-page="community"><span data-icon="users"></span><span>社区</span></button></nav>
+
+    <nav class="bottom-nav" aria-label="主导航">
+      <button data-page="home" class="selected"><span data-icon="home"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span><span>首页</span></button>
+      <button data-page="chat"><span data-icon="chat"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-9.5A8.5 8.5 0 0 1 10.5 4h2A8.5 8.5 0 0 1 21 11.5Z"/><path d="M7 10h9M7 14h6"/></svg></span><span>聊天</span></button>
+      <button data-page="work"><span data-icon="shield"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6Z"/><path d="m8 12 3 3 5-6"/></svg></span><span>工作台</span></button>
+      <button data-page="providers"><span data-icon="nodes"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="8" width="6" height="8" rx="2"/><rect x="16" y="2" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/><path d="M8 12h4m0 0V5h4m-4 7v7h4"/></svg></span><span>接入</span></button>
+      <button data-page="community"><span data-icon="users"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/></svg></span><span>社区</span></button>
+    </nav>
   </div>
+
   <dialog id="provider-dialog" class="sheet"><form id="provider-form"><div class="dialog-heading"><div><span class="eyebrow">连接服务商</span><h2 id="provider-dialog-title">接入冷咖啡</h2></div><button class="icon-button" type="button" data-close aria-label="关闭" data-icon="close"></button></div><input id="provider-id" type="hidden"><label>服务商名称<input id="provider-name" required maxlength="60" autocomplete="off"></label><label>API 地址<input id="provider-url" type="url" required placeholder="https://你的中转/v1" autocomplete="url" inputmode="url"></label><label>接口协议<select id="provider-protocol"><option value="chat">Chat Completions · 常用兼容协议</option><option value="responses">Responses · 需服务商支持</option></select></label><label>你的 API Key<div class="key-input"><input id="provider-key" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="填写自己的 Key"><button id="toggle-key" class="icon-button" type="button" aria-label="显示或隐藏 Key" data-icon="eye"></button></div></label><p id="provider-key-help" class="field-help">只保存在本机加密存储。我们不会替你创建或赠送 Key。</p><p class="field-help">接口使用 HTTPS；支持填写根地址、/v1 或完整的对应接口地址。</p><div id="provider-form-error" class="inline-error" role="alert" hidden></div><button class="button primary full" id="provider-save" type="submit">保存并读取模型 ↗</button><p class="quiet-note">读取模型列表不会发送聊天请求；正常聊天按服务商规则计费。</p></form></dialog>
   <dialog id="models-dialog" class="sheet"><div class="dialog-heading"><div><span class="eyebrow">选择模型</span><h2>选择模型</h2></div><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><label>服务商<select id="model-provider"></select></label><div class="search-row"><input id="model-search" type="search" placeholder="搜索模型 ID" aria-label="搜索模型"><button id="refresh-models" class="icon-button" aria-label="刷新模型列表" data-icon="refresh"></button></div><p id="model-status" class="field-help" role="status"></p><div id="model-list" class="model-list"></div><form id="manual-model-form" class="manual-model"><label>手动填写模型 ID<input id="manual-model" placeholder="例如 gpt-6.3-astra（使用服务商实际支持的模型 ID）" required></label><button class="button secondary full" type="submit">使用此模型</button></form></dialog>
   <dialog id="history-dialog" class="sheet"><div class="dialog-heading"><h2>本机会话</h2><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><button id="history-new" class="button primary full">＋ 新建会话</button><div id="history-list" class="history-list"></div><p class="quiet-note">会话保存在这台设备。卸载或清除应用数据会删除本机记录。</p></dialog>
-  <dialog id="settings-dialog" class="sheet"><div class="dialog-heading"><h2>设置与关于</h2><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><label>文字大小<select id="font-size"><option value="16">标准 · 16</option><option value="17">舒适 · 17</option><option value="19">大字 · 19</option><option value="21">特大 · 21</option></select></label><label>外观<select id="theme"><option value="light">奶油白 · 冷咖啡红</option><option value="dark">夜间 · 深空红</option><option value="system">跟随系统</option></select></label><button id="export-config" class="setting-row"><span>分享服务商配置</span><small>不含 Key 和聊天记录 ↗</small></button><button id="privacy-open" class="setting-row"><span>隐私与数据</span><small>查看本机存储与请求去向 ↗</small></button><button id="licenses-open" class="setting-row"><span>开源许可与版权</span><small>GPLv3 · Chatbox 及其他依赖 ↗</small></button><button id="source-open" class="setting-row"><span>查看对应源码</span><small>冷咖啡 GitHub 仓库 ↗</small></button><p class="about-brand">冷咖啡 · 随行 <span id="about-version"></span><br><small>原创界面与安卓集成 · 兼容模块基于 Chatbox 开源代码二次开发。独立项目，非 Chatbox 官方出品。</small></p></dialog>
+  <dialog id="settings-dialog" class="sheet"><div class="dialog-heading"><h2>设置与关于</h2><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><label>文字大小<select id="font-size"><option value="16">标准 · 16</option><option value="17">舒适 · 17</option><option value="19">大字 · 19</option><option value="21">特大 · 21</option></select></label><label>外观<select id="theme"><option value="dark">暗夜紫晶 · Obsidian v5.0</option><option value="light">星雾亮紫 · Frost Violet</option><option value="system">跟随系统</option></select></label><button id="export-config" class="setting-row"><span>分享服务商配置</span><small>不含 Key 和聊天记录 ↗</small></button><button id="privacy-open" class="setting-row"><span>隐私与数据</span><small>查看本机存储与请求去向 ↗</small></button><button id="licenses-open" class="setting-row"><span>开源许可与版权</span><small>GPLv3 · Chatbox 及其他依赖 ↗</small></button><button id="source-open" class="setting-row"><span>查看对应源码</span><small>冷咖啡 GitHub 仓库 ↗</small></button><p class="about-brand">冷咖啡 · 随行 v5.0 <span id="about-version"></span><br><small>原创界面与安卓集成 · 兼容模块基于 Chatbox 开源代码二次开发。独立项目，非 Chatbox 官方出品。</small></p></dialog>
   <dialog id="system-dialog" class="sheet"><div class="dialog-heading"><h2>当前会话设置</h2><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><label>系统提示词<textarea id="system-prompt" rows="7" maxlength="12000" placeholder="例如：请用简洁中文回答，先给结论。"></textarea></label><p class="field-help">只用于当前会话，发送消息时一并交给所选模型。</p><button id="system-save" class="button primary full">保存会话设置</button></dialog>
   <dialog id="content-dialog" class="sheet"><div class="dialog-heading"><h2 id="content-title"></h2><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><div id="content-body"></div></dialog>
   <dialog id="qr-dialog" class="qr-dialog"><div class="dialog-heading"><h2 id="qr-title"></h2><button class="icon-button" data-close aria-label="关闭" data-icon="close"></button></div><img id="qr-image" alt="交流群二维码"><p id="qr-number"></p><button id="qr-copy" class="button primary full">复制群号</button><p class="quiet-note">可截图保存二维码，或在 QQ 搜索群号申请加入。</p></dialog>

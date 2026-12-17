@@ -62,10 +62,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(16, 15, 19));
-        getWindow().setNavigationBarColor(Color.rgb(16, 15, 19));
+        getWindow().setStatusBarColor(Color.rgb(7, 6, 11));
+        getWindow().setNavigationBarColor(Color.rgb(7, 6, 11));
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(16, 15, 19));
+        root.setBackgroundColor(Color.rgb(7, 6, 11));
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
             return insets;
         });
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.rgb(16, 15, 19));
+        webView.setBackgroundColor(Color.rgb(7, 6, 11));
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);

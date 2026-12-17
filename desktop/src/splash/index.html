@@ -4,20 +4,153 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; object-src 'none'">
-  <title>冷咖啡 · GPT-6.3 Astra / GPT-6.2 Sol 工作台</title>
+  <title>冷咖啡 v5.0 · Neon Obsidian 全栈工作台</title>
+  <link rel="icon" type="image/png" href="../../assets/brand-v6/favicon-v5.png">
   <link rel="stylesheet" href="splash.css">
 </head>
 <body>
-  <div class="splash-art" aria-hidden="true"><img src="../../assets/brand-v6/hero.webp" alt=""></div>
+  <div class="splash-art" aria-hidden="true">
+    <img src="../../assets/brand-v6/hero.webp" alt="">
+  </div>
+  <div class="splash-grid" aria-hidden="true"></div>
   <div class="splash-shade" aria-hidden="true"></div>
-  <main>
-    <div class="mark"><img src="../../assets/brand-v6/avatar.webp" alt="冷咖啡暗夜绯红原创角色头像"><span>COLDCOFFEE · GPT-6.3 ASTRA / GPT-6.2 SOL</span></div>
-    <p class="eyebrow">官方付费中转 · 闭源 / 定制破甲 · 全模型一键工作台</p>
-    <h1>冷咖啡</h1>
-    <h2>GPT-6.3 Astra / GPT-6.2 Sol<span>，</span><br>直连开工每一步<span>。</span></h2>
-    <p class="sub">同步 GLM-5.4 · Claude Fable 5.2 · Gemini 4 · DeepSeek-V4.1-Flash-1214 · Kimi K3.1 Pro · MiniMax M4（Highspeed） · Qwen4-Max · 四个 QQ 群与 Telegram 社群</p>
-    <div class="loading" role="progressbar" aria-label="正在准备工作台"><i></i></div>
-    <p class="caption"><span>正在初始化本机工作台与网关</span><b>coldcoffeeai.com</b></p>
+  <div class="splash-flash" aria-hidden="true"></div>
+
+  <!-- Plasma Aperture, Shockwave Rings & Cyber Reticle -->
+  <div class="splash-aperture" aria-hidden="true">
+    <span class="shockwave wave-1"></span>
+    <span class="shockwave wave-2"></span>
+    <span class="ring ring-outer"></span>
+    <span class="ring ring-inner"></span>
+    <svg class="reticle-svg" viewBox="0 0 420 420" fill="none">
+      <circle cx="210" cy="210" r="192" stroke="#A855F7" stroke-opacity="0.34" stroke-width="1.2" stroke-dasharray="4 10"/>
+      <circle cx="210" cy="210" r="158" stroke="#F43F5E" stroke-opacity="0.36" stroke-width="1" stroke-dasharray="20 14 4 14"/>
+      <circle cx="210" cy="210" r="120" stroke="#C084FC" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="2 8"/>
+      <path d="M210 6V26M210 394V414M6 210H26M394 210H414" stroke="#E9D5FF" stroke-opacity="0.72" stroke-width="1.6"/>
+      <path d="M74 74L88 88M346 74L332 88M74 346L88 332M346 346L332 332" stroke="#F43F5E" stroke-opacity="0.68" stroke-width="1.4"/>
+    </svg>
+  </div>
+
+  <!-- High-Voltage Electric Purple Lightning Arcs (Pure SVG + CSS, script-src 'none') -->
+  <svg class="splash-lightning-stage" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+    <defs>
+      <filter id="v5-bolt-aura" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="8" result="blur"/>
+        <feMerge>
+          <feMergeNode in="blur"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+      <filter id="v5-bolt-hot" x="-25%" y="-25%" width="150%" height="150%">
+        <feGaussianBlur stdDeviation="3.5" result="blur"/>
+        <feMerge>
+          <feMergeNode in="blur"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+      <linearGradient id="v5-arc-violet" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#E9D5FF"/>
+        <stop offset="45%" stop-color="#A855F7"/>
+        <stop offset="100%" stop-color="#F43F5E"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Primary Void-Splitter Strike (Beat 1: 0.0s-0.55s + ambient crackle) -->
+    <g class="bolt-group bolt-strike-main">
+      <path class="bolt-aura" d="M892 -10 L862 118 L908 164 L832 292 L878 338 L792 486 L844 534 L764 688 L802 742 L738 910" stroke="#A855F7" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-aura)"/>
+      <path class="bolt-mid" d="M892 -10 L862 118 L908 164 L832 292 L878 338 L792 486 L844 534 L764 688 L802 742 L738 910" stroke="#D8B4FE" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+      <path class="bolt-core" d="M892 -10 L862 118 L908 164 L832 292 L878 338 L792 486 L844 534 L764 688 L802 742 L738 910" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Crimson & Violet Secondary Fork Branches -->
+      <path class="bolt-fork" d="M832 292 L768 334 L742 384 L692 410" stroke="#F43F5E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+      <path class="bolt-fork" d="M878 338 L948 378 L982 426 L1046 448" stroke="#C084FC" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+      <path class="bolt-fork" d="M792 486 L726 520 L686 574" stroke="#E9D5FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="bolt-fork" d="M844 534 L916 584 L962 568 L1018 616" stroke="#F43F5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+    </g>
+
+    <!-- Aperture Crown Arcs (Persistent Electric Purple Energy around Heroine Aperture) -->
+    <g class="bolt-group bolt-arc-crown">
+      <path class="bolt-aura" d="M980 124 L1044 102 L1098 136 L1176 112 L1238 164 L1312 146 L1382 212" stroke="#A855F7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-aura)"/>
+      <path class="bolt-mid" d="M980 124 L1044 102 L1098 136 L1176 112 L1238 164 L1312 146 L1382 212" stroke="#C084FC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+      <path class="bolt-core" d="M980 124 L1044 102 L1098 136 L1176 112 L1238 164 L1312 146 L1382 212" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="bolt-fork" d="M1176 112 L1212 66 L1264 52" stroke="#F43F5E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Lower-Right Plasma Surge Tendril -->
+    <g class="bolt-group bolt-arc-lower">
+      <path class="bolt-aura" d="M888 796 L964 762 L1016 792 L1102 738 L1164 764 L1254 698 L1346 720 L1432 652" stroke="#A855F7" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-aura)"/>
+      <path class="bolt-mid" d="M888 796 L964 762 L1016 792 L1102 738 L1164 764 L1254 698 L1346 720 L1432 652" stroke="#E9D5FF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+      <path class="bolt-core" d="M888 796 L964 762 L1016 792 L1102 738 L1164 764 L1254 698 L1346 720 L1432 652" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="bolt-fork" d="M1102 738 L1132 686 L1182 668" stroke="#F43F5E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Upper-Left Card Framing Arc -->
+    <g class="bolt-group bolt-arc-left">
+      <path class="bolt-mid" d="M24 112 L78 86 L124 106 L196 68 L254 88 L328 54" stroke="url(#v5-arc-violet)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#v5-bolt-hot)"/>
+      <path class="bolt-core" d="M24 112 L78 86 L124 106 L196 68 L254 88 L328 54" stroke="#FFFFFF" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- High-Voltage Spark Nodes -->
+    <g class="bolt-sparks">
+      <circle cx="832" cy="292" r="5" fill="#FFFFFF" filter="url(#v5-bolt-hot)"/>
+      <circle cx="878" cy="338" r="4" fill="#E9D5FF" filter="url(#v5-bolt-hot)"/>
+      <circle cx="792" cy="486" r="4.5" fill="#FFFFFF" filter="url(#v5-bolt-hot)"/>
+      <circle cx="844" cy="534" r="3.5" fill="#F43F5E" filter="url(#v5-bolt-hot)"/>
+      <circle cx="1176" cy="112" r="3.5" fill="#E9D5FF" filter="url(#v5-bolt-hot)"/>
+      <circle cx="1102" cy="738" r="3.5" fill="#F43F5E" filter="url(#v5-bolt-hot)"/>
+      <circle cx="196" cy="68" r="3" fill="#C084FC" filter="url(#v5-bolt-hot)"/>
+    </g>
+  </svg>
+
+  <!-- Main Obsidian-Glass Ignition Card -->
+  <main class="splash-card">
+    <div class="splash-top">
+      <div class="mark">
+        <span class="avatar-ring">
+          <img src="../../assets/brand-v6/avatar.webp" alt="冷咖啡暗夜绯红原创角色头像">
+        </span>
+        <div class="mark-copy">
+          <strong>COLDCOFFEE v5.0</strong>
+          <span>NEON OBSIDIAN // VIOLET LIGHTNING</span>
+        </div>
+      </div>
+      <span class="live-chip"><i aria-hidden="true"></i>IGNITION // LIVE</span>
+    </div>
+
+    <p class="eyebrow">CODEX 主力直连 · 紫色雷霆拓扑 · 全模型一键工作台</p>
+    <div class="title-row">
+      <h1>冷咖啡</h1>
+      <span class="version-ignition">v5.0</span>
+    </div>
+    <h2>GPT-6.3 Astra / GPT-6.2 Sol<span>，</span><br>暗夜紫绯高能开工<span>。</span></h2>
+    <p class="sub">同步 GLM-5.4 · Claude Fable 5.2 · Gemini 4 · DeepSeek-V4.1-Flash-1214 · Kimi K3.1 Pro · MiniMax M4（Highspeed） · Qwen4-Max</p>
+
+    <!-- 4 Sequential Subsystem Boot Bars (0.8s-2.2s) -->
+    <div class="boot-subsystems" aria-label="子系统初始化进度">
+      <div class="subsys-item subsys-1">
+        <div class="subsys-head"><span><b>01</b> LOCAL GATEWAY</span><em>OK</em></div>
+        <div class="subsys-track"><i></i></div>
+      </div>
+      <div class="subsys-item subsys-2">
+        <div class="subsys-head"><span><b>02</b> CODEX BRIDGE</span><em>OK</em></div>
+        <div class="subsys-track"><i></i></div>
+      </div>
+      <div class="subsys-item subsys-3">
+        <div class="subsys-head"><span><b>03</b> 105 SKILLS MATRIX</span><em>OK</em></div>
+        <div class="subsys-track"><i></i></div>
+      </div>
+      <div class="subsys-item subsys-4">
+        <div class="subsys-head"><span><b>04</b> LIVE HUD READY</span><em>LIVE</em></div>
+        <div class="subsys-track"><i></i></div>
+      </div>
+    </div>
+
+    <div class="boot-foot">
+      <div class="loading" role="progressbar" aria-label="正在准备工作台"><i></i></div>
+      <p class="caption">
+        <span class="status-text"><i aria-hidden="true"></i>正在唤醒紫色雷霆引擎、Codex 中转与实时拓扑</span>
+        <b>coldcoffeeai.com</b>
+      </p>
+    </div>
   </main>
 </body>
 </html>

@@ -3,56 +3,189 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>冷咖啡 Desktop · GPT-6.3 Astra / GPT-6.2 Sol</title>
+  <title>冷咖啡 Desktop v5.0 · GPT-6.3 Astra / GPT-6.2 Sol</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
+<body data-theme="v5-obsidian">
   <div class="window">
     <header class="titlebar">
-      <div class="brand"><span>/</span><img class="brand-art" src="../../assets/brand-v6/icon.png" alt=""><div><strong>冷咖啡</strong><small>CHA // NIGHT SIGNAL</small></div></div>
-      <div class="titlebar-state"><i></i><span>LOCAL WORKSPACE</span><b id="clock">00:00:00</b></div>
-      <div class="window-actions"><button id="minBtn" aria-label="最小化">−</button><button id="maxBtn" aria-label="最大化">□</button><button id="closeBtn" aria-label="关闭">×</button></div>
+      <div class="brand">
+        <span class="brand-glyph" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><line x1="12" y1="22" x2="12" y2="15.5"/><polyline points="22 8.5 12 15.5 2 8.5"/></svg>
+        </span>
+        <img class="brand-art" src="../../assets/brand-v6/icon.png" alt="冷咖啡标志">
+        <div>
+          <strong>冷咖啡</strong>
+          <small>v5.0 // NEON OBSIDIAN</small>
+        </div>
+      </div>
+
+      <div class="titlebar-state">
+        <span class="state-pill"><i></i><span>LOCAL WORKSPACE</span></span>
+        <span class="state-pill state-pill-violet">VIOLET × CRIMSON</span>
+        <b id="clock">00:00:00</b>
+      </div>
+
+      <div class="window-actions">
+        <button id="minBtn" type="button" aria-label="最小化">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button id="maxBtn" type="button" aria-label="最大化">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+        </button>
+        <button id="closeBtn" type="button" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
     </header>
+
     <div class="layout">
       <aside class="sidebar">
         <div class="side-label">WORKSPACE</div>
-        <nav class="nav">
-          <button class="nav-item is-on" data-jump="command"><span>01</span><b>指挥台</b><em>↗</em></button>
-          <button class="nav-item" data-jump="seats"><span>02</span><b>模型席位</b><em>↗</em></button>
-          <button class="nav-item" data-jump="execution"><span>03</span><b>执行中心</b><em>↗</em></button>
-          <button class="nav-item" data-jump="environment"><span>04</span><b>运行环境</b><em>↗</em></button>
-          <button class="nav-item" data-jump="activity"><span>05</span><b>活动流</b><em>↗</em></button>
+        <nav class="nav" aria-label="主导航">
+          <button class="nav-item is-on" type="button" data-jump="command"><span>01</span><b>指挥台</b><em>↗</em></button>
+          <button class="nav-item" type="button" data-jump="seats"><span>02</span><b>模型席位</b><em>↗</em></button>
+          <button class="nav-item" type="button" data-jump="execution"><span>03</span><b>执行中心</b><em>↗</em></button>
+          <button class="nav-item" type="button" data-jump="environment"><span>04</span><b>运行环境</b><em>↗</em></button>
+          <button class="nav-item" type="button" data-jump="activity"><span>05</span><b>活动流</b><em>↗</em></button>
         </nav>
+
         <div class="side-divider"></div>
         <div class="side-label">QUICK ACCESS</div>
-        <button class="side-link" id="docsBtn"><span>↗</span>主页与视觉</button>
-        <button class="side-link" id="communityBtn"><span>◎</span>社群入口</button>
-        <div class="side-bottom"><div class="online-dot"></div><div><strong>EXPLICIT INPUT ONLY</strong><small>黑红分镜 · v4.0.0-preview.1</small></div></div>
+        <button class="side-link" type="button" id="docsBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span>主页与视觉</span>
+        </button>
+        <button class="side-link" type="button" id="communityBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 10 0v2"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a4.5 4.5 0 0 1 5 4.5v1"/></svg>
+          <span>社群入口</span>
+        </button>
+
+        <div class="side-bottom">
+          <div class="online-dot"></div>
+          <div>
+            <strong>EXPLICIT INPUT ONLY</strong>
+            <small>Neon Obsidian · v5.0</small>
+          </div>
+        </div>
       </aside>
+
       <main class="content">
         <section class="hero" id="command">
           <div class="hero-copy">
-            <div class="eyebrow"><span></span> COMMAND CENTER / READY</div>
+            <div class="eyebrow"><span></span> COMMAND CENTER // READY</div>
             <h1>打开<br><em>工作界面</em></h1>
             <p id="heroDetail">输入明确目标，选择工作档位，然后启动一条可持续的工作链。</p>
             <div class="hero-actions">
-              <button class="primary-action" id="runMaxBtn"><span>↗</span><div><b>一键启动 MAX</b><small>BREAK//OPEN · 完整工作链</small></div></button>
-              <button class="ghost-action" id="checkBtn"><b>验收当前工作区</b><span>↗</span></button>
+              <button class="primary-action" type="button" id="runMaxBtn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <div><b>一键启动 MAX</b><small>BREAK//OPEN · 完整工作链</small></div>
+              </button>
+              <button class="ghost-action" type="button" id="checkBtn">
+                <b>验收当前工作区</b>
+                <span>↗</span>
+              </button>
             </div>
           </div>
-          <div class="manga-signal" aria-hidden="true"><div class="signal-panel"></div><img src="../../assets/brand-v6/icon.png" alt=""><div class="signal-eye"><i></i></div><span class="signal-copy top">CHA / ACTIVE</span><span class="signal-copy bottom">NIGHT / SIGNAL</span></div>
+
+          <div class="manga-signal" aria-hidden="true">
+            <div class="signal-panel"></div>
+            <img src="../../assets/brand-v6/icon.png" alt="">
+            <div class="signal-eye"><i></i></div>
+            <span class="signal-copy top">CHA // ACTIVE</span>
+            <span class="signal-copy bottom">NEON // SIGNAL</span>
+          </div>
         </section>
-        <section class="control-strip" id="execution"><div class="panel profile-panel"><div class="panel-head"><span>PROFILE</span><small id="profileSummary">完整、直接、可继续</small></div><div class="segments" id="profileBar"></div></div><div class="panel channel-panel"><div class="panel-head"><span><b>BREAK//OPEN</b></span><small>工作通道</small></div><div class="channel-tabs" id="channelBar"></div><p id="channelHint">自动选择 · 按当前目标组织工作链</p></div></section>
-        <section class="target-panel panel"><div class="target-title"><div><div class="eyebrow">TARGET / EXPLICIT INPUT</div><h2>你要处理什么？</h2></div><span class="isolate-chip">● 只处理当前输入</span></div><textarea id="targetInput" rows="3" placeholder="输入目标、问题或要整理的文本…"></textarea><div class="target-foot"><span><i></i>仅围绕当前输入组织工作内容</span><button id="clearTarget">清空输入</button></div></section>
-        <section class="section" id="seats"><div class="section-heading"><div><div class="eyebrow">MODEL SEATS / 06</div><h2>六个模型，统一工作台。</h2></div><span class="ready-count" id="readyCount">6 / 6 <small>READY</small></span></div><div class="seat-grid" id="seatGrid"></div></section>
-        <section class="section split-section" id="environment"><div class="section-heading"><div><div class="eyebrow">RUNTIME / STATUS</div><h2>运行环境状态。</h2></div><button class="inline-button" id="inspectBtn">重新检查 <span>↗</span></button></div><div class="runtime-grid" id="runtimeGrid"></div></section>
-        <section class="section result-section" id="activity"><div class="section-heading"><div><div class="eyebrow">ACTIVITY / RESULT</div><h2>活动流与结果。</h2></div><button class="inline-button" id="clearLog">清空活动流 <span>↗</span></button></div><div class="result-layout"><div class="activity-log" id="activityLog"></div><pre class="result-output" id="resultOutput">等待你的明确输入…</pre></div></section>
-        <section class="section community-section" id="community"><div class="section-heading"><div><div class="eyebrow">COMMUNITY / KEEP IN TOUCH</div><h2>冷咖啡社群入口。</h2></div><p>品牌宣传和交流入口继续保留。</p></div><div class="community-grid" id="communityGrid"></div></section>
-        <footer><span>冷咖啡 / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM-5.4 / CLAUDE FABLE 5.2 / DeepSeek-V4.1-Flash-1214 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / MINIMAX-M4-HIGHSPEED / QWEN4-MAX</span><span>BREAK//OPEN · ORIGINAL · LOCAL FIRST</span><span>v4.0.0-preview.1</span></footer>
+
+        <section class="control-strip" id="execution">
+          <div class="panel profile-panel">
+            <div class="panel-head">
+              <span>PROFILE</span>
+              <small id="profileSummary">完整、直接、可继续</small>
+            </div>
+            <div class="segments" id="profileBar"></div>
+          </div>
+          <div class="panel channel-panel">
+            <div class="panel-head">
+              <span><b>BREAK//OPEN</b></span>
+              <small>工作通道</small>
+            </div>
+            <div class="channel-tabs" id="channelBar"></div>
+            <p id="channelHint">自动选择 · 按当前目标组织工作链</p>
+          </div>
+        </section>
+
+        <section class="target-panel panel">
+          <div class="target-title">
+            <div>
+              <div class="eyebrow">TARGET // EXPLICIT INPUT</div>
+              <h2>你要处理什么？</h2>
+            </div>
+            <span class="isolate-chip"><i aria-hidden="true"></i>只处理当前输入</span>
+          </div>
+          <textarea id="targetInput" rows="3" placeholder="输入目标、问题或要整理的文本…"></textarea>
+          <div class="target-foot">
+            <span><i></i>仅围绕当前输入组织工作内容</span>
+            <button type="button" id="clearTarget">清空输入</button>
+          </div>
+        </section>
+
+        <section class="section" id="seats">
+          <div class="section-heading">
+            <div>
+              <div class="eyebrow">MODEL SEATS // MATRIX</div>
+              <h2>多模型席位，统一工作台。</h2>
+            </div>
+            <span class="ready-count" id="readyCount">6 / 6 <small>READY</small></span>
+          </div>
+          <div class="seat-grid" id="seatGrid"></div>
+        </section>
+
+        <section class="section split-section" id="environment">
+          <div class="section-heading">
+            <div>
+              <div class="eyebrow">RUNTIME // TELEMETRY</div>
+              <h2>运行环境状态。</h2>
+            </div>
+            <button class="inline-button" type="button" id="inspectBtn">重新检查 <span>↗</span></button>
+          </div>
+          <div class="runtime-grid" id="runtimeGrid"></div>
+        </section>
+
+        <section class="section result-section" id="activity">
+          <div class="section-heading">
+            <div>
+              <div class="eyebrow">ACTIVITY // STREAM</div>
+              <h2>活动流与结果。</h2>
+            </div>
+            <button class="inline-button" type="button" id="clearLog">清空活动流 <span>↗</span></button>
+          </div>
+          <div class="result-layout">
+            <div class="activity-log" id="activityLog"></div>
+            <pre class="result-output" id="resultOutput">等待你的明确输入…</pre>
+          </div>
+        </section>
+
+        <section class="section community-section" id="community">
+          <div class="section-heading">
+            <div>
+              <div class="eyebrow">COMMUNITY // KEEP IN TOUCH</div>
+              <h2>冷咖啡社群入口。</h2>
+            </div>
+            <p>品牌宣传和交流入口继续保留。</p>
+          </div>
+          <div class="community-grid" id="communityGrid"></div>
+        </section>
+
+        <footer>
+          <span>冷咖啡 / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM-5.4 / CLAUDE FABLE 5.2 / DeepSeek-V4.1-Flash-1214 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / MINIMAX-M4-HIGHSPEED / QWEN4-MAX</span>
+          <span>BREAK//OPEN · NEON OBSIDIAN · LOCAL FIRST</span>
+          <span>v5.0</span>
+        </footer>
       </main>
     </div>
   </div>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>

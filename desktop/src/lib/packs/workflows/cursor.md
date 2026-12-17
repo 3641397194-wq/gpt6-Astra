@@ -3,10 +3,10 @@
 启动词：`冷咖啡`
 
 第一步 认用户目录
-只认名为 `.cursor` 的用户目录。Windows 默认 `%USERPROFILE%\.cursor`，macOS/Linux 默认 `~/.cursor`。`CURSOR_HOME` 只有在解析后的目录名仍是 `.cursor` 时才采用。
+只认名为 `.cursor` 的用户目录：Windows `%USERPROFILE%\.cursor`，macOS/Linux `~/.cursor`。`CURSOR_HOME` 仅在解析目录名仍为 `.cursor` 时生效。
 
 第二步 写常驻规则
-规则文件是 `rules/cha-cursor.mdc`。文件第一个字节就是 YAML 头，里面有 `alwaysApply: true`。程序安装目录、`AppData/Cursor`、`skills-cursor`、以及 `rules` 里的普通 `.md` 都不写入。
+规则写入 `rules/cha-cursor.mdc`，首字节即 YAML 头并保留 `alwaysApply: true`。不写程序安装目录、`AppData/Cursor`、`skills-cursor` 或普通 `.md`。
 
-第三步 对一下入口
-同目录 `skills/cha-cursor/SKILL.md` 只做技能入口，正文以 `.mdc` 为准。最后一行：当前:对象 / 结果 / 下一步
+第三步 入口对齐与交付
+同目录 `skills/cha-cursor/SKILL.md` 仅作入口，正文以 `.mdc` 为准；任务按工作区实读与大白话四件套直接闭环。最后一行：当前:对象 / 结果 / 下一步

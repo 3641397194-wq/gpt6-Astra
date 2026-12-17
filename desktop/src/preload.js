@@ -19,6 +19,26 @@ contextBridge.exposeInMainWorld("coldbrew", {
     ipcRenderer.on('coldbrew:gateway-event', listener);
     return () => ipcRenderer.removeListener('coldbrew:gateway-event', listener);
   },
+  kernel: Object.freeze({
+    status: () => ipcRenderer.invoke("coldbrew:kernel-status"),
+    start: (options) => ipcRenderer.invoke("coldbrew:kernel-start", options),
+    stop: () => ipcRenderer.invoke("coldbrew:kernel-stop"),
+    setRoutes: (routes) => ipcRenderer.invoke("coldbrew:kernel-routes", routes),
+    relayStatus: () => ipcRenderer.invoke("coldbrew:kernel-relay-status"),
+    probeRelay: (options) => ipcRenderer.invoke("coldbrew:kernel-relay-probe", options),
+    switchModel: (modelOrPayload, options) => {
+      const payload = typeof modelOrPayload === "string"
+        ? { modelId: modelOrPayload, ...(options && typeof options === "object" ? options : {}) }
+        : (modelOrPayload && typeof modelOrPayload === "object" ? modelOrPayload : {});
+      return ipcRenderer.invoke("coldbrew:kernel-relay-switch", payload);
+    },
+    onEvent: (fn) => {
+      if (typeof fn !== "function") return () => {};
+      const listener = (_event, entry) => fn(entry);
+      ipcRenderer.on("coldbrew:kernel-event", listener);
+      return () => ipcRenderer.removeListener("coldbrew:kernel-event", listener);
+    },
+  }),
   compose: (payload) => ipcRenderer.invoke("coldbrew:compose", payload),
   evaluate: (answer, options) => ipcRenderer.invoke("coldbrew:evaluate", answer, options),
   meta: () => ipcRenderer.invoke("coldbrew:meta"),

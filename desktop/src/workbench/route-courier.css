@@ -1,21 +1,127 @@
-/* Original ColdCoffee Ragdoll sprites; actual routing controls the path. */
-.vg-courier-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 22px 14px; color: #cbb9c2; font-size: 13px; border-top: 1px solid #352a32; }
-.vg-courier-controls > span { margin-right: auto; }
-.vg-courier-controls > span::before { content: '●'; color: #c78f9f; margin-right: 8px; font-size: 9px; }
-.vg .vg-courier-controls button { background: transparent; border-color: #49333e; color: #cbb2c0; padding: 6px 10px; font-size: 13px; }
-.vg-courier-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: visible; }
-.vg-courier-layer[hidden] { display: none; }
-.vg-courier-trail { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.vg-courier-trail path { stroke: #cf879c; stroke-width: 1.6; stroke-dasharray: 3 6; stroke-linecap: round; opacity: .8; }
-.vg-courier-trail path[data-phase='arrived'] { stroke: #9ec0ad; }
-.vg-courier-trail path[data-phase='failed'] { stroke: #af7183; }
-.vg-courier { position: absolute; left: 0; top: 0; width: 88px; height: 99px; transform: translate3d(0, 0, 0) translate(-50%, -85%); filter: drop-shadow(0 3px 3px #050307a0); will-change: transform; }
-.vg-courier-sprite { width: 100%; height: 100%; background-image: url('../../assets/route-ragdoll/atlas.png'); background-size: 400% 200%; background-position: 66.666667% 100%; background-repeat: no-repeat; }
-.vg-courier[data-phase='arrived'] .vg-courier-sprite { background-position: 100% 100%; }
-.vg-courier-sprite { animation: vg-courier-run .9s steps(1, end) infinite paused; }
-.vg-courier[data-moving='true'] .vg-courier-sprite { animation-play-state: running; }
-.vg-courier[data-phase='arrived']::after, .vg-courier[data-phase='failed']::after { position: absolute; right: 2px; top: 15px; content: '✓'; font: bold 11px/18px 'Segoe UI', sans-serif; color: #c5edd0; text-align: center; width: 18px; height: 18px; border-radius: 50%; background: #24342b; border: 1px solid #70927c; }
-.vg-courier[data-phase='failed']::after { content: '!'; color: #efc4cd; background: #39232a; border-color: #966070; }
+/* ColdCoffee v5.0 Neon Obsidian Violet / Crimson — Ragdoll Route Courier Layer */
+.vg-courier-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 11px 22px 14px;
+  color: #cfc8e2;
+  font-size: 13px;
+  border-top: 1px solid rgba(168, 85, 247, 0.18);
+}
+
+.vg-courier-controls > span {
+  margin-right: auto;
+}
+
+.vg-courier-controls > span::before {
+  content: "●";
+  color: #c084fc;
+  margin-right: 8px;
+  font-size: 9px;
+}
+
+.vg .vg-courier-controls button {
+  background: rgba(18, 15, 28, 0.80);
+  border-color: rgba(168, 85, 247, 0.30);
+  color: #ddd6f2;
+  padding: 6px 11px;
+  font-size: 13px;
+}
+
+.vg .vg-courier-controls button:hover:not(:disabled) {
+  border-color: rgba(244, 63, 94, 0.50);
+  color: #fff;
+}
+
+.vg-courier-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+
+.vg-courier-layer[hidden] {
+  display: none;
+}
+
+.vg-courier-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.vg-courier-trail path {
+  stroke: #a855f7;
+  stroke-width: 1.8;
+  stroke-dasharray: 4 6;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.vg-courier-trail path[data-phase="arrived"] {
+  stroke: #10b981;
+}
+
+.vg-courier-trail path[data-phase="failed"] {
+  stroke: #f43f5e;
+}
+
+.vg-courier {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 88px;
+  height: 99px;
+  transform: translate3d(0, 0, 0) translate(-50%, -85%);
+  filter: drop-shadow(0 4px 10px rgba(168, 85, 247, 0.32));
+  will-change: transform;
+}
+
+.vg-courier-sprite {
+  width: 100%;
+  height: 100%;
+  background-image: url("../../assets/route-ragdoll/atlas.png");
+  background-size: 400% 200%;
+  background-position: 66.666667% 100%;
+  background-repeat: no-repeat;
+  animation: vg-courier-run 0.9s steps(1, end) infinite paused;
+}
+
+.vg-courier[data-phase="arrived"] .vg-courier-sprite {
+  background-position: 100% 100%;
+}
+
+.vg-courier[data-moving="true"] .vg-courier-sprite {
+  animation-play-state: running;
+}
+
+.vg-courier[data-phase="arrived"]::after,
+.vg-courier[data-phase="failed"]::after {
+  position: absolute;
+  right: 2px;
+  top: 15px;
+  content: "✓";
+  font: 700 11px/18px var(--sans, sans-serif);
+  color: #6ee7b7;
+  text-align: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(16, 185, 129, 0.65);
+}
+
+.vg-courier[data-phase="failed"]::after {
+  content: "!";
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.24);
+  border-color: rgba(244, 63, 94, 0.65);
+}
+
 @keyframes vg-courier-run {
   0%, 100% { background-position: 0 0; }
   16.666667% { background-position: 33.333333% 0; }
@@ -24,5 +130,23 @@
   66.666667% { background-position: 0 100%; }
   83.333333% { background-position: 33.333333% 100%; }
 }
-@media (max-width: 720px) { .vg-courier { width: 72px; height: 81px; } .vg-courier-controls { padding: 12px 18px; gap: 10px; } .vg-courier-controls > span { width: 100%; } }
-@media (prefers-reduced-motion: reduce) { .vg-courier .vg-courier-sprite { animation: none !important; } }
+
+@media (max-width: 720px) {
+  .vg-courier {
+    width: 72px;
+    height: 81px;
+  }
+  .vg-courier-controls {
+    padding: 12px 18px;
+    gap: 10px;
+  }
+  .vg-courier-controls > span {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vg-courier .vg-courier-sprite {
+    animation: none !important;
+  }
+}

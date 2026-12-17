@@ -1,41 +1,87 @@
+/* ColdCoffee v5.0 Neon Obsidian Violet / Crimson — Page 04 Community & QR Grid */
+.community-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.community-card,
 .community-link-card {
-  border: 1px solid #51414a;
-  padding: 22px;
-  border-radius: 3px;
-  background: #151114;
-  min-height: 275px;
+  min-width: 0;
+  max-width: none;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(23, 19, 38, 0.88), rgba(13, 11, 23, 0.94));
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(192, 132, 252, 0.08);
+  transition: border-color 0.16s ease, transform 0.15s ease;
+}
+
+.community-card:hover,
+.community-link-card:hover {
+  border-color: var(--line-hot);
+  transform: translateY(-2px);
+}
+
+.community-link-card {
+  grid-column: span 2;
+  min-height: 220px;
   display: flex;
   flex-direction: column;
 }
 
 .community-link-card p {
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: 14px;
+  line-height: 1.78;
+  color: var(--muted);
 }
 
 .community-link-card code {
   display: block;
-  margin-top: 20px;
-  color: #d35b65;
-  font-size: 11px;
+  margin-top: 16px;
+  color: var(--cyan);
+  font-size: 13.5px;
   overflow-wrap: anywhere;
 }
 
 .community-link {
   width: 100%;
   margin-top: auto;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(168, 85, 247, 0.42);
 }
 
-/* Keep the four QQ cards together, with the two Telegram entries below. */
-.community-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.community-link-card { grid-column: span 2; min-height: 220px; }
-.community-card { min-width: 0; }
-.community-card .group-number { flex-wrap: wrap; gap: 8px; }
-@media (max-width: 1200px) {
-  .community-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .community-link-card { grid-column: auto; }
+.community-link:hover {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: var(--crimson);
 }
+
+.community-card .group-number {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.group-number button {
+  font-size: 13px;
+}
+
+@media (max-width: 1200px) {
+  .community-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .community-link-card {
+    grid-column: auto;
+  }
+}
+
 @media (max-width: 700px) {
-  .community-grid { grid-template-columns: 1fr; }
+  .community-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr-button {
+    height: 260px;
+  }
 }

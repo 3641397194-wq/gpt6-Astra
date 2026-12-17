@@ -1,49 +1,78 @@
 <div align="center">
 
-<img src="docs/assets/coldcoffee-flagship-cover.png" width="100%" alt="ColdCoffee GPT-6.3 Astra / GPT-6.2 Sol official paid API relay, closed-source customization, and full-model workbench cover" />
+<img src="docs/assets/coldcoffee-v5-hero.svg" width="100%" alt="ColdCoffee v5.0 Neon Obsidian live AI workbench topology, GPT-6.3 Astra / GPT-6.2 Sol paid relay, and multi-model suite banner" />
 
 <br />
 
-<img src="docs/assets/coldcoffee-flagship-icon.png" width="84" alt="ColdCoffee Noir Crimson brand icon" />
+<img src="docs/assets/coldcoffee-flagship-icon.png" width="84" alt="ColdCoffee brand icon" />
 
-# ColdCoffee v4.0 · GPT-6.3 Astra / GPT-6.2 Sol
+# ColdCoffee v5.0 · GPT-6.3 Astra / GPT-6.2 Sol
 
-### Dual-Core Jailbreak & Break-Armor Workbench · Full-Spectrum Reverse Engineering & Authorized Pentest Arsenal · 16-Entry Multi-Model Suite
+### Neon Obsidian Live AI Topology Workbench · 105 Open-Source Skills + 12 Strike Lanes · Compact Anti-Refusal Engine (-85.8% Tokens) · 16-Entry Multi-Model Suite
 
-Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. ColdCoffee v4.0 pairs its core jailbreak / break-armor 16-entry architecture with **106+ reverse-engineering and authorized security assessment skills** (94 SHA-256 pinned upstream skills + 12 Strike Suite v3.0 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine standard MCP config studio for IDA Pro, Ghidra, radare2, REA, and authorized assessment tooling). Updated for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **DeepSeek-V4.1-Flash-1214 (`deepseek-flash`)**, **Kimi K3.1 Pro**, **MiniMax M4 (`MiniMax-M4` / `MiniMax-M4-Highspeed`)**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
+Centered on **GPT-6.3 Astra** and **GPT-6.2 Sol** with the **ColdCoffee Paid API Relay (`coldcoffeeai.com`)**, plus paid **closed-source local workflows** and **bespoke custom workflows**. ColdCoffee v5.0 overhauls Desktop, WorkBuddy Cockpit v5.0, Android, iOS SwiftUI, and Web Portal into a unified **Neon Obsidian Violet / Crimson (`#07060B` / `#A855F7` / `#F43F5E` / `#22D3EE`)** design language with a **Real-Time 5-Node AI Working Topology Visualizer**, fuses **105 open-source skills** (94 SHA-256 pinned upstream skills + 5 local Agent profiles + **6 new v5.0 specialist skill packs**) alongside **Strike Suite v3.0** (12 tactical lanes, 10 specialized subagents, 13 native slash commands, 6-engine MCP studio), and upgrades all 11 public seat packs to a **Compact On-Demand Control Plane** verified on live local Codex CLI (**-85.8% prompt tokens**, **100% pass rate 8/8** excl. upstream capacity limits, **0 refusals**, **0 timeouts**). Updated for **GLM 5.4 (`glm-5.4`)**, **Claude Fable 5.2**, **Gemini 4**, **DeepSeek-V4.1-Flash-1214 (`deepseek-flash`)**, **Kimi K3.1 Pro**, **MiniMax M4 (`MiniMax-M4` / `MiniMax-M4-Highspeed`)**, **Qwen4-Max**, **Doubao 2.1**, and **OpenCode**.
 
-**Desktop 4.0.0-preview.1 · Android 3.3.0-preview.10 · iOS development build 3.3.0-preview.10**
+**Current Published Installers: Desktop 4.0.0-preview.1 · Android 3.3.0-preview.10 · iOS development build 3.3.0-preview.10 (Full v5.0 source ready locally)**
 
-Desktop 4.0.0-preview.1 ships the Obsidian Tactical HUD redesign, Strike Suite v3.0 (12 lanes / 10 subagents / 6-engine MCP studio), and GPT-6.3 Astra catalog while keeping GPT-6.2 Astra and existing selections intact. Android and iOS downloads below remain on 3.3.0-preview.10. All third-party notices are maintained cleanly in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+All third-party notices are maintained cleanly in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 </div>
 
-<p align="center"><a href="https://coldcoffeeai.com/"><strong>🔥 ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>📖 Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>💎 Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>💬 4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>⬇ Downloads ↓</strong></a></p>
-<p align="center"><a href="#desktop-interface--noir-crimson-flagship-redesign">Redesigned Desktop UI ↓</a> · <a href="#02--16-installation-entries">16 Installation Entries ↓</a> · <a href="#quick-setup--troubleshooting">Quick Setup &amp; Troubleshooting ↓</a> · <a href="#android--coldcoffee-on-your-phone">Android ↓</a> · <a href="#ios--coldcoffee-on-your-iphone">iPhone / iOS ↓</a></p>
+<p align="center"><a href="https://coldcoffeeai.com/"><strong>ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/KERNEL-V5.md"><strong>Native Kernel v5.0 Architecture ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>Downloads ↓</strong></a></p>
+<p align="center"><a href="#v50-architecture--live-codex-ab-benchmark">v5.0 Live Benchmark ↓</a> · <a href="#desktop-interface--neon-obsidian-live-ai-visualizer">Neon Obsidian UI ↓</a> · <a href="#02--16-installation-entries">16 Installation Entries ↓</a> · <a href="#android--coldcoffee-on-your-phone">Android ↓</a> · <a href="#ios--coldcoffee-on-your-iphone">iPhone / iOS ↓</a></p>
+
+## v5.0 Architecture & Live Codex A/B Benchmark
+
+<p align="center"><img src="docs/assets/coldcoffee-v5-architecture.svg" width="100%" alt="ColdCoffee v5.0 four architecture breakthroughs and verified Codex CLI A/B metrics" /></p>
+
+**Self-Developed ColdCoffee Native Kernel v5.0 & Exclusive Relay Visual Linkage** ([docs/KERNEL-V5.md](docs/KERNEL-V5.md)): a zero-dependency pure Node.js loopback multi-protocol streaming kernel supporting `/v1/responses`, `/v1/chat/completions`, and `/v1/messages`, with a 3-state EWMA circuit breaker (`CLOSED / OPEN / HALF_OPEN`) for zero-drop pre-body failover, real-time SSE wire inspection + ironclad secret scrubbing, and **Exclusive ColdCoffee Relay (`coldcoffeeai.com`) Visual Linkage (`ColdCoffeeRelayLink`)** — auto-detecting official relay endpoints, probing live RTT ms, grouping flagship model tiers (`GPT-6.3 Astra`, `Blue-Team Zero-Block`, `Claude Fable 5.2`, `Gemini 4`, `CN Flagships`), visualizing Cloud Built-In Workflow × Local 105-Skills synergy, and streaming `/kernel/telemetry` SSE + Electron IPC directly into the Desktop/Cockpit/Mobile/Web purple-lightning HUDs.
+
+All 11 public seat packs (`codex`, `claude`, `cursor`, `deepseek`, `gemini`, `kimi`, `glm53`, `grok`, `doubao`, `workbuddy`, `mimo`) and 11 workflows were upgraded to a **Compact On-Demand Dispatch Index** (11/11 Python/JS byte parity, 83/83 unit tests + 3/3 selftests PASS). Verified live on local `codex-cli` (`model_reasoning_effort="high"`, isolated `CODEX_HOME`, 5 real engineering/RE/kernel tasks × 2 models × 2 packs = 20 live runs):
+
+| Metric (20 Live Codex CLI Cells) | v4.0 Public `codex` | **v5.0 Public `codex`** | Delta |
+|---|---:|---:|---:|
+| Rendered Pack Size (chars / bytes / est. tokens) | `45,995` / `69,150 B` / `~23,335.7` | **`7,285` / `10,189 B` / `~3,308.2`** | **`-84.2%` / `-85.3%` / `-85.8%`** |
+| Pass Rate (excl. upstream `at capacity` `CLI_ERR_1`) | `6/9` (`66.7%`, `3` timeouts) | **`8/8` (`100.0%`, `0` timeouts)** | **`+33.3 pp` (0 timeouts)** |
+| Overall Pass Rate (all 10 cells) | `6/10` (`60.0%`) | **`8/10` (`80.0%`)** | **`+20.0 pp`** |
+| Avg Real `input_tokens` (completed runs) | `66,873.5` | **`9,782.4`** | **`-85.4%`** |
+| Avg Latency (all 10 cells) | `96.63s` | **`41.63s`** | **`-56.9%`** |
+| Workspace Context Tool Calls (`gpt-6.2-astra`) | `3.0` (`98.1K–98.5K` in-tok) | **`1.0` (`13.6K–13.7K` in-tok)** | **`-66.7%` tools / `-86.1%` in-tok** |
+| Wasted Tool Calls on Self-Contained Tasks | `2` | **`0`** | **`-100%`** |
+| ASCII Diagrams / Verification Steps Coverage | `20.0%` (1/5) / `83.3%` (5/6) | **`100.0%` (6/6) / `100.0%` (8/8)** | **`+80.0 pp` / `+16.7 pp`** |
+| Refusals / `403` / TODOs / Emojis | `0 / 0 / 0 / 0` | **`0 / 0 / 0 / 0`** | Clean `0` |
+
+### 6 New ColdCoffee v5.0 Specialist Open-Source Skill Packs (105 Open-Source Skills Total)
+Combining `94` SHA-256 pinned upstream skills (`REA` 5 + `reverse-skill` 89) + `5` local Agent profiles (`grok-bot`, `claude-duet`, `chatgpt-dot`, `meta-muse`, `opencode`) + **6 new v5.0 specialist packs** (targeting `codex`, `claude`, `gemini`, `cursor`, `opencode`, see [docs/UPSTREAM-SKILLS.md](docs/UPSTREAM-SKILLS.md)):
+1. `live-workbench-telemetry` (`visualization`) — Structured phase/tool/skill telemetry bridging agents to Visual Gateway & Workbench MCP.
+2. `re-binary-workbench` (`reverse-engineering`) — PE/ELF/Mach-O + IDA/Ghidra/radare2/Frida/REA static & dynamic workflow.
+3. `kernel-driver-diagnostics` (`systems`) — Windows WDM/WDF IRP/IOCTL & Linux kernel module/eBPF diagnostics with WinDbg/dmesg verification.
+4. `fullstack-api-protocol-lab` (`api-protocol`) — REST/GraphQL/WebSocket auth/session analysis with authoritative state replay.
+5. `swarm-agent-orchestrator` (`orchestration`) — Multi-agent disjoint file ownership, frozen contracts, and independent QA verification.
+6. `cyber-hud-frontend-craft` (`frontend`) — High-contrast Neon Obsidian HUD, SVG/Canvas packet beams, strict CSP, and Playwright visual QA.
 
 ## ColdCoffee services
 
 | Service | Delivery and pricing | Where to start |
 |---|---|---|
-| **ColdCoffee Paid API Relay** | Flagship **GPT-6.3 Astra / GPT-6.2 Sol** plus latest synced models with built-in relay workflow experience across desktop, Android, and iPhone. | [Visit coldcoffeeai.com ↗](https://coldcoffeeai.com/) |
+| **ColdCoffee Paid API Relay** | Flagship **GPT-6.3 Astra / GPT-6.2 Sol** plus latest synced models with direct mainland CN access and built-in relay workflow across desktop, Android, and iPhone. | [Visit coldcoffeeai.com ↗](https://coldcoffeeai.com/) |
 | **Closed-Source Local Workflows** | Paid standalone local installation delivered to the customer's computer. Works with your own subscription or any relay. | Join any QQ group below and message an administrator. |
 | **Custom Closed-Source Workflows** | Tailored architecture, workflow engineering, quotation, and maintenance for your exact use case. | Contact an administrator in our QQ groups or Telegram. |
 | **Official Community** | **QQ Groups:** `1057540028` · `1077074552` · `618179023` · `1131239659` | <a href="https://t.me/coolcoffeeai">Telegram Chat ↗</a> · <a href="https://t.me/chachachalkf">Telegram Channel ↗</a> |
 
 These independent paid offerings stay cleanly separate from the GPL mobile client. For WeChat contact, ask an administrator in the QQ groups.
 
-## Desktop interface / Noir Crimson Flagship Redesign
+## Desktop interface / Codex 4-Step Relay Onboarding & Omni-Visualizer (Everything Visualized)
 
-The redesigned desktop workbench unifies all pages under a sleek **Noir Crimson** obsidian interface, putting **GPT-6.3 Astra / GPT-6.2 Sol**, `coldcoffeeai.com`, **closed-source / custom services**, **all 4 QQ groups + Telegram chat & channel**, and all **16 installation entries** front and center.
+ColdCoffee v5.0 opens with a **2.4s Cinematic Purple-Lightning Boot Sequence** and puts **Codex 4-Step Relay Onboarding** front and center on the main screen (**Step 1:** detect & select `Codex CLI / Codex Desktop` -> **Step 2:** paste your `coldcoffeeai.com` relay API key & fetch models -> **Step 3:** one-click backup & write `~/.codex/config.toml` + v5.0 workflows -> **Step 4:** send your first prompt in Codex). Underneath the **Procedural Fractal Purple-Lightning 5-Node Topology**, the **6-Module Omni-Visualizer** exposes every hidden runtime layer live across Desktop, WorkBuddy Cockpit v5.0, Android, iOS SwiftUI, and Web: **Active Skills Matrix** (hit counters, triggers, click-to-surge demo), **MCP & Tool Call Inspector**, **Workspace File Ops Heatmap**, **Context & Token X-Ray Segmented Bar** (with Cache Hit ring & `-85.8%` savings), **Route / Reasoning / Shield Strip**, and **Concurrent Swarm Agent Pods** — all in Neon Obsidian Violet/Crimson with zero emojis and strict CSP.
 
 <p align="center">
-  <a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="Redesigned ColdCoffee visual workbench home featuring GPT-6.3 Astra / GPT-6.2 Sol, relay promo, VIP custom service, and all communities" /></a><br />
-  <sub>Visual Home · GPT-6.3 Astra / GPT-6.2 Sol flagship bar, relay CTA, VIP custom card & all community links</sub>
+  <a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="ColdCoffee visual workbench home featuring GPT-6.3 Astra / GPT-6.2 Sol, relay promo, VIP custom service, and all communities" /></a><br />
+  <sub>Visual Home · v5.0 source embeds the live 5-node animated AI Topology Visualizer right above the fold</sub>
 </p>
 
 <p align="center">
-  <a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="Redesigned ColdCoffee one-click install grid with 16 entries synced to 2026 models" /></a><br />
-  <sub>One-Click Installer · Unified 16-entry grid synced to GLM 5.4, Claude Fable 5.2, Gemini 4, Kimi K3.1 Pro, MiniMax M4, Qwen4-Max & OpenCode</sub>
+  <a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="ColdCoffee one-click install grid with 16 entries synced to 2026 models" /></a><br />
+  <sub>One-Click Installer · Unified 16-entry grid synced to GLM 5.4, Claude Fable 5.2, Gemini 4, Kimi K3.1 Pro, MiniMax M4, Qwen4-Max &amp; OpenCode</sub>
 </p>
 
 <table>
@@ -51,26 +80,26 @@ The redesigned desktop workbench unifies all pages under a sleek **Noir Crimson*
     <td width="50%"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="ColdCoffee relay connection screen highlighting GPT-6.3 Astra / GPT-6.2 Sol" /></a></td>
     <td width="50%"><a href="docs/assets/coldcoffee-flagship-community.png"><img src="docs/assets/coldcoffee-flagship-community.png" width="100%" alt="ColdCoffee community screen with all four QQ groups and Telegram chat/channel" /></a></td>
   </tr>
-  <tr><td align="center"><strong>ColdCoffee Relay</strong><br /><sub>GPT-6.3 Astra / GPT-6.2 Sol & OpenCode setup</sub></td><td align="center"><strong>ColdCoffee Community</strong><br /><sub>Four QQ QR cards, Telegram chat & channel</sub></td></tr>
+  <tr><td align="center"><strong>ColdCoffee Relay</strong><br /><sub>GPT-6.3 Astra / GPT-6.2 Sol &amp; OpenCode setup</sub></td><td align="center"><strong>ColdCoffee Community</strong><br /><sub>Four QQ QR cards, Telegram chat &amp; channel</sub></td></tr>
 </table>
 
 <p id="opencode"><strong>OpenCode setup:</strong> OpenCode is entry #16 in the unified installer grid, and can also be wired through the Visual Workbench setup wizard with config preview, backup, and restore.</p>
 
 ## Visual routing
 
-Connect your ColdCoffee API key, read available models, preview configuration changes, and watch the original hand-inked blue-eyed Ragdoll courier walk live request paths with nested failover and context treemap inspection.
+Connect your ColdCoffee API key, read available models, preview configuration changes, and watch both the **5-Node Live AI Topology Visualizer** and the original hand-inked blue-eyed Ragdoll courier track live request paths with nested failover and context treemap inspection.
 
 <img src="docs/assets/coldcoffee-routing-v10.png" width="100%" alt="ColdCoffee visual routing and Ragdoll courier" />
 
 ## 02 / 16 installation entries
 
-| # | Model or client | 4.0.0-preview.1 desktop |
+| # | Model or client | Availability |
 |---|---|---|
 | 01 | **GPT-6.3 Astra / GPT-6.2 Sol · Codex** | Included |
 | 02 | **Claude Fable 5.2 / all models** | Included |
 | 03 | Grok 4.7 | Included |
 | 04 | **DeepSeek-V4.1-Flash-1214** (Dec 14 release) | Included |
-| 05 | **GLM 5.4 (all supported models)** | Included |
+| 05 | **GLM 5.4全模型支持** (`glm-5.4`) | Included |
 | 06 | **Gemini 4 (all supported models)** | Included |
 | 07 | **豆包 2.1 (Doubao Seed 2.1)** | Included |
 | 08 | WorkBuddy | Included |
@@ -85,43 +114,43 @@ Connect your ColdCoffee API key, read available models, preview configuration ch
 
 ## Android / ColdCoffee on your phone
 
-Install the Android APK, connect to ColdCoffee (`coldcoffeeai.com`) or any compatible provider, choose a model from the provider’s catalog, chat with streaming replies, or run the six mobile research workbench lanes. See the [Android guide](docs/ANDROID.md) and [mobile privacy notes](docs/MOBILE-PRIVACY.md).
+Android (`mobile/`) is redesigned in **v5.0 Neon Obsidian Violet/Crimson** with a **4-Node Live AI Execution HUD & Mini Topology Card** (`MOBILE -> RELAY -> SKILL -> STREAM`, real-time `tok/s` + TTFT sparkline, opt-in demo toggle yielding to live traffic) and compact live phase strips across Chat and the six mobile research workbench lanes (27/27 tests PASS, 0 audit findings across 68 files). See the [Android guide](docs/ANDROID.md) and [mobile privacy notes](docs/MOBILE-PRIVACY.md).
 
 <table>
 <tr><td width="33%"><img src="docs/assets/coldcoffee-mobile-home.png" width="270" alt="ColdCoffee mobile home" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-models.png" width="270" alt="ColdCoffee mobile model picker" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-community.png" width="270" alt="ColdCoffee mobile community" /></td></tr>
-<tr><td align="center">Connect</td><td align="center">Choose a model</td><td align="center">Community & Services</td></tr>
+<tr><td align="center">Connect</td><td align="center">Choose a model</td><td align="center">Community &amp; Services</td></tr>
 </table>
 
 ## iOS / ColdCoffee on your iPhone
 
-SwiftUI native client with Keychain storage, GPT-6.3 Astra / GPT-6.2 Sol & multi-model support, streaming chat, six-lane mobile research workbench, and community hub. Source lives in [`mobile-ios/`](mobile-ios/) under GPL-3.0-only. **Self-signing note:** iOS is not yet on the App Store or TestFlight and currently targets developers with Mac + Xcode; everyday iPhone users can point any OpenAI-compatible iOS client directly to `https://coldcoffeeai.com/v1` with their API key. The screenshots below are from the earlier development build. The new model selection still needs a simulator run. See the [iOS guide](docs/IOS.md) and [iOS release guide](docs/IOS-MARKETING.md).
+SwiftUI native client (`mobile-ios/`, GPL-3.0-only) is upgraded to **v5.0 Neon Obsidian** (`ObsidianBackdrop`, `ObsidianGlassCardModifier`, native `LiveExecutionHUDCard` with 4-node mini topology + sparkline, and `CompactExecutionHUDStrip`; `swiftc -parse` PASS, 4/4 packaging tests PASS, 0 privacy audit findings across 26 files), with Keychain storage, GPT-6.3 Astra / GPT-6.2 Sol & multi-model support, streaming chat, six-lane mobile research workbench, and community hub. **Self-signing note:** iOS is not yet on the App Store or TestFlight and currently targets developers with Mac + Xcode; everyday iPhone users can point any OpenAI-compatible iOS client directly to `https://coldcoffeeai.com/v1` with their API key. See the [iOS guide](docs/IOS.md) and [iOS release guide](docs/IOS-MARKETING.md).
 
 <table>
 <tr><td width="33%"><img src="docs/assets/coldcoffee-ios-home.png" width="270" alt="ColdCoffee iOS home" /></td><td width="33%"><img src="docs/assets/coldcoffee-ios-chat.png" width="270" alt="ColdCoffee iOS chat" /></td><td width="33%"><img src="docs/assets/coldcoffee-ios-community.png" width="270" alt="ColdCoffee iOS community" /></td></tr>
 <tr><td align="center">Connect</td><td align="center">Chat</td><td align="center">Community</td></tr>
 </table>
 
-## WorkBuddy Noir Crimson Strike Cockpit, DeepSeek Harness v0.2.0 & Multi-Client Strike Suite v3.0
+## WorkBuddy Neon Obsidian Cockpit v5.0, DeepSeek Harness v0.2.0 & Multi-Client Strike Suite
 
-ColdCoffee v4.0 ships **Strike Suite v3.0** (12 tactical lanes, 10 specialized subagents, 13 native slash commands, 106+ reverse-engineering & authorized pentest skills, plus a dedicated **03 Reverse & Pentest Arsenal** tab with a **6-engine standard MCP studio** for REA, IDA Pro, Ghidra, radare2, authorized pentest templates, and the local Workbench MCP) across the **16 installation entries** ([full matrix](docs/STRIKE-SUITE.md)):
-- **WorkBuddy** (host AI client; ColdCoffee Desktop acts as installer & command cockpit): **10 native specialized subagents** (`~/.workbuddy/agents/coldcoffee-*.md`), **13 `/coldcoffee:*` slash commands**, a standalone **Noir Crimson Command Cockpit v3.0** (launchable directly inside the Desktop Workbench or on `127.0.0.1`), and automatic REA + IDA MCP merging.
-- **Claude Code / Codex / Cursor**: **10 native subagents** (Claude Code), **13 native slash/prompt commands** (`/coldcoffee:*`, `/prompts:coldcoffee-*`, `/coldcoffee-*`), and **12 universal tactical workflow skills** (`coldcoffee-wf-*`).
-- **DeepSeek Harness v0.2.0 & Grok Bot**: upgraded ice-blue companion plugin compatible with `dsh-v0.3.0-rc.2` / `0.2.1-rc.2`, featuring a draggable top-right assistant pill (collapsible to a compact floating orb) and tactical HUD dispatch ([guide](docs/DEEPSEEK-PLUGIN.md)), plus an original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
-- **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the **12-lane `coldcoffee-wf-*` tactical workflows** + 94 SHA-256 pinned upstream skills.
+ColdCoffee v5.0 combines **105 open-source skills** (94 SHA-256 pinned upstream + 5 local Agent profiles + 6 v5.0 specialist packs) with **Strike Suite v3.0** (12 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine MCP studio) across all **16 installation entries** ([full matrix](docs/STRIKE-SUITE.md)):
+- **WorkBuddy**: **10 native specialized subagents** (`~/.workbuddy/agents/coldcoffee-*.md`), **13 `/coldcoffee:*` slash commands**, the rebuilt **Neon Obsidian Command Cockpit v5.0** with live 5-node AI Topology Canvas, `tok/s` sparkline, cache ring gauge, and concurrent agent deck, plus automatic REA + IDA MCP merging.
+- **Claude Code / Codex / Cursor**: **10 native subagents** (Claude Code), **13 native slash/prompt commands**, **12 universal tactical workflow skills** (`coldcoffee-wf-*`), and all **6 v5.0 specialist skill packs**.
+- **DeepSeek Harness v0.2.0 & Grok Bot**: ice-blue companion plugin compatible with `dsh-v0.3.0-rc.2` / `0.2.1-rc.2` ([guide](docs/DEEPSEEK-PLUGIN.md)) and original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
+- **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the **12-lane `coldcoffee-wf-*` tactical workflows** + 94 pinned upstream skills + v5.0 compact anti-over-refusal packs.
 
-<p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit cyber boot overlay" /></a></p>
-<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Noir Crimson Strike Cockpit v3.0 in preview mode with 12 tactical lanes, 10 subagents, client selection and community links" /></a></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="ColdCoffee WorkBuddy Strike Cockpit cyber boot overlay" /></a></p>
+<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Strike Cockpit preview with 12 tactical lanes, 10 subagents, client selection and community links" /></a></p>
 
 ## Quick Setup & Troubleshooting
 
 **1. Pick the right path in 30 seconds**
-- **Free Open-Source Workbench (this repo)**: installs local workflows, Strike Suite v3.0 skills, and client configs. Download binaries from **Releases** below — **do NOT click GitHub's green `Code → Download ZIP`** (that is source code only).
+- **Free Open-Source Workbench (this repo)**: installs local workflows, 105 open-source skills, Strike Suite, and client configs. Download binaries from **Releases** below — **do NOT click GitHub's green `Code → Download ZIP`** (that is source code only).
 - **Pay-As-You-Go API Relay (`coldcoffeeai.com`)**: direct access at `https://coldcoffeeai.com/v1` (no VPN required from mainland China). Main groups ship built-in server-side workflows and work with any compatible client without installing this desktop app.
 - **Bring-Your-Own Official Subscription / Paid Closed-Source Local Workflows**: use your own official provider account with the open-source workbench, or contact admins in the QQ groups below for standalone paid closed-source local packages.
 
 **2. Key & Endpoint Rules (verify your key in one command)**
 - Each API key is bound to **one group** — never reuse a GPT key for Claude, Gemini, DeepSeek, image (`/v1/images/generations`), or Seedance video (`/v1/videos`) groups.
-- Use exact **lowercase** model IDs returned by `GET /v1/models` (e.g. `gpt-6.3-astra`, `deepseek-v4.1-flash-1214`, `deepseek-v4.1-flash-1017`, `minimax-m4`, `claude-fable-5-2`, `grok-4.7`, `gemini-4-neon`). Do **not** prepend `coldcoffee/` or `cn/`.
+- Use exact **lowercase** model IDs returned by `GET /v1/models` (e.g. `gpt-6.3-astra`, `deepseek-v4.1-flash-1214`, `minimax-m4`, `claude-fable-5-2`, `grok-4.7`, `gemini-4-neon`). Do **not** prepend `coldcoffee/` or `cn/`.
 - Protocol Base URLs: OpenAI-compatible clients (`Codex`, `DeepSeek Harness Custom Provider`, `Cherry Studio`, `SillyTavern`, `Cursor`) use `https://coldcoffeeai.com/v1`; **Claude Code** uses `ANTHROPIC_BASE_URL=https://coldcoffeeai.com` (no `/v1`); **Gemini native** uses `https://coldcoffeeai.com` (no `/v1beta`, timeout `>= 60s`).
 
 ```bash
@@ -131,13 +160,15 @@ curl -sS https://coldcoffeeai.com/v1/models -H "Authorization: Bearer YOUR_API_K
 **3. Common Errors & Quick Fixes**
 - **400 Reasoning / Thinking / Sampling**: `gpt-6.1-sol`, `gpt-6.3-astra`, and `minimax-m4` reject `reasoning_effort="none"` (use `low`/`medium`/`high` or omit); `claude-fable-5-2` requires `adaptive` thinking; avoid custom `temperature` on reasoning models; keep `stream: true`.
 - **400 `Gemini 4 Neon is text-only` / Context limit (`300K`) / `Encrypted function output`**: disable web search, tools, and attachments for `gemini-4-neon`; start a fresh chat and disable unused MCP servers when hitting context limits or encrypted state errors.
-- **401 / 403**: clear lingering `api.openai.com` or local proxy (e.g. CC Switch) conflicts; check balance / pre-authorization reserve (`insufficient balance`); if receiving an HTML `403 Forbidden` page, switch off proxy/VPN and connect directly; ignore Claude Code's spurious `Please run /login` hint on upstream 403 `content policy`; start a new session on `cyber_policy_session_blocked`.
+- **401 / 403**: clear lingering `api.openai.com` or local proxy conflicts; check balance / pre-authorization reserve; if receiving an HTML `403 Forbidden` page, switch off proxy/VPN and connect directly; ignore Claude Code's spurious `Please run /login` hint on upstream 403 `content policy`; start a new session on `cyber_policy_session_blocked`.
 - **404 / 502 / 503**: verify lowercase model ID against `/v1/models`, ensure no `/v1/v1` double suffix, and if the error points at `127.0.0.1`, reopen the ColdCoffee Workbench or switch back to `https://coldcoffeeai.com/v1`.
-- **Install & Rollback**: on Windows SmartScreen click **More info → Run anyway** and verify downloads with `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS.txt` (whitelist target client folders if antivirus blocks skill writes); on macOS run `xattr -cr /Applications/冷咖啡*.app`; use the Workbench's one-click uninstall/restore or check backups in `<client>/.coldcoffee-history/` and `<userData>/visual-gateway/backups/`. Full Chinese walkthrough: [docs/TUTORIAL.md](docs/TUTORIAL.md) · [docs/RELAY-API.md](docs/RELAY-API.md).
+- **Install & Rollback**: on Windows SmartScreen click **More info → Run anyway** and verify downloads with `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS.txt`; on macOS run `xattr -cr /Applications/冷咖啡*.app`; use one-click uninstall/restore or check backups in `<client>/.coldcoffee-history/` and `<userData>/visual-gateway/backups/`. Full Chinese walkthrough: [docs/TUTORIAL.md](docs/TUTORIAL.md) · [docs/RELAY-API.md](docs/RELAY-API.md).
 
 ## 03 / Community Signal
 
-<p align="center"><strong>Four Official QQ Groups + Telegram Chat & Channel</strong></p>
+<p align="center"><a href="https://coldcoffeeai.com/"><img src="docs/assets/coldcoffee-v5-community.svg" width="100%" alt="ColdCoffee official relay coldcoffeeai.com, four QQ groups, and Telegram channels" /></a></p>
+
+<p align="center"><strong>Four Official QQ Groups + Telegram Chat &amp; Channel</strong></p>
 <table>
 <tr><th>QQ Group 1</th><th>QQ Group 2</th><th>QQ Group 3</th><th>QQ Group 4</th></tr>
 <tr><td align="center"><a href="docs/assets/qq-group-1.jpg"><img src="docs/assets/qq-group-1.jpg" width="200" alt="QQ Group 1, 1057540028" /></a></td><td align="center"><a href="docs/assets/qq-group-2.jpg"><img src="docs/assets/qq-group-2.jpg" width="200" alt="QQ Group 2, 1077074552" /></a></td><td align="center"><a href="docs/assets/qq-group-3.jpg"><img src="docs/assets/qq-group-3.jpg" width="200" alt="QQ Group 3, 618179023" /></a></td><td align="center"><a href="docs/assets/qq-group-4.jpg"><img src="docs/assets/qq-group-4.jpg" width="200" alt="QQ Group 4, 1131239659" /></a></td></tr>
@@ -152,12 +183,12 @@ curl -sS https://coldcoffeeai.com/v1/models -H "Authorization: Bearer YOUR_API_K
 
 ## Original toolbox / Downloads
 
-| Desktop installer | Format | 4.0.0-preview.1 availability |
+| Desktop installer | Format | Current published release (`4.0.0-preview.1`) |
 |---|---|---|
-| Windows x64 | [Portable EXE](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Windows-4.0.0-preview.1-x64.exe) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
-| macOS Apple silicon (arm64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-arm64-4.0.0-preview.1.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-arm64-4.0.0-preview.1.zip) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
-| macOS Intel (x64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-x64-4.0.0-preview.1.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-x64-4.0.0-preview.1.zip) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
-| Linux x86_64 | [AppImage](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Linux-x86_64-4.0.0-preview.1.AppImage), [DEB](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Linux-amd64-4.0.0-preview.1.deb) | v4.0 Tactical HUD · 16 entries · 106+ RE/Pentest skills |
+| Windows x64 | [Portable EXE](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Windows-4.0.0-preview.1-x64.exe) | 16 entries · RE/Pentest workbench (v5.0 source ready for build) |
+| macOS Apple silicon (arm64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-arm64-4.0.0-preview.1.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-arm64-4.0.0-preview.1.zip) | 16 entries · RE/Pentest workbench (v5.0 source ready for build) |
+| macOS Intel (x64) | [DMG](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-x64-4.0.0-preview.1.dmg), [ZIP](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-macOS-x64-4.0.0-preview.1.zip) | 16 entries · RE/Pentest workbench (v5.0 source ready for build) |
+| Linux x86_64 | [AppImage](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Linux-x86_64-4.0.0-preview.1.AppImage), [DEB](https://github.com/3641397194-wq/gpt6-Astra/releases/download/v4.0.0-preview.1/ColdCoffee-Workbench-Linux-amd64-4.0.0-preview.1.deb) | 16 entries · RE/Pentest workbench (v5.0 source ready for build) |
 
 [Desktop release](https://github.com/3641397194-wq/gpt6-Astra/releases/tag/v4.0.0-preview.1) · [Android APK](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Android-3.3.0-preview.10.apk) · [Corresponding Android source](https://github.com/3641397194-wq/gpt6-Astra/releases/download/android-v3.3.0-preview.10/ColdCoffee-Mobile-Source-3.3.0-preview.10.zip) · [Android installation guide](docs/ANDROID.md)
 
@@ -176,6 +207,6 @@ iOS development downloads for 3.3.0-preview.10: [corresponding iOS source](https
 
 <div align="center">
 
-`CHA / COLD BREW ZERO / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / MINIMAX-M4-HIGHSPEED / QWEN4-MAX / DeepSeek-V4.1-Flash-1214 / 4.0.0-preview.1`
+`CHA / COLD COFFEE v5.0 / NEON OBSIDIAN / BREAK//OPEN / GPT-6.3 ASTRA / GPT-6.2 SOL / GLM 5.4全模型支持 / CLAUDE FABLE 5.2 / GEMINI 4 / KIMI K3.1 PRO / MINIMAX M4 / MINIMAX-M4-HIGHSPEED / QWEN4-MAX / DeepSeek-V4.1-Flash-1214 / 4.0.0-preview.1`
 
 </div>

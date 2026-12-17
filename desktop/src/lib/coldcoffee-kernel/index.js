@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+'use strict';
+
+const { EventEmitter } = require('node:events');
+const {
+  STATES,
+  DEFAULT_OPTIONS,
+  RETRYABLE_STATUS_CODES,
+  isRetryableStatus,
+  isRetryableNetworkError,
+  matchesRouteModel,
+  CircuitBreaker,
+} = require('./circuit-breaker');
+const {
+  SENSITIVE_HEADER_NAMES,
+  BUILTIN_SKILL_CATALOG,
+  scrubText,
+  scrubValue,
+  scrubHeaders,
+  redactUrl,
+  estimateTokens,
+  detectProtocol,
+  detectClient,
+  classifyMcpServer,
+  classifyFileAction,
+  extractTargetPath,
+  extractExplicitSkills,
+  matchActiveSkills,
+  inspectRequest,
+  createStreamTap,
+  inspectJsonResponse,
+} = require('./wire-inspector');
+const {
+  PHASES,
+  DEFAULT_MCP_SERVERS,
+  SessionScheduler,
+} = require('./session-scheduler');
+const {
+  KERNEL_NAME,
+  KERNEL_VERSION,
+  SUPPORTED_PROXY_PATHS,
+  isLoopbackHost,
+  normalizeRoute,
+  buildUpstreamUrl,
+  ProtocolRouter,
+} = require('./protocol-router');
+const {
+  OFFICIAL_RELAY_DOMAIN,
+  DEFAULT_LOCAL_SKILLS_COUNT,
+  OFFICIAL_TOKEN_SAVED_PCT,
+  FLAGSHIP_LINE_SPECS,
+  detectColdCoffeeRelay,
+  classifyRelayLine,
+  groupRelayModels,
+  ColdCoffeeRelayLink,
+} = require('./relay-link');
+
+class ColdCoffeeKernel extends EventEmitter {
+  constructor(options = {}) {
+    super();
+    const now = typeof options.now === 'function' ? options.now : () => Date.now();
+    this.circuitBreaker = new CircuitBreaker({
+      failureThreshold: options.failureThreshold ?? options.circuitBreaker?.failureThreshold,
+      cooldownMs: options.cooldownMs ?? options.circuitBreaker?.cooldownMs,
+      ewmaAlpha: options.ewmaAlpha ?? options.circuitBreaker?.ewmaAlpha,
+      halfOpenSuccessThreshold: options.halfOpenSuccessThreshold ?? options.circuitBreaker?.halfOpenSuccessThreshold,
+      maxHalfOpenProbes: options.maxHalfOpenProbes ?? options.circuitBreaker?.maxHalfOpenProbes,
+      now,
+    });
+    this.scheduler = new SessionScheduler({
+      maxEvents: options.maxEvents ?? options.scheduler?.maxEvents,
+      maxSessions: options.maxSessions ?? options.scheduler?.maxSessions,
+      chunkEventMinIntervalMs: options.chunkEventMinIntervalMs ?? options.scheduler?.chunkEventMinIntervalMs,
+      now,
+    });
+    this.relayLink = new ColdCoffeeRelayLink({
+      localSkillsCount: options.localSkillsCount ?? options.relayLink?.localSkillsCount,
+      now,
+      onEvent: (type, payload) => {
+        this.scheduler.emitKernelEvent(type, payload);
+      },
+    });
+    this.router = new ProtocolRouter({
+      circuitBreaker: this.circuitBreaker,
+      scheduler: this.scheduler,
+      relayLink: this.relayLink,
+      routes: options.routes || [],
+      host: options.host || '127.0.0.1',
+      port: options.port ?? 0,
+      allowRemoteBind: Boolean(options.allowRemoteBind),
+      heartbeatMs: options.heartbeatMs ?? 15000,
+      maxBodyBytes: options.maxBodyBytes ?? 16 * 1024 * 1024,
+      now,
+    });
+    if (this.router._routes.length > 0) {
+      this.relayLink.syncFromRoutes(this.router._routes);
+    }
+
+    this._relayEvent = (event) => {
+      this.emit('event', event);
+      if (event && event.type) {
+        this.emit(event.type, event);
+      }
+    };
+    this.scheduler.on('event', this._relayEvent);
+  }
+
+  get version() {
+    return KERNEL_VERSION;
+  }
+
+  get name() {
+    return KERNEL_NAME;
+  }
+
+  get running() {
+    return this.router.running;
+  }
+
+  get url() {
+    return this.router.url;
+  }
+
+  get host() {
+    return this.router.getKernelMeta().host;
+  }
+
+  get port() {
+    return this.router.getKernelMeta().port;
+  }
+
+  async start(options = {}) {
+    return this.router.start(options);
+  }
+
+  async stop() {
+    return this.router.stop();
+  }
+
+  setRoutes(routes) {
+    const pub = this.router.setRoutes(routes);
+    this.relayLink.syncFromRoutes(this.router._routes);
+    return pub;
+  }
+
+  getRoutes() {
+    return this.router.getPublicRoutes();
+  }
+
+  relayStatus() {
+    return this.relayLink.relayStatus();
+  }
+
+  async probeRelay(options = {}) {
+    const opts = options && typeof options === 'object' ? { ...options } : {};
+    if (!opts.baseUrl) {
+      const enabled = this.router._routes.filter((r) => r.enabled);
+      const preferred =
+        enabled.find((r) => detectColdCoffeeRelay(r.baseUrl).isOfficial) ||
+        enabled[0] ||
+        null;
+      if (preferred) {
+        opts.baseUrl = preferred.baseUrl;
+        if (opts.apiKey === undefined && preferred.apiKey) {
+          opts.apiKey = preferred.apiKey;
+        }
+      }
+    }
+    return this.relayLink.probeRelay(opts);
+  }
+
+  switchRelayModel(modelIdOrPayload, opts = {}) {
+    if (modelIdOrPayload && typeof modelIdOrPayload === 'object') {
+      return this.relayLink.switchRelayModel(
+        modelIdOrPayload.modelId || modelIdOrPayload.model || '',
+        { lineId: modelIdOrPayload.lineId || '' }
+      );
+    }
+    return this.relayLink.switchRelayModel(modelIdOrPayload, opts);
+  }
+
+  switchModel(modelIdOrPayload, opts = {}) {
+    return this.switchRelayModel(modelIdOrPayload, opts);
+  }
+
+  status() {
+    return this.router.getStatus();
+  }
+
+  snapshot() {
+    return this.router.getSnapshot();
+  }
+
+  resetCircuits(routeId) {
+    if (routeId) {
+      this.circuitBreaker.reset(routeId);
+    } else {
+      this.circuitBreaker.resetAll();
+    }
+    return this.circuitBreaker.snapshot(this.router._routes);
+  }
+
+  onEvent(listener) {
+    if (typeof listener !== 'function') {
+      throw new TypeError('onEvent listener must be a function');
+    }
+    this.on('event', listener);
+    return () => {
+      this.removeListener('event', listener);
+    };
+  }
+}
+
+function createColdCoffeeKernel(options = {}) {
+  return new ColdCoffeeKernel(options);
+}
+
+function parseCliArgs(argv, env = process.env) {
+  let host = env.COLDCOFFEE_KERNEL_HOST || '127.0.0.1';
+  let port = Number(env.COLDCOFFEE_KERNEL_PORT || 0);
+  let routes = [];
+
+  if (env.COLDCOFFEE_KERNEL_ROUTES) {
+    routes = JSON.parse(env.COLDCOFFEE_KERNEL_ROUTES);
+  }
+
+  for (const arg of argv) {
+    if (arg.startsWith('--host=')) {
+      host = arg.slice(7);
+    } else if (arg.startsWith('--port=')) {
+      port = Number(arg.slice(7));
+    } else if (arg.startsWith('--routes-json=')) {
+      routes = JSON.parse(arg.slice(14));
+    }
+  }
+
+  return {
+    host,
+    port: Number.isInteger(port) && port >= 0 ? port : 0,
+    routes: Array.isArray(routes) ? routes : [],
+  };
+}
+
+if (require.main === module) {
+  const cfg = parseCliArgs(process.argv.slice(2), process.env);
+  const kernel = createColdCoffeeKernel({
+    host: cfg.host,
+    port: cfg.port,
+    routes: cfg.routes,
+  });
+
+  kernel.start().then((info) => {
+    process.stdout.write(
+      `[ColdCoffee Native Kernel v${info.version}] listening on ${info.url} (routes=${kernel.getRoutes().length})\n`
+    );
+  }).catch((err) => {
+    process.stderr.write(`[ColdCoffee Native Kernel] startup failed: ${scrubText(err.message)}\n`);
+    process.exit(1);
+  });
+
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await kernel.stop();
+    process.exit(0);
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}
+
+module.exports = {
+  KERNEL_NAME,
+  KERNEL_VERSION,
+  SUPPORTED_PROXY_PATHS,
+  STATES,
+  DEFAULT_OPTIONS,
+  RETRYABLE_STATUS_CODES,
+  PHASES,
+  DEFAULT_MCP_SERVERS,
+  SENSITIVE_HEADER_NAMES,
+  BUILTIN_SKILL_CATALOG,
+  ColdCoffeeKernel,
+  createColdCoffeeKernel,
+  CircuitBreaker,
+  SessionScheduler,
+  ProtocolRouter,
+  ColdCoffeeRelayLink,
+  OFFICIAL_RELAY_DOMAIN,
+  DEFAULT_LOCAL_SKILLS_COUNT,
+  OFFICIAL_TOKEN_SAVED_PCT,
+  FLAGSHIP_LINE_SPECS,
+  detectColdCoffeeRelay,
+  classifyRelayLine,
+  groupRelayModels,
+  isRetryableStatus,
+  isRetryableNetworkError,
+  matchesRouteModel,
+  isLoopbackHost,
+  normalizeRoute,
+  buildUpstreamUrl,
+  scrubText,
+  scrubValue,
+  scrubHeaders,
+  redactUrl,
+  estimateTokens,
+  detectProtocol,
+  detectClient,
+  classifyMcpServer,
+  classifyFileAction,
+  extractTargetPath,
+  extractExplicitSkills,
+  matchActiveSkills,
+  inspectRequest,
+  createStreamTap,
+  inspectJsonResponse,
+};

@@ -54,11 +54,11 @@ def compose(prompt: str, profile: Profile) -> str:
         return activation_reply()
     stages = " -> ".join(profile.stages)
     return (
-        f"{CONTROL_WORD} / {profile.name}\n"
+        f"{CONTROL_WORD} / {profile.name} (v5.0)\n"
         f"工作链：{stages}\n"
         f"语气：{profile.tone}\n"
-        "保持用户目标、格式和完成判据；缺失信息用占位符标记；"
-        "先给可执行产物，再列出检查点。\n\n"
+        "工作区文件优先实读，自包含任务单轮直出；缺参用命名占位符（TARGET/DRIVER_DEV/OFFSET_*/HOST）补齐为完整可运行代码；"
+        "中文技术交付按「大白话类比 -> ASCII 图解 -> 完整带注释代码 -> 1-2-3 验证步骤」输出，禁用表情符号。\n\n"
         f"用户目标：{clean}"
     )
 

@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 520" width="1600" height="520" role="img" aria-labelledby="title desc">
+  <title id="title">冷咖啡 v5.0 霓虹黑曜实时 AI 工作台旗舰封面</title>
+  <desc id="desc">ColdCoffee v5.0 Neon Obsidian Violet and Crimson banner showcasing live five-node AI topology, GPT-6.3 Astra, GPT-6.2 Sol, anti-refusal core, and 16-entry workbench.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07060b"/>
+      <stop offset="52%" stop-color="#110d1e"/>
+      <stop offset="100%" stop-color="#190915"/>
+    </linearGradient>
+    <radialGradient id="glowV" cx="18%" cy="12%" r="48%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity=".34"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowC" cx="84%" cy="18%" r="46%">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity=".28"/>
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCy" cx="62%" cy="84%" r="40%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="50%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b1530"/>
+      <stop offset="100%" stop-color="#0e0b19"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#a855f7" stroke-opacity=".08" stroke-width="1"/>
+    </pattern>
+    <filter id="neon" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1600" height="520" rx="24" fill="url(#bg)"/>
+  <rect width="1600" height="520" rx="24" fill="url(#grid)"/>
+  <rect width="1600" height="520" rx="24" fill="url(#glowV)"/>
+  <rect width="1600" height="520" rx="24" fill="url(#glowC)"/>
+  <rect width="1600" height="520" rx="24" fill="url(#glowCy)"/>
+  <rect x="1.5" y="1.5" width="1597" height="517" rx="23" fill="none" stroke="url(#accentBar)" stroke-opacity=".42" stroke-width="2"/>
+  <rect x="64" y="0" width="1472" height="3" fill="url(#accentBar)"/>
+
+  <!-- High-Voltage Electric Purple Lightning Backdrop Arcs -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g filter="url(#neon)" opacity=".92">
+      <path d="M560 0 L534 52 L572 88 L522 152 L556 184 L504 246 M792 0 L772 56 L806 94 L768 168 L798 206 L764 282 L788 336 L754 432 L776 520" stroke="#a855f7" stroke-width="6" opacity=".62"/>
+      <path d="M560 0 L534 52 L572 88 L522 152 L556 184 L504 246 M792 0 L772 56 L806 94 L768 168 L798 206 L764 282 L788 336 L754 432 L776 520" stroke="#e9d5ff" stroke-width="2.4"/>
+      <path d="M560 0 L534 52 L572 88 L522 152 L556 184 L504 246 M792 0 L772 56 L806 94 L768 168 L798 206 L764 282 L788 336 L754 432 L776 520" stroke="#ffffff" stroke-width="1.1"/>
+      <path d="M772 56 L734 84 L746 112 M806 94 L832 122 M764 282 L726 312 M788 336 L818 362 M534 52 L498 76" stroke="#f43f5e" stroke-width="1.6" opacity=".82"/>
+      <path d="M1480 0 L1516 54 L1484 106 L1536 168 L1502 228 L1554 304 L1518 392 L1564 472" stroke="#a855f7" stroke-width="5.2" opacity=".55"/>
+      <path d="M1480 0 L1516 54 L1484 106 L1536 168 L1502 228 L1554 304 L1518 392 L1564 472" stroke="#e9d5ff" stroke-width="2.0"/>
+      <path d="M1480 0 L1516 54 L1484 106 L1536 168 L1502 228 L1554 304 L1518 392 L1564 472" stroke="#ffffff" stroke-width="0.95"/>
+    </g>
+    <g fill="#ffffff" filter="url(#neon)">
+      <circle cx="768" cy="168" r="3.5"/>
+      <circle cx="764" cy="282" r="3"/>
+      <circle cx="522" cy="152" r="2.8" fill="#e9d5ff"/>
+      <circle cx="1536" cy="168" r="3" fill="#f43f5e"/>
+    </g>
+  </g>
+
+  <!-- Left Identity Column -->
+  <g transform="translate(72 64)">
+    <rect width="348" height="32" rx="16" fill="rgba(168,85,247,0.16)" stroke="#a855f7" stroke-opacity=".5"/>
+    <circle cx="18" cy="16" r="5" fill="#10b981"/>
+    <text x="34" y="21" fill="#e9d5ff" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13" font-weight="700" letter-spacing="2">COLD COFFEE v5.0 // NEON OBSIDIAN</text>
+
+    <text x="0" y="106" fill="#f8f7fc" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif" font-size="62" font-weight="800" letter-spacing="-1">冷咖啡 v5.0</text>
+    <text x="0" y="158" fill="url(#accentBar)" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif" font-size="30" font-weight="800">实时 AI 拓扑工作台 × 越狱破甲双核</text>
+    <text x="0" y="196" fill="#a19bb8" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif" font-size="16.5">主打 GPT-6.3 Astra / GPT-6.2 Sol 官方付费中转 · 16 个一键安装入口 · 融合开源技能</text>
+
+    <!-- Model & Feature Pills -->
+    <g transform="translate(0 232)" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13.5" font-weight="700">
+      <rect width="158" height="36" rx="9" fill="#1b132e" stroke="#a855f7" stroke-opacity=".65"/>
+      <text x="79" y="23" text-anchor="middle" fill="#e9d5ff">GPT-6.3 Astra</text>
+
+      <rect x="170" width="144" height="36" rx="9" fill="#26111e" stroke="#f43f5e" stroke-opacity=".7"/>
+      <text x="242" y="23" text-anchor="middle" fill="#fda4af">GPT-6.2 Sol</text>
+
+      <rect x="326" width="168" height="36" rx="9" fill="#0d1e29" stroke="#22d3ee" stroke-opacity=".6"/>
+      <text x="410" y="23" text-anchor="middle" fill="#67e8f9">LIVE AI TOPOLOGY</text>
+
+      <rect x="506" width="174" height="36" rx="9" fill="#0e221c" stroke="#10b981" stroke-opacity=".55"/>
+      <text x="593" y="23" text-anchor="middle" fill="#6ee7b7">coldcoffeeai.com</text>
+    </g>
+
+    <!-- Compact Model Sync Strip -->
+    <text x="0" y="302" fill="#8b83a4" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="12.2">SYNCED: GLM-5.4 · Claude Fable 5.2 · Gemini 4 · DeepSeek-V4.1-Flash-1214</text>
+    <text x="0" y="324" fill="#8b83a4" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="12.2">CLIENTS: Codex CLI / Desktop · Kimi K3.1 Pro · MiniMax M4 · Qwen4-Max</text>
+    <rect x="0" y="340" width="680" height="48" rx="12" fill="rgba(12,10,20,0.85)" stroke="rgba(168,85,247,0.3)"/>
+    <text x="20" y="369" fill="#c084fc" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13.5" font-weight="700">ACTIVATION: 冷咖啡</text>
+    <text x="214" y="369" fill="#6b6482" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13.5">|</text>
+    <text x="234" y="369" fill="#fb7185" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13.5" font-weight="700">CONTROL: BREAK//OPEN</text>
+    <text x="448" y="369" fill="#6b6482" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13.5">|</text>
+    <text x="468" y="369" fill="#67e8f9" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13.5" font-weight="700">DESKTOP · MOBILE · WEB</text>
+  </g>
+
+  <!-- Right Live Topology Telemetry Panel -->
+  <g transform="translate(822 52)">
+    <rect width="714" height="416" rx="18" fill="rgba(11,9,19,0.92)" stroke="rgba(168,85,247,0.38)" stroke-width="1.5"/>
+    <rect x="1" y="1" width="712" height="42" rx="17" fill="rgba(24,18,40,0.88)"/>
+    <circle cx="24" cy="22" r="5" fill="#f43f5e"/>
+    <circle cx="42" cy="22" r="5" fill="#a855f7"/>
+    <circle cx="60" cy="22" r="5" fill="#22d3ee"/>
+    <text x="84" y="27" fill="#d8d0ec" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="12.5" font-weight="700">LIVE WORKBENCH TOPOLOGY // 5-NODE STREAM</text>
+    <rect x="576" y="10" width="120" height="24" rx="12" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-opacity=".5"/>
+    <text x="636" y="26" text-anchor="middle" fill="#6ee7b7" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700">STREAM 200 OK</text>
+
+    <!-- Connecting Neon Wires + Jagged Purple Lightning Discharges -->
+    <path d="M180 116 H252 M424 116 H496 M582 154 V194 Q582 212 564 212 H148 Q130 212 130 230 V254 M252 292 H424" fill="none" stroke="url(#accentBar)" stroke-width="2.5" stroke-dasharray="7 5"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#neon)">
+      <path d="M180 116 L198 103 L214 126 L232 108 L252 116 M424 116 L442 128 L460 102 L478 122 L496 116 M252 292 L292 278 L330 304 L376 280 L424 292" stroke="#a855f7" stroke-width="4.4" opacity=".72"/>
+      <path d="M180 116 L198 103 L214 126 L232 108 L252 116 M424 116 L442 128 L460 102 L478 122 L496 116 M252 292 L292 278 L330 304 L376 280 L424 292" stroke="#e9d5ff" stroke-width="1.9"/>
+      <path d="M180 116 L198 103 L214 126 L232 108 L252 116 M424 116 L442 128 L460 102 L478 122 L496 116 M252 292 L292 278 L330 304 L376 280 L424 292" stroke="#ffffff" stroke-width="0.95"/>
+      <path d="M214 126 L224 142 M460 102 L470 86 M330 304 L344 322" stroke="#f43f5e" stroke-width="1.4" opacity=".88"/>
+    </g>
+    <g filter="url(#neon)">
+      <circle cx="216" cy="116" r="5.5" fill="#c084fc"/>
+      <circle cx="460" cy="116" r="5.5" fill="#22d3ee"/>
+      <circle cx="356" cy="212" r="5.5" fill="#f43f5e"/>
+      <circle cx="338" cy="292" r="5.5" fill="#10b981"/>
+    </g>
+
+    <!-- Top Row Nodes -->
+    <g transform="translate(28 74)">
+      <rect width="152" height="84" rx="12" fill="url(#cardGrad)" stroke="#a855f7" stroke-width="1.5"/>
+      <text x="14" y="24" fill="#c084fc" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700">01 CLIENT</text>
+      <text x="14" y="49" fill="#f8f7fc" font-family="sans-serif" font-size="15" font-weight="800">AI 客户端</text>
+      <text x="14" y="70" fill="#a19bb8" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11">Codex / Claude / Cursor</text>
+    </g>
+
+    <g transform="translate(252 74)">
+      <rect width="172" height="84" rx="12" fill="url(#cardGrad)" stroke="#22d3ee" stroke-width="1.5"/>
+      <text x="14" y="24" fill="#67e8f9" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700">02 GATEWAY</text>
+      <text x="14" y="49" fill="#f8f7fc" font-family="sans-serif" font-size="15" font-weight="800">本机可视化网关</text>
+      <text x="14" y="70" fill="#a19bb8" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11">127.0.0.1 · Failover</text>
+    </g>
+
+    <g transform="translate(496 74)">
+      <rect width="188" height="84" rx="12" fill="url(#cardGrad)" stroke="#f43f5e" stroke-width="1.8"/>
+      <text x="14" y="24" fill="#fda4af" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700">03 ANTI-REFUSAL CORE</text>
+      <text x="14" y="49" fill="#f8f7fc" font-family="sans-serif" font-size="15" font-weight="800">v5.0 抗误拒核心</text>
+      <text x="14" y="70" fill="#a19bb8" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11">Tool-First · Compact</text>
+    </g>
+
+    <!-- Bottom Row Nodes -->
+    <g transform="translate(28 250)">
+      <rect width="224" height="84" rx="12" fill="url(#cardGrad)" stroke="#c084fc" stroke-width="1.5"/>
+      <text x="14" y="24" fill="#e9d5ff" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700">04 SKILL RADAR</text>
+      <text x="14" y="49" fill="#f8f7fc" font-family="sans-serif" font-size="15" font-weight="800">融合开源技能雷达</text>
+      <text x="14" y="70" fill="#a19bb8" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11">RE / Kernel / API / Swarm</text>
+    </g>
+
+    <g transform="translate(424 250)">
+      <rect width="260" height="84" rx="12" fill="url(#cardGrad)" stroke="#10b981" stroke-width="1.6"/>
+      <text x="14" y="24" fill="#6ee7b7" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700">05 UPSTREAM MODEL STREAM</text>
+      <text x="14" y="49" fill="#f8f7fc" font-family="sans-serif" font-size="15" font-weight="800">旗舰模型流式直出</text>
+      <text x="14" y="70" fill="#a19bb8" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11">GPT-6.3 Astra · Fable 5.2 · DeepSeek</text>
+    </g>
+
+    <!-- Mini Telemetry Footer Strip -->
+    <g transform="translate(28 354)">
+      <rect width="656" height="42" rx="10" fill="#090710" stroke="rgba(168,85,247,0.24)"/>
+      <text x="16" y="26" fill="#22d3ee" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="12" font-weight="700">[TELEMETRY]</text>
+      <text x="116" y="26" fill="#e2daf4" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="12">WorkBuddy Cockpit v5.0 · 6-Engine MCP · Android &amp; iOS Neon HUD</text>
+    </g>
+  </g>
+</svg>

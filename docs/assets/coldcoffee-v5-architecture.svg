@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" width="1600" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">冷咖啡 v5.0 四大核心突破与实测基准</title>
+  <desc id="desc">ColdCoffee v5.0 verified engineering upgrades: Neon Obsidian full UI, real-time 5-node AI visualizer, 105 open-source skills (94 upstream + 5 local Agent + 6 new v5.0 specialist packs), and -85.8% prompt token compression with 8/8 real Codex CLI pass rate.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07060b"/>
+      <stop offset="52%" stop-color="#120e21"/>
+      <stop offset="100%" stop-color="#190916"/>
+    </linearGradient>
+    <linearGradient id="topBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="50%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="420" rx="22" fill="url(#bg)"/>
+  <rect x="1.5" y="1.5" width="1597" height="417" rx="21" fill="none" stroke="url(#topBar)" stroke-opacity=".42" stroke-width="2"/>
+
+  <g transform="translate(48 36)">
+    <text x="0" y="20" fill="#c084fc" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="13" font-weight="700" letter-spacing="2">COLD COFFEE v5.0 // VERIFIED ARCHITECTURE &amp; BENCHMARKS</text>
+    <text x="0" y="60" fill="#f8f7fc" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif" font-size="30" font-weight="800">四大架构全面跃升 · 全平台霓虹黑曜 × 实时拓扑 × 实测减负提效</text>
+
+    <!-- Card 1 -->
+    <g transform="translate(0 88)">
+      <rect width="360" height="258" rx="16" fill="#130f22" stroke="#a855f7" stroke-opacity=".48"/>
+      <rect x="20" y="20" width="118" height="24" rx="12" fill="rgba(168,85,247,0.18)" stroke="#c084fc" stroke-opacity=".5"/>
+      <text x="79" y="36" text-anchor="middle" fill="#e9d5ff" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700">01 LIVE VISUALIZER</text>
+      <text x="20" y="82" fill="#f8f7fc" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="22" font-weight="800">实时 AI 拓扑可视化</text>
+      <text x="20" y="114" fill="#c084fc" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="26" font-weight="800">5-NODE LIVE</text>
+      <text x="20" y="146" fill="#a19bb8" font-family="sans-serif" font-size="13.5">桌面工作台 + WorkBuddy 指挥舱 v5.0</text>
+      <text x="20" y="170" fill="#a19bb8" font-family="sans-serif" font-size="13.5">粒子脉冲流 · tok/s 波形 · 缓存命中环</text>
+      <text x="20" y="194" fill="#a19bb8" font-family="sans-serif" font-size="13.5">实时工具时间线 · 多体并发 Pod 面板</text>
+      <text x="20" y="232" fill="#67e8f9" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11.5">实战演练模式 &lt;-&gt; 真实网关秒切</text>
+    </g>
+
+    <!-- Card 2 -->
+    <g transform="translate(382 88)">
+      <rect width="360" height="258" rx="16" fill="#1b0e1e" stroke="#f43f5e" stroke-opacity=".54"/>
+      <rect x="20" y="20" width="136" height="24" rx="12" fill="rgba(244,63,94,0.18)" stroke="#fb7185" stroke-opacity=".55"/>
+      <text x="88" y="36" text-anchor="middle" fill="#fecdd3" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700">02 CODEX CLI A/B</text>
+      <text x="20" y="82" fill="#f8f7fc" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="22" font-weight="800">v5.0 紧凑抗误拒引擎</text>
+      <text x="20" y="114" fill="#fb7185" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="26" font-weight="800">-85.8% TOKENS</text>
+      <text x="20" y="146" fill="#a19bb8" font-family="sans-serif" font-size="13.5">Codex 提示词 45.9K -&gt; 7.28K 字符</text>
+      <text x="20" y="170" fill="#a19bb8" font-family="sans-serif" font-size="13.5">实测有效通过率 66.7% -&gt; 100% (8/8)</text>
+      <text x="20" y="194" fill="#a19bb8" font-family="sans-serif" font-size="13.5">平均耗时 -56.9% · ASCII 架构图 100%</text>
+      <text x="20" y="232" fill="#fda4af" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11.5">0 拒答 · 0 超时 · 11/11 Py/JS 字节一致</text>
+    </g>
+
+    <!-- Card 3 -->
+    <g transform="translate(764 88)">
+      <rect width="360" height="258" rx="16" fill="#101827" stroke="#22d3ee" stroke-opacity=".48"/>
+      <rect x="20" y="20" width="124" height="24" rx="12" fill="rgba(34,211,238,0.16)" stroke="#22d3ee" stroke-opacity=".5"/>
+      <text x="82" y="36" text-anchor="middle" fill="#67e8f9" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700">03 SKILLS FUSION</text>
+      <text x="20" y="82" fill="#f8f7fc" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="22" font-weight="800">融合开源技能矩阵</text>
+      <text x="20" y="114" fill="#22d3ee" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="26" font-weight="800">105 SKILLS + 12</text>
+      <text x="20" y="146" fill="#a19bb8" font-family="sans-serif" font-size="13.5">94 上游校验 + 5 本地 Agent + 6 项 v5.0 专精</text>
+      <text x="20" y="170" fill="#a19bb8" font-family="sans-serif" font-size="13.5">覆盖实时遥测 / 二进制逆向 / 内核驱动</text>
+      <text x="20" y="194" fill="#a19bb8" font-family="sans-serif" font-size="13.5">全栈协议 / 多体编排 / 赛博 HUD 前端</text>
+      <text x="20" y="232" fill="#67e8f9" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11.5">叠加 Strike Suite 12 通道 · 6 引擎 MCP</text>
+    </g>
+
+    <!-- Card 4 -->
+    <g transform="translate(1146 88)">
+      <rect width="358" height="258" rx="16" fill="#0d1c1b" stroke="#10b981" stroke-opacity=".48"/>
+      <rect x="20" y="20" width="136" height="24" rx="12" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-opacity=".5"/>
+      <text x="88" y="36" text-anchor="middle" fill="#6ee7b7" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700">04 ALL PLATFORMS</text>
+      <text x="20" y="82" fill="#f8f7fc" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="22" font-weight="800">桌面 × 移动 × Web</text>
+      <text x="20" y="114" fill="#10b981" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="26" font-weight="800">16 INSTALLERS</text>
+      <text x="20" y="146" fill="#a19bb8" font-family="sans-serif" font-size="13.5">Win / macOS / Linux 霓虹黑曜全套重构</text>
+      <text x="20" y="170" fill="#a19bb8" font-family="sans-serif" font-size="13.5">Android &amp; iOS SwiftUI 同步 4 节点 HUD</text>
+      <text x="20" y="194" fill="#a19bb8" font-family="sans-serif" font-size="13.5">Web 官网内嵌交互式拓扑与场景切换</text>
+      <text x="20" y="232" fill="#6ee7b7" font-family="'SF Mono',Menlo,Consolas,monospace" font-size="11.5">全端 0 表情符号 · 严格隐私与本地 Key</text>
+    </g>
+  </g>
+</svg>

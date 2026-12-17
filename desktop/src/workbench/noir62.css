@@ -1,17 +1,17 @@
-/* ColdCoffee 2026 Noir Crimson Studio — Hero & Banner Containment */
+/* ColdCoffee v5.0 Neon Obsidian Violet / Crimson — Hero & Relay Banner Containment */
 .page-heading.relay-heading.noir62-banner {
   position: relative;
   isolation: isolate;
   display: flex;
   align-items: center;
-  min-height: 288px;
-  margin: 0 0 22px;
+  min-height: 280px;
+  margin: 0 0 20px;
   padding: 32px 36px;
   overflow: hidden;
-  border: 1px solid rgba(255, 59, 92, .28);
-  border-radius: 18px;
-  background: #09090e;
-  box-shadow: 0 20px 54px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .06);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: #090712;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(192, 132, 252, 0.14);
 }
 
 .noir62-cover {
@@ -36,48 +36,54 @@
   content: "";
   pointer-events: none;
   background:
-    radial-gradient(480px 320px at 10% 18%, rgba(255, 59, 92, .16), transparent 65%),
-    linear-gradient(90deg, #08080cf6 0%, #08080cdc 42%, #08080c30 72%, transparent 100%);
+    radial-gradient(500px 320px at 12% 18%, rgba(168, 85, 247, 0.24), transparent 65%),
+    radial-gradient(380px 260px at 38% 92%, rgba(244, 63, 94, 0.16), transparent 64%),
+    linear-gradient(90deg, rgba(7, 6, 11, 0.96) 0%, rgba(7, 6, 11, 0.86) 44%, rgba(7, 6, 11, 0.26) 74%, transparent 100%);
 }
 
 .noir62-copy {
   position: relative;
-  width: min(62%, 680px);
+  width: min(64%, 680px);
   min-width: 0;
 }
 
 .noir62-banner .eyebrow {
-  color: #ff7e96;
+  color: var(--violet-glow);
   font-size: 12px;
   letter-spacing: 1.6px;
 }
 
 .noir62-banner h1 {
   margin: 12px 0;
-  color: #faf7f9;
-  font-size: clamp(30px, 3.4vw, 44px);
+  color: var(--text);
+  font-size: clamp(28px, 3.2vw, 42px);
   font-weight: 800;
   line-height: 1.24;
-  letter-spacing: -.4px;
+  letter-spacing: -0.4px;
 }
 
-.model-title { font-weight: inherit; white-space: nowrap; }
+.model-title {
+  font-weight: inherit;
+  white-space: nowrap;
+}
 
 .noir62-banner h1 span {
-  color: #ff5d7a;
-  background: none;
+  background: linear-gradient(95deg, var(--violet-glow), var(--crimson));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .noir62-banner p {
-  max-width: 44ch;
+  max-width: 46ch;
   margin: 0;
-  color: #cfc6ce;
-  font-size: 16px;
+  color: #cfc8e0;
+  font-size: 15.5px;
   line-height: 1.75;
 }
 
 .harness-feature-art {
-  background: #09090e;
+  background: #090712;
   border-radius: 14px;
   overflow: hidden;
 }
@@ -89,7 +95,9 @@
 }
 
 .harness-feature-art::after {
-  background: linear-gradient(90deg, #09090ecc, transparent 30%), linear-gradient(0deg, #09090eaa, transparent 42%);
+  background:
+    linear-gradient(90deg, rgba(12, 10, 22, 0.86), transparent 32%),
+    linear-gradient(0deg, rgba(10, 8, 18, 0.72), transparent 44%);
 }
 
 .harness-feature-orbit {
@@ -97,47 +105,40 @@
 }
 
 .harness-feature-sign {
-  border: 1px solid rgba(255, 76, 108, .42);
-  background: rgba(15, 13, 21, .88);
-  color: #f4e8ee;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  background: rgba(15, 12, 26, 0.88);
+  color: #ede9fe;
   border-radius: 999px;
   padding: 6px 14px;
 }
 
 @media (max-width: 900px) {
   .page-heading.relay-heading.noir62-banner {
-    min-height: 256px;
+    min-height: 248px;
     padding: 26px;
   }
-
   .noir62-copy {
-    width: 78%;
+    width: 80%;
   }
 }
 
 @media (max-width: 640px) {
   .page-heading.relay-heading.noir62-banner {
-    min-height: 236px;
+    min-height: 224px;
     padding: 20px;
   }
-
   .noir62-copy {
     width: 100%;
   }
-
   .noir62-cover {
-    opacity: .46;
-    object-position: right center;
+    opacity: 0.42;
   }
-
   .noir62-banner::after {
-    background: linear-gradient(90deg, #08080cf2, #08080c88);
+    background: linear-gradient(90deg, rgba(7, 6, 11, 0.94), rgba(7, 6, 11, 0.58));
   }
-
   .noir62-banner h1 {
-    font-size: clamp(24px, 5.8vw, 34px);
+    font-size: clamp(24px, 5.6vw, 32px);
   }
-
   .noir62-banner p {
     font-size: 14px;
   }

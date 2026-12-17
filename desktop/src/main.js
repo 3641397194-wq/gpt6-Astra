@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, net, safeStorage, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, net, safeStorage, screen, nativeImage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { ACTIVATION_WORD, CONTROL_WORD, APP_TITLE, PROFILES, SEATS, CHANNELS, activate } = require("./lib/prompt-engine");
@@ -46,9 +46,51 @@ function getVisualGateway() {
   }
   return visualGateway;
 }
+let coldCoffeeKernel;
+function getColdCoffeeKernel() {
+  if (!coldCoffeeKernel) {
+    const { createColdCoffeeKernel } = require("./lib/coldcoffee-kernel");
+    coldCoffeeKernel = createColdCoffeeKernel();
+    coldCoffeeKernel.onEvent((event) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      try {
+        const summary = coldCoffeeKernel.status();
+        mainWindow.webContents.send("coldbrew:kernel-event", {
+          ...event,
+          kernel: summary.kernel,
+          circuits: summary.circuits,
+          metrics: summary.metrics,
+          omni: summary.omni,
+          relayLink: summary.relayLink,
+        });
+      } catch {
+        mainWindow.webContents.send("coldbrew:kernel-event", event);
+      }
+    });
+  }
+  return coldCoffeeKernel;
+}
 const { assertTrustedSender, protectWindow } = require("./lib/window-security");
 const { allowedExternalUrl } = require("./lib/external-links");
 const WORKBENCH_ENTRY = path.join(__dirname, "workbench", "index.html");
+const BRAND_ICON_PATH = path.join(__dirname, "..", "assets", "brand-v6", "icon.png");
+
+function applyMacDockIcon() {
+  if (process.platform !== "darwin" || !app.dock || typeof app.dock.setIcon !== "function") return;
+  try {
+    if (!fs.existsSync(BRAND_ICON_PATH)) return;
+    let icon = BRAND_ICON_PATH;
+    if (nativeImage && typeof nativeImage.createFromBuffer === "function") {
+      const fromBuf = nativeImage.createFromBuffer(fs.readFileSync(BRAND_ICON_PATH));
+      if (fromBuf && !fromBuf.isEmpty()) icon = fromBuf;
+    } else if (nativeImage && typeof nativeImage.createFromPath === "function") {
+      const fromPath = nativeImage.createFromPath(BRAND_ICON_PATH);
+      if (fromPath && !fromPath.isEmpty()) icon = fromPath;
+    }
+    app.dock.setIcon(icon);
+  } catch {}
+}
+applyMacDockIcon();
 // Review builds can be opened without taking focus from the user's current app.
 const PASSIVE_PREVIEW = process.argv.includes("--preview-passive");
 // electron-builder places extraResources outside app.asar on every platform.
@@ -121,9 +163,9 @@ function createSplash() {
     frame: false,
     resizable: false,
     show: false,
-    backgroundColor: "#0b0b0d",
+    backgroundColor: "#07060B",
     title: "冷咖啡中转",
-    icon: path.join(__dirname, "..", "assets", "brand-v6", "icon.png"),
+    icon: BRAND_ICON_PATH,
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   protectWindow(splashWindow);
@@ -140,9 +182,9 @@ function createMain() {
     minHeight: Math.min(620, room.height),
     frame: false,
     show: false,
-    backgroundColor: "#0b0b0d",
+    backgroundColor: "#07060B",
     title: "冷咖啡中转",
-    icon: path.join(__dirname, "..", "assets", "brand-v6", "icon.png"),
+    icon: BRAND_ICON_PATH,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -191,7 +233,7 @@ handleTrusted('coldbrew:gateway', async (_event, action, payload = {}) => {
   const gateway = getVisualGateway();
   if (action === 'console') {
     await gateway.start();
-    const consoleWindow = new BrowserWindow({ width: 1220, height: 850, parent: mainWindow, title: '冷咖啡 · 完整引擎', backgroundColor: '#101116', show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'coldcoffee-magpie-console' } });
+    const consoleWindow = new BrowserWindow({ width: 1220, height: 850, parent: mainWindow, title: '冷咖啡 · 完整引擎', backgroundColor: '#07060B', icon: BRAND_ICON_PATH, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'coldcoffee-magpie-console' } });
     consoleWindow.on('page-title-updated', event => { event.preventDefault(); });
     const engine = gateway.engine;
     await consoleWindow.webContents.session.cookies.set({ url: engine.webUrl, name: `magpie_web_${engine.webPort}`, value: engine.webKey, httpOnly: true, sameSite: 'lax' });
@@ -208,6 +250,105 @@ handleTrusted('coldbrew:gateway', async (_event, action, payload = {}) => {
     return { ok: true };
   }
   return gateway.execute(action, payload);
+});
+
+handleTrusted("coldbrew:kernel-status", () => getColdCoffeeKernel().status());
+
+handleTrusted("coldbrew:kernel-start", async (_event, payload = {}) => {
+  const kernel = getColdCoffeeKernel();
+  if (Array.isArray(payload?.routes)) {
+    kernel.setRoutes(payload.routes);
+  }
+  const opts = {};
+  if (typeof payload?.host === "string" && payload.host.trim()) opts.host = payload.host.trim();
+  if (payload?.port !== undefined && payload?.port !== null && payload?.port !== "") {
+    const portNum = Number(payload.port);
+    if (Number.isInteger(portNum) && portNum >= 0 && portNum <= 65535) opts.port = portNum;
+  }
+  const started = await kernel.start(opts);
+  return {
+    ...kernel.status(),
+    running: started.running,
+    host: started.host,
+    port: started.port,
+    url: started.url,
+  };
+});
+
+handleTrusted("coldbrew:kernel-stop", async () => {
+  if (!coldCoffeeKernel) {
+    return {
+      ok: true,
+      running: false,
+      kernel: {
+        name: "ColdCoffee Native Kernel",
+        version: "5.0.0",
+        running: false,
+        host: "127.0.0.1",
+        port: 0,
+        url: "",
+        uptimeMs: 0,
+        startedAt: null,
+      },
+      routes: [],
+      circuits: { summary: { total: 0, closed: 0, halfOpen: 0, open: 0 }, routes: [] },
+      activeSessions: 0,
+    };
+  }
+  await coldCoffeeKernel.stop();
+  return { ...coldCoffeeKernel.status(), running: false };
+});
+
+handleTrusted("coldbrew:kernel-routes", (_event, payload) => {
+  const kernel = getColdCoffeeKernel();
+  const routes = Array.isArray(payload) ? payload : payload?.routes;
+  if (!Array.isArray(routes)) {
+    throw new Error("内核路由配置必须是数组。");
+  }
+  const updated = kernel.setRoutes(routes);
+  return { ok: true, routes: updated, status: kernel.status() };
+});
+
+handleTrusted("coldbrew:kernel-relay-status", () => getColdCoffeeKernel().relayStatus());
+
+handleTrusted("coldbrew:kernel-relay-probe", async (_event, payload = {}) => {
+  const kernel = getColdCoffeeKernel();
+  const opts = {};
+  if (typeof payload?.baseUrl === "string" && payload.baseUrl.trim()) {
+    opts.baseUrl = payload.baseUrl.trim();
+  }
+  if (typeof payload?.apiKey === "string" && payload.apiKey.trim()) {
+    opts.apiKey = payload.apiKey.trim();
+  }
+  if (payload?.timeoutMs !== undefined && Number.isFinite(Number(payload.timeoutMs))) {
+    opts.timeoutMs = Math.max(500, Math.min(30000, Number(payload.timeoutMs)));
+  }
+  if (payload?.localSkillsCount !== undefined && Number.isFinite(Number(payload.localSkillsCount))) {
+    opts.localSkillsCount = Math.max(0, Number(payload.localSkillsCount));
+  }
+  if (!opts.baseUrl && kernel.getRoutes().length === 0 && relayAdapter?.config?.mode === "openai" && relayAdapter?.config?.baseUrl) {
+    opts.baseUrl = relayAdapter.config.baseUrl;
+    if (!opts.apiKey && relayAdapter.config.authToken) {
+      opts.apiKey = relayAdapter.config.authToken;
+    }
+  }
+  if (net && typeof net.fetch === "function") {
+    opts.fetchImpl = (url, fetchOpts) => net.fetch(url, fetchOpts);
+  }
+  return kernel.probeRelay(opts);
+});
+
+handleTrusted("coldbrew:kernel-relay-switch", (_event, payload) => {
+  const kernel = getColdCoffeeKernel();
+  if (typeof payload === "string") {
+    return kernel.switchRelayModel(payload);
+  }
+  if (payload && typeof payload === "object") {
+    return kernel.switchRelayModel(payload.modelId || payload.model || "", {
+      lineId: typeof payload.lineId === "string" ? payload.lineId : "",
+    });
+  }
+  return kernel.switchRelayModel("");
 });
 
 handleTrusted("coldbrew:transaction", async (_event, action, payload = {}) => {
@@ -481,9 +622,9 @@ handleTrusted("coldbrew:beginner", async (_event, action, payload = {}) => {
       height: Math.min(900, room.height),
       minWidth: Math.min(760, room.width),
       minHeight: Math.min(560, room.height),
-      backgroundColor: "#090508",
-      title: "冷咖啡 · WorkBuddy 暗夜绯红战情指挥舱 v2.0",
-      icon: path.join(__dirname, "..", "assets", "brand-v6", "icon.png"),
+      backgroundColor: "#07060B",
+      title: "冷咖啡 v5.0 · WorkBuddy 暗夜紫绯战情指挥舱",
+      icon: BRAND_ICON_PATH,
       autoHideMenuBar: true,
       show: false,
       webPreferences: {
@@ -542,19 +683,68 @@ handleTrusted("window:maximize", () => {
 });
 handleTrusted("window:close", () => mainWindow?.close());
 
+const SPLASH_DURATION_MS = 2500;
+const PASSIVE_SHOW_MS = 1800;
+
+function handoffSplashToMain() {
+  const showMain = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (PASSIVE_PREVIEW) {
+      mainWindow.showInactive();
+      return;
+    }
+    const canFadeMain = typeof mainWindow.setOpacity === "function" && typeof setInterval === "function";
+    if (canFadeMain) {
+      try { mainWindow.setOpacity(0); } catch {}
+    }
+    mainWindow.show();
+    mainWindow.focus();
+    if (!canFadeMain) return;
+    let step = 0;
+    const steps = 8;
+    const fadeIn = setInterval(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) { clearInterval(fadeIn); return; }
+      step += 1;
+      try { mainWindow.setOpacity(Math.min(1, step / steps)); } catch {}
+      if (step >= steps) clearInterval(fadeIn);
+    }, 24);
+  };
+
+  if (PASSIVE_PREVIEW || !splashWindow || splashWindow.isDestroyed()) {
+    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
+    showMain();
+    return;
+  }
+
+  const canFadeSplash = typeof splashWindow.setOpacity === "function" && typeof setInterval === "function";
+  if (!canFadeSplash) {
+    splashWindow.close();
+    showMain();
+    return;
+  }
+
+  showMain();
+  let step = 0;
+  const steps = 8;
+  const fadeOut = setInterval(() => {
+    if (!splashWindow || splashWindow.isDestroyed()) { clearInterval(fadeOut); return; }
+    step += 1;
+    try { splashWindow.setOpacity(Math.max(0, 1 - step / steps)); } catch {}
+    if (step >= steps) {
+      clearInterval(fadeOut);
+      if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
+    }
+  }, 24);
+}
+
 app.whenReady().then(() => {
+  applyMacDockIcon();
   if (!PASSIVE_PREVIEW) createSplash();
   createMain();
   if (process.argv.includes('--enable-coldcoffee-mcp')) {
     getWorkbenchMcp().enable().catch(() => console.warn('[冷咖啡 MCP] 本机接口启动失败，工作台可继续使用。'));
   }
-  setTimeout(() => {
-    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (PASSIVE_PREVIEW) mainWindow.showInactive();
-      else { mainWindow.show(); mainWindow.focus(); }
-    }
-  }, 1800);
+  setTimeout(handoffSplashToMain, PASSIVE_PREVIEW ? PASSIVE_SHOW_MS : SPLASH_DURATION_MS);
 });
 
 app.on("window-all-closed", () => app.quit());
@@ -562,8 +752,11 @@ let gatewayQuitting = false;
 app.on("before-quit", event => {
   workbenchMcp?.close();
   grokMemory?.disconnect();
-  if (visualGateway && !gatewayQuitting) {
+  const stops = [];
+  if (visualGateway) stops.push(visualGateway.stop());
+  if (coldCoffeeKernel?.running) stops.push(coldCoffeeKernel.stop());
+  if (stops.length && !gatewayQuitting) {
     event.preventDefault(); gatewayQuitting = true;
-    visualGateway.stop().finally(() => app.quit());
+    Promise.allSettled(stops).finally(() => app.quit());
   }
 });

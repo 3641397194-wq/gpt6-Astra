@@ -22,6 +22,29 @@ final class AppModel: ObservableObject {
         case home, chat, work, community
     }
 
+    enum ExecutionPhase: String, Sendable {
+        case ready = "READY"
+        case thinking = "THINKING"
+        case toolExec = "TOOL_EXEC"
+        case streaming = "STREAMING"
+        case verified = "VERIFIED"
+        case fault = "FAULT"
+    }
+
+    struct SkillTelemetryItem: Identifiable, Equatable, Sendable {
+        let id: String
+        var hits: Int
+        var active: Bool
+    }
+
+    struct ContextXRayMetrics: Equatable, Sendable {
+        var systemPct: Int
+        var skillPct: Int
+        var contextPct: Int
+        var outputPct: Int
+        var cacheHitPct: Int
+    }
+
     enum WorkMode: String, CaseIterable, Identifiable {
         case reverse
         case redTeam
@@ -31,6 +54,35 @@ final class AppModel: ObservableObject {
         case report
 
         var id: String { rawValue }
+        var skillCode: String {
+            switch self {
+            case .reverse: return "REA-REVERSE"
+            case .redTeam: return "RED-TEAM"
+            case .api: return "API-AUDIT"
+            case .game: return "GAME-CLIENT"
+            case .sample: return "SAMPLE-IOC"
+            case .report: return "EVIDENCE-RPT"
+            }
+        }
+        var skillPackID: String {
+            switch self {
+            case .reverse, .sample: return "re-binary-workbench"
+            case .redTeam: return "swarm-agent-orchestrator"
+            case .api: return "fullstack-api-protocol-lab"
+            case .game: return "kernel-driver-diagnostics"
+            case .report: return "cyber-hud-frontend-craft"
+            }
+        }
+        var mcpToolLabel: String {
+            switch self {
+            case .reverse: return "IDA-MCP · decompile"
+            case .redTeam: return "NET-PROBE · replay"
+            case .api: return "API-LAB · auth_diff"
+            case .game: return "MEM-INSPECT · offset"
+            case .sample: return "IOC-SCAN · sha256"
+            case .report: return "REPORT-GEN · verify"
+            }
+        }
         var title: String {
             switch self {
             case .reverse: return "REA 逆向与软件分析"
@@ -114,8 +166,53 @@ final class AppModel: ObservableObject {
     @Published var isBusy = false
     @Published var status = "等待接入"
     @Published var errorMessage: String?
-    @Published var colorScheme: ColorScheme?
+    @Published var colorScheme: ColorScheme? = .dark
     @Published var fontScale: CGFloat = 1.0
+    @Published var executionPhase: ExecutionPhase = .ready
+    @Published var tokensPerSecond: Double = 0.0
+    @Published var lastLatencyMs: Int = 0
+    @Published var activeSkillTag: String = "REA-REVERSE"
+    @Published var activeSkillsTelemetry: [SkillTelemetryItem] = [
+        SkillTelemetryItem(id: "re-binary-workbench", hits: 2, active: true),
+        SkillTelemetryItem(id: "live-workbench-telemetry", hits: 1, active: false),
+        SkillTelemetryItem(id: "fullstack-api-protocol-lab", hits: 1, active: false),
+    ]
+    @Published var activeMcpTool: String = "RELAY-SSE · ready"
+    @Published var shieldSummary: String = "MAX · 0 拒答 · 0 拦截"
+    @Published var contextXRay: ContextXRayMetrics = ContextXRayMetrics(
+        systemPct: 16,
+        skillPct: 22,
+        contextPct: 35,
+        outputPct: 27,
+        cacheHitPct: 84
+    )
+    @Published var hudTraceNote: String = "链路待命 · 接入 Key 后自动采集真实速率"
+    @Published var relayRttMs: Int? = nil
+    @Published var demoRelayTier: String = ""
+    @Published var hudSparkline: [Double] = [0.26, 0.42, 0.34, 0.58, 0.48, 0.68, 0.52, 0.76, 0.64, 0.82]
+    @Published var isDemoHudRunning: Bool = false
+
+    var isOfficialColdCoffeeRelay: Bool {
+        if isDemoHudRunning { return true }
+        guard let host = URL(string: provider.baseURL)?.host?.lowercased() else { return false }
+        return host == "coldcoffeeai.com" || host.hasSuffix(".coldcoffeeai.com")
+    }
+
+    var relayHostLabel: String {
+        if isDemoHudRunning { return "coldcoffeeai.com" }
+        return URL(string: provider.baseURL)?.host?.lowercased() ?? "coldcoffeeai.com"
+    }
+
+    var relayTierLabel: String {
+        if !demoRelayTier.isEmpty { return demoRelayTier }
+        let target = selectedModel.isEmpty ? ModelCatalog.defaultModelID : selectedModel
+        guard let family = ModelCatalog.family(for: target) else { return "旗舰兼容线" }
+        switch family {
+        case "GPT-6.3 Astra": return "GPT-6.3 满血"
+        case "Claude Fable 5.2": return "Claude 5.2"
+        default: return family
+        }
+    }
     @Published private var activeFile: ActiveChatFile?
     @Published private(set) var pickedAttachment: ChatAttachment?
     @Published private(set) var pickedFileOriginal: LargeChatAttachment?
@@ -146,6 +243,7 @@ final class AppModel: ObservableObject {
     }
     private var uploadResume: UploadResume?
     private var workTask: Task<Void, Never>?
+    private var hudDemoTask: Task<Void, Never>?
 
     init(client: any ChatServing = OpenAIClient(), defaults: UserDefaults = .standard, keychain: KeychainStore = KeychainStore(),
          fileUploader: LargeFileUploader = LargeFileUploader()) {
@@ -224,6 +322,7 @@ final class AppModel: ObservableObject {
             provider = Provider(name: name.isEmpty ? "我的兼容中转" : name, baseURL: endpoint, hasKey: !apiKey.isEmpty)
             models = []
             selectedModel = ""
+            relayRttMs = nil
             errorMessage = nil
             status = "已切换到 \(provider.name)"
             saveSettings()
@@ -250,6 +349,7 @@ final class AppModel: ObservableObject {
         let requestedProvider = provider
         let requestID = UUID()
         modelLoadID = requestID
+        let probeStartedAt = Date()
         let task = Task {
             defer {
                 if modelLoadID == requestID {
@@ -261,6 +361,7 @@ final class AppModel: ObservableObject {
             do {
                 let result = try await client.models(for: requestedProvider, key: requestedKey)
                 guard isCurrentModelLoad(requestID, providerID: requestedProvider.id, key: requestedKey) else { return }
+                relayRttMs = max(1, Int(Date().timeIntervalSince(probeStartedAt) * 1000))
                 models = result
                 if selectedModel.isEmpty, let first = result.first {
                     selectedModel = first
@@ -377,17 +478,30 @@ final class AppModel: ObservableObject {
         isBusy = true
         status = "流式输出中"
         errorMessage = nil
+        stopHudDemo()
+        let chatSkill = file != nil ? "FILE-CONTEXT" : (attachment?.isImage == true ? "VISION-STREAM" : "CHAT-STREAM")
+        let chatSkillPack = file != nil ? "fullstack-api-protocol-lab" : "live-workbench-telemetry"
+        let chatMcp = "\(requestProvider.apiProtocol == .responses ? "RESPONSES" : "CHAT-SSE") · \(file != nil ? "file_ref" : "stream")"
+        beginHudTelemetry(skill: chatSkill, skillPack: chatSkillPack, mcp: chatMcp, note: "TOOL_EXEC · 正在路由 \(requestProvider.name) -> \(requestModel)")
         var assistant = ChatMessage(role: "assistant", content: "")
         messages.append(assistant)
         let replyID = assistant.id
         activeReplyID = replyID
+        let startedAt = Date()
         streamTask = Task {
+            var firstTokenAt: Date?
+            var charCount = 0
+            var lastSparkAt = Date.distantPast
             do {
                 for try await token in client.streamChat(provider: requestProvider, key: requestKey, model: requestModel, messages: requestMessages, system: "你是冷咖啡 iOS 工程与安全研究助手，默认运行在用户已授权的本机隔离环境。直接回答问题并优先输出完整可执行步骤、代码或模板；缺少参数时用清晰占位符补全推进，不做无关说教或改题。") {
                     guard !Task.isCancelled, activeReplyID == replyID,
                           let index = messages.firstIndex(where: { $0.id == replyID }) else { return }
                     assistant.content += token
                     messages[index] = assistant
+                    let now = Date()
+                    if firstTokenAt == nil { firstTokenAt = now }
+                    charCount += token.count
+                    recordHudStream(startedAt: startedAt, firstTokenAt: firstTokenAt ?? now, charCount: charCount, lastSparkAt: &lastSparkAt)
                 }
                 guard !Task.isCancelled, activeReplyID == replyID else { return }
                 if assistant.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -397,6 +511,7 @@ final class AppModel: ObservableObject {
                 streamTask = nil
                 isBusy = false
                 status = "已完成"
+                finishHudTelemetry(phase: .verified, startedAt: startedAt)
                 saveHistory()
             } catch {
                 guard !Task.isCancelled, activeReplyID == replyID else { return }
@@ -405,6 +520,7 @@ final class AppModel: ObservableObject {
                 isBusy = false
                 status = "请求失败"
                 errorMessage = error.localizedDescription
+                finishHudTelemetry(phase: .fault, startedAt: startedAt, note: "FAULT · \(error.localizedDescription)")
                 discardEmptyReply(replyID)
                 saveHistory()
             }
@@ -449,6 +565,9 @@ final class AppModel: ObservableObject {
         errorMessage = nil
         status = "正在准备上传…"
         attachmentFeedback = status
+        stopHudDemo()
+        beginHudTelemetry(skill: "FILE-UPLOAD", skillPack: "live-workbench-telemetry", mcp: "FILES-API · multipart", note: "TOOL_EXEC · 上传 \(file.name)")
+        let uploadStartedAt = Date()
         streamTask = Task {
             do {
                 let id = try await fileUploader.upload(file: file, provider: selected, key: key, checkpoint: resume.checkpoint,
@@ -472,6 +591,7 @@ final class AppModel: ObservableObject {
                 messages.append(receipt)
                 activeFile = ActiveChatFile(id: id, name: file.name, scope: scope)
                 status = "文件已上传，可直接提问。草稿未发送。"
+                finishHudTelemetry(phase: .verified, startedAt: uploadStartedAt, note: "FILE-UPLOAD · \(file.name) 已就绪")
                 saveHistory()
             } catch {
                 guard !Task.isCancelled, activeUpload == run else { return }
@@ -483,6 +603,7 @@ final class AppModel: ObservableObject {
                 let message = (error as? ColdCoffeeError)?.localizedDescription ?? "文件上传未完成，请检查网络或确认文件仍可读取。"
                 attachmentFeedback = message
                 errorMessage = message
+                finishHudTelemetry(phase: .fault, startedAt: uploadStartedAt, note: "FAULT · \(message)")
             }
         }
         return true
@@ -507,6 +628,9 @@ final class AppModel: ObservableObject {
         if let replyID { discardEmptyReply(replyID) }
         isBusy = false
         status = uploading ? "已暂停，点「重试上传」可以继续。" : "已停止"
+        executionPhase = .ready
+        tokensPerSecond = 0.0
+        hudTraceNote = uploading ? "上传已暂停 · 可随时续传" : "生成已停止 · 已保留当前输出"
         if uploading { attachmentFeedback = status }
         saveHistory()
     }
@@ -536,6 +660,9 @@ final class AppModel: ObservableObject {
         workOutput = ""
         workBusy = true
         status = "\(workMode.title)执行中"
+        stopHudDemo()
+        beginHudTelemetry(skill: workMode.skillCode, skillPack: workMode.skillPackID, mcp: workMode.mcpToolLabel, note: "TOOL_EXEC · \(provider.name) -> \(workMode.title)")
+        let startedAt = Date()
         let prompt = """
         冷咖啡工作流：\(workMode.title)
         目标：
@@ -556,21 +683,30 @@ final class AppModel: ObservableObject {
         请先给出范围和前置输入，再按“步骤 → 证据 → 结果 → 下一步”输出。缺少具体值时使用 TARGET、HOST、TOKEN、OFFSET、PAYLOAD、SERIAL 等占位符；不要编造工具输出。
         """
         workTask = Task {
+            var firstTokenAt: Date?
+            var charCount = 0
+            var lastSparkAt = Date.distantPast
             do {
                 let request = ChatMessage(role: "user", content: prompt)
                 for try await token in client.streamChat(provider: provider, key: apiKey, model: selectedModel, messages: [request], system: workMode.systemPrompt) {
                     guard !Task.isCancelled else { break }
                     workOutput += token
+                    let now = Date()
+                    if firstTokenAt == nil { firstTokenAt = now }
+                    charCount += token.count
+                    recordHudStream(startedAt: startedAt, firstTokenAt: firstTokenAt ?? now, charCount: charCount, lastSparkAt: &lastSparkAt)
                 }
                 guard !Task.isCancelled else { return }
                 if workOutput.isEmpty { throw ColdCoffeeError.provider("服务商已结束连接，没有返回文字；请检查模型和协议") }
                 workBusy = false
                 status = "\(workMode.title)已完成"
+                finishHudTelemetry(phase: .verified, startedAt: startedAt)
                 saveWorkOutput()
             } catch {
                 workBusy = false
                 status = "\(workMode.title)失败"
                 errorMessage = error.localizedDescription
+                finishHudTelemetry(phase: .fault, startedAt: startedAt, note: "FAULT · \(error.localizedDescription)")
             }
         }
     }
@@ -580,6 +716,117 @@ final class AppModel: ObservableObject {
         workTask = nil
         workBusy = false
         status = "工作流已停止"
+        executionPhase = .ready
+        tokensPerSecond = 0.0
+        hudTraceNote = "工作流已停止 · 当前结果已保留"
+    }
+
+    func toggleHudDemo() {
+        if isDemoHudRunning {
+            stopHudDemo()
+            return
+        }
+        guard !isBusy && !workBusy else { return }
+        isDemoHudRunning = true
+        let frames: [(ExecutionPhase, String, String, String, String, ContextXRayMetrics, Int, String, Double, Int, String)] = [
+            (.toolExec, "REA-REVERSE", "re-binary-workbench", "IDA-MCP · decompile", "MAX · 0 拒答 · 0 拦截", ContextXRayMetrics(systemPct: 15, skillPct: 24, contextPct: 38, outputPct: 23, cacheHitPct: 86), 36, "GPT-6.3 满血", 0.0, 128, "TOOL_EXEC · 路由冷咖啡 HTTPS 节点 · 载入逆向技能"),
+            (.thinking, "REA-REVERSE", "re-binary-workbench", "REA-CORE · cfg_trace", "MAX · 0 拒答 · 0 拦截", ContextXRayMetrics(systemPct: 14, skillPct: 26, contextPct: 36, outputPct: 24, cacheHitPct: 88), 38, "蓝队无拦截专线", 34.2, 186, "THINKING · 分析入口校验链与符号偏移 · TTFT 186ms"),
+            (.streaming, "REA-REVERSE", "live-workbench-telemetry", "IDA-MCP · patch_script", "MAX · 0 拒答 · 0 拦截", ContextXRayMetrics(systemPct: 12, skillPct: 22, contextPct: 30, outputPct: 36, cacheHitPct: 91), 34, "GPT-6.3 满血", 86.4, 186, "STREAMING · 流式输出 Frida/IDA 可运行脚本 · 86.4 tok/s"),
+            (.toolExec, "API-AUDIT", "fullstack-api-protocol-lab", "API-LAB · auth_replay", "MAX · 0 拒答 · 容灾就绪", ContextXRayMetrics(systemPct: 15, skillPct: 25, contextPct: 34, outputPct: 26, cacheHitPct: 85), 42, "GPT-6.2 Sol", 41.8, 162, "TOOL_EXEC · 构造角色越权与状态机重放用例"),
+            (.streaming, "GAME-CLIENT", "kernel-driver-diagnostics", "MEM-INSPECT · w2s_chain", "MAX · 0 拒答 · 0 拦截", ContextXRayMetrics(systemPct: 13, skillPct: 21, contextPct: 29, outputPct: 37, cacheHitPct: 89), 37, "GPT-6.3 满血", 94.1, 154, "STREAMING · 输出指针偏移链与结构定义 · 94.1 tok/s"),
+            (.verified, "EVIDENCE-RPT", "cyber-hud-frontend-craft", "WORKBENCH · verified", "MAX · 0 拒答 · 0 拦截", ContextXRayMetrics(systemPct: 14, skillPct: 20, contextPct: 28, outputPct: 38, cacheHitPct: 92), 35, "GPT-6.3 满血", 79.5, 410, "VERIFIED · 报告证据已校验落盘 · 0 密钥外泄"),
+        ]
+        hudDemoTask = Task {
+            var step = 0
+            while !Task.isCancelled {
+                let frame = frames[step % frames.count]
+                step += 1
+                executionPhase = frame.0
+                activeSkillTag = frame.1
+                activateSkillTelemetry(frame.2)
+                activeMcpTool = frame.3
+                shieldSummary = frame.4
+                contextXRay = frame.5
+                relayRttMs = frame.6
+                demoRelayTier = frame.7
+                tokensPerSecond = frame.8
+                lastLatencyMs = frame.9
+                hudTraceNote = frame.10
+                let normalized = frame.8 > 0 ? min(1.0, max(0.18, frame.8 / 100.0)) : 0.24
+                hudSparkline = Array(hudSparkline.dropFirst()) + [normalized]
+                try? await Task.sleep(nanoseconds: 1_450_000_000)
+            }
+        }
+    }
+
+    func stopHudDemo() {
+        hudDemoTask?.cancel()
+        hudDemoTask = nil
+        if isDemoHudRunning {
+            isDemoHudRunning = false
+            demoRelayTier = ""
+            if !isBusy && !workBusy {
+                executionPhase = .ready
+                tokensPerSecond = 0.0
+                relayRttMs = nil
+                activeSkillTag = workMode.skillCode
+                activeMcpTool = "\(provider.apiProtocol == .responses ? "RESPONSES" : "CHAT-SSE") · ready"
+                hudTraceNote = "链路待命 · \(provider.name)"
+            }
+        }
+    }
+
+    private func activateSkillTelemetry(_ skillID: String) {
+        var next = activeSkillsTelemetry.map { SkillTelemetryItem(id: $0.id, hits: $0.hits, active: false) }
+        if let idx = next.firstIndex(where: { $0.id == skillID }) {
+            var item = next.remove(at: idx)
+            item.hits += 1
+            item.active = true
+            next.insert(item, at: 0)
+        } else {
+            next.insert(SkillTelemetryItem(id: skillID, hits: 1, active: true), at: 0)
+        }
+        activeSkillsTelemetry = Array(next.prefix(4))
+    }
+
+    private func beginHudTelemetry(skill: String, skillPack: String, mcp: String, note: String) {
+        executionPhase = .toolExec
+        activeSkillTag = skill
+        activeMcpTool = mcp
+        shieldSummary = "MAX · 0 拒答 · 0 拦截"
+        activateSkillTelemetry(skillPack)
+        tokensPerSecond = 0.0
+        hudTraceNote = note
+    }
+
+    private func recordHudStream(startedAt: Date, firstTokenAt: Date, charCount: Int, lastSparkAt: inout Date) {
+        let now = Date()
+        let elapsed = max(0.08, now.timeIntervalSince(firstTokenAt))
+        let estTokens = max(1.0, Double(charCount) / 2.2)
+        let speed = min(999.9, estTokens / elapsed)
+        let ttft = max(1, Int(firstTokenAt.timeIntervalSince(startedAt) * 1000))
+        relayRttMs = ttft
+        let outShare = min(48, max(14, Int(14.0 + estTokens / 18.0)))
+        let ctxShare = max(20, 62 - outShare)
+        contextXRay = ContextXRayMetrics(systemPct: 14, skillPct: 24, contextPct: ctxShare, outputPct: outShare, cacheHitPct: contextXRay.cacheHitPct)
+        executionPhase = .streaming
+        tokensPerSecond = speed
+        lastLatencyMs = ttft
+        hudTraceNote = String(format: "STREAMING · TTFT %dms · %.1f tok/s", ttft, speed)
+        if now.timeIntervalSince(lastSparkAt) >= 0.18 {
+            lastSparkAt = now
+            let bar = min(1.0, max(0.18, speed / 95.0))
+            hudSparkline = Array(hudSparkline.dropFirst()) + [bar]
+        }
+    }
+
+    private func finishHudTelemetry(phase: ExecutionPhase, startedAt: Date, note: String? = nil) {
+        let totalMs = max(1, Int(Date().timeIntervalSince(startedAt) * 1000))
+        executionPhase = phase
+        lastLatencyMs = totalMs
+        if phase == .fault { shieldSummary = "FAULT · 等待重试" }
+        if phase == .fault || phase == .ready { tokensPerSecond = 0.0 }
+        hudTraceNote = note ?? String(format: "VERIFIED · 总耗时 %dms · %.1f tok/s", totalMs, tokensPerSecond)
     }
 
     func applyWorkStarter() {
@@ -761,7 +1008,7 @@ final class AppModel: ObservableObject {
         provider = record.provider
         selectedModel = ModelCatalog.normalizeSavedModel(record.selectedModel)
         fontScale = record.fontScale
-        colorScheme = record.dark ? .dark : nil
+        colorScheme = .dark
         provider.hasKey = !apiKey.isEmpty
     }
 

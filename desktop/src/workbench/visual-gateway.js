@@ -26,7 +26,11 @@
   const oldRelayLabel = document.querySelector('.nav[data-page="relay"] span:not(.shell-nav-icon)'); if (oldRelayLabel) oldRelayLabel.textContent = '高级接入';
   const page = document.createElement('section'); page.id = 'page-visual'; page.className = 'page vg';
   page.innerHTML = `
-    <header class="vg-heading"><img class="vg-hero-art" src="../../assets/brand-v6/hero.webp" alt="冷咖啡暗夜绯红原创角色封面"><div class="vg-hero-copy"><div class="vg-hero-eyebrow"><span class="vg-kicker">冷咖啡 · GPT-6.3 ASTRA / GPT-6.2 SOL 官方付费中转</span><span id="vg-engine" class="vg-pill">网关准备中</span></div><h1><b class="model-title">GPT-6.3 Astra</b> / <b class="model-title">GPT-6.2 Sol</b><span>，</span><br>冷咖啡中转一键直连<span>。</span></h1><p>用冷咖啡或其他中转的 Key 读取可用模型。已有的选择会保留，切换时无需重新配置。</p><div class="vg-hero-chips" aria-label="核心旗舰与最新同步模型"><span class="chip-hot">GPT-6.3 Astra</span><span class="chip-hot">GPT-6.2 Sol</span><span>GLM-5.4</span><span>Claude Fable 5.2</span><span>Gemini 4</span><span>DeepSeek-V4.1-Flash-1214</span><span>Kimi K3.1 Pro</span><span>MiniMax M4 / Highspeed</span><span>Qwen4-Max</span></div><div class="vg-heading-actions"><button id="vg-setup" class="vg-primary">开始接入 <span>→</span></button><button id="vg-hero-site" class="vg-secondary" type="button">去官网买 Key ↗</button><button id="vg-hero-closed" class="vg-gold-btn" type="button">闭源 / 定制进群</button><button id="vg-demo" class="vg-secondary">体验可视化 ↗</button></div></div></header>
+    <header class="vg-heading"><img class="vg-hero-art" src="../../assets/brand-v6/hero.webp" alt="冷咖啡暗夜绯红原创角色封面"><div class="vg-hero-copy"><div class="vg-hero-eyebrow"><span class="vg-kicker">冷咖啡 · GPT-6.3 ASTRA / GPT-6.2 SOL 官方付费中转</span><span id="vg-engine" class="vg-pill">网关准备中</span></div><h1><b class="model-title">GPT-6.3 Astra</b> / <b class="model-title">GPT-6.2 Sol</b><span>，</span><br>冷咖啡中转一键直连<span>。</span></h1><p>专为 Codex 新人打造：4 步接入冷咖啡中转，填入 Key 自动读取可用模型并一键备份写入配置。</p><div class="vg-hero-chips" aria-label="核心旗舰与最新同步模型"><span class="chip-hot">GPT-6.3 Astra</span><span class="chip-hot">GPT-6.2 Sol</span><span>GLM-5.4</span><span>Claude Fable 5.2</span><span>Gemini 4</span><span>DeepSeek-V4.1-Flash-1214</span><span>Kimi K3.1 Pro</span><span>MiniMax M4 / Highspeed</span><span>Qwen4-Max</span></div><div class="vg-heading-actions"><button id="vg-setup" class="vg-primary">Codex 一键接入 <span>→</span></button><button id="vg-hero-site" class="vg-secondary" type="button">去官网买 Key ↗</button><button id="vg-hero-closed" class="vg-gold-btn" type="button">闭源 / 定制进群</button><button id="vg-demo" class="vg-secondary">体验可视化 ↗</button></div></div></header>
+    <div class="vg-service-grid vg-codex-onboarding-grid">
+      <section class="vg-card vg-quick" aria-labelledby="vg-codex-guide-title"><div class="vg-card-head"><div><span class="vg-live-dot"></span><h2 id="vg-codex-guide-title">Codex 新人 4 步接入冷咖啡中转</h2></div><span class="vg-subtle" id="vg-codex-progress">默认锁定 Codex · 自动备份原配置</span></div><ol class="vg-onboarding"><li id="vg-step-client" data-vg-jump="1" tabindex="0" role="button"><b>1</b><div><strong>安装并选择 Codex</strong><span>默认锁定 Codex CLI / Codex Desktop，自动检测本机状态</span></div></li><li id="vg-step-relay" data-vg-jump="2" tabindex="0" role="button"><b>2</b><div><strong>填入冷咖啡中转 Key</strong><span>连接 coldcoffeeai.com，自动测速并拉取可用模型</span></div></li><li id="vg-step-connect" data-vg-jump="3" tabindex="0" role="button"><b>3</b><div><strong>一键备份并写入 Codex 配置</strong><span>自动备份 ~/.codex/config.toml 并同步冷咖啡工作流</span></div></li><li id="vg-step-chat" data-vg-jump="4" tabindex="0" role="button"><b>4</b><div><strong>打开 Codex 发第一句话</strong><span>上方实时光流台立刻亮灯，看清路由、技能命中与速度</span></div></li></ol><button id="vg-quick-start" class="vg-primary vg-wide">开始 Codex 4 步接入 <span>→</span></button><div class="vg-model-picker"><label for="vg-model-select">下一次写入 Codex 选用的模型</label><select id="vg-model-select"><option value="">先连接中转</option></select></div><button id="vg-install" class="vg-secondary vg-wide">安装 / 更新冷咖啡工作流</button><p class="vg-small-note">默认以 Codex 为新人主力接入向导，支持一键备份与无损恢复；其他客户端可在接入向导第一步按需切换。</p></section>
+      <section class="vg-card vg-service"><span class="vg-kicker">冷咖啡付费中转</span><h3>少折腾，直接开工。</h3><p>内置工作流体验，接入 API 即可使用。按站内方案计费。</p><button id="vg-site" class="vg-site-button">coldcoffeeai.com <span>↗</span></button><div class="vg-service-links"><button id="vg-community">四个 QQ 群 / Telegram</button><button id="vg-custom">闭源工作流定制 ↗</button></div></section>
+    </div>
     <section class="vg-promo-strip" aria-label="冷咖啡中转、闭源定制与全部社群入口">
       <div class="vg-promo-block vg-promo-relay"><span class="vg-kicker">冷咖啡付费中转</span><strong>coldcoffeeai.com</strong><p>中转内置工作流，模型和价格以账号实际可用的服务为准。</p><button id="vg-promo-site" type="button" class="vg-promo-btn">开通与充值 ↗</button></div>
       <div class="vg-promo-block vg-promo-vip"><span class="vg-kicker">收费 · 闭源与定制破甲</span><strong>装到你电脑 · 支持任意订阅/中转</strong><p>闭源破甲与专属工作流定制，进 QQ 群私聊管理沟通报价。</p><button id="vg-promo-closed" type="button" class="vg-gold-btn">进群找管理 ↗</button></div>
@@ -42,7 +46,7 @@
         <div class="vg-route-heading"><div><strong id="vg-route-name">等待网关记录</strong><p id="vg-route-policy">每条候选、每次尝试，以网关实际记录为准。</p></div><label>查看请求<select id="vg-route-select" aria-label="查看路由请求"><option>等待请求</option></select></label></div>
         <div class="vg-flow vg-routing" id="vg-flow" data-flow="idle">
           <div class="vg-origins">
-          <button class="vg-node" id="vg-client-node"><span class="vg-node-icon vg-client-icon">${icon('terminal')}</span><strong id="vg-client-name">你的 AI 软件</strong><small id="vg-client-status">点击选择软件</small></button>
+          <button class="vg-node" id="vg-client-node"><span class="vg-node-icon vg-client-icon">${icon('terminal')}</span><strong id="vg-client-name">Codex 客户端</strong><small id="vg-client-status">点击接入 Codex</small></button>
           <button class="vg-node vg-hub" id="vg-hub-node"><span class="vg-node-icon"><img src="../../assets/brand-v6/avatar.webp" alt="冷咖啡"></span><strong>冷咖啡网关</strong><small id="vg-port">本机处理</small></button>
           </div><div id="vg-branches" class="vg-branches" aria-label="网关记录的候选分支"></div>
         </div><div class="vg-flow-bottom"><span id="vg-flow-status">一键接入后，请求会在这里实时显示。</span><div><button id="vg-relay-node" class="vg-text-button">连接 / 添加中转</button><button id="vg-model-node" class="vg-text-button">选择接入模型</button><button id="vg-flow-detail" class="vg-text-button" type="button">查看全部细节 ↗</button></div></div>
@@ -56,9 +60,6 @@
         <div id="vg-treemap" class="vg-treemap" aria-label="上下文分类面积图"><div class="vg-empty-context"><span>▦</span><strong>让每一次上下文都看得见</strong><p>点击上方「体验可视化」，从一次本机演示开始。</p></div></div>
         <div id="vg-legend" class="vg-legend"></div><p class="vg-context-foot" id="vg-context-foot">只观测经过本机网关的请求；分类面积依据请求内容测量。</p><div class="vg-context-list-head"><strong>内容明细</strong><select id="vg-context-filter" aria-label="筛选上下文分类"><option value="all">全部分类</option></select></div><div id="vg-context-items" class="vg-context-items"></div>
       </section>
-    </div><div class="vg-service-grid">
-      <section class="vg-card vg-quick"><div class="vg-card-head"><h2>现在就开始</h2></div><ol class="vg-onboarding"><li id="vg-step-client"><b>1</b><div><strong>选择你的软件</strong><span>Codex · Claude Code · DeepSeek Harness · OpenCode</span></div></li><li id="vg-step-relay"><b>2</b><div><strong>连接冷咖啡中转</strong><span>填自己的 Key，自动读模型</span></div></li><li id="vg-step-connect"><b>3</b><div><strong>备份并接入</strong><span>重新打开目标软件，开始对话</span></div></li></ol><button id="vg-quick-start" class="vg-primary vg-wide">开始接入 <span>→</span></button><div class="vg-model-picker"><label for="vg-model-select">下一次接入选用的模型</label><select id="vg-model-select"><option value="">先连接中转</option></select></div><button id="vg-install" class="vg-secondary vg-wide">安装 / 更新工作流</button><p class="vg-small-note">安装页保留原 15 个入口，并新增 OpenCode 客户端。</p></section>
-      <section class="vg-card vg-service"><span class="vg-kicker">冷咖啡付费中转</span><h3>少折腾，直接开工。</h3><p>内置工作流体验，接入 API 即可使用。按站内方案计费。</p><button id="vg-site" class="vg-site-button">coldcoffeeai.com <span>↗</span></button><div class="vg-service-links"><button id="vg-community">四个 QQ 群 / Telegram</button><button id="vg-custom">闭源工作流定制 ↗</button></div></section>
     </div>
     <section class="vg-card vg-history"><div class="vg-card-head"><div><h2>最近请求</h2><span id="vg-history-note" class="vg-subtle">点击一条，查看链路与上下文</span></div><div class="vg-history-actions"><select id="vg-filter" aria-label="筛选请求"><option value="all">全部请求</option><option value="real">真实中转</option><option value="demo">本机演示</option><option value="error">异常请求</option></select><button id="vg-refresh" class="vg-text-button">刷新</button></div></div><div id="vg-requests" class="vg-requests"><p class="vg-no-requests">还没有请求。接入软件后开始聊天，或先体验一次可视化。</p></div></section>
     <details class="vg-test-box"><summary>发一条测试消息 <span>真实模型请求会产生中转用量</span></summary><form id="vg-test-form"><label for="vg-test-input">测试内容</label><div><input id="vg-test-input" maxlength="16000" value="只回答：冷咖啡连接成功。"><button class="vg-primary" type="submit" id="vg-send">发送测试</button><button type="button" id="vg-cancel">停止</button></div></form><pre id="vg-response" aria-live="polite">在这里查看流式返回。</pre></details>
@@ -66,12 +67,12 @@
     <div class="vg-bottom-note"><span>冷咖啡原创界面 · 本机网关实时观测</span><div><button id="vg-console" class="vg-console-button">完整引擎 / 高级功能 ↗</button><button id="vg-about">关于与开源许可</button></div></div>
     <dialog id="vg-setup-dialog" class="vg-dialog" aria-labelledby="vg-setup-title">
       <div class="vg-dialog-head">
-        <div class="vg-setup-brand"><img src="../../assets/brand-v6/avatar.webp" width="52" height="52" alt=""><h2 id="vg-setup-title">接入 AI 客户端</h2></div>
+        <div class="vg-setup-brand"><img src="../../assets/brand-v6/avatar.webp" width="52" height="52" alt=""><h2 id="vg-setup-title">Codex 与 AI 客户端一键接入</h2></div>
         <button data-vg-close="vg-setup-dialog" aria-label="关闭接入窗口">×</button>
       </div>
       <div class="vg-dialog-progress" aria-label="接入步骤"><button data-vg-stage="1" class="on" aria-current="step"><b>1</b>选软件</button><span></span><button data-vg-stage="2"><b>2</b>连中转</button><span></span><button data-vg-stage="3"><b>3</b>选模型</button></div>
       <section class="vg-stage" data-vg-section="1">
-        <h3 id="vg-client-heading">选择你使用的软件</h3><p>先预览变更，确认后备份并更新本机配置。</p>
+        <h3 id="vg-client-heading">确认接入软件（默认 Codex）</h3><p>默认已锁定 Codex CLI / Codex Desktop，先预览变更，确认后自动备份再写入本机配置。</p>
         <div id="vg-clients" class="vg-client-choices" role="group" aria-labelledby="vg-client-heading"></div>
         <div class="vg-dialog-actions"><p id="vg-client-help" class="vg-small-note" role="status">其他客户端也可使用本机 API 地址。</p><button id="vg-next-relay" class="vg-primary">下一步：连接中转 →</button></div>
       </section>
@@ -83,7 +84,7 @@
           <label class="vg-checkbox"><input type="checkbox" id="vg-with-skills">接入后，一并安装冷咖啡工作流与技能包</label>
           <p class="vg-small-note">这会使用原有一键安装器，备份并写入所选软件的技能文件。</p>
         </div>
-        <p id="vg-opencode-note" class="vg-small-note" hidden>写入本机网关地址与 OpenCode 默认模型。请保持冷咖啡工作台运行。</p>
+        <p id="vg-opencode-note" class="vg-small-note" hidden>写入本机网关地址与 OpenCode 默认模型。请保持冷咖啡工作台运行（安装页保留原 15 个入口，并新增 OpenCode 客户端）。</p>
         <div id="vg-plan" class="vg-plan" hidden></div>
         <div class="vg-dialog-actions"><button type="button" data-vg-back="2">上一步</button><button id="vg-connect" class="vg-primary">检查配置变更 →</button></div>
         <div id="vg-connected" class="vg-connected" hidden>
@@ -97,6 +98,8 @@
     <dialog id="vg-groups-dialog" class="vg-dialog vg-groups-dialog"><div class="vg-dialog-head"><div><span class="vg-kicker">多模型 · 多中转 · 自动切换</span><h2>路由组</h2></div><button data-vg-close="vg-groups-dialog" aria-label="关闭路由组">×</button></div><p class="vg-small-note">把多个模型或其他路由组组合成一个入口，再把这个入口接到你的 AI 软件。图中的历史请求保持原样，新策略只影响后续请求。</p><div id="vg-group-cards"></div><button id="vg-group-new" class="vg-secondary vg-wide">＋ 新建路由组</button><form id="vg-group-form" hidden><h3 id="vg-group-form-title">新建路由组</h3><div class="vg-field-row"><label>组名称<input id="vg-group-name" maxlength="80" required placeholder="例如：冷咖啡编程主备"></label><label>英文标识<input id="vg-group-id" maxlength="64" pattern="[a-z0-9][a-z0-9.\u002d]*" required placeholder="例如：coding-failover"></label></div><div class="vg-field-row"><label>路由策略<select id="vg-group-routing"></select></label><label>会话保持<select id="vg-group-affinity"></select></label></div><p class="vg-small-note" id="vg-group-edit-note">成员顺序决定「按顺序」策略的优先级。</p><div id="vg-group-members" class="vg-group-members"></div><div class="vg-field-row"><select id="vg-group-add" aria-label="选择路由组成员"></select><button id="vg-group-add-button" type="button">添加成员</button></div><div class="vg-dialog-actions"><button type="button" id="vg-group-abandon">取消编辑</button><button id="vg-group-save" type="submit" class="vg-primary">保存到网关</button></div></form><p id="vg-group-status" role="status" class="vg-dialog-status"></p></dialog>
   `;
   document.querySelector('main').prepend(page);
+  const liveStage = document.getElementById('cc-live-ai-stage');
+  if (liveStage) page.querySelector('.vg-heading')?.after(liveStage);
   const $ = id => document.getElementById(id);
   const recommendations = [...page.querySelectorAll('.vg-recommendation')];
   for (const [selectId, searchId, noteId] of [['vg-model-select', 'vg-model-search', 'vg-model-results'], ['vg-setup-model', 'vg-setup-model-search', 'vg-setup-model-results']]) {
@@ -107,7 +110,7 @@
   const state = { snapshot: null, clients: [], models: [], client: 'codex', selected: '', routeId: null, private: true, stage: 1, plan: null, polling: null, starting: false, connectionError: '', lastSync: 0, modelQuery: '', modelSignature: '', setupRevision: 0, sending: false, formBusy: false, stream: '', historySignature: '', legacySignature: '', restoreConfirm: false };
   const panel = window.ColdCoffeeRoutingPanel.create({ $, state, call: (action, input) => call(action, input), number: value => number(value), detailRoute: route => detailRoute(route), detailContext: (route, kind, index) => detailContext(route, kind, index), changed: () => render() });
   const courier = window.ColdCoffeeCourier.create({ $, page });
-  const parts = { system: ['系统提示', '#e4576b'], tools: ['工具说明', '#be596b'], skills: ['技能', '#cda78c'], memory: ['工作说明', '#b5b8bf'], files: ['文件内容', '#78998e'], results: ['工具结果', '#a17d78'], chat: ['会话内容', '#939ba8'] };
+  const parts = { system: ['系统提示', '#f43f5e'], tools: ['工具说明', '#a855f7'], skills: ['技能', '#22d3ee'], memory: ['工作说明', '#c084fc'], files: ['文件内容', '#10b981'], results: ['工具结果', '#fb7185'], chat: ['会话内容', '#94a3b8'] };
   const number = value => new Intl.NumberFormat('zh-CN').format(Math.max(0, Number(value) || 0));
   const shortModel = value => relayModels.label((value || '').replace(/^[^/]+\//, ''));
   const call = (action, payload) => window.coldbrew?.gateway ? window.coldbrew.gateway(action, payload) : Promise.reject(new Error('请在冷咖啡桌面软件中使用网关'));
@@ -277,8 +280,8 @@
     connectionStatus();
     $('vg-port').textContent = engine.running ? `本机 :${engine.port}` : '点击重新启动';
     const agentNames = { codex: 'Codex', claude: 'Claude Code', 'claude-code': 'Claude Code', dsh: 'DeepSeek Harness', opencode: 'OpenCode', 'ColdCoffee-Workbench': '冷咖啡工作台' };
-    $('vg-client-name').textContent = route?.demo ? '冷咖啡演示' : route ? agentNames[route.agent] || route.agent || 'AI 客户端' : client?.name || '你的 AI 软件';
-    $('vg-client-status').textContent = route?.demo ? '来自软件内体验请求' : route ? '网关实际观测到的来源' : client?.connected ? '接入配置已写入' : '点击选择软件';
+    $('vg-client-name').textContent = route?.demo ? '冷咖啡演示' : route ? agentNames[route.agent] || route.agent || 'Codex 客户端' : client?.name || 'Codex 客户端';
+    $('vg-client-status').textContent = route?.demo ? '来自软件内体验请求' : route ? '网关实际观测到的来源' : client?.connected ? '接入配置已写入' : '点击接入 Codex';
     if (client?.needsReconnect) $('vg-client-status').textContent = '端口已调整，请重新接入';
     $('vg-endpoint').textContent = engine.running ? `API 地址：${engine.url}/v1 · 本机凭据：coldcoffee-local · 所选模型：${state.selected || '先验证中转'}` : '网关尚未启动，点击连接图里的网关节点重新启动。';
     $('vg-restore').disabled = !(client?.canRestore ?? client?.connected);
@@ -297,7 +300,17 @@
     $('vg-flow').dataset.flow = running ? 'running' : route && (route.status >= 400 || route.error || route.status < 200) ? 'error' : route ? 'done' : 'idle';
     $('vg-flow-label').textContent = running ? '所选请求正在响应 · 实时观测' : route ? route.demo ? '本机演示 · 实际经过网关' : '网关记录 · 所选请求' : '准备好，开始第一条请求';
     $('vg-flow-status').textContent = running ? `请求 #${route.id} · 正在响应 · ${number(route.bytes)} 字节` : route ? `${route.status >= 400 || route.error ? '请求异常' : '已完成'} · HTTP ${route.status || '—'} · ${((route.ms || 0) / 1000).toFixed(2)} 秒${route.demo ? ' · 本机演示' : ''}` : '一键接入后，请求会在这里实时显示。';
-    $('vg-step-client').classList.toggle('done', !!client); $('vg-step-relay').classList.toggle('done', state.models.length > 0); $('vg-step-connect').classList.toggle('done', client?.connected === true);
+    const codexClient = state.clients.find(c => c.id === 'codex') || client;
+    const step1Done = Boolean(codexClient?.detected || codexClient?.connected || client);
+    const step2Done = state.models.length > 0;
+    const step3Done = Boolean(client?.connected === true || codexClient?.connected === true);
+    const step4Done = routes.some(r => r.done && r.status >= 200 && r.status < 300 && !r.error);
+    $('vg-step-client').classList.toggle('done', step1Done);
+    $('vg-step-relay').classList.toggle('done', step2Done);
+    $('vg-step-connect').classList.toggle('done', step3Done);
+    $('vg-step-chat')?.classList.toggle('done', step4Done);
+    const doneSteps = [step1Done, step2Done, step3Done, step4Done].filter(Boolean).length;
+    if ($('vg-codex-progress')) $('vg-codex-progress').textContent = step4Done ? 'Codex 4/4 已联通 · 实时观测中' : `Codex 接入进度 ${doneSteps}/4 · 自动备份原配置`;
     $('vg-send').disabled = state.sending || !state.selected; $('vg-demo').disabled = state.sending;
     $('vg-connect').disabled = state.formBusy || !state.selected;
     $('vg-remember').disabled = state.formBusy || !s.encryption;
@@ -311,6 +324,8 @@
       }
     }
     panel.render(route); courier.render(route); renderContext(route); renderHistory();
+    window.ColdCoffeeLiveVisualizer?.ingestSnapshot(state.snapshot, route);
+    window.dispatchEvent(new CustomEvent('coldcoffee:gateway-snapshot', { detail: { snapshot: state.snapshot, route } }));
   }
   function renderContext(route) {
     panel.renderContext(route);
@@ -386,8 +401,24 @@
     try { const result = await call(demo ? 'demo' : 'send', { model: state.selected, text }); $('vg-response').textContent = result.text; if (!demo) tell('模型已返回，点击请求记录与上下文色块查看详情。'); state.routeId = null; }
     catch (error) { tell(error.message); } finally { state.sending = false; await refresh(); }
   }
-  $('vg-setup').onclick = () => openSetup(); $('vg-quick-start').onclick = () => openSetup(); $('vg-client-node').onclick = () => openSetup(1); $('vg-relay-node').onclick = () => openSetup(2); $('vg-model-node').onclick = () => openSetup(state.models.length ? 3 : 2);
-  $('relay-open-opencode')?.addEventListener('click', () => { show(); openSetup(1, 'opencode'); });
+  $('vg-setup').onclick = () => openSetup(1); $('vg-quick-start').onclick = () => openSetup(1, 'codex'); $('vg-client-node').onclick = () => openSetup(1); $('vg-relay-node').onclick = () => openSetup(2); $('vg-model-node').onclick = () => openSetup(state.models.length ? 3 : 2);
+  page.querySelectorAll('[data-vg-jump]').forEach(stepEl => {
+    const activate = () => {
+      const idx = Number(stepEl.dataset.vgJump);
+      if (idx === 1) openSetup(1, 'codex');
+      else if (idx === 2) openSetup(2, 'codex');
+      else if (idx === 3) openSetup(state.models.length ? 3 : 2, 'codex');
+      else {
+        const liveStageEl = document.getElementById('cc-live-ai-stage');
+        if (liveStageEl) liveStageEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        window.ColdCoffeeLiveVisualizer?.replay();
+      }
+    };
+    stepEl.addEventListener('click', activate);
+    stepEl.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); } });
+  });
+  $('relay-open-codex')?.addEventListener('click', () => { show(); openSetup(1, 'codex'); });
+  $('relay-open-opencode')?.addEventListener('click', () => { show(); openSetup(1, $('relay-open-opencode')?.dataset.client || 'codex'); });
   for (const recommendation of recommendations) recommendation.onclick = async () => {
     const model = state.models.find(item => item.id === recommendation.dataset.model);
     if (model) {
@@ -510,6 +541,8 @@
   const unsubscribe = window.coldbrew?.onGateway?.(event => {
     if (event.type === 'chunk') { state.stream += event.text; $('vg-response').textContent = state.stream; }
     if (event.type === 'begin') refresh();
+    window.ColdCoffeeLiveVisualizer?.ingestEvent(event);
+    window.dispatchEvent(new CustomEvent('coldcoffee:gateway-event', { detail: event }));
   });
   const timer = setInterval(() => { if (!document.hidden && page.classList.contains('active') && !state.starting) refresh(); }, 1000);
   window.addEventListener('beforeunload', () => { clearInterval(timer); observer.disconnect(); unsubscribe?.(); });

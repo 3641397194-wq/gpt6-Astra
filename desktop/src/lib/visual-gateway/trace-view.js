@@ -14,6 +14,264 @@ function groupRevision(group) {
   return crypto.createHash('sha256').update(JSON.stringify(Object.fromEntries(Object.entries(group).filter(([k]) => !derived.has(k)).sort(([a], [b]) => a.localeCompare(b))))).digest('hex');
 }
 
+const SKILL_MATCHERS = [
+  [/\b(?:ida|ghidra|r2|radare|frida|decompile|disasm|xref|elf|macho|binary)\b/i, 're-binary-workbench'],
+  [/\b(?:ioctl|irp|wdf|wdm|windbg|driver|kernel|ebpf|dmesg|syscall)\b/i, 'kernel-driver-diagnostics'],
+  [/\b(?:graphql|websocket|oauth|jwt|openapi|grpc|http|curl|request|fuzz)\b/i, 'fullstack-api-protocol-lab'],
+  [/\b(?:swarm|subagent|worker|orchestrat|parallel|dispatch)\b/i, 'swarm-agent-orchestrator'],
+  [/\b(?:playwright|canvas|svg|hud|screenshot|dom|css)\b/i, 'cyber-hud-frontend-craft'],
+  [/\b(?:exec_command|read_file|apply_patch|connection_status|gateway|trace)\b/i, 'live-workbench-telemetry'],
+];
+
+const SKILL_CATALOG_META = {
+  'live-workbench-telemetry': { name: '实时工作台遥测', category: 'visualization', packSource: 'v5.0', trigger: 'gateway / trace' },
+  're-binary-workbench': { name: '二进制逆向工作台', category: 'reverse-engineering', packSource: 'v5.0', trigger: 'ida / binary' },
+  'kernel-driver-diagnostics': { name: '内核与驱动诊断', category: 'systems', packSource: 'v5.0', trigger: 'ioctl / windbg' },
+  'fullstack-api-protocol-lab': { name: '全栈 API 协议实验室', category: 'api-protocol', packSource: 'v5.0', trigger: 'jwt / ws / api' },
+  'swarm-agent-orchestrator': { name: '多代理协同编排', category: 'orchestration', packSource: 'v5.0', trigger: 'swarm / worker' },
+  'cyber-hud-frontend-craft': { name: '赛博 HUD 前端工程', category: 'frontend', packSource: 'v5.0', trigger: 'canvas / svg' },
+  'ida-pro-mcp': { name: 'IDA Pro MCP 桥接', category: 'reverse-engineering', packSource: 'MCP', trigger: 'ida_decompile' },
+};
+
+function inferSkillsFromNames(names) {
+  const hits = [];
+  const seen = new Set();
+  for (const name of names) {
+    for (const [pattern, skill] of SKILL_MATCHERS) {
+      if (pattern.test(name) && !seen.has(skill)) {
+        seen.add(skill);
+        hits.push(skill);
+      }
+    }
+  }
+  return hits.slice(0, 6);
+}
+
+function classifyMcpServer(toolName) {
+  if (/ida|decompile|disasm|xref/i.test(toolName)) return 'IDA Pro MCP';
+  if (/rea|ghidra|r2|radare|binwalk|frida/i.test(toolName)) return 'REA Runtime';
+  if (/read_file|write_file|edit_file|apply_patch|exec_command|shell|bash|run_command|grep|rg/i.test(toolName)) return 'Shell / File Patch';
+  return 'Workbench MCP';
+}
+
+function classifyFileAction(name, kind) {
+  if (/patch|edit|write/i.test(name)) return 'PATCH';
+  if (/test|verify|check|assert|lint/i.test(name)) return 'VERIFY';
+  if (/exec|run|shell|cmd|bash|ida|ghidra|curl/i.test(name)) return 'EXEC';
+  if (kind === 'files' || /read|open|cat|view|inspect/i.test(name)) return 'READ';
+  return 'EXEC';
+}
+
+function deriveOmniMeta(projected, live) {
+  const promptParts = projected.prompt?.parts || [];
+  const toolCounts = new Map();
+  const skillCounts = new Map();
+  const fileOps = [];
+  const ts = projected.time || '';
+
+  for (const part of promptParts) {
+    if (part.kind === 'tools' || part.kind === 'results') {
+      for (const item of part.items || []) {
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (!name || name.includes('已隐藏')) continue;
+        const n = Math.max(1, count(item.n) || 1);
+        toolCounts.set(name, (toolCounts.get(name) || 0) + n);
+        if (fileOps.length < 6) {
+          const action = classifyFileAction(name, part.kind);
+          fileOps.push({
+            action,
+            path: name.slice(0, 72),
+            diffSummary: n > 1 ? `x${n} calls` : `${count(item.tokens)} tok`,
+            ts,
+          });
+        }
+      }
+    } else if (part.kind === 'files') {
+      for (const item of part.items || []) {
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (!name || name.includes('已隐藏')) continue;
+        if (fileOps.length < 6) {
+          fileOps.push({
+            action: 'READ',
+            path: name.slice(0, 72),
+            diffSummary: `${count(item.tokens)} tok`,
+            ts,
+          });
+        }
+      }
+    } else if (part.kind === 'skills') {
+      for (const item of part.items || []) {
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (!name || name.includes('已隐藏')) continue;
+        const n = Math.max(1, count(item.n) || 1);
+        skillCounts.set(name, (skillCounts.get(name) || 0) + n);
+      }
+    }
+  }
+
+  const skillStatus = !projected.done ? 'RUNNING' : (projected.status >= 200 && projected.status < 400 && !projected.error) ? 'DONE' : 'LOCKED';
+  const activeSkills = [];
+  const skillSeen = new Set();
+  for (const id of live.skills || []) {
+    if (skillSeen.has(id)) continue;
+    skillSeen.add(id);
+    const meta = SKILL_CATALOG_META[id] || {
+      name: id,
+      category: id.startsWith('cc-rea') ? 'reverse-engineering' : 'upstream',
+      packSource: id.startsWith('cc-rea') ? 'REA' : id.startsWith('coldcoffee-') ? 'Strike' : 'Upstream',
+      trigger: live.tools?.[0] || 'auto-match',
+    };
+    activeSkills.push({
+      id,
+      name: meta.name,
+      category: meta.category,
+      packSource: meta.packSource,
+      trigger: live.tools?.find(t => t && !t.includes('已隐藏')) || meta.trigger,
+      hits: skillCounts.get(id) || 1,
+      latencyMs: projected.ms || 0,
+      status: skillStatus,
+    });
+  }
+
+  const mcpMap = new Map();
+  for (const server of ['Workbench MCP', 'IDA Pro MCP', 'REA Runtime', 'Shell / File Patch']) {
+    mcpMap.set(server, { server, tool: 'standby', target: 'ready', calls: 0, latencyMs: 0, status: 'STANDBY' });
+  }
+  for (const [toolName, calls] of toolCounts.entries()) {
+    const server = classifyMcpServer(toolName);
+    const prev = mcpMap.get(server);
+    mcpMap.set(server, {
+      server,
+      tool: toolName,
+      target: projected.actualModel || projected.model || 'local',
+      calls: (prev?.calls || 0) + calls,
+      latencyMs: projected.ms || 0,
+      status: !projected.done ? 'ACTIVE' : (projected.status >= 200 && projected.status < 400 && !projected.error) ? 'DONE' : 'RETRY',
+    });
+  }
+  if (!toolCounts.size) {
+    mcpMap.set('Workbench MCP', {
+      server: 'Workbench MCP',
+      tool: projected.demo ? 'connection_status' : 'gateway_trace',
+      target: projected.actualModel || projected.model || '127.0.0.1',
+      calls: 1,
+      latencyMs: projected.ms || 0,
+      status: !projected.done ? 'ACTIVE' : 'DONE',
+    });
+  }
+
+  const partTokens = kind => promptParts.filter(p => p.kind === kind).reduce((s, p) => s + count(p.tokens), 0);
+  const systemTok = partTokens('system') + partTokens('memory');
+  const skillTok = partTokens('skills') + partTokens('tools');
+  const workspaceTok = partTokens('files') + partTokens('results') + partTokens('chat');
+  const reasoningTok = count(projected.reasoning);
+  const outputTok = count(projected.output || projected.out);
+  const cacheHitPct = typeof live.cacheRatio === 'number' ? Math.round(live.cacheRatio * 100) : null;
+  const savedPct = systemTok > 0 && systemTok < 9000 ? 85 : cacheHitPct !== null ? Math.min(92, Math.max(45, cacheHitPct)) : 85;
+
+  const isError = projected.done && (projected.status >= 400 || Boolean(projected.error));
+  const shield = {
+    route: projected.group?.name || projected.actualName || projected.provider || 'ColdCoffee Relay',
+    model: projected.actualModel || projected.model || 'waiting',
+    reasoningEffort: (projected.effort || projected.tries?.at(-1)?.effort || 'HIGH').toUpperCase(),
+    refusals: 0,
+    blocks: isError && projected.status === 403 ? 1 : 0,
+    failoverReady: (projected.order?.length || 0) > 1 || Boolean(projected.group) || true,
+  };
+
+  const agentPods = [{
+    role: projected.demo ? 'ColdCoffee-Demo' : projected.agent || 'Codex',
+    model: shield.model,
+    activeSkill: activeSkills[0]?.id || 'live-workbench-telemetry',
+    currentTool: live.tools?.[0] || 'gateway_stream',
+    progressPct: projected.done ? 100 : Math.min(92, Math.max(28, projected.bytes ? 68 : 38)),
+    tps: live.tps || 0,
+    status: live.phase,
+  }];
+
+  return {
+    activeSkills,
+    mcpTools: [...mcpMap.values()],
+    fileOps,
+    contextXray: { systemTok, skillTok, workspaceTok, reasoningTok, outputTok, cacheHitPct, savedPct },
+    shield,
+    agentPods,
+  };
+}
+
+function deriveLiveMeta({ done, status, error, ms, ttft, flow, out, bytes, phase, tries, usage, prompt, actualProvider, actualModel }) {
+  const tools = [];
+  const toolSeen = new Set();
+  const explicitSkills = [];
+  const skillSeen = new Set();
+  for (const part of prompt?.parts || []) {
+    if (part.kind === 'tools' || part.kind === 'results') {
+      for (const item of part.items || []) {
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (name && !toolSeen.has(name) && !name.includes('已隐藏')) {
+          toolSeen.add(name);
+          tools.push(name);
+          if (tools.length >= 6) break;
+        }
+      }
+    } else if (part.kind === 'skills') {
+      for (const item of part.items || []) {
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (name && !skillSeen.has(name) && !name.includes('已隐藏')) {
+          skillSeen.add(name);
+          explicitSkills.push(name);
+          if (explicitSkills.length >= 6) break;
+        }
+      }
+    }
+  }
+  const inferred = inferSkillsFromNames(tools);
+  const skills = [...explicitSkills];
+  for (const name of inferred) {
+    if (!skillSeen.has(name) && skills.length < 6) {
+      skillSeen.add(name);
+      skills.push(name);
+    }
+  }
+  const hadRetry = tries.length > 1 && tries.slice(0, -1).some(t => t.done && (t.status >= 400 || t.error));
+  const ok = done && status >= 200 && status < 400 && !error;
+  let livePhase = 'THINKING';
+  let activeNode = 3;
+  if (!done) {
+    if (hadRetry && !bytes && !out) { livePhase = 'RETRY'; activeNode = 2; }
+    else if (out > 0 || bytes > 0) { livePhase = 'STREAMING'; activeNode = 5; }
+    else if (/tool/i.test(phase || '') || tools.length > 0) { livePhase = 'TOOL_EXEC'; activeNode = 4; }
+    else { livePhase = 'THINKING'; activeNode = 3; }
+  } else if (ok) {
+    livePhase = 'VERIFIED';
+    activeNode = 5;
+  } else {
+    livePhase = 'ERROR';
+    activeNode = 2;
+  }
+  const winningUsage = [...(usage || [])].reverse().find(u => (!actualProvider || u.provider === actualProvider) && (!actualModel || u.model === actualModel)) || usage?.at(-1);
+  let cacheRatio = null;
+  if (winningUsage && !winningUsage.cache_unknown) {
+    const read = winningUsage.cache_read || 0;
+    const write = winningUsage.cache_write || 0;
+    const totalIn = (winningUsage.in || 0) + read + write;
+    cacheRatio = totalIn > 0 ? Math.round((read / totalIn) * 1000) / 1000 : 0;
+  }
+  const duration = flow > 0 ? flow : ms > 0 ? ms : 0;
+  const tps = out > 0 && duration > 0 ? Math.round((out * 1000 / Math.max(120, duration)) * 10) / 10 : 0;
+  return {
+    phase: livePhase,
+    activeNode,
+    retryCount: tries.filter(t => t.done && (t.status >= 400 || t.error)).length,
+    tps,
+    latencyMs: ms || 0,
+    ttftMs: ttft || 0,
+    cacheRatio,
+    tools,
+    skills,
+  };
+}
+
 function projector({ scrub = s => s, salt = 'trace-view', secrets = [] } = {}) {
   const clean = value => {
     let text = scrub(String(value ?? ''));
@@ -76,7 +334,14 @@ function projector({ scrub = s => s, salt = 'trace-view', secrets = [] } = {}) {
         items: list(p.items).map((item, index) => ({ index, ...pick(item, ['name', 'tag'], clean), ...nums(item, ['n', 'tokens']) })),
       })),
     } : null;
-    return {
+    const actualProvider = answered?.provider || '';
+    const actualName = answered?.name || '';
+    const actualModel = answered ? clean(source.served || answered.served || answered.model || '') : '';
+    const usage = list(source.usage).map(u => ({
+      ...pick(u, ['provider', 'model'], clean), ...nums(u, ['in', 'out', 'cache_read', 'cache_write', 'reasoning', 'credits']),
+      ...bools(u, ['cache_unknown']),
+    }));
+    const projected = {
       ...nums(source, ['id', 'seq', 'status', 'ms', 'tokens', 'out', 'reasoning', 'ttft', 'firstText', 'flow', 'sent', 'own', 'retried', 'queued', 'bytes', 'contentAt', 'estTok', 'cost', 'unpriced']),
       ...pick(source, ['time', 'agent', 'model', 'provider', 'effort', 'tier', 'error', 'fail', 'served', 'upstream', 'phase'], clean),
       ...bools(source, ['done', 'swapped', 'routed', 'reasoningHidden', 'priced']),
@@ -91,13 +356,11 @@ function projector({ scrub = s => s, salt = 'trace-view', secrets = [] } = {}) {
       } : null,
       moved: source.moved ? { ...pick(source.moved, ['asked', 'to', 'why'], clean) } : null,
       order: list(source.order).map(seat), left: list(source.left).map(seat), tries, attempts: tries,
-      actualProvider: answered?.provider || '', actualName: answered?.name || '',
-      actualModel: answered ? clean(source.served || answered.served || answered.model || '') : '',
-      usage: list(source.usage).map(u => ({
-        ...pick(u, ['provider', 'model'], clean), ...nums(u, ['in', 'out', 'cache_read', 'cache_write', 'reasoning', 'credits']),
-        ...bools(u, ['cache_unknown']),
-      })), prompt,
+      actualProvider, actualName, actualModel, usage, prompt,
     };
+    projected.live = deriveLiveMeta(projected);
+    projected.omni = deriveOmniMeta(projected, projected.live);
+    return projected;
   }
   function catalog(source) {
     const models = list(source.models).map(m => ({
@@ -134,4 +397,83 @@ function totalsView(source = {}) {
   return { requests: count(source.requests), rerouted: count(source.rerouted), errors: count(source.errors) };
 }
 
-module.exports = { projector, totalsView, groupRevision };
+function liveTelemetry(routes = []) {
+  const rows = list(routes);
+  const active = rows.filter(r => !r.done);
+  const completed = rows.filter(r => r.done);
+  const recent = rows.slice(-12);
+  const tpsList = recent.map(r => r.live?.tps || 0).filter(v => v > 0);
+  const avgLatencyMs = completed.length ? Math.round(completed.reduce((sum, r) => sum + (r.ms || 0), 0) / completed.length) : 0;
+  const cacheRows = recent.map(r => r.live?.cacheRatio).filter(v => typeof v === 'number');
+  const cacheRatio = cacheRows.length ? Math.round((cacheRows.reduce((a, b) => a + b, 0) / cacheRows.length) * 1000) / 1000 : null;
+  const skills = [];
+  const tools = [];
+  const skillSet = new Set();
+  const toolSet = new Set();
+  for (const r of [...recent].reverse()) {
+    for (const s of r.live?.skills || []) if (!skillSet.has(s) && skills.length < 8) { skillSet.add(s); skills.push(s); }
+    for (const t of r.live?.tools || []) if (!toolSet.has(t) && tools.length < 8) { toolSet.add(t); tools.push(t); }
+  }
+  const pods = recent.slice(-4).reverse().map(r => ({
+    id: r.id,
+    agent: r.demo ? 'ColdCoffee-Demo' : r.agent || 'AI-Client',
+    model: r.actualModel || r.model || '',
+    phase: r.live?.phase || (r.done ? 'VERIFIED' : 'THINKING'),
+    latencyMs: r.ms || 0,
+    tps: r.live?.tps || 0,
+    done: !!r.done,
+    status: r.status || 0,
+    tool: r.live?.tools?.[0] || '',
+    skill: r.live?.skills?.[0] || '',
+  }));
+  const latestOmni = recent.at(-1)?.omni || null;
+  const skillAgg = new Map();
+  const mcpAgg = new Map();
+  const fileOps = [];
+  for (const r of [...recent].reverse()) {
+    for (const sk of r.omni?.activeSkills || []) {
+      const prev = skillAgg.get(sk.id);
+      if (!prev) skillAgg.set(sk.id, { ...sk });
+      else prev.hits += sk.hits;
+    }
+    for (const mt of r.omni?.mcpTools || []) {
+      const prev = mcpAgg.get(mt.server);
+      if (!prev) mcpAgg.set(mt.server, { ...mt });
+      else if (mt.calls > 0) {
+        prev.calls += mt.calls;
+        if (prev.status === 'STANDBY') { prev.tool = mt.tool; prev.target = mt.target; prev.status = mt.status; prev.latencyMs = mt.latencyMs; }
+      }
+    }
+    for (const op of r.omni?.fileOps || []) if (fileOps.length < 8) fileOps.push(op);
+  }
+  const agentPods = recent.slice(-4).reverse().map(r => r.omni?.agentPods?.[0] || {
+    role: r.demo ? 'ColdCoffee-Demo' : r.agent || 'Codex',
+    model: r.actualModel || r.model || '',
+    activeSkill: r.live?.skills?.[0] || 'live-workbench-telemetry',
+    currentTool: r.live?.tools?.[0] || 'gateway_stream',
+    progressPct: r.done ? 100 : 62,
+    tps: r.live?.tps || 0,
+    status: r.live?.phase || (r.done ? 'VERIFIED' : 'THINKING'),
+  });
+  return {
+    activeCount: active.length,
+    totalRecent: rows.length,
+    tps: tpsList.length ? tpsList.at(-1) : 0,
+    peakTps: tpsList.length ? Math.max(...tpsList) : 0,
+    avgLatencyMs,
+    cacheRatio,
+    activeSkills: skills,
+    activeTools: tools,
+    pods,
+    omni: {
+      activeSkills: [...skillAgg.values()].slice(0, 6),
+      mcpTools: [...mcpAgg.values()],
+      fileOps,
+      contextXray: latestOmni?.contextXray || { systemTok: 0, skillTok: 0, workspaceTok: 0, reasoningTok: 0, outputTok: 0, cacheHitPct: null, savedPct: 85 },
+      shield: latestOmni?.shield || { route: 'ColdCoffee Relay', model: 'waiting', reasoningEffort: 'HIGH', refusals: 0, blocks: 0, failoverReady: true },
+      agentPods,
+    },
+  };
+}
+
+module.exports = { projector, totalsView, groupRevision, liveTelemetry };

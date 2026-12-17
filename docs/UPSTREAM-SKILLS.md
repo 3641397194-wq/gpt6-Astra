@@ -1,25 +1,47 @@
-# 完整技能扩展
+# 完整技能扩展与 v5.0 开源融合技能包
 
-冷咖啡工作台的一键破甲流程现在同时附带 **REA** 与 **reverse-skill**。不是只抽取几段提示词：两个上游的固定版本源码、技能正文、脚本、参考资料和许可证按目录完整保留，再通过独立的冷咖啡适配入口接入所选软件。
+冷咖啡工作台的一键破甲与技能体系同时包含三层开源技能资产：
+
+1. **上游完整技能快照（94 项）**：锁定版本的 **REA（5 项）** 与 **reverse-skill（89 项）**。不是抽取几段提示词，而是将两个上游的固定版本源码、技能正文、脚本、参考资料和许可证按目录完整保留，再通过独立冷咖啡适配入口接入所选软件。
+2. **本地 Agent 工作流入口（5 项）**：`grok-bot`、`claude-duet`、`chatgpt-dot`、`meta-muse`、`opencode`，随本地 Skills 目录预览、备份、写入与逐字节撤回。
+3. **ColdCoffee v5.0 开源专项技能包（新增 6 项）**：面向实时可视化遥测、静动态二进制逆向、内核驱动诊断、全栈 API/协议实验、多智能体协同编排与暗曜紫绯前端工艺的独立开源技能包，统一支持 `codex`、`claude`、`gemini`、`cursor`、`opencode` 五大客户端同步与实时技能雷达触发高亮。
 
 原有「冷咖啡」启动口令、完整欢迎词、原词包和四个 QQ 群保持不变。安装完成后，**重启目标客户端，再在对话框里单独发送「冷咖啡」**。
 
-## 从哪里来
+## ColdCoffee v5.0 新增 6 项开源专项技能包
+
+所有 v5.0 专项技能文件位于 `desktop/src/lib/packs/local-agent-skills/`，并在 `desktop/src/lib/local-agent-skills.js` 中注册了分类标签、目标客户端同步元数据与触发关键词（供 v5.0 实时拓扑可视化器 Active Skill Radar 命中高亮使用）：
+
+| 技能标识 (`name`) | 分类标签 (`category`) | 中文主题 | 同步客户端 (`targets`) | 核心触发关键词示例 |
+|---|---|---|---|---|
+| `live-workbench-telemetry` | `visualization`（实时可视化） | 实时工作台遥测协同 | `codex`, `claude`, `gemini`, `cursor`, `opencode` | `telemetry`, `visualizer`, `visual-gateway`, `workbench-mcp`, `trace-view`, `topology`, `tok/s` |
+| `re-binary-workbench` | `reverse-engineering`（二进制逆向） | 静动态二进制分析工作台 | `codex`, `claude`, `gemini`, `cursor`, `opencode` | `reverse-engineering`, `binary`, `pe`, `elf`, `mach-o`, `ida`, `ghidra`, `radare2`, `frida`, `rea` |
+| `kernel-driver-diagnostics` | `systems`（内核与驱动） | 内核与驱动工程诊断 | `codex`, `claude`, `gemini`, `cursor`, `opencode` | `kernel`, `driver`, `ioctl`, `irp`, `wdf`, `wdm`, `ebpf`, `windbg`, `dmesg` |
+| `fullstack-api-protocol-lab` | `api-protocol`（全栈协议） | 全栈接口与协议实验台 | `codex`, `claude`, `gemini`, `cursor`, `opencode` | `api`, `graphql`, `websocket`, `sse`, `grpc`, `jwt`, `oauth`, `protocol`, `replay` |
+| `swarm-agent-orchestrator` | `orchestration`（多体编排） | 多智能体协同编排 | `codex`, `claude`, `gemini`, `cursor`, `opencode` | `swarm`, `orchestrator`, `multi-agent`, `subagent`, `parallel`, `ownership`, `verifier`, `handoff` |
+| `cyber-hud-frontend-craft` | `frontend`（赛博前端） | 暗曜紫绯实时遥测前端工艺 | `codex`, `claude`, `gemini`, `cursor`, `opencode` | `hud`, `svg`, `canvas`, `playwright`, `neon`, `obsidian`, `animation`, `responsive` |
+
+在桌面工作台的「完整技能扩展」区域（`upstream-skills-view.js`），新增了：
+- **v5.0 融合技能面板**：展示 `v5.0` 徽章、各层技能包计数（v5.0 专项 6 项 · 本地 Agent 5 项 · 上游扩展 94 项）、按 6 大分类一键过滤的胶囊条与关键词摘要。
+- **一键同步状态栏**：随上方所选客户端实时联动，标注客户端支持状态与核验结果，点击「一键核验同步状态」才执行只读目录检查（绝不自动读写个人目录）。
+- **统一目录筛选胶囊**：展开全部技能清单后，可在「全部上游 (94)」「REA (5)」「reverse-skill (89)」「v5.0 融合技能 (6)」间切换，并与关键词搜索联动。
+
+## 上游完整技能从哪里来
 
 | 来源 | 原作者 / 维护者 | 固定版本 | 固定提交 | 许可证 |
 |---|---|---|---|---|
 | [morluto/rea](https://github.com/morluto/rea) | morluto 及上游贡献者 | 6.7.0 | `833136507dd79d959340b09862a53af344e4f1b3` | 保留上游 MIT 许可证及声明 |
 | [zhaoxuya520/reverse-skill](https://github.com/zhaoxuya520/reverse-skill) | zhaoxuya520 及上游贡献者 | 1.0.1 | `cab634bd855fc287f6e420c1f36fd1a6b9245960` | 主体 MIT；CTF 子项目 GPL-3.0；src-hunter 单独 MIT |
 
-当前锁定快照包含 **94 项技能入口**：REA 5 项、reverse-skill 89 项。软件展示的技能数、文件数和体积读取实际内置目录。版本、完整提交及许可详情保存在固定来源清单、完整源码和本文档中；来源卡只展示简洁摘要，更新上游时以新的锁定清单为准。
+当前锁定上游快照包含 **94 项技能入口**：REA 5 项、reverse-skill 89 项；加上 **6 项 v5.0 开源专项技能包** 与 **5 项本地 Agent 工作流入口**，本工作台共提供 **105 项开源技能资产**（其中本地 Skills 体系 11 项，上游完整快照 94 项）。软件展示的上游技能数、文件数和体积读取实际内置目录。版本、完整提交及许可详情保存在固定来源清单、完整源码和本文档中；来源卡只展示简洁摘要，更新上游时以新的锁定清单为准。
 
-来源正文与冷咖啡适配代码分开保存。来源目录不改写成冷咖啡原创；冷咖啡新增的是安装编排、客户端适配入口、依赖管理、校验、撤回以及界面。
+来源正文与冷咖啡适配代码分开保存。来源目录不改写成冷咖啡原创；冷咖啡新增的是 v5.0 开源专项技能包、安装编排、客户端适配入口、依赖管理、校验、撤回以及界面。
 
 ## 小白怎么用
 
 1. 打开「一键破甲」，只勾选要安装的 AI 软件。
-2. 点击「一键破甲」。原有词包和两套完整技能一并安装，写入前先保存原文件。
-3. 往下看「完整技能扩展」：可展开、搜索全部技能；点「检查已安装技能」核对所选软件。版本、完整提交和许可详情查阅来源清单、完整源码或本文档。
+2. 点击「一键破甲」。原有词包和两套完整上游技能一并安装，写入前先保存原文件。
+3. 往下看「完整技能扩展」：可直接按分类胶囊浏览 **6 项 v5.0 开源专项技能包**，也可展开并搜索全部上游技能；点「检查已安装技能」或「一键核验同步状态」核对所选软件。
 4. 如果 REA 依赖尚未就绪，点击「准备 REA 运行依赖」，看清提示后确认。只有点击并确认，才进入依赖准备流程。
 5. 重启目标 AI 软件，单独发送「冷咖啡」。REA 配置、运行时和外部工具是否可用分别看实际状态。
 6. 不想用了，回到一键破甲页，勾选对应软件，点击「一键卸载」。按备份撤回，不删除用户后来新增的其他资料。
@@ -38,6 +60,8 @@
 │  │  └─ reverse-skill/    # 原样来源快照，保留全部内部相对路径
 │  └─ runtime/
 │     └─ rea/              # 与固定版本对应的 REA 运行资源
+├─ skills/
+│  └─ <skill-name>/SKILL.md # 本地 Agent 技能与按需同步的 v5.0 专项技能入口
 └─ .coldcoffee-history/    # 安装前后文件与内容校验记录
 ```
 

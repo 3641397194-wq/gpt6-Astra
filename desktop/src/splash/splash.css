@@ -1,24 +1,718 @@
-:root { color-scheme: dark; --bg: #08080c; --ink: #f7f4f6; --red: #ff3b5c; --muted: #b6abb4; }
-* { box-sizing: border-box; }
-body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); color: var(--ink); font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
-.splash-art { position: fixed; inset: 0; animation: reveal 1.1s cubic-bezier(.22, 1, .36, 1) both; }
-.splash-art img { width: 100%; height: 100%; object-fit: cover; object-position: right center; }
-.splash-shade { position: fixed; inset: 0; background:
-  radial-gradient(520px 380px at 14% 18%, rgba(255, 59, 92, .16), transparent 65%),
-  linear-gradient(90deg, #08080cf7 0%, #08080ce8 36%, #08080c42 68%, rgba(8, 8, 12, .08) 100%); }
-main { position: relative; width: 58%; padding: 38px 0 34px 48px; animation: enter .7s .08s cubic-bezier(.22, 1, .36, 1) both; }
-.mark { display: inline-flex; align-items: center; gap: 12px; padding: 6px 14px 6px 6px; border: 1px solid rgba(255, 59, 92, .28); border-radius: 999px; background: rgba(18, 16, 24, .78); font-size: 11px; color: #e2cfd9; letter-spacing: 1.5px; }
-.mark img { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255, 90, 120, .55); object-fit: cover; }
-.eyebrow { margin: 36px 0 12px; color: #ff7a92; font: 600 12px/1.6 Consolas, "Segoe UI", monospace; letter-spacing: 1.4px; }
-h1 { margin: 0; font-size: 68px; font-weight: 800; line-height: 1.08; letter-spacing: 6px; text-shadow: 0 12px 36px rgba(0, 0, 0, .7); }
-h2 { margin: 20px 0 12px; font-size: 26px; line-height: 1.48; font-weight: 600; letter-spacing: 1.5px; color: #f0e8ed; }
-h2 span { color: var(--red); }
-.sub { color: var(--muted); font-size: 14px; line-height: 1.7; }
-.loading { margin-top: 36px; height: 4px; width: 100%; max-width: 390px; background: rgba(255, 255, 255, .09); overflow: hidden; border-radius: 999px; }
-.loading i { display: block; height: 100%; width: 38%; background: linear-gradient(90deg, #ff3b5c, #ff859d); border-radius: inherit; box-shadow: 0 0 16px rgba(255, 59, 92, .7); animation: loading 1.3s ease-in-out infinite; }
-.caption { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 390px; margin-top: 14px; font-size: 12px; color: #a799a5; }
-.caption b { font-weight: 600; color: #ff94a8; letter-spacing: .5px; }
-@keyframes reveal { from { opacity: .25; transform: scale(1.03); } to { opacity: 1; transform: scale(1); } }
-@keyframes enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes loading { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } .loading i { width: 65%; } }
+/* ColdCoffee v5.0 Neon Obsidian Violet / Crimson — Cinematic Purple-Lightning Boot Splash
+   Pure CSS + inline SVG (strict script-src 'none' CSP, zero inline styles, reduced-motion safe). */
+:root {
+  color-scheme: dark;
+  --v5-bg: #07060b;
+  --v5-surface: rgba(18, 15, 28, 0.82);
+  --v5-elev: #120f1e;
+  --v5-border: rgba(168, 85, 247, 0.28);
+  --v5-border-hot: rgba(244, 63, 94, 0.48);
+  --v5-violet: #a855f7;
+  --v5-violet-glow: #c084fc;
+  --v5-violet-hot: #e9d5ff;
+  --v5-crimson: #f43f5e;
+  --v5-crimson-deep: #e11d48;
+  --v5-cyan: #22d3ee;
+  --v5-emerald: #10b981;
+  --v5-text: #f8f7fc;
+  --v5-text-2: #a19bb8;
+  --v5-text-muted: #6b6482;
+  --v5-sans: "Inter", "SF Pro Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --v5-mono: "JetBrains Mono", "SF Mono", "Menlo", Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--v5-bg);
+  color: var(--v5-text);
+  font-family: var(--v5-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  padding: 24px 32px;
+  position: relative;
+  isolation: isolate;
+}
+
+/* ---- Layer -5: Heroine Art Plasma Aperture Emergence (0.25s-1.25s) ---- */
+.splash-art {
+  position: fixed;
+  inset: 0;
+  z-index: -5;
+  animation: v5-art-emerge 1.25s 0.22s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.splash-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+  filter: contrast(1.08) saturate(1.12);
+}
+
+/* ---- Layer -4: Obsidian Tactical Grid & Ambient Veil ---- */
+.splash-grid {
+  position: fixed;
+  inset: 0;
+  z-index: -4;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(168, 85, 247, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(168, 85, 247, 0.055) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(102deg, #000 0%, rgba(0, 0, 0, 0.72) 55%, transparent 94%);
+}
+
+.splash-shade {
+  position: fixed;
+  inset: 0;
+  z-index: -3;
+  pointer-events: none;
+  background:
+    radial-gradient(560px 420px at 14% 16%, rgba(168, 85, 247, 0.28), transparent 64%),
+    radial-gradient(480px 340px at 36% 88%, rgba(244, 63, 94, 0.20), transparent 66%),
+    radial-gradient(380px 300px at 78% 48%, rgba(168, 85, 247, 0.18), transparent 64%),
+    linear-gradient(92deg, rgba(7, 6, 11, 0.96) 0%, rgba(7, 6, 11, 0.88) 44%, rgba(7, 6, 11, 0.36) 72%, rgba(7, 6, 11, 0.14) 100%);
+}
+
+/* ---- Initial Lightning Ignition Flash (0.0s-0.55s) ---- */
+.splash-flash {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 60% 42%, rgba(233, 213, 255, 0.42), rgba(168, 85, 247, 0.22) 34%, transparent 72%);
+  opacity: 0;
+  animation: v5-flash-burst 0.65s 0.04s ease-out both;
+}
+
+/* ---- Layer -2: Plasma Aperture, Shockwave Rings & Cyber Reticle ---- */
+.splash-aperture {
+  position: fixed;
+  right: 4%;
+  top: 50%;
+  width: 440px;
+  height: 440px;
+  transform: translateY(-50%);
+  z-index: -2;
+  pointer-events: none;
+}
+
+.splash-aperture .shockwave {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.splash-aperture .wave-1 {
+  border: 2px solid rgba(192, 132, 252, 0.85);
+  box-shadow: 0 0 36px rgba(168, 85, 247, 0.65), inset 0 0 28px rgba(244, 63, 94, 0.32);
+  animation: v5-shockwave 1.15s 0.08s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+
+.splash-aperture .wave-2 {
+  border: 1.5px solid rgba(244, 63, 94, 0.72);
+  box-shadow: 0 0 28px rgba(244, 63, 94, 0.45);
+  animation: v5-shockwave 1.35s 0.24s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+
+.splash-aperture .ring {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.splash-aperture .ring-outer {
+  inset: 14px;
+  border: 1px solid rgba(168, 85, 247, 0.36);
+  box-shadow: 0 0 46px rgba(168, 85, 247, 0.22), inset 0 0 38px rgba(244, 63, 94, 0.14);
+  animation: v5-orbit 22s linear infinite;
+}
+
+.splash-aperture .ring-inner {
+  inset: 68px;
+  border: 1px dashed rgba(244, 63, 94, 0.44);
+  animation: v5-orbit 15s linear infinite reverse;
+}
+
+.reticle-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: v5-orbit 34s linear infinite;
+  opacity: 0.92;
+}
+
+/* ---- Layer -1: High-Voltage Electric Purple Lightning SVG Stage ---- */
+.splash-lightning-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.bolt-strike-main {
+  opacity: 0.92;
+  animation: v5-bolt-strike 3.2s 0.02s ease-out infinite;
+}
+
+.bolt-strike-main .bolt-core,
+.bolt-strike-main .bolt-mid {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 0;
+  animation: v5-bolt-draw 0.52s 0.02s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.bolt-arc-crown {
+  opacity: 0.92;
+  animation: v5-arc-crackle 2.6s 0.25s ease-in-out infinite;
+}
+
+.bolt-arc-crown .bolt-mid,
+.bolt-arc-crown .bolt-core {
+  stroke-dasharray: 640;
+  animation: v5-bolt-draw 0.65s 0.28s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.bolt-arc-lower {
+  opacity: 0.88;
+  animation: v5-arc-crackle 3.0s 0.55s ease-in-out infinite;
+}
+
+.bolt-arc-lower .bolt-mid,
+.bolt-arc-lower .bolt-core {
+  stroke-dasharray: 760;
+  animation: v5-bolt-draw 0.7s 0.42s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.bolt-arc-left {
+  opacity: 0.84;
+  animation: v5-arc-crackle 2.8s 0.4s ease-in-out infinite;
+}
+
+.bolt-sparks circle {
+  animation: v5-spark-flicker 1.8s ease-in-out infinite alternate;
+}
+
+.bolt-sparks circle:nth-child(2n) {
+  animation-delay: 0.45s;
+}
+
+.bolt-sparks circle:nth-child(3n) {
+  animation-delay: 0.9s;
+}
+
+/* ---- Main Obsidian-Glass Ignition Card ---- */
+.splash-card {
+  position: relative;
+  width: min(566px, 64vw);
+  max-width: 100%;
+  padding: 22px 26px 20px;
+  border-radius: 20px;
+  border: 1px solid rgba(168, 85, 247, 0.34);
+  background: linear-gradient(155deg, rgba(22, 17, 38, 0.88), rgba(10, 8, 19, 0.86));
+  backdrop-filter: blur(20px);
+  box-shadow:
+    0 24px 68px rgba(0, 0, 0, 0.68),
+    0 0 38px rgba(168, 85, 247, 0.16),
+    inset 0 0 0 1px rgba(244, 63, 94, 0.12),
+    inset 0 1px 0 rgba(233, 213, 255, 0.26);
+  animation: v5-card-enter 0.68s 0.20s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.splash-card::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 24px;
+  width: 184px;
+  height: 2.5px;
+  background: linear-gradient(90deg, #ffffff, var(--v5-violet-hot), var(--v5-violet), var(--v5-crimson), var(--v5-cyan));
+  border-radius: 999px;
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.85), 0 0 12px rgba(244, 63, 94, 0.52);
+}
+
+.splash-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 4px 13px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(168, 85, 247, 0.38);
+  background: rgba(14, 11, 25, 0.88);
+}
+
+.avatar-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 2px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--v5-violet), #ffffff, var(--v5-crimson), var(--v5-cyan), var(--v5-violet));
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.56);
+  animation: v5-orbit 3.8s linear infinite;
+}
+
+.avatar-ring img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #09070f;
+  animation: v5-orbit 3.8s linear infinite reverse;
+}
+
+.mark-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mark-copy strong {
+  font: 800 11.5px/1.1 var(--v5-mono);
+  letter-spacing: 1.5px;
+  color: var(--v5-text);
+}
+
+.mark-copy span {
+  font: 600 9.5px/1.1 var(--v5-mono);
+  letter-spacing: 1.1px;
+  color: var(--v5-violet-glow);
+}
+
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.40);
+  background: rgba(16, 185, 129, 0.14);
+  color: #86efac;
+  font: 700 10px/1 var(--v5-mono);
+  letter-spacing: 1.2px;
+}
+
+.live-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--v5-emerald);
+  box-shadow: 0 0 10px var(--v5-emerald);
+  animation: v5-pulse 1.5s ease-in-out infinite;
+}
+
+.eyebrow {
+  margin: 16px 0 6px;
+  color: var(--v5-crimson);
+  font: 700 11px/1.4 var(--v5-mono);
+  letter-spacing: 1.5px;
+}
+
+.title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 50px;
+  font-weight: 850;
+  line-height: 1.06;
+  letter-spacing: 5px;
+  color: var(--v5-text);
+  text-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.72),
+    0 0 26px rgba(168, 85, 247, 0.42),
+    0 0 10px rgba(244, 63, 94, 0.22);
+  animation: v5-title-ignite 0.72s 0.48s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.version-ignition {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(192, 132, 252, 0.56);
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.26), rgba(244, 63, 94, 0.20));
+  color: #f3e8ff;
+  font: 800 13px/1.2 var(--v5-mono);
+  letter-spacing: 1px;
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.34);
+  animation: v5-title-ignite 0.72s 0.62s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+h2 {
+  margin: 10px 0 8px;
+  font-size: 20px;
+  line-height: 1.44;
+  font-weight: 650;
+  letter-spacing: 0.6px;
+  color: #ede9f7;
+}
+
+h2 span {
+  color: var(--v5-crimson);
+}
+
+.sub {
+  margin: 0;
+  color: var(--v5-text-2);
+  font-size: 12.5px;
+  line-height: 1.62;
+}
+
+/* ---- Beat 3 (0.8s-2.2s): 4 Sequential Subsystem Boot Bars ---- */
+.boot-subsystems {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.subsys-item {
+  padding: 8px 10px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(168, 85, 247, 0.24);
+  background: rgba(11, 9, 20, 0.84);
+  animation: v5-subsys-light 0.42s ease-out both;
+}
+
+.subsys-1 { animation-delay: 0.78s; }
+.subsys-2 { animation-delay: 1.08s; }
+.subsys-3 { animation-delay: 1.38s; }
+.subsys-4 { animation-delay: 1.68s; }
+
+.subsys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font: 700 10px/1.1 var(--v5-mono);
+  letter-spacing: 0.6px;
+  color: #ddd6fe;
+}
+
+.subsys-head b {
+  color: var(--v5-violet-glow);
+  margin-right: 4px;
+}
+
+.subsys-head em {
+  font-style: normal;
+  color: var(--v5-emerald);
+}
+
+.subsys-4 .subsys-head em {
+  color: var(--v5-cyan);
+}
+
+.subsys-track {
+  height: 3.5px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.16);
+  overflow: hidden;
+}
+
+.subsys-track i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--v5-violet), var(--v5-crimson), var(--v5-cyan));
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.72);
+  animation: v5-bar-charge 0.48s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.subsys-1 .subsys-track i { animation-delay: 0.82s; }
+.subsys-2 .subsys-track i { animation-delay: 1.12s; }
+.subsys-3 .subsys-track i { animation-delay: 1.42s; }
+.subsys-4 .subsys-track i { animation-delay: 1.72s; }
+
+/* ---- Master Electric Charge Beam ---- */
+.boot-foot {
+  margin-top: 15px;
+}
+
+.loading {
+  height: 5px;
+  width: 100%;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.loading i {
+  display: block;
+  height: 100%;
+  width: 44%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--v5-violet), var(--v5-crimson), #ffffff, var(--v5-cyan));
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.85), 0 0 12px rgba(244, 63, 94, 0.62);
+  animation: v5-loading 1.35s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--v5-text-2);
+}
+
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-text i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--v5-cyan);
+  box-shadow: 0 0 8px var(--v5-cyan);
+}
+
+.caption b {
+  font: 700 11.5px/1 var(--v5-mono);
+  color: var(--v5-violet-glow);
+  letter-spacing: 0.5px;
+}
+
+/* ---- Keyframes ---- */
+@keyframes v5-art-emerge {
+  0% {
+    opacity: 0.14;
+    transform: scale(1.08);
+    filter: brightness(0.65) saturate(1.25);
+  }
+  45% {
+    opacity: 0.92;
+    filter: brightness(1.16) saturate(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1) saturate(1.08);
+  }
+}
+
+@keyframes v5-flash-burst {
+  0% { opacity: 0; }
+  18% { opacity: 0.95; }
+  40% { opacity: 0.25; }
+  58% { opacity: 0.62; }
+  100% { opacity: 0; }
+}
+
+@keyframes v5-shockwave {
+  0% {
+    transform: scale(0.18);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes v5-bolt-draw {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes v5-bolt-strike {
+  0%, 100% { opacity: 0.88; }
+  6% { opacity: 1; }
+  12% { opacity: 0.35; }
+  18% { opacity: 1; }
+  36% { opacity: 0.72; }
+  68% { opacity: 0.56; }
+  72% { opacity: 0.98; }
+  78% { opacity: 0.42; }
+  84% { opacity: 0.92; }
+}
+
+@keyframes v5-arc-crackle {
+  0%, 100% { opacity: 0.84; }
+  22% { opacity: 0.46; }
+  28% { opacity: 1; }
+  54% { opacity: 0.68; }
+  60% { opacity: 0.96; }
+}
+
+@keyframes v5-spark-flicker {
+  0% { opacity: 0.45; }
+  50% { opacity: 1; }
+  100% { opacity: 0.68; }
+}
+
+@keyframes v5-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes v5-title-ignite {
+  0% {
+    opacity: 0;
+    transform: translateX(-8px);
+    filter: brightness(1.6);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes v5-subsys-light {
+  from {
+    opacity: 0.35;
+    border-color: rgba(168, 85, 247, 0.14);
+  }
+  to {
+    opacity: 1;
+    border-color: rgba(192, 132, 252, 0.42);
+  }
+}
+
+@keyframes v5-bar-charge {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes v5-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes v5-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+@keyframes v5-loading {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@media (max-width: 980px) {
+  body {
+    padding: 18px 24px;
+  }
+  .splash-card {
+    width: min(530px, 66vw);
+    padding: 18px 22px 16px;
+  }
+  h1 {
+    font-size: 44px;
+  }
+  h2 {
+    font-size: 18px;
+  }
+  .splash-aperture {
+    width: 360px;
+    height: 360px;
+    right: 2%;
+  }
+}
+
+@media (max-width: 720px) {
+  body {
+    padding: 16px;
+  }
+  .splash-card {
+    width: 100%;
+    padding: 18px;
+  }
+  h1 {
+    font-size: 38px;
+  }
+  .boot-subsystems {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+  .splash-flash,
+  .splash-aperture .shockwave {
+    display: none;
+  }
+  .bolt-strike-main,
+  .bolt-arc-crown,
+  .bolt-arc-lower,
+  .bolt-arc-left {
+    opacity: 0.9;
+  }
+  .subsys-item {
+    opacity: 1;
+    border-color: rgba(192, 132, 252, 0.40);
+  }
+  .subsys-track i {
+    transform: scaleX(1);
+  }
+  .loading i {
+    width: 72%;
+  }
+}
