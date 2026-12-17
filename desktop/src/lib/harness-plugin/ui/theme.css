@@ -731,6 +731,68 @@
 .cc-pod-fill { fill: url(#cc-pod-grad); }
 .cc-pod-tps { text-align: right; color: #67e8f9; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* ---- v5.1 Self-Heal Shield Radar & Compact Oscilloscope Strip ---- */
+.cc-shield-bar {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(168, 85, 247, 0.34);
+  background:
+    radial-gradient(240px 80px at 8% 50%, rgba(34, 211, 238, 0.14), transparent 72%),
+    radial-gradient(240px 80px at 92% 50%, rgba(244, 63, 94, 0.14), transparent 72%),
+    rgba(11, 8, 22, 0.92);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(233, 213, 255, 0.12);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.cc-shield-bar[data-shield-state="RECOVERED"] {
+  border-color: rgba(34, 211, 238, 0.58);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.2), 0 0 16px rgba(168, 85, 247, 0.24);
+}
+.cc-shield-bar.is-surging {
+  border-color: rgba(244, 63, 94, 0.82);
+  box-shadow: 0 0 26px rgba(244, 63, 94, 0.4), inset 0 0 18px rgba(168, 85, 247, 0.24);
+}
+.cc-shield-radar-mini {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(168, 85, 247, 0.44);
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.22), rgba(7, 6, 11, 0.94));
+}
+.cc-shield-radar-mini svg { width: 100%; height: 100%; display: block; }
+.cc-sr-ring { fill: none; stroke: rgba(168, 85, 247, 0.34); stroke-width: 1; }
+.cc-sr-sweep { transform-origin: 20px 20px; animation: cc-spin 3.4s linear infinite; stroke: #22d3ee; stroke-width: 1.5; }
+.cc-sr-core { fill: rgba(168, 85, 247, 0.4); stroke: #22d3ee; stroke-width: 1.2; }
+.cc-shield-info { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.cc-shield-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font: 700 9.5px/1.2 var(--cc-mono); }
+.cc-shield-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.16); color: #a7f3d0; white-space: nowrap;
+}
+.cc-shield-pill i { width: 5px; height: 5px; border-radius: 50%; background: #10b981; box-shadow: 0 0 6px #10b981; }
+.cc-shield-pill[data-state="RECOVERED"] { border-color: rgba(34, 211, 238, 0.58); background: rgba(34, 211, 238, 0.16); color: #a5f3fc; }
+.cc-shield-pill[data-state="RECOVERED"] i { background: #22d3ee; box-shadow: 0 0 7px #22d3ee; }
+.cc-shield-stat { color: #a19bb8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cc-shield-stat b { color: #f8f7fc; margin-left: 2px; }
+.cc-shield-wave { width: 100%; height: 28px; display: block; border-radius: 6px; background: rgba(7, 6, 12, 0.72); border: 1px solid rgba(168, 85, 247, 0.18); }
+.cc-shield-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cc-heal-mini-ring { position: relative; width: 38px; height: 38px; display: grid; place-items: center; }
+.cc-heal-mini-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.cc-hm-bg { fill: none; stroke: rgba(168, 85, 247, 0.22); stroke-width: 3.5; }
+.cc-hm-fg { fill: none; stroke: #22d3ee; stroke-width: 3.5; stroke-linecap: round; }
+.cc-heal-mini-ring span { font: 800 9px/1 var(--cc-mono); color: #fff; font-variant-numeric: tabular-nums; }
+.cc-shield-surge-btn {
+  padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(244, 63, 94, 0.58);
+  background: linear-gradient(125deg, rgba(168, 85, 247, 0.3), rgba(244, 63, 94, 0.3));
+  color: #fff; font: 700 10px/1.2 var(--cc-mono); white-space: nowrap;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.cc-shield-surge-btn:hover { border-color: #fb7185; box-shadow: 0 0 16px rgba(244, 63, 94, 0.42); transform: translateY(-1px); }
+
 /* ---- Cards, Stats, Activation, Workflows, Tasks, Settings, Community ---- */
 .cc-section-title, .cc-quick-title h3, .cc-settings-label, .cc-task-name { color: #f8f7fc; }
 .cc-section-kicker, .cc-stat-label, .cc-status-line, .cc-micro-note, .cc-workflow-desc, .cc-task-input, .cc-task-card-foot, .cc-history-tip, .cc-settings-detail, .cc-community-sub { color: #9e96b8; }

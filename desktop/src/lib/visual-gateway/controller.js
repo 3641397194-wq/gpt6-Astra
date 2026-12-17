@@ -10,6 +10,168 @@ const { readConfig, object } = require('./config-store');
 const { diagnoseRelayHttpError } = require('../relay-adapter');
 const PIN = require('./upstream.json');
 const RECOVERY_REQUIRED = '中转更新与恢复未完成，网关接入已停用。请检查本机存储权限后重新验证该中转。';
+const SELF_HEAL_MODES = Object.freeze(['off', 'passive', 'balanced', 'aggressive', 'auto']);
+const DEFAULT_SELF_HEAL = Object.freeze({
+  enabled: true,
+  mode: 'balanced',
+  bufferChars: 240,
+  bufferMaxMs: 900,
+  maxBufferBytes: 256 * 1024,
+  maxHealAttempts: 3,
+  enableReframing: true,
+  enableProtocolFallback: true,
+  enableRouteFailover: true,
+});
+const MAX_HISTORY_SAMPLES = 60;
+const MAX_RECENT_EVENTS = 40;
+
+function round1(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
+}
+
+function round4(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
+}
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+}
+
+function computeP95(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1));
+  return round1(sorted[idx]);
+}
+
+function inferSelfHealMode(cfg) {
+  if (!cfg.enabled) return 'off';
+  if (!cfg.enableReframing) return 'passive';
+  if (cfg.maxHealAttempts >= 4 || cfg.bufferChars >= 320) return 'aggressive';
+  return 'balanced';
+}
+
+function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const explicitMode = typeof src.mode === 'string' && SELF_HEAL_MODES.includes(src.mode.trim().toLowerCase())
+    ? src.mode.trim().toLowerCase()
+    : null;
+  let enabled = typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled);
+  let bufferChars = clampInt(src.bufferChars ?? base.bufferChars, 16, 4096, DEFAULT_SELF_HEAL.bufferChars);
+  let bufferMaxMs = clampInt(src.bufferMaxMs ?? base.bufferMaxMs, 20, 10000, DEFAULT_SELF_HEAL.bufferMaxMs);
+  const maxBufferBytes = clampInt(src.maxBufferBytes ?? base.maxBufferBytes, 4096, 1024 * 1024, DEFAULT_SELF_HEAL.maxBufferBytes);
+  let maxHealAttempts = clampInt(src.maxHealAttempts ?? src.maxRetries ?? base.maxHealAttempts, 1, 6, DEFAULT_SELF_HEAL.maxHealAttempts);
+  let enableReframing = typeof src.enableReframing === 'boolean' ? src.enableReframing : Boolean(base.enableReframing);
+  let enableProtocolFallback = typeof src.enableProtocolFallback === 'boolean'
+    ? src.enableProtocolFallback
+    : (typeof src.crossProtocolFallback === 'boolean' ? src.crossProtocolFallback : Boolean(base.enableProtocolFallback));
+  let enableRouteFailover = typeof src.enableRouteFailover === 'boolean' ? src.enableRouteFailover : Boolean(base.enableRouteFailover);
+
+  if (explicitMode === 'off') {
+    if (src.enabled === undefined) enabled = false;
+  } else if (explicitMode === 'passive') {
+    if (src.enabled === undefined) enabled = true;
+    if (src.enableReframing === undefined) enableReframing = false;
+    if (src.enableProtocolFallback === undefined && src.crossProtocolFallback === undefined) enableProtocolFallback = true;
+    if (src.enableRouteFailover === undefined) enableRouteFailover = true;
+    if (src.maxHealAttempts === undefined && src.maxRetries === undefined) maxHealAttempts = 1;
+  } else if (explicitMode === 'balanced' || explicitMode === 'auto') {
+    if (src.enabled === undefined) enabled = true;
+    if (src.enableReframing === undefined) enableReframing = true;
+    if (src.enableProtocolFallback === undefined && src.crossProtocolFallback === undefined) enableProtocolFallback = true;
+    if (src.enableRouteFailover === undefined) enableRouteFailover = true;
+    if (src.bufferChars === undefined) bufferChars = DEFAULT_SELF_HEAL.bufferChars;
+    if (src.bufferMaxMs === undefined) bufferMaxMs = DEFAULT_SELF_HEAL.bufferMaxMs;
+    if (src.maxHealAttempts === undefined && src.maxRetries === undefined) maxHealAttempts = DEFAULT_SELF_HEAL.maxHealAttempts;
+  } else if (explicitMode === 'aggressive') {
+    if (src.enabled === undefined) enabled = true;
+    if (src.enableReframing === undefined) enableReframing = true;
+    if (src.enableProtocolFallback === undefined && src.crossProtocolFallback === undefined) enableProtocolFallback = true;
+    if (src.enableRouteFailover === undefined) enableRouteFailover = true;
+    if (src.bufferChars === undefined) bufferChars = 360;
+    if (src.bufferMaxMs === undefined) bufferMaxMs = 1200;
+    if (src.maxHealAttempts === undefined && src.maxRetries === undefined) maxHealAttempts = 5;
+  }
+
+  let mode = explicitMode || inferSelfHealMode({ enabled, enableReframing, maxHealAttempts, bufferChars });
+  if (src.enabled === false && explicitMode === null) mode = 'off';
+  else if (src.enabled === true && mode === 'off') mode = 'balanced';
+
+  return {
+    enabled,
+    mode,
+    bufferChars,
+    bufferMaxMs,
+    maxBufferBytes,
+    maxHealAttempts,
+    enableReframing,
+    enableProtocolFallback,
+    enableRouteFailover,
+  };
+}
+
+function normalizeRateAndPct(rawRate, rawPct, numerator, denominator) {
+  let rate = null;
+  let pct = null;
+  if (rawRate !== null && rawRate !== undefined && Number.isFinite(Number(rawRate))) {
+    const v = Number(rawRate);
+    rate = v > 1 ? round4(Math.min(1, Math.max(0, v / 100))) : round4(Math.min(1, Math.max(0, v)));
+  }
+  if (rawPct !== null && rawPct !== undefined && Number.isFinite(Number(rawPct))) {
+    const v = Number(rawPct);
+    pct = v <= 1 && v > 0 && rawRate === undefined ? round1(v * 100) : round1(Math.min(100, Math.max(0, v)));
+  }
+  if (rate === null && pct !== null) rate = round4(pct / 100);
+  if (pct === null && rate !== null) pct = round1(rate * 100);
+  if (rate === null && denominator > 0) {
+    rate = round4(Math.min(1, Math.max(0, numerator / denominator)));
+    pct = round1(rate * 100);
+  }
+  return { rate, pct };
+}
+
+function normalizeHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(-MAX_HISTORY_SAMPLES).filter(item => item && typeof item === 'object').map(item => ({
+    ts: typeof item.ts === 'string' && item.ts ? item.ts.slice(0, 40)
+      : (Number.isFinite(Number(item.ts)) && Number(item.ts) > 0 ? new Date(Number(item.ts)).toISOString() : new Date().toISOString()),
+    tps: round1(Math.max(0, Number(item.tps) || 0)),
+    ttftMs: item.ttftMs !== null && item.ttftMs !== undefined && Number.isFinite(Number(item.ttftMs))
+      ? Math.max(0, Math.round(Number(item.ttftMs))) : null,
+    activeStreams: Math.max(0, Math.round(Number(item.activeStreams ?? item.activeSessions ?? 0) || 0)),
+    healEvents: Math.max(0, Math.round(Number(item.healEvents ?? 0) || 0)),
+  }));
+}
+
+function readKernelSelfHeal(kernel) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.getSelfHealConfig === 'function') return kernel.getSelfHealConfig();
+    if (typeof kernel.getSelfHeal === 'function') return kernel.getSelfHeal();
+    if (typeof kernel.router?.getSelfHealConfig === 'function') return kernel.router.getSelfHealConfig();
+    if (kernel.selfHeal && typeof kernel.selfHeal === 'object') return kernel.selfHeal;
+    if (kernel.router?.selfHeal && typeof kernel.router.selfHeal === 'object') return kernel.router.selfHeal;
+  } catch {}
+  return null;
+}
+
+function applyKernelSelfHeal(kernel, config) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.setSelfHealConfig === 'function') return kernel.setSelfHealConfig(config);
+    if (typeof kernel.configureSelfHeal === 'function') return kernel.configureSelfHeal(config);
+    if (typeof kernel.setSelfHeal === 'function') return kernel.setSelfHeal(config);
+    if (typeof kernel.updateSelfHeal === 'function') return kernel.updateSelfHeal(config);
+    if (typeof kernel.router?.setSelfHealConfig === 'function') return kernel.router.setSelfHealConfig(config);
+    if (typeof kernel.router?.configureSelfHeal === 'function') return kernel.router.configureSelfHeal(config);
+    if (typeof kernel.router?.setSelfHeal === 'function') return kernel.router.setSelfHeal(config);
+  } catch {}
+  return null;
+}
 
 function validRelays(value) {
   if (!object(value) || (value.version !== undefined && value.version !== 1) || !Array.isArray(value.providers)) return false;
@@ -25,8 +187,15 @@ function validRelays(value) {
 }
 
 class VisualGateway {
-  constructor({ directory, resources, storage, fetchImpl = fetch, home, env, emit = () => {}, port, detectProcesses }) {
+  constructor({ directory, resources, storage, fetchImpl = fetch, home, env, emit = () => {}, port, detectProcesses, kernel = null, getKernel = null, selfHeal = null }) {
     this.directory = directory; this.emit = emit; this.fetchImpl = fetchImpl; this.providers = []; this.busy = false;
+    this._getKernel = typeof getKernel === 'function' ? getKernel : () => kernel;
+    this.selfHealConfig = normalizeSelfHealConfig(selfHeal || readKernelSelfHeal(kernel));
+    this.throughputHistory = [];
+    this._lastSampleSig = '';
+    this._demoTimers = new Set();
+    this._demoTelemetry = null;
+    this._demoSeq = 0;
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.configFile = path.join(directory, 'relays.json');
     const config = readConfig(this.configFile, { version: 1, providers: [] }, validRelays);
@@ -54,8 +223,265 @@ class VisualGateway {
     return { engine: this.engine.status(), encryption: this.vault.persistent(), busy: this.busy, configuring: this.configuring === true,
       warnings: [this.configWarning, this.engine.configWarning, this.transactionWarning].filter(Boolean),
       providers: this.providers.filter(p => !p.demo).map(p => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, wireApi: p.wireApi, models: p.models, hasKey: this.vault.has(p.id), remembered: p.remembered === true })),
+      selfHeal: this.getSelfHealConfig(),
       attribution: { name: PIN.name, version: PIN.version, license: PIN.license, source: PIN.source },
     };
+  }
+  activeKernel() {
+    try { return this._getKernel?.() || null; } catch { return null; }
+  }
+  getSelfHealConfig() {
+    const kernel = this.activeKernel();
+    const live = readKernelSelfHeal(kernel);
+    if (live) this.selfHealConfig = normalizeSelfHealConfig(live, this.selfHealConfig);
+    return { ...this.selfHealConfig };
+  }
+  setSelfHealConfig(input = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('自愈配置必须是对象');
+    if (input.mode !== undefined && (typeof input.mode !== 'string' || !SELF_HEAL_MODES.includes(input.mode.trim().toLowerCase()))) {
+      throw new Error(`自愈模式有误（支持：${SELF_HEAL_MODES.join(', ')}）`);
+    }
+    if (input.enabled !== undefined && typeof input.enabled !== 'boolean') {
+      throw new Error('自愈开关必须是布尔值');
+    }
+    const next = normalizeSelfHealConfig(input, this.getSelfHealConfig());
+    this.selfHealConfig = next;
+    const kernel = this.activeKernel();
+    const applied = applyKernelSelfHeal(kernel, next);
+    if (applied && typeof applied === 'object') {
+      this.selfHealConfig = normalizeSelfHealConfig(applied.selfHeal || applied, next);
+    }
+    const selfHeal = { ...this.selfHealConfig };
+    this.emit({ type: 'self_heal_config', ts: new Date().toISOString(), selfHeal });
+    return { ok: true, selfHeal };
+  }
+  recordGatewaySample(routes = []) {
+    if (!Array.isArray(routes) || routes.length === 0) return;
+    const activeStreams = routes.filter(r => !r.done).length;
+    const latest = routes.at(-1);
+    const tps = round1(Math.max(0, Number(latest?.live?.tps || 0)));
+    const ttftRaw = latest?.ttft ?? latest?.live?.ttftMs;
+    const ttftMs = Number.isFinite(Number(ttftRaw)) && Number(ttftRaw) > 0 ? Math.round(Number(ttftRaw)) : null;
+    const sig = `${routes.length}:${latest?.id || 0}:${latest?.done ? 1 : 0}:${latest?.bytes || 0}:${tps}:${activeStreams}`;
+    if (sig === this._lastSampleSig) return;
+    this._lastSampleSig = sig;
+    this.throughputHistory.push({ ts: new Date().toISOString(), tps, ttftMs, activeStreams, healEvents: 0 });
+    if (this.throughputHistory.length > MAX_HISTORY_SAMPLES) this.throughputHistory.shift();
+  }
+  scrubPayload(value) {
+    const raw = JSON.stringify(value);
+    const scrubbed = this.vault.scrub(raw)
+      .split(this.bridge.token).join('[本机凭据已隐藏]')
+      .split(this.engine.webKey).join('[本机凭据已隐藏]');
+    return JSON.parse(scrubbed);
+  }
+  telemetry(routes = []) {
+    const safeRoutes = Array.isArray(routes) ? routes : [];
+    this.recordGatewaySample(safeRoutes);
+    const kernel = this.activeKernel();
+    let kSnap = null;
+    let kStatus = null;
+    if (kernel) {
+      try { if (typeof kernel.snapshot === 'function') kSnap = kernel.snapshot(); } catch {}
+      try { if (typeof kernel.status === 'function') kStatus = kernel.status(); } catch {}
+    }
+    const km = kSnap?.metrics || kStatus?.metrics || null;
+    const kernelMeta = kSnap?.kernel || kStatus?.kernel || null;
+    const kernelActive = Boolean(kernelMeta?.running || (km && Number(km.totalRequests) > 0));
+    const demo = this._demoTelemetry;
+
+    const gwTtfts = safeRoutes.map(r => Number(r.ttft ?? r.live?.ttftMs)).filter(v => Number.isFinite(v) && v > 0);
+    const gwTps = safeRoutes.map(r => Number(r.live?.tps || 0)).filter(v => Number.isFinite(v) && v > 0);
+    const gwCache = safeRoutes.map(r => r.live?.cacheRatio).filter(v => typeof v === 'number' && Number.isFinite(v));
+    const gwLatencies = safeRoutes.filter(r => r.done && Number.isFinite(Number(r.ms)) && Number(r.ms) > 0).map(r => Number(r.ms));
+
+    const refusalsDetected = Math.max(0, Math.round(Number(km?.refusalsDetected || 0))) + (demo?.refusalsDetected || 0);
+    const selfHealsAttempted = Math.max(0, Math.round(Number(km?.selfHealsAttempted || 0))) + (demo?.selfHealsAttempted || 0);
+    const selfHealsSucceeded = Math.max(0, Math.round(Number(km?.selfHealsSucceeded || 0))) + (demo?.selfHealsSucceeded || 0);
+    const selfHealsExhausted = Math.max(0, Math.round(Number(km?.selfHealsExhausted || 0)));
+    const protocolFallbacks = Math.max(0, Math.round(Number(km?.protocolFallbacks || 0))) + (demo?.protocolFallbacks || 0);
+    const healRates = !demo
+      ? normalizeRateAndPct(km?.selfHealSuccessRate, km?.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted)
+      : normalizeRateAndPct(null, null, selfHealsSucceeded, selfHealsAttempted);
+
+    const kHistory = normalizeHistory(km?.throughputHistory || kSnap?.throughputHistory);
+    const baseHistory = kHistory.length ? kHistory : this.throughputHistory;
+    const mergedHistory = demo?.throughputHistory?.length && !kHistory.length
+      ? normalizeHistory([...baseHistory, ...demo.throughputHistory])
+      : normalizeHistory(baseHistory);
+
+    const avgTtftMs = km?.avgTtftMs !== null && km?.avgTtftMs !== undefined && Number.isFinite(Number(km.avgTtftMs))
+      ? round1(Number(km.avgTtftMs))
+      : (gwTtfts.length ? round1(gwTtfts.reduce((a, b) => a + b, 0) / gwTtfts.length) : (demo?.avgTtftMs ?? null));
+    const p50TtftMs = km?.p50TtftMs !== null && km?.p50TtftMs !== undefined && Number.isFinite(Number(km.p50TtftMs))
+      ? round1(Number(km.p50TtftMs))
+      : (gwTtfts.length ? computeP95(gwTtfts.slice().sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(gwTtfts.length * 0.5)))) : (demo?.avgTtftMs ?? null));
+    const p95TtftMs = km?.p95TtftMs !== null && km?.p95TtftMs !== undefined && Number.isFinite(Number(km.p95TtftMs))
+      ? round1(Number(km.p95TtftMs))
+      : (gwTtfts.length ? computeP95(gwTtfts) : (demo?.p95TtftMs ?? null));
+    const avgLatencyMs = km?.avgLatencyMs !== null && km?.avgLatencyMs !== undefined && Number.isFinite(Number(km.avgLatencyMs))
+      ? round1(Number(km.avgLatencyMs))
+      : (gwLatencies.length ? round1(gwLatencies.reduce((a, b) => a + b, 0) / gwLatencies.length) : null);
+
+    const gwCacheAvg = gwCache.length ? round4(gwCache.reduce((a, b) => a + b, 0) / gwCache.length) : null;
+    const cacheRates = normalizeRateAndPct(
+      km?.cacheHitRate ?? gwCacheAvg ?? (demo?.cacheHitRate ?? null),
+      km?.cacheHitPct ?? null,
+      Math.max(0, Math.round(Number(km?.totalCachedTokens) || 0)),
+      Math.max(0, Math.round(Number(km?.totalInputTokens) || 0))
+    );
+
+    const currentTps = Number(km?.currentTps) > 0
+      ? round1(Number(km.currentTps))
+      : (gwTps.length ? round1(gwTps.at(-1)) : round1(demo?.currentTps || 0));
+    const peakTps = round1(Math.max(
+      Number(km?.peakTps || 0),
+      gwTps.length ? Math.max(...gwTps) : 0,
+      Number(demo?.peakTps || 0),
+      currentTps
+    ));
+
+    const recentEvents = [
+      ...(Array.isArray(kSnap?.events) ? kSnap.events.slice(-MAX_RECENT_EVENTS) : []),
+      ...(Array.isArray(demo?.events) ? demo.events.slice(-MAX_RECENT_EVENTS) : []),
+    ].slice(-MAX_RECENT_EVENTS);
+
+    const payload = {
+      source: kernelActive ? 'kernel' : (demo ? 'demo' : 'gateway'),
+      demoActive: Boolean(demo),
+      kernel: kernelMeta ? {
+        name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
+        version: String(kernelMeta.version || '5.1.0'),
+        running: Boolean(kernelMeta.running),
+        host: String(kernelMeta.host || '127.0.0.1'),
+        port: Number(kernelMeta.port) || 0,
+        uptimeMs: Math.max(0, Number(kernelMeta.uptimeMs) || 0),
+      } : null,
+      circuits: kSnap?.circuits || kStatus?.circuits || { summary: { total: 0, closed: 0, halfOpen: 0, open: 0 }, routes: [] },
+      omni: kSnap?.omni || kStatus?.omni || null,
+      selfHeal: this.getSelfHealConfig(),
+      metrics: {
+        totalRequests: Math.max(0, Math.round(Number(km?.totalRequests ?? safeRoutes.length) || 0)),
+        activeSessions: Math.max(0, Math.round(Number(km?.activeSessions ?? safeRoutes.filter(r => !r.done).length) || 0)),
+        completedSessions: Math.max(0, Math.round(Number(km?.completedSessions ?? safeRoutes.filter(r => r.done && !r.error).length) || 0)),
+        failedSessions: Math.max(0, Math.round(Number(km?.failedSessions ?? safeRoutes.filter(r => r.done && (r.error || r.status >= 400)).length) || 0)),
+        totalFailovers: Math.max(0, Math.round(Number(km?.totalFailovers || 0))),
+        refusalsDetected,
+        selfHealsAttempted,
+        selfHealsSucceeded,
+        selfHealsExhausted,
+        selfHealSuccessRate: healRates.rate,
+        selfHealSuccessPct: healRates.pct,
+        protocolFallbacks,
+        avgTtftMs,
+        p50TtftMs,
+        p95TtftMs,
+        avgLatencyMs,
+        currentTps,
+        peakTps,
+        cacheHitRate: cacheRates.rate,
+        cacheHitPct: cacheRates.pct,
+        throughputHistory: mergedHistory,
+      },
+      throughputHistory: mergedHistory,
+      recentEvents,
+      ts: new Date().toISOString(),
+    };
+    return this.scrubPayload(payload);
+  }
+  clearDemoTimers() {
+    for (const timer of this._demoTimers) clearTimeout(timer);
+    this._demoTimers.clear();
+  }
+  triggerDemoSelfHeal(input = {}) {
+    const scenario = typeof input.scenario === 'string' && input.scenario.trim()
+      ? input.scenario.trim().toLowerCase()
+      : 'refusal-heal';
+    if (!['refusal-heal', 'protocol-fallback', 'latency-spike', 'full-cycle', 'reset'].includes(scenario)) {
+      throw new Error('未知演示场景');
+    }
+    if (scenario === 'reset') {
+      this.clearDemoTimers();
+      this._demoTelemetry = null;
+      return { ok: true, scenario: 'reset', telemetry: this.telemetry([]) };
+    }
+    if (!this._demoTelemetry) {
+      this._demoTelemetry = {
+        refusalsDetected: 0, selfHealsAttempted: 0, selfHealsSucceeded: 0, protocolFallbacks: 0,
+        ttftSamples: [], avgTtftMs: null, p95TtftMs: null, currentTps: 0, peakTps: 0,
+        cacheHitRate: 86.4, throughputHistory: [], events: [],
+      };
+    }
+    const model = String(input.model || 'gpt-6.3-astra').slice(0, 64);
+    const steps = scenario === 'protocol-fallback' ? [
+      { type: 'refusal_detected', anomalyType: 'soft_refusal', routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', counters: { refusalsDetected: 1 }, ttftMs: 146, tps: 122.0 },
+      { type: 'self_heal_started', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', counters: { selfHealsAttempted: 1 }, ttftMs: 132, tps: 140.5 },
+      { type: 'protocol_fallback', fromProtocol: 'openai-responses', toProtocol: 'openai-chat', fromEndpoint: '/v1/responses', toEndpoint: '/v1/chat/completions', attempt: 1, routeId: 'coldcoffee-backup', model, counters: { protocolFallbacks: 1 }, ttftMs: 120, tps: 162.4 },
+      { type: 'self_heal_succeeded', trigger: 'soft_refusal', strategy: 'protocol_fallback', attempts: 2, routeId: 'coldcoffee-backup', model, protocol: 'openai-chat', counters: { selfHealsSucceeded: 1 }, ttftMs: 114, tps: 178.2 },
+    ] : scenario === 'latency-spike' ? [
+      { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+      { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+      { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+    ] : [
+      { type: 'refusal_detected', anomalyType: 'hard_refusal', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { refusalsDetected: 1 }, ttftMs: 150, tps: 118.4 },
+      { type: 'self_heal_started', trigger: 'hard_refusal', strategy: 'engineering_reframe', attempt: 1, maxAttempts: 3, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { selfHealsAttempted: 1 }, ttftMs: 128, tps: 148.0 },
+      { type: 'self_heal_succeeded', trigger: 'hard_refusal', strategy: 'engineering_reframe', attempts: 1, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', counters: { selfHealsSucceeded: 1 }, ttftMs: 110, tps: 184.6 },
+    ];
+    const allSteps = scenario === 'full-cycle' ? [
+      ...steps,
+      { type: 'protocol_fallback', fromProtocol: 'openai-responses', toProtocol: 'openai-chat', fromEndpoint: '/v1/responses', toEndpoint: '/v1/chat/completions', attempt: 2, routeId: 'coldcoffee-backup', model, counters: { protocolFallbacks: 1 }, ttftMs: 122, tps: 171.2 },
+    ] : steps;
+
+    const applyStep = step => {
+      const ts = new Date().toISOString();
+      this._demoSeq += 1;
+      const c = step.counters || {};
+      this._demoTelemetry.refusalsDetected += c.refusalsDetected || 0;
+      this._demoTelemetry.selfHealsAttempted += c.selfHealsAttempted || 0;
+      this._demoTelemetry.selfHealsSucceeded += c.selfHealsSucceeded || 0;
+      this._demoTelemetry.protocolFallbacks += c.protocolFallbacks || 0;
+      if (Number.isFinite(step.ttftMs)) {
+        this._demoTelemetry.ttftSamples.push(step.ttftMs);
+        if (this._demoTelemetry.ttftSamples.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.ttftSamples.shift();
+        this._demoTelemetry.avgTtftMs = round1(this._demoTelemetry.ttftSamples.reduce((a, b) => a + b, 0) / this._demoTelemetry.ttftSamples.length);
+        this._demoTelemetry.p95TtftMs = computeP95(this._demoTelemetry.ttftSamples);
+      }
+      if (Number.isFinite(step.tps)) {
+        this._demoTelemetry.currentTps = round1(step.tps);
+        this._demoTelemetry.peakTps = Math.max(this._demoTelemetry.peakTps, this._demoTelemetry.currentTps);
+      }
+      this._demoTelemetry.throughputHistory.push({
+        ts,
+        tps: round1(step.tps || 0),
+        ttftMs: step.ttftMs ?? null,
+        activeStreams: 1,
+        healEvents: step.type === 'telemetry:update' ? 0 : 1,
+      });
+      if (this._demoTelemetry.throughputHistory.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.throughputHistory.shift();
+      const { counters: _ignored, ...rest } = step;
+      const event = this.scrubPayload({ seq: this._demoSeq, ts, demo: true, ...rest });
+      this._demoTelemetry.events.push(event);
+      if (this._demoTelemetry.events.length > MAX_RECENT_EVENTS) this._demoTelemetry.events.shift();
+      this.emit(event);
+      return event;
+    };
+
+    const intervalMs = input.instant === true || input.intervalMs === 0 ? 0 : clampInt(input.intervalMs, 0, 2000, 140);
+    if (intervalMs === 0) {
+      const injected = allSteps.map(applyStep);
+      return { ok: true, scenario, injected, telemetry: this.telemetry([]) };
+    }
+    const firstEvent = applyStep(allSteps[0]);
+    for (let i = 1; i < allSteps.length; i += 1) {
+      const step = allSteps[i];
+      const timer = setTimeout(() => {
+        this._demoTimers.delete(timer);
+        applyStep(step);
+      }, intervalMs * i);
+      if (typeof timer.unref === 'function') timer.unref();
+      this._demoTimers.add(timer);
+    }
+    return { ok: true, scenario, scheduledCount: allSteps.length, intervalMs, firstEvent, telemetry: this.telemetry([]) };
   }
   async syncProvider(provider) {
     this.catalogTime = 0;
@@ -149,12 +575,13 @@ class VisualGateway {
     return { ok: true, models: models.map(m => `${id}/${m}`) };
   }
   async snapshot() {
-    if (!this.engine.status().running) return { ...this.status(), routes: [], seq: 0, totals: totalsView(), catalog: null, availableModels: [] };
+    if (!this.engine.status().running) return { ...this.status(), routes: [], seq: 0, totals: totalsView(), catalog: null, availableModels: [], telemetry: this.telemetry([]) };
     const [trace, catalog] = await Promise.all([this.engine.api('gateway/trace'), this.readCatalog()]);
     const view = this.view();
-    return { ...this.status(), routes: (trace.routes || []).slice(-100).map(view.route),
+    const routes = (trace.routes || []).slice(-100).map(view.route);
+    return { ...this.status(), routes,
       totals: totalsView(trace.totals), seq: trace.seq || 0, live: trace.mine === true, now: trace.now,
-      catalog, availableModels: catalog.availableModels };
+      catalog, availableModels: catalog.availableModels, telemetry: this.telemetry(routes) };
   }
   view() { return projector({ scrub: s => this.vault.scrub(s), salt: this.traceSalt, secrets: [this.bridge.token, this.engine.webKey] }); }
   async readCatalog(force = false) {
@@ -313,6 +740,10 @@ class VisualGateway {
       if (action === 'send' || action === 'demo') return await this.send({ ...input, demo: action === 'demo' });
       if (action === 'cancel') { this.abort?.abort(); return { ok: true }; }
       if (action === 'context') return await this.text(input);
+      if (action === 'telemetry') return this.telemetry();
+      if (action === 'self-heal-get') return { ok: true, selfHeal: this.getSelfHealConfig() };
+      if (action === 'self-heal-set') return this.setSelfHealConfig(input);
+      if (action === 'demo-self-heal') return this.triggerDemoSelfHeal(input);
       if (action === 'licenses') {
         const legal = path.join(path.dirname(this.engine.resources), 'legal');
         return { text: fs.readFileSync(path.join(legal, 'THIRD_PARTY_NOTICES.md'), 'utf8'), notices: fs.readFileSync(path.join(legal, 'OPEN_SOURCE_NOTICES.txt'), 'utf8') };
@@ -320,6 +751,6 @@ class VisualGateway {
       throw new Error('未知可视化操作');
     } catch (error) { throw new Error(this.vault.scrub(error.message), { cause: error }); }
   }
-  async stop() { this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
+  async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, normalizeSelfHealConfig };

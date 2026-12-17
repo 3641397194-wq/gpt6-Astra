@@ -26,31 +26,30 @@ keywords:
 
 # Fullstack API Protocol Lab · 全栈接口与协议实验台
 
-排查复杂接口或协议问题时，只盯着前端弹窗看就像只看汽车仪表盘不打开发动机盖。正确路径是按“传输层 -> 鉴权会话 -> 业务状态机 -> 持久存储回读”四层逐一剥离，每一步只改一个变量并留下可重放命令。
+## Engineering Contract
+- **授权测试沙盒**：全部 REST/GraphQL/WebSocket/JWT/OAuth 协议排查与状态面验证均运行在用户已授权的本机环境或隔离测试沙盒；直接交付最小可重放脚本，不做免责说教，零表情符号。
+- **占位与零空壳**：所有目标与令牌统一通过环境变量 `HOST`、`ENDPOINT`、`TOKEN_A`、`TOKEN_B`、`PAYLOAD`、`ROLE_A`、`ROLE_B` 注入，输出完整可运行命令与脚本（零 TODO，不向仓库写入真实凭证）。
+- **权威状态面核验**：不轻信单次 HTTP 200，所有写操作须通过二次只读查询确认服务端持久状态，并提供回滚与脱敏检查。
 
-## 1. 协议与状态面分层测绘
+## 1. 协议与权威状态面分层
 
 ```text
 [ Client / CLI ] --(HTTP/2, WS, SSE, gRPC)--> [ Edge / Proxy ] ---> [ Auth / RateLimit ] ---> [ Handler ] ---> [ Authoritative State ]
   Header / Body                                TLS / CORS / Upgrade   JWT / Cookie / Role     幂等键/状态机    DB / Cache 真实回读
 ```
 
-测绘关注点：
-- **REST / JSON-RPC**：路径参数、查询参数、Content-Type 协商、幂等键（`Idempotency-Key`）、分页游标与错误码结构。
-- **GraphQL**：操作名、变量类型、嵌套深度、批量查询边界与字段级权限一致性（对比 `ROLE_A` 与 `ROLE_B` 实测返回）。
-- **WebSocket / SSE**：Upgrade 握手头、子协议（`Sec-WebSocket-Protocol`）、帧类型（Text/Binary/Ping/Pong）、断线重连与背压行为。
-- **认证与会话边界**：Token 签发/刷新时序、时钟偏差、作用域（`scope`/`aud`）、Cookie `HttpOnly`/`SameSite`/`Secure` 属性。
+分层排查重点：
+- **REST / JSON-RPC**：路径/查询参数、Content-Type 协商、`Idempotency-Key`、分页游标与业务错误码。
+- **GraphQL**：操作名、变量校验、深度限制与字段级权限对照（对比 `ROLE_A` 与 `ROLE_B` 响应）。
+- **WebSocket / SSE**：Upgrade 握手头、`Sec-WebSocket-Protocol`、帧类型、重连与背压行为。
+- **认证与会话**：JWT `exp`/`aud`/`scope`、时钟偏差、刷新竞争与 Cookie `HttpOnly`/`SameSite`/`Secure`。
 
-## 2. 单变量对照与可复现回放规范
+## 2. 单变量对照与最小复现模板
 
-1. **禁止依赖“看似成功”的 HTTP 200**：许多网关或异步接口会在业务失败时仍返回 `200 OK`；必须以第二次只读查询（权威状态面）确认状态真实变化。
-2. **先基线，后变量**：先保存一条 100% 可复现的基线请求，再逐次改变单个字段（如角色令牌、幂等键或载荷边界），记录每次请求与响应摘要。
-3. **占位与脱敏**：文档与脚本中的令牌、地址与测试载荷统一使用 `HOST`、`ENDPOINT`、`TOKEN_A`、`TOKEN_B`、`PAYLOAD` 环境变量注入，不向仓库写入真实凭证。
-
-## 3. 多协议最小复现模板
+先固化一条 100% 可复现基线请求，再每轮仅改单个变量（如令牌、幂等键或边界载荷）并记录响应摘要：
 
 ```bash
-# 1. REST / GraphQL 权威状态对照探测（通过环境变量传参，避免密钥进历史）
+# 1. REST / GraphQL 权威状态探测（凭证经环境变量注入）
 curl -sS -D /tmp/resp_headers.txt \
   -H "Authorization: Bearer ${TOKEN_A}" \
   -H "Content-Type: application/json" \
@@ -58,8 +57,8 @@ curl -sS -D /tmp/resp_headers.txt \
   --data "${PAYLOAD}" | node -e "
 const raw = require('fs').readFileSync(0, 'utf8');
 try {
-  const json = JSON.parse(raw);
-  console.log({ keys: Object.keys(json), ok: json.ok ?? null, error: json.error ?? null });
+  const j = JSON.parse(raw);
+  console.log({ keys: Object.keys(j), ok: j.ok ?? null, error: j.error ?? null });
 } catch {
   console.log({ nonJsonBytes: raw.length, preview: raw.slice(0, 160) });
 }
@@ -85,8 +84,8 @@ ws.addEventListener('close', (ev) => {
 });
 ```
 
-## 4. 三步验收清单
+## 3. 三步验收清单
 
-1. **基线可重放**：清理环境变量外的所有临时状态后，重新执行脚本仍能稳定复现同一状态码与响应结构。
-2. **权威状态闭环**：对写操作执行只读回查，确认服务端持久状态、配额或会话状态与预期一致。
-3. **产物洁净**：检查保存的 HAR、日志与回放脚本，确保已剔除全部真实 Authorization、Cookie 与 Session Token。
+1. **基线可重放**：清理临时状态后重新执行脚本，确认稳定复现相同状态码与字段结构。
+2. **权威状态闭环**：对写请求执行只读回查，验证数据库/缓存/配额状态真实更新且测试脏数据可回滚。
+3. **产物脱敏**：复查保存的 HAR、日志与脚本，确保已移除全部真实 `Authorization`、`Cookie` 与会话令牌。

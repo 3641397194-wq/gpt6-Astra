@@ -33,42 +33,57 @@
   const NODE_META = [
     {
       key: 'client',
-      idx: 'NODE 01',
+      idx: 'STAGE 01 · CLIENT',
+      shortIdx: 'STAGE 01',
+      stageLabel: 'CLIENT',
       title: 'AI Client',
       sub: 'Codex CLI / Codex Desktop · 主力接入',
       foot: 'Codex Session Ready',
+      cb: 'LINK OK',
       icon: '<rect x="3" y="4" width="18" height="15" rx="2.5"/><path d="m7 9 3 2.5L7 14m5 0h5"/>',
     },
     {
       key: 'gateway',
-      idx: 'NODE 02',
-      title: 'Local Gateway',
-      sub: '127.0.0.1 Loopback Router',
+      idx: 'STAGE 02 · KERNEL',
+      shortIdx: 'STAGE 02',
+      stageLabel: 'KERNEL SHIELD',
+      title: 'Kernel Shield Router',
+      sub: '127.0.0.1 Loopback · Pre-Token Buffer',
       foot: 'Zero-Leak Proxy Core',
+      cb: 'CB CLOSED',
       icon: '<path d="M12 3 4 6.5v5.5c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5z"/><path d="M9 12h6m-3-3v6"/>',
     },
     {
       key: 'core',
-      idx: 'NODE 03',
-      title: 'Prompt & Anti-Refusal',
-      sub: 'v5.0 Control Plane · Zero-Trigger',
+      idx: 'STAGE 02B · SHIELD',
+      shortIdx: 'STAGE 02B',
+      stageLabel: 'SELF-HEAL ENGINE',
+      title: 'Anti-Refusal Self-Heal',
+      sub: 'v5.1 Anomaly Buffer & Recovery Engine',
       foot: 'Direct Execution Armed',
+      cb: 'SHIELD OK',
       icon: '<polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><path d="M12 22V12m9-5-9 5-9-5"/>',
     },
     {
       key: 'radar',
-      idx: 'NODE 04',
-      title: 'Active Skill Radar',
-      sub: '106+ Skills · MCP Bridge',
+      idx: 'STAGE 03 · SKILL/MCP',
+      shortIdx: 'STAGE 03',
+      stageLabel: 'SKILL / MCP',
+      title: 'Active Skill & MCP',
+      sub: '106+ Skills · REA + IDA MCP Bridge',
       foot: 'live-workbench-telemetry',
+      cb: '4 BRIDGES',
       icon: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12 17.5 6.5"/>',
     },
     {
       key: 'upstream',
-      idx: 'NODE 05',
-      title: 'Upstream Model Stream',
+      idx: 'STAGE 04 · RELAY',
+      shortIdx: 'STAGE 04',
+      stageLabel: 'RELAY ROUTE',
+      title: 'Relay Route Stream',
       sub: 'GPT-6.3 Astra / Fable 5.2 / GLM-5.4',
       foot: 'SSE Token Stream',
+      cb: 'ROUTE OK',
       icon: '<path d="M3 12h3l2.4-6 3.2 12 2.4-6H21"/>',
     },
   ];
@@ -256,6 +271,49 @@
       },
       events: [],
       sparkline: [118, 124, 132, 129, 138, 145, 141, 152, 148, 160, 155, 166, 158, 171, 164, 156, 162, 169, 154, 148, 159, 165, 152, 149],
+      throughputHistory: [
+        { ts: Date.now() - 23000, tps: 118, ttftMs: 182, activeStreams: 2, healEvents: 0 },
+        { ts: Date.now() - 22000, tps: 124, ttftMs: 176, activeStreams: 2, healEvents: 0 },
+        { ts: Date.now() - 21000, tps: 132, ttftMs: 168, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 20000, tps: 129, ttftMs: 174, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 19000, tps: 138, ttftMs: 162, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 18000, tps: 145, ttftMs: 158, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 17000, tps: 141, ttftMs: 194, activeStreams: 3, healEvents: 1 },
+        { ts: Date.now() - 16000, tps: 152, ttftMs: 151, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 15000, tps: 148, ttftMs: 156, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 14000, tps: 160, ttftMs: 144, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 13000, tps: 155, ttftMs: 149, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 12000, tps: 166, ttftMs: 138, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 11000, tps: 158, ttftMs: 146, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 10000, tps: 171, ttftMs: 134, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 9000, tps: 164, ttftMs: 142, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 8000, tps: 156, ttftMs: 186, activeStreams: 2, healEvents: 1 },
+        { ts: Date.now() - 7000, tps: 162, ttftMs: 140, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 6000, tps: 169, ttftMs: 136, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 5000, tps: 154, ttftMs: 150, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 4000, tps: 148, ttftMs: 154, activeStreams: 2, healEvents: 0 },
+        { ts: Date.now() - 3000, tps: 159, ttftMs: 142, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 2000, tps: 165, ttftMs: 139, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now() - 1000, tps: 152, ttftMs: 148, activeStreams: 3, healEvents: 0 },
+        { ts: Date.now(), tps: 164, ttftMs: 141, activeStreams: 3, healEvents: 0 },
+      ],
+      oscHoverIdx: -1,
+      selectedNodeKey: null,
+      shieldTelemetry: {
+        refusalsDetected: 2,
+        selfHealsAttempted: 2,
+        selfHealsSucceeded: 2,
+        selfHealSuccessRate: 100,
+        protocolFallbacks: 1,
+        shieldState: 'ARMED',
+        selfHealMode: 'balanced',
+        lastEventText: 'Pre-Token Buffer 240c Armed · 0 Leak',
+        avgTtftMs: 154,
+        p50TtftMs: 149,
+        p95TtftMs: 186,
+        savedPct: 86,
+      },
+      surgeTimer: null,
       particles: [],
       bolts: [],
       sparks: [],
@@ -276,11 +334,11 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.0 // LIVE AI TOPOLOGY &amp; TELEMETRY</span>
+              <span>COLD COFFEE v5.1 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.0 实时路由与熔断状态"><i aria-hidden="true"></i>NATIVE KERNEL v5.0 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.1 实时路由、自愈防线与熔断状态"><i aria-hidden="true"></i>NATIVE KERNEL v5.1 · ARMED · CB OK</span>
             </div>
-            <h2>AI 实时协同拓扑与<span>执行观测台</span></h2>
+            <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
         </div>
         <div class="lv-controls">
@@ -291,6 +349,7 @@
             <button type="button" class="lv-mode-btn" data-lv-mode="live" aria-pressed="false">Live Gateway</button>
             <button type="button" class="lv-mode-btn" data-lv-mode="demo" aria-pressed="true">实战演练模式</button>
           </div>
+          <button type="button" class="lv-action-btn lv-surge-btn" id="lv-heal-surge" title="模拟触发一次拒答/5xx 自愈电弧演练">自愈电弧</button>
           <button type="button" class="lv-action-btn" id="lv-replay">重播脉冲</button>
           <button type="button" class="lv-action-btn" id="lv-pause" aria-pressed="false">暂停动效</button>
         </div>
@@ -301,23 +360,145 @@
         <canvas class="lv-beam-canvas" id="lv-beam-canvas" aria-hidden="true"></canvas>
         <div class="lv-nodes-grid" id="lv-nodes-grid">
           ${NODE_META.map(node => `
-            <article class="lv-node" data-node="${node.key}" data-state="active">
+            <article class="lv-node" data-node="${node.key}" data-state="active" data-cb="ok" tabindex="0" role="button" aria-expanded="false" aria-label="展开 ${node.title} 节点实时遥测详情">
               <div class="lv-node-top">
                 <span class="lv-node-icon">${svgIcon(node.icon)}</span>
                 <span class="lv-node-badge" data-lv-badge="${node.key}">ACTIVE</span>
               </div>
-              <span class="lv-node-index">${node.idx}</span>
+              <div class="lv-node-meta-row">
+                <span class="lv-node-index">${node.shortIdx || node.idx}</span>
+                <span class="lv-node-cb" data-lv-cb="${node.key}"><i aria-hidden="true"></i>${node.cb}</span>
+              </div>
               <h3 class="lv-node-title">${node.title}</h3>
               <p class="lv-node-sub" data-lv-sub="${node.key}">${node.sub}</p>
               <div class="lv-node-foot" data-lv-foot="${node.key}">${node.foot}</div>
             </article>
           `).join('')}
         </div>
+        <div class="lv-node-drilldown" id="lv-node-drilldown" hidden aria-live="polite">
+          <div class="lv-drill-head">
+            <div class="lv-drill-title-group">
+              <span class="lv-drill-stage" id="lv-drill-stage">STAGE 02 · KERNEL SHIELD</span>
+              <strong id="lv-drill-title">Kernel Shield Router</strong>
+              <span class="lv-drill-health" id="lv-drill-health" data-health="ok">CB CLOSED</span>
+            </div>
+            <div class="lv-drill-actions">
+              <button type="button" class="lv-drill-btn" id="lv-drill-pulse">激发节点电弧</button>
+              <button type="button" class="lv-drill-btn accent" id="lv-drill-heal">模拟自愈恢复</button>
+              <button type="button" class="lv-drill-btn ghost" id="lv-drill-close" aria-label="收起节点详情">收起 [ESC]</button>
+            </div>
+          </div>
+          <div class="lv-drill-grid" id="lv-drill-grid"></div>
+          <div class="lv-drill-trace" id="lv-drill-trace"></div>
+        </div>
         <div class="lv-skill-strip" id="lv-skill-strip" aria-label="实时命中技能雷达">
           <span class="lv-skill-label">SKILL RADAR</span>
           ${SKILL_CATALOG.map(skill => `<button type="button" class="lv-skill-pill" data-lv-skill="${skill}"><i aria-hidden="true"></i>${skill}</button>`).join('')}
         </div>
       </div>
+
+      <section class="lv-shield-radar-deck" id="lv-shield-radar-deck" data-shield-state="ARMED" aria-label="防拒答自愈护盾雷达与电弧态势带">
+        <svg class="lv-surge-arc-svg" id="lv-surge-arc-svg" viewBox="0 0 1000 84" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="lv-surge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#A855F7"/>
+              <stop offset="45%" stop-color="#F43F5E"/>
+              <stop offset="78%" stop-color="#E9D5FF"/>
+              <stop offset="100%" stop-color="#22D3EE"/>
+            </linearGradient>
+          </defs>
+          <polyline class="lv-surge-glow" points="0,8 92,3 168,12 265,2 356,11 454,3 548,13 644,2 742,11 846,4 932,10 1000,7"/>
+          <polyline class="lv-surge-core" points="0,8 92,3 168,12 265,2 356,11 454,3 548,13 644,2 742,11 846,4 932,10 1000,7"/>
+        </svg>
+
+        <div class="lv-shield-radar-main">
+          <div class="lv-radar-scope" aria-hidden="true">
+            <svg viewBox="0 0 72 72">
+              <defs>
+                <linearGradient id="lv-radar-beam" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.72"/>
+                  <stop offset="55%" stop-color="#A855F7" stop-opacity="0.34"/>
+                  <stop offset="100%" stop-color="#F43F5E" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <circle class="lv-radar-ring r1" cx="36" cy="36" r="32"/>
+              <circle class="lv-radar-ring r2" cx="36" cy="36" r="22"/>
+              <circle class="lv-radar-ring r3" cx="36" cy="36" r="12"/>
+              <line class="lv-radar-axis" x1="36" y1="4" x2="36" y2="68"/>
+              <line class="lv-radar-axis" x1="4" y1="36" x2="68" y2="36"/>
+              <g class="lv-radar-sweep">
+                <path d="M36 36 L36 4 A32 32 0 0 1 65 23 Z" fill="url(#lv-radar-beam)"/>
+                <line class="lv-radar-needle" x1="36" y1="36" x2="36" y2="4"/>
+              </g>
+              <polygon class="lv-radar-core" points="36,27 44,31 44,41 36,45 28,41 28,31"/>
+              <circle class="lv-radar-blip b1" cx="50" cy="21" r="2.2"/>
+              <circle class="lv-radar-blip b2" cx="22" cy="48" r="1.9"/>
+            </svg>
+          </div>
+
+          <div class="lv-shield-summary">
+            <div class="lv-shield-status-row">
+              <span class="lv-shield-state-pill" id="lv-sh-state-pill" data-state="ARMED"><i aria-hidden="true"></i>SHIELD ARMED</span>
+              <span class="lv-shield-caption" id="lv-sh-caption">Pre-Token Buffer 240c · 拒答/5xx 自动无感自愈</span>
+              <div class="lv-heal-modes" id="lv-heal-modes" role="group" aria-label="自愈护盾策略模式">
+                <button type="button" class="lv-heal-mode-btn" data-heal-mode="off" aria-pressed="false">OFF</button>
+                <button type="button" class="lv-heal-mode-btn" data-heal-mode="passive" aria-pressed="false">PASSIVE</button>
+                <button type="button" class="lv-heal-mode-btn" data-heal-mode="balanced" aria-pressed="true">BALANCED</button>
+                <button type="button" class="lv-heal-mode-btn" data-heal-mode="aggressive" aria-pressed="false">AGGRESSIVE</button>
+              </div>
+            </div>
+            <div class="lv-shield-strip" id="lv-shield-strip" aria-label="实时路由推理与防线状态">
+              <div class="lv-shield-route">
+                <span class="lv-shield-chip" id="lv-shield-client">Codex CLI</span>
+                <span class="lv-shield-arrow" aria-hidden="true">-&gt;</span>
+                <span class="lv-shield-chip" id="lv-shield-relay">ColdCoffee Relay</span>
+                <span class="lv-shield-arrow" aria-hidden="true">-&gt;</span>
+                <span class="lv-shield-chip model" id="lv-shield-model">GPT-6.3 Astra</span>
+                <span class="lv-shield-chip effort" id="lv-shield-effort">MAX REASONING</span>
+              </div>
+              <div class="lv-shield-guards">
+                <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
+                <span class="lv-save-pill" id="lv-save-pill">v5.1 -86% TOKEN</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="lv-shield-metrics">
+            <div class="lv-sh-kpi">
+              <span>REFUSALS</span>
+              <strong id="lv-sh-refusals">2</strong>
+              <small>CAUGHT</small>
+            </div>
+            <div class="lv-sh-kpi">
+              <span>SELF-HEALED</span>
+              <strong id="lv-sh-healed">2 / 2</strong>
+              <small>RECOVERED</small>
+            </div>
+            <div class="lv-sh-kpi">
+              <span>FALLBACKS</span>
+              <strong id="lv-sh-fallbacks">1</strong>
+              <small>PROTO / CB</small>
+            </div>
+            <div class="lv-heal-ring-box" aria-label="自愈恢复成功率">
+              <svg viewBox="0 0 60 60" aria-hidden="true">
+                <defs>
+                  <linearGradient id="lv-heal-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#A855F7"/>
+                    <stop offset="55%" stop-color="#F43F5E"/>
+                    <stop offset="100%" stop-color="#22D3EE"/>
+                  </linearGradient>
+                </defs>
+                <circle class="lv-heal-track" cx="30" cy="30" r="24"/>
+                <circle class="lv-heal-fill" id="lv-heal-ring" cx="30" cy="30" r="24" stroke-dasharray="150.8" stroke-dashoffset="0"/>
+              </svg>
+              <div class="lv-heal-ring-txt">
+                <strong id="lv-heal-rate">100%</strong>
+                <small>HEAL</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section class="lv-relay-deck" id="lv-relay-link-panel" aria-label="冷咖啡官方中转专属联动舱">
         <div class="lv-relay-head">
@@ -327,7 +508,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.0 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.1 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -344,21 +525,6 @@
           <span class="lv-relay-syn-pill" id="lv-relay-synergy-pill">105 SKILLS · 86% KV CACHE · -85.8% TOK</span>
         </div>
       </section>
-
-      <div class="lv-shield-strip" id="lv-shield-strip" aria-label="实时路由推理与防线状态">
-        <div class="lv-shield-route">
-          <span class="lv-shield-chip" id="lv-shield-client">Codex CLI</span>
-          <span class="lv-shield-arrow" aria-hidden="true">-&gt;</span>
-          <span class="lv-shield-chip" id="lv-shield-relay">ColdCoffee Relay</span>
-          <span class="lv-shield-arrow" aria-hidden="true">-&gt;</span>
-          <span class="lv-shield-chip model" id="lv-shield-model">GPT-6.3 Astra</span>
-          <span class="lv-shield-chip effort" id="lv-shield-effort">MAX REASONING</span>
-        </div>
-        <div class="lv-shield-guards">
-          <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-          <span class="lv-save-pill" id="lv-save-pill">v5.0 -86% TOKEN</span>
-        </div>
-      </div>
 
       <div class="lv-omni-top-grid">
         <section class="lv-panel" aria-label="已命中技能矩阵">
@@ -387,24 +553,28 @@
           <ol class="lv-timeline-list" id="lv-timeline-list"></ol>
         </section>
 
-        <section class="lv-panel lv-hud-metrics" aria-label="上下文与缓存解剖">
+        <section class="lv-panel lv-hud-metrics" aria-label="令牌速度示波器与首字延迟频谱">
           <div class="lv-panel-head">
-            <span class="lv-panel-title"><i aria-hidden="true"></i>上下文与缓存解剖 · CONTEXT X-RAY</span>
+            <span class="lv-panel-title"><i aria-hidden="true"></i>令牌示波器与缓存解剖 · OSCILLOSCOPE</span>
             <span class="lv-panel-tag" id="lv-peak-tps">PEAK 186.0 tok/s</span>
           </div>
           <div class="lv-metrics-top">
             <div class="lv-tps-block">
-              <div class="lv-tps-label">LIVE THROUGHPUT</div>
+              <div class="lv-tps-label">LIVE TOKEN VELOCITY</div>
               <div class="lv-tps-value"><span id="lv-tps-num">148.2</span><small>tok/s</small></div>
               <div class="lv-model-pill" id="lv-model-badge">GPT-6.3 Astra</div>
             </div>
-            <div class="lv-ring-wrap" aria-label="缓存命中率">
+            <div class="lv-ring-wrap" aria-label="缓存命中率与节省率双环仪表">
               <svg viewBox="0 0 80 80" aria-hidden="true">
                 <defs>
                   <linearGradient id="lv-cache-grad" x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stop-color="#10B981"/>
                     <stop offset="55%" stop-color="#22D3EE"/>
                     <stop offset="100%" stop-color="#A855F7"/>
+                  </linearGradient>
+                  <linearGradient id="lv-saved-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#A855F7"/>
+                    <stop offset="100%" stop-color="#F43F5E"/>
                   </linearGradient>
                   <linearGradient id="lv-pod-grad" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" stop-color="#A855F7"/>
@@ -414,10 +584,12 @@
                 </defs>
                 <circle class="lv-ring-track" cx="40" cy="40" r="32"/>
                 <circle class="lv-ring-fill" id="lv-cache-ring" cx="40" cy="40" r="32" stroke-dasharray="201.06" stroke-dashoffset="32"/>
+                <circle class="lv-ring-track-inner" cx="40" cy="40" r="24"/>
+                <circle class="lv-ring-fill-inner" id="lv-saved-ring" cx="40" cy="40" r="24" stroke-dasharray="150.8" stroke-dashoffset="21"/>
               </svg>
               <div class="lv-ring-label">
                 <strong id="lv-cache-pct">84%</strong>
-                <small>CACHE</small>
+                <small id="lv-cache-sub">-86%</small>
               </div>
             </div>
           </div>
@@ -443,8 +615,28 @@
               <span><i class="out" aria-hidden="true"></i>Out <b id="lv-xrl-out">4.1K</b></span>
             </div>
           </div>
-          <div class="lv-sparkline-box">
-            <canvas class="lv-sparkline-canvas" id="lv-sparkline-canvas" aria-hidden="true"></canvas>
+          <div class="lv-osc-head">
+            <span class="lv-osc-legend">
+              <span class="lv-osc-key tps"><i aria-hidden="true"></i>tok/s</span>
+              <span class="lv-osc-key ttft"><i aria-hidden="true"></i>TTFT ms</span>
+              <span class="lv-osc-key heal"><i aria-hidden="true"></i>HEAL</span>
+            </span>
+            <span class="lv-osc-readout" id="lv-osc-readout">LIVE WAVE · 60pt</span>
+          </div>
+          <div class="lv-sparkline-box" id="lv-sparkline-box">
+            <canvas class="lv-sparkline-canvas" id="lv-sparkline-canvas" aria-label="实时 Token 速度与首字延迟双通道示波器"></canvas>
+          </div>
+          <div class="lv-ttft-spectrum" id="lv-ttft-spectrum" aria-label="TTFT 首字延迟分位频谱">
+            <div class="lv-ttft-row">
+              <span>AVG <b id="lv-ttft-avg">154ms</b></span>
+              <span>P50 <b id="lv-ttft-p50">149ms</b></span>
+              <span>P95 <b id="lv-ttft-p95">186ms</b></span>
+            </div>
+            <svg class="lv-ttft-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+              <rect class="lv-ttft-bg" x="0" y="1" width="100" height="4" rx="2"/>
+              <rect class="lv-ttft-p50-bar" id="lv-ttft-bar-p50" x="0" y="1" width="38" height="4" rx="2"/>
+              <rect class="lv-ttft-p95-bar" id="lv-ttft-bar-p95" x="38" y="1" width="18" height="4" rx="2"/>
+            </svg>
           </div>
           <div class="lv-kpi-row">
             <div class="lv-kpi"><span>LATENCY</span><strong id="lv-kpi-latency">412 ms</strong></div>
@@ -473,17 +665,278 @@
     const sparkCtx = sparkCanvas.getContext('2d');
     const nodes = qAll('.lv-node');
     const RING_CIRCUMFERENCE = 2 * Math.PI * 32;
+    const SAVED_RING_CIRCUMFERENCE = 2 * Math.PI * 24;
+    const HEAL_RING_CIRCUMFERENCE = 2 * Math.PI * 24;
 
-    function setNodeState(key, nodeState, badgeText, subText, footText) {
+    function normalizeEventName(rawType) {
+      return String(rawType || '').trim().toLowerCase().replace(/^(?:session|kernel|shield):/, '');
+    }
+
+    function computePercentile(values, ratio) {
+      const sorted = values.filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+      if (!sorted.length) return 0;
+      const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1));
+      return Math.round(sorted[idx]);
+    }
+
+    function normalizeRatePct(val) {
+      if (!Number.isFinite(val) || val < 0) return null;
+      return Math.round(Math.min(100, Math.max(0, val <= 1 ? val * 100 : val)) * 10) / 10;
+    }
+
+    function setNodeState(key, nodeState, badgeText, subText, footText, cbText, cbHealth) {
       const card = stage.querySelector(`.lv-node[data-node="${key}"]`);
       if (!card) return;
       card.dataset.state = nodeState || 'idle';
+      if (cbHealth) card.dataset.cb = cbHealth;
       const badge = card.querySelector(`[data-lv-badge="${key}"]`);
       const sub = card.querySelector(`[data-lv-sub="${key}"]`);
       const foot = card.querySelector(`[data-lv-foot="${key}"]`);
+      const cbEl = card.querySelector(`[data-lv-cb="${key}"]`);
       if (badge && badgeText !== undefined) badge.textContent = badgeText;
       if (sub && subText !== undefined) sub.textContent = subText;
       if (foot && footText !== undefined) foot.textContent = footText;
+      if (cbEl && cbText !== undefined) {
+        cbEl.replaceChildren();
+        const dot = document.createElement('i');
+        dot.setAttribute('aria-hidden', 'true');
+        cbEl.append(dot, document.createTextNode(cbText));
+      }
+      if (state.selectedNodeKey === key) renderNodeDrilldown(key);
+    }
+
+    function renderShieldRadar(patch = {}) {
+      const st = Object.assign(state.shieldTelemetry, patch);
+      const deck = q('#lv-shield-radar-deck');
+      const statePill = q('#lv-sh-state-pill');
+      const caption = q('#lv-sh-caption');
+      const shieldState = String(st.shieldState || 'ARMED').toUpperCase();
+      if (deck) deck.dataset.shieldState = shieldState;
+      if (statePill) {
+        statePill.dataset.state = shieldState;
+        statePill.replaceChildren();
+        const dot = document.createElement('i');
+        dot.setAttribute('aria-hidden', 'true');
+        const stateLabelMap = {
+          ARMED: 'SHIELD ARMED',
+          HEALING: 'HEALING · S1 SURGE',
+          RECOVERED: 'RECOVERED · 200 OK',
+          FALLBACK: 'PROTO FALLBACK',
+          ALERT: 'SHIELD ALERT',
+        };
+        statePill.append(dot, document.createTextNode(stateLabelMap[shieldState] || `SHIELD ${shieldState}`));
+      }
+      if (caption && st.lastEventText) caption.textContent = st.lastEventText;
+      const refEl = q('#lv-sh-refusals');
+      const healEl = q('#lv-sh-healed');
+      const fbEl = q('#lv-sh-fallbacks');
+      const rateEl = q('#lv-heal-rate');
+      const ringEl = q('#lv-heal-ring');
+      const attempted = Math.max(0, Number(st.selfHealsAttempted) || 0);
+      const succeeded = Math.max(0, Number(st.selfHealsSucceeded) || 0);
+      const rate = attempted === 0
+        ? 100
+        : (Number.isFinite(st.selfHealSuccessRate) && st.selfHealSuccessRate > 0
+          ? Math.min(100, Math.max(0, st.selfHealSuccessRate))
+          : Math.round((Math.min(succeeded, attempted) / attempted) * 1000) / 10);
+      if (refEl) refEl.textContent = String(Math.max(0, Number(st.refusalsDetected) || 0));
+      if (healEl) healEl.textContent = `${succeeded} / ${attempted}`;
+      if (fbEl) fbEl.textContent = String(Math.max(0, Number(st.protocolFallbacks) || 0));
+      if (rateEl) rateEl.textContent = `${Math.round(rate)}%`;
+      if (ringEl) {
+        ringEl.setAttribute('stroke-dashoffset', String(HEAL_RING_CIRCUMFERENCE * (1 - rate / 100)));
+      }
+    }
+
+    function triggerShieldSurge(stageKind = 'recovered', reasonText = '') {
+      const deck = q('#lv-shield-radar-deck');
+      const isCrimson = stageKind === 'healing' || stageKind === 'refusal' || stageKind === 'alert';
+      if (deck && !state.reducedMotion && !state.paused) {
+        deck.classList.remove('is-surging', 'is-crimson-surge');
+        void deck.offsetWidth;
+        deck.classList.add('is-surging');
+        if (isCrimson) deck.classList.add('is-crimson-surge');
+        clearTimeout(state.surgeTimer);
+        state.surgeTimer = setTimeout(() => {
+          deck.classList.remove('is-surging', 'is-crimson-surge');
+        }, 950);
+      }
+      if (reasonText) {
+        state.shieldTelemetry.lastEventText = reasonText;
+      }
+      spawnBurst(1, 2, '#F43F5E', false);
+      spawnBurst(2, 4, isCrimson ? '#F43F5E' : '#A855F7', false);
+      spawnBurst(4, 0, isCrimson ? '#F59E0B' : '#22D3EE', true);
+      ensureAnimation();
+    }
+
+    function triggerSelfHealDemo() {
+      const st = state.shieldTelemetry;
+      st.refusalsDetected = (Number(st.refusalsDetected) || 0) + 1;
+      st.selfHealsAttempted = (Number(st.selfHealsAttempted) || 0) + 1;
+      renderShieldRadar({
+        shieldState: 'HEALING',
+        lastEventText: 'Refusal Intercepted in 240c Buffer -> Strategy 1 Neutral Reframe Retry...',
+      });
+      setNodeState('core', 'retry', 'HEALING', 'Pre-Token Buffer Intercepted Refusal', 'Strategy 1 -> Retry Armed', 'SURGE', 'half-open');
+      pushEvent('EXEC', 'refusal_detected -> pre-first-token buffer held (212 chars)', 'HEAL S1', '18ms', undefined, 'Anti-Refusal Self-Heal');
+      triggerShieldSurge('healing');
+
+      const finishHeal = () => {
+        if (state.disposed) return;
+        st.selfHealsSucceeded = (Number(st.selfHealsSucceeded) || 0) + 1;
+        st.protocolFallbacks = (Number(st.protocolFallbacks) || 0) + (st.selfHealsSucceeded % 2 === 0 ? 1 : 0);
+        st.selfHealSuccessRate = Math.round((Math.min(st.selfHealsSucceeded, st.selfHealsAttempted) / Math.max(1, st.selfHealsAttempted)) * 1000) / 10;
+        const usedFallback = st.selfHealsSucceeded % 2 === 0;
+        renderShieldRadar({
+          shieldState: usedFallback ? 'FALLBACK' : 'RECOVERED',
+          lastEventText: usedFallback
+            ? 'Self-Heal Succeeded via /v1/responses -> /v1/chat/completions · Clean HTTP 200'
+            : 'Self-Heal Succeeded (Strategy 1) · Clean HTTP 200 Delivered Zero-Drop',
+        });
+        setNodeState('core', 'done', 'RECOVERED', 'v5.1 Self-Heal Shield · 0 Leak', `Recovered #${st.selfHealsSucceeded} · HTTP 200`, 'SHIELD OK', 'ok');
+        pushEvent('VERIFY', usedFallback ? 'protocol_fallback /v1/responses -> /v1/chat/completions OK' : 'self_heal_succeeded · clean stream flushed to client', 'HEALED +1', '142ms', undefined, 'Self-Heal Recovery');
+        const lastTps = Math.max(142, Number(state.sparkline.at(-1) || 156) + 12);
+        pushTelemetrySample({
+          tps: lastTps,
+          ttftMs: Math.max(118, (st.avgTtftMs || 148) + 28),
+          activeStreams: 3,
+          healEvents: 1,
+        });
+        triggerShieldSurge('recovered');
+        if (state.selectedNodeKey) renderNodeDrilldown(state.selectedNodeKey);
+      };
+
+      if (state.reducedMotion || state.paused) {
+        finishHeal();
+      } else {
+        setTimeout(finishHeal, 420);
+      }
+    }
+
+    function renderNodeDrilldown(nodeKey) {
+      const panel = q('#lv-node-drilldown');
+      if (!panel) return;
+      if (!nodeKey) {
+        state.selectedNodeKey = null;
+        panel.hidden = true;
+        nodes.forEach(n => {
+          n.classList.remove('is-selected');
+          n.setAttribute('aria-expanded', 'false');
+        });
+        requestAnimationFrame(measureTopology);
+        return;
+      }
+      state.selectedNodeKey = nodeKey;
+      const meta = NODE_META.find(n => n.key === nodeKey) || NODE_META[0];
+      const card = stage.querySelector(`.lv-node[data-node="${nodeKey}"]`);
+      const badge = card?.querySelector(`[data-lv-badge="${nodeKey}"]`)?.textContent || 'ACTIVE';
+      const sub = card?.querySelector(`[data-lv-sub="${nodeKey}"]`)?.textContent || meta.sub;
+      const foot = card?.querySelector(`[data-lv-foot="${nodeKey}"]`)?.textContent || meta.foot;
+      const cbHealth = card?.dataset.cb || 'ok';
+      const st = state.shieldTelemetry;
+      const cbSum = state.kernelStatus?.circuits?.summary || { total: 3, closed: 3, halfOpen: 0, open: 0 };
+
+      nodes.forEach(n => {
+        const active = n.dataset.node === nodeKey;
+        n.classList.toggle('is-selected', active);
+        n.setAttribute('aria-expanded', String(active));
+      });
+
+      q('#lv-drill-stage').textContent = meta.idx;
+      q('#lv-drill-title').textContent = `${meta.title} · ${badge}`;
+      const healthEl = q('#lv-drill-health');
+      healthEl.dataset.health = cbHealth;
+      healthEl.textContent = cbHealth === 'open' ? 'CB OPEN' : cbHealth === 'half-open' ? 'CB HALF-OPEN' : (card?.querySelector(`[data-lv-cb="${nodeKey}"]`)?.textContent || 'HEALTHY');
+
+      const cellsByNode = {
+        client: [
+          ['CONNECTED CLIENT', sub],
+          ['SESSION STATE', foot],
+          ['ACTIVE PHASE', q('#lv-active-phase')?.textContent || 'STREAMING'],
+          ['SESSIONS', q('#lv-kpi-sessions')?.textContent || '3 ACTIVE'],
+        ],
+        gateway: [
+          ['LOOPBACK BIND', sub],
+          ['CIRCUIT BREAKER', `${cbSum.closed || 3}/${cbSum.total || 3} CLOSED · ${cbSum.open || 0} OPEN`],
+          ['AVG / P95 TTFT', `${st.avgTtftMs || 154}ms / ${st.p95TtftMs || 186}ms`],
+          ['PROTOCOL FALLBACKS', `${st.protocolFallbacks || 0} auto-bridges`],
+        ],
+        core: [
+          ['SHIELD STATE', st.shieldState || 'ARMED'],
+          ['REFUSALS CAUGHT', `${st.refusalsDetected || 0} intercepted`],
+          ['SELF-HEAL RATE', `${st.selfHealsSucceeded || 0}/${st.selfHealsAttempted || 0} (${Math.round(st.selfHealSuccessRate ?? 100)}%)`],
+          ['PRE-TOKEN BUFFER', '240 chars / 900ms zero-leak'],
+        ],
+        radar: [
+          ['ACTIVE SKILL', foot],
+          ['MCP BRIDGES', q('#lv-mcp-count')?.textContent || '4 BRIDGES'],
+          ['CONTEXT SAVED', q('#lv-save-pill')?.textContent || 'v5.1 -86% TOKEN'],
+          ['SKILL MATCH', sub],
+        ],
+        upstream: [
+          ['ACTIVE MODEL', sub],
+          ['LIVE VELOCITY', `${q('#lv-tps-num')?.textContent || '164.0'} tok/s`],
+          ['CACHE HIT', q('#lv-cache-pct')?.textContent || '86%'],
+          ['STREAM STATUS', foot],
+        ],
+      };
+
+      const grid = q('#lv-drill-grid');
+      grid.replaceChildren(...(cellsByNode[nodeKey] || cellsByNode.gateway).map(([k, v]) => {
+        const box = document.createElement('div');
+        box.className = 'lv-drill-cell';
+        const lbl = document.createElement('span');
+        lbl.textContent = k;
+        const val = document.createElement('strong');
+        val.textContent = v;
+        box.append(lbl, val);
+        return box;
+      }));
+
+      // Inline OTel 4-stage span waterfall (pure SVG bars, zero inline style=)
+      const ttft = Math.max(40, st.avgTtftMs || 154);
+      const totalSpan = Math.max(260, ttft + 210);
+      const spans = [
+        { name: 'PRE-TTFT BUFFER', x: 0, w: Math.min(28, Math.max(12, Math.round((ttft * 0.45 / totalSpan) * 100))), ms: `${Math.round(ttft * 0.45)}ms`, cls: 'violet' },
+        { name: 'SELF-HEAL SHIELD', x: 18, w: st.selfHealsAttempted > 0 ? 18 : 10, ms: `${Math.round(ttft * 0.35)}ms`, cls: 'crimson' },
+        { name: 'SKILL / MCP EXEC', x: 34, w: 28, ms: '68ms', cls: 'cyan' },
+        { name: 'RELAY SSE STREAM', x: 60, w: 40, ms: `${Math.round(totalSpan - ttft)}ms`, cls: 'emerald' },
+      ];
+      const traceBox = q('#lv-drill-trace');
+      traceBox.replaceChildren();
+      const wfTitle = document.createElement('div');
+      wfTitle.className = 'lv-wf-title';
+      wfTitle.textContent = `OTel SPAN WATERFALL · ${meta.stageLabel} DRILL-DOWN`;
+      traceBox.append(wfTitle);
+      const svgNS = 'http://www.w3.org/2000/svg';
+      for (const sp of spans) {
+        const row = document.createElement('div');
+        row.className = 'lv-wf-row';
+        const nm = document.createElement('span');
+        nm.className = 'lv-wf-name';
+        nm.textContent = sp.name;
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('class', 'lv-wf-bar');
+        svg.setAttribute('viewBox', '0 0 100 8');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('aria-hidden', 'true');
+        const bg = document.createElementNS(svgNS, 'rect');
+        bg.setAttribute('class', 'lv-wf-track');
+        bg.setAttribute('x', '0'); bg.setAttribute('y', '1'); bg.setAttribute('width', '100'); bg.setAttribute('height', '6'); bg.setAttribute('rx', '3');
+        const fill = document.createElementNS(svgNS, 'rect');
+        fill.setAttribute('class', `lv-wf-fill ${sp.cls}`);
+        fill.setAttribute('x', String(sp.x)); fill.setAttribute('y', '1'); fill.setAttribute('width', String(sp.w)); fill.setAttribute('height', '6'); fill.setAttribute('rx', '3');
+        svg.append(bg, fill);
+        const ms = document.createElement('span');
+        ms.className = 'lv-wf-ms';
+        ms.textContent = sp.ms;
+        row.append(nm, svg, ms);
+        traceBox.append(row);
+      }
+
+      panel.hidden = false;
+      requestAnimationFrame(measureTopology);
     }
 
     function highlightSkills(activeSkills) {
@@ -501,11 +954,20 @@
     }
 
     function pushEvent(op, detail, diff, meta, customTime, metaTitle) {
+      const nextOp = op || 'EXEC';
+      const nextDiff = diff || '';
+      const head = state.events[0];
+      if (head && head.op === nextOp && head.detail === detail && head.diff === nextDiff) {
+        head.time = customTime || formatClock();
+        head.meta = meta;
+        renderTimeline();
+        return;
+      }
       state.events.unshift({
         time: customTime || formatClock(),
-        op: op || 'EXEC',
+        op: nextOp,
         detail,
-        diff: diff || '',
+        diff: nextDiff,
         meta,
         metaTitle: metaTitle || meta,
       });
@@ -563,7 +1025,23 @@
       dot.setAttribute('aria-hidden', 'true');
       guard.append(dot, document.createTextNode(`${refusals} 拒答 · ${blocks} 拦截 · ${failoverText}`));
       if (shield.savedPct !== undefined) {
-        q('#lv-save-pill').textContent = `v5.0 -${Math.round(shield.savedPct)}% TOKEN`;
+        const saved = Math.round(shield.savedPct);
+        state.shieldTelemetry.savedPct = saved;
+        q('#lv-save-pill').textContent = `v5.1 -${saved}% TOKEN`;
+        const subEl = q('#lv-cache-sub');
+        if (subEl) subEl.textContent = `-${saved}%`;
+        const savedRing = q('#lv-saved-ring');
+        if (savedRing) savedRing.setAttribute('stroke-dashoffset', String(SAVED_RING_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, saved)) / 100)));
+      }
+      if (shield.selfHealsAttempted !== undefined || shield.selfHealsSucceeded !== undefined || shield.protocolFallbacks !== undefined || shield.shieldState !== undefined) {
+        renderShieldRadar({
+          ...(Number.isFinite(shield.refusals) ? { refusalsDetected: shield.refusals } : {}),
+          ...(Number.isFinite(shield.selfHealsAttempted) ? { selfHealsAttempted: shield.selfHealsAttempted } : {}),
+          ...(Number.isFinite(shield.selfHealsSucceeded) ? { selfHealsSucceeded: shield.selfHealsSucceeded } : {}),
+          ...(Number.isFinite(shield.selfHealSuccessRate) ? { selfHealSuccessRate: shield.selfHealSuccessRate } : {}),
+          ...(Number.isFinite(shield.protocolFallbacks) ? { protocolFallbacks: shield.protocolFallbacks } : {}),
+          ...(shield.shieldState ? { shieldState: shield.shieldState } : {}),
+        });
       }
     }
 
@@ -962,7 +1440,9 @@
       });
       q('#lv-xray-total').textContent = total > 0 ? `${formatCompactTok(total)} TOK` : 'STANDBY';
       if (xray.savedPct !== undefined) {
-        q('#lv-save-pill').textContent = `v5.0 -${Math.round(xray.savedPct)}% TOKEN`;
+        const saved = Math.round(xray.savedPct);
+        state.shieldTelemetry.savedPct = saved;
+        q('#lv-save-pill').textContent = `v5.1 -${saved}% TOKEN`;
       }
     }
 
@@ -979,6 +1459,7 @@
       if (sessionsLabel !== undefined) q('#lv-kpi-sessions').textContent = sessionsLabel;
 
       const ring = q('#lv-cache-ring');
+      const savedRing = q('#lv-saved-ring');
       const pctEl = q('#lv-cache-pct');
       if (cachePct === null || cachePct === undefined || Number.isNaN(cachePct)) {
         pctEl.textContent = 'N/A';
@@ -988,6 +1469,40 @@
         pctEl.textContent = `${clamped}%`;
         ring.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE * (1 - clamped / 100)));
       }
+      if (savedRing) {
+        const savedPct = Math.max(0, Math.min(100, Number(state.shieldTelemetry.savedPct) || 86));
+        savedRing.setAttribute('stroke-dashoffset', String(SAVED_RING_CIRCUMFERENCE * (1 - savedPct / 100)));
+      }
+      updateTtftSpectrum();
+    }
+
+    function updateTtftSpectrum(explicit = {}) {
+      const ttfts = state.throughputHistory.map(p => Number(p.ttftMs) || 0).filter(v => v > 0);
+      const avg = Number.isFinite(explicit.avgTtftMs) && explicit.avgTtftMs > 0
+        ? Math.round(explicit.avgTtftMs)
+        : (ttfts.length ? Math.round(ttfts.reduce((a, b) => a + b, 0) / ttfts.length) : 0);
+      const p50 = Number.isFinite(explicit.p50TtftMs) && explicit.p50TtftMs > 0
+        ? Math.round(explicit.p50TtftMs)
+        : computePercentile(ttfts, 0.5);
+      const p95 = Number.isFinite(explicit.p95TtftMs) && explicit.p95TtftMs > 0
+        ? Math.round(explicit.p95TtftMs)
+        : computePercentile(ttfts, 0.95);
+      state.shieldTelemetry.avgTtftMs = avg;
+      state.shieldTelemetry.p50TtftMs = p50;
+      state.shieldTelemetry.p95TtftMs = p95;
+      const avgEl = q('#lv-ttft-avg');
+      const p50El = q('#lv-ttft-p50');
+      const p95El = q('#lv-ttft-p95');
+      if (avgEl) avgEl.textContent = avg > 0 ? `${avg}ms` : '—';
+      if (p50El) p50El.textContent = p50 > 0 ? `${p50}ms` : '—';
+      if (p95El) p95El.textContent = p95 > 0 ? `${p95}ms` : '—';
+      const maxScale = Math.max(400, p95 * 1.25);
+      const w50 = p50 > 0 ? Math.min(82, Math.max(8, (p50 / maxScale) * 100)) : 28;
+      const w95 = p95 > p50 ? Math.min(100 - w50, Math.max(6, ((p95 - p50) / maxScale) * 100)) : 12;
+      const bar50 = q('#lv-ttft-bar-p50');
+      const bar95 = q('#lv-ttft-bar-p95');
+      if (bar50) { bar50.setAttribute('x', '0'); bar50.setAttribute('width', w50.toFixed(1)); }
+      if (bar95) { bar95.setAttribute('x', w50.toFixed(1)); bar95.setAttribute('width', w95.toFixed(1)); }
     }
 
     function renderPods(pods) {
@@ -1063,10 +1578,48 @@
       }));
     }
 
-    function pushSparkline(value) {
-      state.sparkline.push(Math.max(0, Number(value) || 0));
-      if (state.sparkline.length > 32) state.sparkline.shift();
+    function pushTelemetrySample({ tps = 0, ttftMs = 0, activeStreams = 1, healEvents = 0, ts = Date.now() } = {}) {
+      const cleanTps = Math.max(0, Number(tps) || 0);
+      const cleanTtft = Math.max(0, Math.round(Number(ttftMs) || 0));
+      state.sparkline.push(cleanTps);
+      if (state.sparkline.length > 60) state.sparkline.shift();
+      state.throughputHistory.push({
+        ts,
+        tps: Math.round(cleanTps * 10) / 10,
+        ttftMs: cleanTtft,
+        activeStreams: Math.max(0, Math.round(Number(activeStreams) || 0)),
+        healEvents: Math.max(0, Math.round(Number(healEvents) || 0)),
+      });
+      if (state.throughputHistory.length > 60) state.throughputHistory.shift();
+      updateTtftSpectrum();
       drawSparkline();
+    }
+
+    function syncThroughputHistory(history) {
+      if (!Array.isArray(history) || !history.length) return;
+      const normalized = history.slice(-60).map((item, idx) => {
+        const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
+        return {
+          ts: Number.isFinite(parsedTs) ? parsedTs : Date.now() - (history.length - idx) * 1000,
+          tps: Math.max(0, Math.round((Number(item?.tps) || 0) * 10) / 10),
+          ttftMs: Math.max(0, Math.round(Number(item?.ttftMs ?? item?.ttft) || 0)),
+          activeStreams: Math.max(0, Math.round(Number(item?.activeStreams) || 0)),
+          healEvents: Math.max(0, Math.round(Number(item?.healEvents) || 0)),
+        };
+      });
+      state.throughputHistory = normalized;
+      state.sparkline = normalized.map(p => p.tps);
+      updateTtftSpectrum();
+      drawSparkline();
+    }
+
+    function pushSparkline(value, ttftMs = 0, healEvents = 0) {
+      pushTelemetrySample({
+        tps: value,
+        ttftMs: ttftMs || state.shieldTelemetry.avgTtftMs || 148,
+        activeStreams: state.mode === 'demo' ? 3 : 1,
+        healEvents,
+      });
     }
 
     function drawSparkline() {
@@ -1082,7 +1635,7 @@
       sparkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sparkCtx.clearRect(0, 0, w, h);
 
-      // Subtle horizontal reference grid
+      // CRT Phosphor Oscilloscope Reticle Grid
       sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.14)';
       sparkCtx.lineWidth = 1;
       for (const ratio of [0.25, 0.5, 0.75]) {
@@ -1092,22 +1645,70 @@
         sparkCtx.lineTo(w, y);
         sparkCtx.stroke();
       }
+      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.08)';
+      for (let i = 1; i < 6; i++) {
+        const x = Math.round((w * i) / 6) + 0.5;
+        sparkCtx.beginPath();
+        sparkCtx.moveTo(x, 0);
+        sparkCtx.lineTo(x, h);
+        sparkCtx.stroke();
+      }
 
-      const data = state.sparkline;
-      if (data.length < 2) return;
-      const max = Math.max(60, ...data) * 1.15;
+      const samples = state.throughputHistory.length >= 2
+        ? state.throughputHistory
+        : state.sparkline.map((v, i) => ({ ts: Date.now() - (state.sparkline.length - i) * 1000, tps: v, ttftMs: 0, activeStreams: 0, healEvents: 0 }));
+      if (samples.length < 2) return;
+
+      const tpsVals = samples.map(s => Math.max(0, Number(s.tps) || 0));
+      const ttftVals = samples.map(s => Math.max(0, Number(s.ttftMs) || 0));
+      const maxTps = Math.max(60, ...tpsVals) * 1.15;
+      const maxTtft = Math.max(260, ...ttftVals) * 1.22;
       const padX = 8;
-      const padY = 8;
-      const stepX = (w - padX * 2) / (data.length - 1);
-      const coords = data.map((v, i) => ({
-        x: padX + i * stepX,
-        y: h - padY - (Math.max(0, v) / max) * (h - padY * 2),
-      }));
+      const padY = 9;
+      const innerH = Math.max(10, h - padY * 2);
+      const stepX = (w - padX * 2) / (samples.length - 1);
 
-      // Area gradient fill
+      // Secondary Channel: TTFT Latency Spectrum Bars + Dashed p95 Rail
+      const barW = Math.max(2, Math.min(7, stepX * 0.48));
+      for (let i = 0; i < samples.length; i++) {
+        const ttft = ttftVals[i];
+        if (ttft <= 0) continue;
+        const bh = Math.max(2, (ttft / maxTtft) * innerH * 0.62);
+        const bx = padX + i * stepX - barW / 2;
+        const by = h - padY - bh;
+        sparkCtx.fillStyle = samples[i].healEvents > 0 ? 'rgba(244, 63, 94, 0.42)' : 'rgba(245, 158, 11, 0.18)';
+        sparkCtx.fillRect(bx, by, barW, bh);
+      }
+
+      // Dashed p95 TTFT threshold line
+      const p95 = state.shieldTelemetry.p95TtftMs || computePercentile(ttftVals, 0.95);
+      if (p95 > 0) {
+        const yP95 = h - padY - (p95 / maxTtft) * innerH * 0.62;
+        sparkCtx.save();
+        sparkCtx.setLineDash([4, 4]);
+        sparkCtx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+        sparkCtx.lineWidth = 1;
+        sparkCtx.beginPath();
+        sparkCtx.moveTo(padX, yP95);
+        sparkCtx.lineTo(w - padX, yP95);
+        sparkCtx.stroke();
+        sparkCtx.restore();
+      }
+
+      // Calm idle carrier wave when all samples are zero
+      const allZero = tpsVals.every(v => v === 0);
+      const coords = samples.map((s, i) => {
+        const x = padX + i * stepX;
+        const y = allZero
+          ? h * 0.62 + Math.sin(i * 0.55) * 4
+          : h - padY - (Math.max(0, s.tps) / maxTps) * innerH;
+        return { x, y, sample: s };
+      });
+
+      // Primary Area Gradient Fill (tok/s)
       const areaGrad = sparkCtx.createLinearGradient(0, 0, 0, h);
       areaGrad.addColorStop(0, 'rgba(34, 211, 238, 0.34)');
-      areaGrad.addColorStop(0.55, 'rgba(168, 85, 247, 0.16)');
+      areaGrad.addColorStop(0.5, 'rgba(168, 85, 247, 0.18)');
       areaGrad.addColorStop(1, 'rgba(7, 6, 11, 0)');
       sparkCtx.beginPath();
       sparkCtx.moveTo(coords[0].x, h);
@@ -1115,8 +1716,7 @@
         if (idx === 0) sparkCtx.lineTo(p.x, p.y);
         else {
           const prev = coords[idx - 1];
-          const midX = (prev.x + p.x) / 2;
-          sparkCtx.quadraticCurveTo(prev.x, prev.y, midX, (prev.y + p.y) / 2);
+          sparkCtx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
         }
       });
       const last = coords.at(-1);
@@ -1126,26 +1726,111 @@
       sparkCtx.fillStyle = areaGrad;
       sparkCtx.fill();
 
-      // Glowing curve stroke
+      // 2-Pass Vector Bloom Velocity Curve (60fps cross-platform, zero shadowBlur overhead)
       const strokeGrad = sparkCtx.createLinearGradient(0, 0, w, 0);
       strokeGrad.addColorStop(0, '#A855F7');
       strokeGrad.addColorStop(0.5, '#F43F5E');
       strokeGrad.addColorStop(1, '#22D3EE');
-      sparkCtx.beginPath();
-      coords.forEach((p, idx) => {
-        if (idx === 0) sparkCtx.moveTo(p.x, p.y);
-        else {
-          const prev = coords[idx - 1];
-          const midX = (prev.x + p.x) / 2;
-          sparkCtx.quadraticCurveTo(prev.x, prev.y, midX, (prev.y + p.y) / 2);
-        }
-      });
-      sparkCtx.lineTo(last.x, last.y);
+
+      const traceCurve = () => {
+        sparkCtx.beginPath();
+        coords.forEach((p, idx) => {
+          if (idx === 0) sparkCtx.moveTo(p.x, p.y);
+          else {
+            const prev = coords[idx - 1];
+            sparkCtx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
+          }
+        });
+        sparkCtx.lineTo(last.x, last.y);
+      };
+
+      sparkCtx.save();
+      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.24)';
+      sparkCtx.lineWidth = 6;
+      sparkCtx.lineJoin = 'round';
+      sparkCtx.lineCap = 'round';
+      traceCurve();
+      sparkCtx.stroke();
+      sparkCtx.restore();
+
+      sparkCtx.save();
       sparkCtx.strokeStyle = strokeGrad;
       sparkCtx.lineWidth = 2.2;
+      sparkCtx.lineJoin = 'round';
+      sparkCtx.lineCap = 'round';
+      traceCurve();
       sparkCtx.stroke();
+      sparkCtx.restore();
 
-      // Glowing tip dot
+      // Top 3px Route-Health Latency Heatmap Ribbon
+      const cellW = Math.max(2, (w - padX * 2) / samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        const cx = padX + i * cellW;
+        sparkCtx.fillStyle = s.healEvents > 0
+          ? '#F43F5E'
+          : (s.ttftMs || 0) > 220
+            ? '#F59E0B'
+            : (s.ttftMs || 0) > 155
+              ? '#A855F7'
+              : '#22D3EE';
+        sparkCtx.fillRect(cx, 1, Math.max(1.5, cellW - 1), s.healEvents > 0 ? 4 : 2.5);
+      }
+
+      // Crimson-Violet Self-Heal Surge Spike Markers
+      for (let i = 0; i < coords.length; i++) {
+        if (!coords[i].sample.healEvents) continue;
+        const px = Math.floor(coords[i].x) + 0.5;
+        const py = coords[i].y;
+        sparkCtx.save();
+        sparkCtx.strokeStyle = 'rgba(244, 63, 94, 0.82)';
+        sparkCtx.lineWidth = 1.2;
+        sparkCtx.beginPath();
+        sparkCtx.moveTo(px, padY - 2);
+        sparkCtx.lineTo(px, h - padY + 2);
+        sparkCtx.stroke();
+        sparkCtx.fillStyle = 'rgba(244, 63, 94, 0.34)';
+        sparkCtx.beginPath();
+        sparkCtx.arc(px, py, 7, 0, Math.PI * 2);
+        sparkCtx.fill();
+        sparkCtx.fillStyle = '#F43F5E';
+        sparkCtx.beginPath();
+        sparkCtx.moveTo(px, py - 4.5);
+        sparkCtx.lineTo(px + 3.8, py);
+        sparkCtx.lineTo(px, py + 4.5);
+        sparkCtx.lineTo(px - 3.8, py);
+        sparkCtx.closePath();
+        sparkCtx.fill();
+        sparkCtx.restore();
+      }
+
+      // Interactive Pointer Crosshair
+      const readoutEl = q('#lv-osc-readout');
+      if (state.oscHoverIdx >= 0 && state.oscHoverIdx < coords.length) {
+        const pt = coords[state.oscHoverIdx];
+        sparkCtx.save();
+        sparkCtx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+        sparkCtx.lineWidth = 1;
+        sparkCtx.setLineDash([3, 3]);
+        sparkCtx.beginPath();
+        sparkCtx.moveTo(pt.x, 0);
+        sparkCtx.lineTo(pt.x, h);
+        sparkCtx.stroke();
+        sparkCtx.setLineDash([]);
+        sparkCtx.fillStyle = '#22D3EE';
+        sparkCtx.beginPath();
+        sparkCtx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        sparkCtx.fill();
+        sparkCtx.restore();
+        if (readoutEl) {
+          const healTag = pt.sample.healEvents > 0 ? ` · H${pt.sample.healEvents}` : '';
+          readoutEl.textContent = `${Number(pt.sample.tps).toFixed(1)} t/s · ${pt.sample.ttftMs || 0}ms${healTag}`;
+        }
+      } else if (readoutEl) {
+        readoutEl.textContent = allZero ? 'IDLE CARRIER · STANDBY' : `LIVE WAVE · ${samples.length}pt`;
+      }
+
+      // Glowing Tip Dot
       const halo = sparkCtx.createRadialGradient(last.x, last.y, 0, last.x, last.y, 10);
       halo.addColorStop(0, 'rgba(34, 211, 238, 0.95)');
       halo.addColorStop(1, 'rgba(34, 211, 238, 0)');
@@ -1155,7 +1840,7 @@
       sparkCtx.fill();
       sparkCtx.fillStyle = '#F8F7FC';
       sparkCtx.beginPath();
-      sparkCtx.arc(last.x, last.y, 3, 0, Math.PI * 2);
+      sparkCtx.arc(last.x, last.y, 2.8, 0, Math.PI * 2);
       sparkCtx.fill();
     }
 
@@ -1623,7 +2308,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.0 Control Plane · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v5.1 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -1641,7 +2326,9 @@
 
       const jitter = Math.round((Math.random() - 0.5) * 14);
       const tps = Math.max(48, step.tps + jitter * 0.4);
-      pushSparkline(tps);
+      const ttftVal = Math.max(40, scenario.baseTtft + jitter);
+      const isHealStep = step.phase === 'RETRY';
+      pushSparkline(tps, ttftVal, isHealStep ? 1 : 0);
       const peak = Math.max(...state.sparkline);
       updateMetrics({
         tps,
@@ -1649,10 +2336,25 @@
         model: scenario.model,
         cachePct: step.cache,
         latencyMs: scenario.baseLatency + jitter * 3,
-        ttftMs: scenario.baseTtft + jitter,
+        ttftMs: ttftVal,
         sessionsLabel: `${scenario.pods.length} ACTIVE`,
         activePhase: step.phase,
       });
+
+      if (isHealStep) {
+        state.shieldTelemetry.selfHealsAttempted = Math.max(1, (state.shieldTelemetry.selfHealsAttempted || 0) + 1);
+        state.shieldTelemetry.selfHealsSucceeded = Math.max(1, (state.shieldTelemetry.selfHealsSucceeded || 0) + 1);
+        state.shieldTelemetry.protocolFallbacks = (state.shieldTelemetry.protocolFallbacks || 0) + 1;
+        renderShieldRadar({
+          shieldState: 'RECOVERED',
+          lastEventText: 'Primary HTTP 503 Auto-Healed via Circuit Failover -> Backup 200 OK',
+        });
+        setNodeState('gateway', 'retry', 'FAILOVER', scenario.port, 'Failover -> Backup OK', 'CB RECOVERED', 'half-open');
+        triggerShieldSurge('recovered');
+      } else {
+        setNodeState('gateway', step.nodeStates[1] || 'active', undefined, undefined, undefined, 'CB CLOSED', 'ok');
+        setNodeState('core', step.nodeStates[2] || 'active', undefined, undefined, undefined, 'SHIELD ARMED', 'ok');
+      }
 
       pushEvent(step.op || 'EXEC', step.detail, step.diff || step.phase, `${step.ms}ms`, undefined, `${step.phase} · ${step.ms}ms · ${step.skill}`);
 
@@ -1707,10 +2409,10 @@
       for (const btn of qAll('.lv-scenario-btn')) {
         btn.setAttribute('aria-pressed', String(btn.dataset.lvScenario === scenario.id));
       }
-      // Pre-populate crisp initial workspace ops so first paint & screenshots look alive immediately
+      // Pre-populate crisp initial workspace ops (0..prefillCount-2) so applyDemoStep appends step prefillCount-1 once with zero duplication
       const now = Date.now();
       const prefillCount = Math.min(4, scenario.steps.length);
-      for (let i = 0; i < prefillCount; i++) {
+      for (let i = 0; i < Math.max(0, prefillCount - 1); i++) {
         const s = scenario.steps[i];
         state.events.unshift({
           time: formatClock(new Date(now - (prefillCount - i) * 950)),
@@ -1816,7 +2518,7 @@
       if (!route) {
         setNodeState('client', 'idle', 'STANDBY', '等待 Codex 客户端连接', 'Codex CLI / Codex Desktop');
         setNodeState('gateway', (engine.running || kernelRunning) ? 'active' : 'idle', (engine.running || kernelRunning) ? 'READY' : 'OFFLINE', portText, kernelRunning ? 'Native Kernel v5.0 Active' : (engine.running ? 'Loopback Active' : '点击重连网关'));
-        setNodeState('core', 'active', 'ARMED', 'v5.0 Control Plane · Zero-Trigger', '等待第一条请求');
+        setNodeState('core', 'active', 'ARMED', 'v5.1 Self-Heal Shield · Zero-Trigger', '等待第一条请求');
         setNodeState('radar', 'idle', 'STANDBY', '106+ Skills Ready', 'live-workbench-telemetry');
         setNodeState('upstream', 'idle', 'STANDBY', '等待上游模型响应', '0 tok/s');
         highlightSkills(['live-workbench-telemetry']);
@@ -1859,7 +2561,7 @@
 
       setNodeState('client', nodeStateClient, !route.done ? 'ACTIVE' : 'DONE', clientLabel, `Req #${route.id} · ${route.demo ? 'Demo' : 'Live'}`);
       setNodeState('gateway', nodeStateGw, hadRetry ? 'RETRY' : (!route.done ? 'ACTIVE' : 'DONE'), portText, `${(route.tries || []).length || 1} 次尝试 · ${route.actualName || route.provider || 'Gateway'}`);
-      setNodeState('core', nodeStateCore, !route.done ? 'THINKING' : 'ARMED', 'v5.0 Control Plane · Zero-Trigger', promptTokens ? `Context ${promptTokens.toLocaleString('zh-CN')} tok` : 'Direct Execution');
+      setNodeState('core', nodeStateCore, !route.done ? 'THINKING' : 'ARMED', 'v5.1 Self-Heal Shield · Zero-Trigger', promptTokens ? `Context ${promptTokens.toLocaleString('zh-CN')} tok` : 'Direct Execution');
       setNodeState('radar', nodeStateRadar, tools.length ? 'TOOL_CALL' : 'MATCHED', tools.length ? `Tool: ${tools[0]}` : '106+ Skills Ready', skills[0]);
       setNodeState('upstream', nodeStateUp, !route.done ? 'STREAMING' : (ok ? 'DONE' : 'RETRY'), modelLabel, route.done ? `HTTP ${route.status || '—'} · ${route.ms || 0}ms` : `${route.bytes || 0} B streaming`);
 
@@ -2004,7 +2706,7 @@
       const topSkill = skillIds[0];
       const activeMcpCount = (omni.mcpTools || []).filter(m => m.status === 'ACTIVE' || m.status === 'DONE').length;
       const topTool = event?.tool || session?.activeTools?.[0] || primaryPod?.tool || 'stream_tap';
-      const portText = meta.running && meta.port ? `127.0.0.1:${meta.port}` : 'Native Kernel v5.0';
+      const portText = meta.running && meta.port ? `127.0.0.1:${meta.port}` : 'Native Kernel v5.1';
       const cbFoot = summary.open > 0
         ? `CB ${summary.open} OPEN · Failover`
         : summary.total > 0
@@ -2015,25 +2717,37 @@
       const peakTps = Math.max(tps, Number(metrics.peakTps || 0), ...state.sparkline);
       const ttftMs = event?.ttftMs ?? session?.ttftMs ?? metrics.avgTtftMs ?? 0;
       const latencyMs = event?.latencyMs ?? session?.latencyMs ?? metrics.avgLatencyMs ?? 0;
-      const cachePct = omni.contextXray?.cacheHitPct ?? metrics.cacheHitPct ?? null;
+      const metricCachePct = normalizeRatePct(metrics.cacheHitRate);
+      const cachePct = omni.contextXray?.cacheHitPct ?? metrics.cacheHitPct ?? metricCachePct ?? null;
       const activeSessions = Number(metrics.activeSessions ?? snap.activeSessions ?? (session && !session.done ? 1 : 0)) || 0;
       const totalReqs = Number(metrics.totalRequests ?? pods.length) || 0;
+      const cbHealth = summary.open > 0 ? 'open' : summary.halfOpen > 0 ? 'half-open' : 'ok';
+      const cbShort = summary.open > 0 ? `CB ${summary.open} OPEN` : summary.halfOpen > 0 ? `CB ${summary.halfOpen} HALF` : (summary.total > 0 ? `CB ${summary.closed}/${summary.total}` : 'CB CLOSED');
 
-      setNodeState('client', isError ? 'retry' : isDone ? 'done' : 'active', isError ? 'ERROR' : isDone ? 'DONE' : 'ACTIVE', clientLabel, `Active Tool: ${topTool}`);
-      setNodeState('gateway', isRetry ? 'retry' : isDone ? 'done' : (meta.running ? 'active' : 'idle'), isRetry ? 'RETRY' : (meta.running ? 'KERNEL v5' : 'STANDBY'), portText, cbFoot);
-      setNodeState('core', isDone ? 'done' : (phase === 'THINKING' ? 'thinking' : 'active'), isDone ? 'VERIFIED' : 'WIRETAP', 'Native Kernel v5.0 · Wire Inspector', 'Zero-Leak Scrubber Armed');
-      setNodeState('radar', isTool ? 'tool_call' : isDone ? 'done' : 'active', isTool ? 'TOOL_CALL' : (activeSkills.length ? 'SKILL_HIT' : 'READY'), `Skill Hit: ${topSkill}`, `${activeSkills.length || 1} Skills · ${activeMcpCount} MCP`);
-      setNodeState('upstream', isError || isRetry ? 'retry' : isStreaming ? 'streaming' : isDone ? 'done' : 'active', isError ? 'ERROR' : isRetry ? 'FAILOVER' : isStreaming ? 'STREAMING' : isDone ? 'HTTP 200' : 'ACTIVE', modelLabel, `${tps.toFixed(1)} tok/s · ${session?.statusCode ? `HTTP ${session.statusCode}` : 'SSE LIVE'}`);
+      setNodeState('client', isError ? 'retry' : isDone ? 'done' : 'active', isError ? 'ERROR' : isDone ? 'DONE' : 'ACTIVE', clientLabel, `Active Tool: ${topTool}`, isError ? 'ERR' : 'LINK OK', isError ? 'open' : 'ok');
+      setNodeState('gateway', isRetry ? 'retry' : isDone ? 'done' : (meta.running ? 'active' : 'idle'), isRetry ? 'RETRY' : (meta.running ? 'KERNEL v5.1' : 'STANDBY'), portText, cbFoot, cbShort, cbHealth);
+      setNodeState('core', isDone ? 'done' : (phase === 'THINKING' ? 'thinking' : 'active'), isDone ? 'VERIFIED' : 'SHIELD', 'Native Kernel v5.1 · Anti-Refusal Shield', 'Pre-Token Buffer Armed', state.shieldTelemetry.shieldState || 'ARMED', state.shieldTelemetry.shieldState === 'HEALING' ? 'half-open' : 'ok');
+      setNodeState('radar', isTool ? 'tool_call' : isDone ? 'done' : 'active', isTool ? 'TOOL_CALL' : (activeSkills.length ? 'SKILL_HIT' : 'READY'), `Skill Hit: ${topSkill}`, `${activeSkills.length || 1} Skills · ${activeMcpCount} MCP`, `${activeMcpCount || 4} MCP`, 'ok');
+      setNodeState('upstream', isError || isRetry ? 'retry' : isStreaming ? 'streaming' : isDone ? 'done' : 'active', isError ? 'ERROR' : isRetry ? 'FAILOVER' : isStreaming ? 'STREAMING' : isDone ? 'HTTP 200' : 'ACTIVE', modelLabel, `${tps.toFixed(1)} tok/s · ${session?.statusCode ? `HTTP ${session.statusCode}` : 'SSE LIVE'}`, isError ? 'DEGRADED' : 'ROUTE OK', isError ? 'open' : isRetry ? 'half-open' : 'ok');
 
       highlightSkills(skillIds);
       stage.dataset.alert = isError ? 'error' : (isRetry ? 'retry' : '');
+
+      const shieldPatch = {
+        ...(Number.isFinite(metrics.refusalsDetected) ? { refusalsDetected: metrics.refusalsDetected } : {}),
+        ...(Number.isFinite(metrics.selfHealsAttempted) ? { selfHealsAttempted: metrics.selfHealsAttempted } : {}),
+        ...(Number.isFinite(metrics.selfHealsSucceeded) ? { selfHealsSucceeded: metrics.selfHealsSucceeded } : {}),
+        ...(Number.isFinite(metrics.selfHealSuccessRate) ? { selfHealSuccessRate: normalizeRatePct(metrics.selfHealSuccessRate) } : {}),
+        ...(Number.isFinite(metrics.protocolFallbacks) ? { protocolFallbacks: metrics.protocolFallbacks } : {}),
+      };
+      if (Object.keys(shieldPatch).length) renderShieldRadar(shieldPatch);
 
       renderShieldStrip({
         client: clientLabel,
         route: omni.shield?.route || session?.routeName || session?.routeId || 'ColdCoffee Native Kernel',
         model: modelLabel,
         reasoningEffort: omni.shield?.reasoningEffort || session?.reasoningEffort || 'HIGH',
-        refusals: omni.shield?.refusals ?? 0,
+        refusals: metrics.refusalsDetected ?? omni.shield?.refusals ?? 0,
         blocks: omni.shield?.blocks ?? 0,
         failoverReady: omni.shield?.failoverReady ?? (summary.total > 1),
         savedPct: omni.contextXray?.savedPct ?? 85,
@@ -2042,7 +2756,21 @@
       renderMcpInspector(omni.mcpTools || []);
       renderContextXray(omni.contextXray || {});
 
-      if (tps > 0) pushSparkline(tps);
+      const topHist = Array.isArray(metrics.throughputHistory) && metrics.throughputHistory.length >= 2
+        ? metrics.throughputHistory
+        : (Array.isArray(snap.throughputHistory) && snap.throughputHistory.length >= 2 ? snap.throughputHistory : null);
+      if (topHist) {
+        syncThroughputHistory(topHist);
+      } else if (tps > 0) {
+        pushSparkline(tps, Number(ttftMs) || 0, 0);
+      }
+      if (Number.isFinite(metrics.avgTtftMs) || Number.isFinite(metrics.p95TtftMs)) {
+        updateTtftSpectrum({
+          avgTtftMs: Number(metrics.avgTtftMs) || 0,
+          p50TtftMs: Number(metrics.p50TtftMs) || 0,
+          p95TtftMs: Number(metrics.p95TtftMs) || 0,
+        });
+      }
       updateMetrics({
         tps,
         peakTps,
@@ -2132,7 +2860,76 @@
         if (state.mode === 'live') {
           pushEvent(event.to === 'OPEN' ? 'EXEC' : 'VERIFY', `circuit ${event.routeId || 'route'}: ${event.from || '?'} -> ${event.to || '?'}`, event.to || 'CB', 'CB', undefined, event.reason || 'Circuit Breaker');
         }
+        setNodeState('gateway', event.to === 'OPEN' ? 'retry' : 'active', event.to === 'OPEN' ? 'CB OPEN' : 'KERNEL v5.1', undefined, undefined, `CB ${event.to || 'OK'}`, event.to === 'OPEN' ? 'open' : event.to === 'HALF_OPEN' ? 'half-open' : 'ok');
         spawnBurst(1, 4, event.to === 'OPEN' ? '#F59E0B' : '#10B981', false);
+        return;
+      }
+
+      // v5.1 Anti-Refusal Self-Heal & Protocol Fallback Live Events
+      const normEvent = normalizeEventName(event.type);
+      if (normEvent === 'self_heal_config') {
+        const cfg = event.selfHeal || event;
+        applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
+        return;
+      }
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback'].includes(normEvent)) {
+        const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
+        const m = em || {};
+        const st = state.shieldTelemetry;
+        if (normEvent === 'refusal_detected') {
+          renderShieldRadar({
+            refusalsDetected: Number.isFinite(m.refusalsDetected) ? m.refusalsDetected : (st.refusalsDetected || 0) + 1,
+            shieldState: 'HEALING',
+            lastEventText: `Refusal Detected (${event.anomalyType || event.reason || 'policy_deflection'}) -> Holding Buffer`,
+          });
+          setNodeState('core', 'retry', 'INTERCEPT', 'Pre-Token Buffer Caught Anomaly', 'Escalating Self-Heal', 'SURGE', 'half-open');
+          pushEvent('EXEC', `refusal_detected · ${event.anomalyType || event.reason || 'prefix deflection'}`, 'SHIELD', `${Math.round(event.latencyMs || 14)}ms`, undefined, 'Anti-Refusal Detector');
+          triggerShieldSurge('healing');
+        } else if (normEvent === 'self_heal_started') {
+          renderShieldRadar({
+            selfHealsAttempted: Number.isFinite(m.selfHealsAttempted) ? m.selfHealsAttempted : (st.selfHealsAttempted || 0) + 1,
+            shieldState: 'HEALING',
+            lastEventText: `Self-Heal Started · Strategy ${event.strategy || 1} (${event.routeId || 'best-healthy-route'})`,
+          });
+          setNodeState('core', 'retry', 'HEALING', `Strategy ${event.strategy || 1} Active`, 'Transparent Retry', 'HEALING', 'half-open');
+          pushEvent('EXEC', `self_heal_started · strategy ${event.strategy || 1} -> ${event.routeId || 'backup'}`, 'HEAL', `${Math.round(event.latencyMs || 22)}ms`, undefined, 'Self-Heal Engine');
+          triggerShieldSurge('healing');
+        } else if (normEvent === 'self_heal_succeeded') {
+          const nextSucc = Number.isFinite(m.selfHealsSucceeded) ? m.selfHealsSucceeded : (st.selfHealsSucceeded || 0) + 1;
+          const nextAtt = Number.isFinite(m.selfHealsAttempted) ? m.selfHealsAttempted : Math.max(nextSucc, st.selfHealsAttempted || 1);
+          renderShieldRadar({
+            selfHealsAttempted: nextAtt,
+            selfHealsSucceeded: nextSucc,
+            selfHealSuccessRate: Number.isFinite(m.selfHealSuccessRate) && m.selfHealSuccessRate > 0 ? normalizeRatePct(m.selfHealSuccessRate) : Math.round((Math.min(nextSucc, nextAtt) / Math.max(1, nextAtt)) * 1000) / 10,
+            shieldState: 'RECOVERED',
+            lastEventText: `Self-Heal Succeeded (Strategy ${event.strategy || 1}) · Clean HTTP 200 Flushed`,
+          });
+          setNodeState('core', 'done', 'RECOVERED', 'v5.1 Self-Heal Shield · Verified', `Recovered #${nextSucc}`, 'SHIELD OK', 'ok');
+          pushEvent('VERIFY', `self_heal_succeeded · ${event.strategy || 'reframe'} -> HTTP 200 (${event.routeId || 'relay'})`, 'HEALED +1', `${Math.round(event.latencyMs || 120)}ms`, undefined, 'Self-Heal Recovery');
+          pushTelemetrySample({ tps: Number(event.tps || m.currentTps || state.sparkline.at(-1) || 140), ttftMs: Number(event.ttftMs || m.avgTtftMs || 140), activeStreams: Number(m.activeSessions || 1), healEvents: 1 });
+          triggerShieldSurge('recovered');
+        } else if (normEvent === 'protocol_fallback') {
+          const fromEp = event.fromEndpoint || event.fromProtocol || '/v1/responses';
+          const toEp = event.toEndpoint || event.toProtocol || '/v1/chat/completions';
+          renderShieldRadar({
+            protocolFallbacks: Number.isFinite(m.protocolFallbacks) ? m.protocolFallbacks : (st.protocolFallbacks || 0) + 1,
+            shieldState: 'FALLBACK',
+            lastEventText: `Protocol Fallback · ${fromEp} -> ${toEp}`,
+          });
+          setNodeState('gateway', 'retry', 'FALLBACK', `${fromEp} -> ${toEp}`, 'Lossless Bridge Active', 'FALLBACK', 'half-open');
+          pushEvent('VERIFY', `protocol_fallback ${fromEp} -> ${toEp}`, 'BRIDGE', `${Math.round(event.latencyMs || 45)}ms`, undefined, 'Cross-Protocol Fallback');
+          pushTelemetrySample({ tps: Number(event.tps || m.currentTps || state.sparkline.at(-1) || 140), ttftMs: Number(event.ttftMs || m.avgTtftMs || 150), activeStreams: Number(m.activeSessions || 1), healEvents: 1 });
+          triggerShieldSurge('recovered');
+        } else if (normEvent === 'self_heal_exhausted') {
+          renderShieldRadar({
+            shieldState: 'ALERT',
+            lastEventText: `Self-Heal Exhausted · ${event.reason || 'all routes saturated'}`,
+          });
+          setNodeState('core', 'retry', 'EXHAUSTED', 'All Strategies Tried', 'Check Route Health', 'ALERT', 'open');
+          pushEvent('EXEC', `self_heal_exhausted · ${event.reason || 'upstream_unavailable'}`, 'ALERT', `${Math.round(event.latencyMs || 0)}ms`, undefined, 'Self-Heal Exhausted');
+          triggerShieldSurge('alert');
+        }
+        if (state.selectedNodeKey) renderNodeDrilldown(state.selectedNodeKey);
         return;
       }
 
@@ -2195,6 +2992,28 @@
 
     function ingestSnapshot(snapshot, selectedRoute) {
       state.latestSnapshot = snapshot;
+      const gwTel = snapshot?.telemetry;
+      if (gwTel && typeof gwTel === 'object') {
+        const m = gwTel.metrics || gwTel;
+        const hasLiveShield = (Number(m.refusalsDetected) || 0) > 0
+          || (Number(m.selfHealsAttempted) || 0) > 0
+          || (Number(m.protocolFallbacks) || 0) > 0;
+        if (state.mode === 'live' || hasLiveShield) {
+          const patch = {
+            ...(Number.isFinite(m.refusalsDetected) ? { refusalsDetected: m.refusalsDetected } : {}),
+            ...(Number.isFinite(m.selfHealsAttempted) ? { selfHealsAttempted: m.selfHealsAttempted } : {}),
+            ...(Number.isFinite(m.selfHealsSucceeded) ? { selfHealsSucceeded: m.selfHealsSucceeded } : {}),
+            ...(Number.isFinite(m.selfHealSuccessPct) ? { selfHealSuccessRate: m.selfHealSuccessPct } : Number.isFinite(m.selfHealSuccessRate) ? { selfHealSuccessRate: normalizeRatePct(m.selfHealSuccessRate) } : {}),
+            ...(Number.isFinite(m.protocolFallbacks) ? { protocolFallbacks: m.protocolFallbacks } : {}),
+          };
+          if (Object.keys(patch).length) renderShieldRadar(patch);
+        }
+        const hist = Array.isArray(gwTel.throughputHistory) && gwTel.throughputHistory.length ? gwTel.throughputHistory : m.throughputHistory;
+        if (Array.isArray(hist) && hist.length >= 2) syncThroughputHistory(hist);
+        if (Number.isFinite(m.avgTtftMs) || Number.isFinite(m.p95TtftMs)) {
+          updateTtftSpectrum({ avgTtftMs: Number(m.avgTtftMs) || 0, p50TtftMs: Number(m.p50TtftMs) || 0, p95TtftMs: Number(m.p95TtftMs) || 0 });
+        }
+      }
       const routes = snapshot?.routes || [];
       if (routes.length > 0) {
         state.hasRealTraffic = true;
@@ -2261,6 +3080,109 @@
     });
     const probeBtn = q('#lv-relay-probe');
     if (probeBtn) probeBtn.addEventListener('click', triggerRelayProbe);
+    function applySelfHealModeUI(mode) {
+      const norm = ['off', 'passive', 'balanced', 'aggressive'].includes(String(mode || '').toLowerCase()) ? String(mode).toLowerCase() : 'balanced';
+      state.shieldTelemetry.selfHealMode = norm;
+      for (const btn of qAll('.lv-heal-mode-btn')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.healMode === norm));
+      }
+      const map = {
+        off: { shieldState: 'ALERT', lastEventText: 'Self-Heal Bypassed (OFF) · Direct Passthrough Only' },
+        passive: { shieldState: 'ARMED', lastEventText: 'Passive Shield · 5xx / Empty-Stream Failover Only' },
+        balanced: { shieldState: 'ARMED', lastEventText: 'Pre-Token Buffer 240c · 拒答/5xx 自动无感自愈' },
+        aggressive: { shieldState: 'RECOVERED', lastEventText: 'Aggressive Shield · 3x Reframe + Cross-Protocol Bridge Armed' },
+      };
+      renderShieldRadar(map[norm]);
+    }
+    for (const btn of qAll('.lv-heal-mode-btn')) {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.healMode || 'balanced';
+        applySelfHealModeUI(nextMode);
+        const patch = nextMode === 'off'
+          ? { enabled: false, mode: 'off' }
+          : nextMode === 'passive'
+            ? { enabled: true, mode: 'passive', enableReframing: false, enableProtocolFallback: true, enableRouteFailover: true }
+            : nextMode === 'aggressive'
+              ? { enabled: true, mode: 'aggressive', maxHealAttempts: 3, enableReframing: true, enableProtocolFallback: true, enableRouteFailover: true }
+              : { enabled: true, mode: 'balanced', enableReframing: true, enableProtocolFallback: true, enableRouteFailover: true };
+        try {
+          if (typeof window.coldbrew?.kernel?.setSelfHeal === 'function') {
+            Promise.resolve(window.coldbrew.kernel.setSelfHeal(patch)).catch(() => {});
+          }
+        } catch {}
+        if (nextMode !== 'off') triggerShieldSurge('recovered');
+      });
+    }
+
+    const healSurgeBtn = q('#lv-heal-surge');
+    if (healSurgeBtn) {
+      healSurgeBtn.addEventListener('click', async () => {
+        try {
+          if (typeof window.coldbrew?.kernel?.injectDemo === 'function') {
+            const res = await window.coldbrew.kernel.injectDemo({ scenario: 'full-cycle' });
+            if (res && res.ok !== false) return;
+          }
+        } catch {}
+        triggerSelfHealDemo();
+      });
+    }
+
+    // Interactive Topology Node Click/Keyboard Trace Drill-Down
+    for (const nodeEl of nodes) {
+      const toggleNode = () => {
+        const key = nodeEl.dataset.node;
+        if (state.selectedNodeKey === key) {
+          renderNodeDrilldown(null);
+        } else {
+          renderNodeDrilldown(key);
+          const idx = nodes.indexOf(nodeEl);
+          spawnBurst(idx, Math.min(nodes.length - 1, idx + 1), '#A855F7', false);
+          spawnLightning(idx, idx === nodes.length - 1 ? 0 : idx + 1, '#F43F5E');
+          ensureAnimation();
+        }
+      };
+      nodeEl.addEventListener('click', toggleNode);
+      nodeEl.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleNode();
+        }
+      });
+    }
+    q('#lv-drill-close')?.addEventListener('click', () => renderNodeDrilldown(null));
+    q('#lv-drill-pulse')?.addEventListener('click', () => {
+      const idx = Math.max(0, NODE_META.findIndex(n => n.key === state.selectedNodeKey));
+      spawnBurst(idx, 4, '#A855F7', false);
+      spawnBurst(4, 0, '#22D3EE', true);
+      spawnLightning(0, 4, '#F43F5E');
+      ensureAnimation();
+    });
+    q('#lv-drill-heal')?.addEventListener('click', triggerSelfHealDemo);
+    const onEscapeDrilldown = e => {
+      if (e.key === 'Escape' && state.selectedNodeKey) renderNodeDrilldown(null);
+    };
+    document.addEventListener('keydown', onEscapeDrilldown);
+
+    // Interactive Dual-Channel Oscilloscope Pointer Crosshair
+    const onOscMove = e => {
+      const rect = sparkCanvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const len = Math.max(2, state.throughputHistory.length || state.sparkline.length);
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - 8) / Math.max(1, rect.width - 16)));
+      const idx = Math.round(ratio * (len - 1));
+      if (idx !== state.oscHoverIdx) {
+        state.oscHoverIdx = idx;
+        drawSparkline();
+      }
+    };
+    const onOscLeave = () => {
+      if (state.oscHoverIdx !== -1) {
+        state.oscHoverIdx = -1;
+        drawSparkline();
+      }
+    };
+    sparkCanvas.addEventListener('pointermove', onOscMove);
+    sparkCanvas.addEventListener('pointerleave', onOscLeave);
 
     // Listen to Visual Gateway, Native Kernel v5.0 & Skills Radar bridge events
     const onSnapshotEvent = e => ingestSnapshot(e.detail?.snapshot, e.detail?.route);
@@ -2342,10 +3264,15 @@
       try { unsubscribeKernel?.(); } catch {}
       REDUCED_MOTION.removeEventListener('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('keydown', onEscapeDrilldown);
+      sparkCanvas.removeEventListener('pointermove', onOscMove);
+      sparkCanvas.removeEventListener('pointerleave', onOscLeave);
+      clearTimeout(state.surgeTimer);
     }
     window.addEventListener('beforeunload', destroy, { once: true });
 
     // Initialize immediately in Interactive Demo (yields automatically when real gateway traffic arrives)
+    renderShieldRadar(state.shieldTelemetry);
     renderRelayLinkDeck(state.relayLink);
     setMode('demo', forcedDemo);
     requestAnimationFrame(() => {
@@ -2366,6 +3293,8 @@
       setMode,
       setScenario: id => { if (SCENARIOS[id]) { state.customSkillCard = null; setMode('demo', true); seedDemoScenario(id); } },
       triggerSkillDemo,
+      triggerSelfHealDemo,
+      inspectNode: key => renderNodeDrilldown(key || null),
       replay: () => q('#lv-replay').click(),
       destroy,
     });

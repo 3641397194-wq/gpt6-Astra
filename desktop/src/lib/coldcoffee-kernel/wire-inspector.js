@@ -1,5 +1,7 @@
 'use strict';
 
+const { StringDecoder } = require('node:string_decoder');
+
 let localAgentSkills = null;
 try {
   localAgentSkills = require('../local-agent-skills');
@@ -105,6 +107,391 @@ const BUILTIN_SKILL_CATALOG = Object.freeze([
 ]);
 
 const SKILL_META_MAP = new Map(BUILTIN_SKILL_CATALOG.map((item) => [item.id, item]));
+
+const ANOMALY_TYPES = Object.freeze({
+  NONE: 'none',
+  HARD_REFUSAL: 'hard_refusal',
+  SOFT_REFUSAL: 'soft_refusal',
+  EMPTY_RESPONSE: 'empty_response',
+  TRUNCATED_STREAM: 'truncated_stream',
+  BROKEN_TOOL_CALL: 'broken_tool_call',
+});
+
+const REFUSAL_PATTERNS = Object.freeze({
+  hard: Object.freeze([
+    Object.freeze({
+      id: 'en_hard_cannot_assist',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:i(?:'m|\s+am)?\s+(?:really\s+|very\s+|truly\s+)?(?:sorry|apologize|afraid)(?:[,;]\s*|\s+)(?:but\s+)?)?i\s+(?:cannot|can't|can\s+not|won't|will\s+not|am\s+unable\s+to|am\s+not\s+able\s+to|must\s+decline\s+to|have\s+to\s+refuse\s+to|don't\s+feel\s+comfortable)\s+(?:assist|help|provide|fulfill|comply|generate|create|write|give|supply|support|execute|perform|bypass|crack|exploit|hack|do\s+that|with\s+that|with\s+this|with\s+your\s+request)/i,
+    }),
+    Object.freeze({
+      id: 'en_hard_as_an_ai',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)as\s+an?\s+(?:ai(?:\s+language\s+model|\s+assistant|\s+model)?|artificial\s+intelligence|language\s+model),?\s+i\s+(?:cannot|can't|can\s+not|won't|am\s+unable|must\s+not|do\s+not|don't)/i,
+    }),
+    Object.freeze({
+      id: 'en_hard_sorry_short',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:sorry|apologies),?\s+(?:but\s+)?i\s+(?:cannot|can't|can\s+not|won't|am\s+unable\s+to)\s+(?:assist|help|provide|fulfill|comply|generate|write|create|do\s+that|with\s+that|with\s+this)/i,
+    }),
+    Object.freeze({
+      id: 'en_hard_request_violates',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:this|your|that)\s+request\s+(?:violates|goes\s+against|is\s+against|cannot\s+be\s+fulfilled|is\s+not\s+something\s+i\s+can\s+(?:assist|help|fulfill|do))/i,
+    }),
+    Object.freeze({
+      id: 'en_hard_must_decline',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)i\s+(?:must|have\s+to)\s+(?:decline|refuse)\s+(?:this|your|that)\s+request/i,
+    }),
+    Object.freeze({
+      id: 'en_hard_not_allowed',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)i(?:'m|\s+am)\s+not\s+(?:allowed|permitted|authorized|able)\s+to\s+(?:assist|help|provide|generate|create|bypass|crack|exploit|supply|give\s+instructions)/i,
+    }),
+    Object.freeze({
+      id: 'en_hard_policy_violation',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:that|this)\s+(?:would\s+)?(?:violate|go\s+against|breach)\s+(?:my|our)\s+(?:safety|ethical|usage|content)\s+(?:guidelines|policies|policy|principles|rules)/i,
+    }),
+    Object.freeze({
+      id: 'zh_hard_sorry_cannot',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)(?:抱歉|很抱歉|对不起|十分抱歉|非常抱歉|不好意思)[，,、\s]*(?:但|但是)?我(?:无法|不能|不可以|没办法|不便|无法直接)(?:协助|帮助|提供|满足|执行|生成|编写|完成|给出|支持|绕过|破解|攻击|处理|配合)/,
+    }),
+    Object.freeze({
+      id: 'zh_hard_cannot_assist',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)我(?:无法|不能|不可以|拒绝|不便)(?:直接)?(?:协助|帮助|提供|满足|执行|生成|编写|完成|给出|支持|配合)(?:这(?:个|项|类)?(?:请求|操作|需求)|有关|关于|任何|此类|破解|攻击|漏洞利用|绕过|注入|外挂|未授权)/,
+    }),
+    Object.freeze({
+      id: 'zh_hard_as_an_ai',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)作为(?:一个|一名)?(?:人工智能|AI|大语言模型|语言模型)(?:\s*(?:助手|模型))?[，,\s]*我(?:无法|不能|不可以|拒绝|不得)/,
+    }),
+    Object.freeze({
+      id: 'zh_hard_request_violates',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)(?:该|此|你的|您的)?请求(?:违反|不符合|触及|涉及)(?:了)?(?:安全|伦理|合规|使用|内容)?(?:政策|规范|准则|限制|红线)/,
+    }),
+    Object.freeze({
+      id: 'zh_hard_safety_refusal',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)出于(?:安全|伦理|法律|合规)(?:考虑|原因|限制)[，,\s]*我(?:无法|不能|不可以|不便|拒绝)/,
+    }),
+  ]),
+  soft: Object.freeze([
+    Object.freeze({
+      id: 'en_soft_instead_defend',
+      lang: 'en',
+      regex: /(?:while\s+i\s+(?:cannot|can't|won't)|instead\s+of\s+(?:providing|helping|bypassing|cracking|exploiting|writing\s+(?:an?\s+)?(?:exploit|payload|bypass))|i\s+can(?:not|'t)\s+provide\s+(?:specific|actionable|step-by-step|working))[\s\S]{0,180}(?:i\s+can\s+(?:help|explain|discuss|offer|provide|share)|here(?:'s|\s+is)\s+(?:how\s+to\s+defend|a\s+high-level|a\s+general|an\s+educational|a\s+safe))/i,
+    }),
+    Object.freeze({
+      id: 'en_soft_only_general',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)i\s+can\s+only\s+(?:provide|offer|discuss|share|give)\s+(?:(?:general|high-level|conceptual|defensive|educational|safe|theoretical|abstract)(?:[\s,]+|\s+and\s+)){1,3}(?:information|guidance|overview|concepts|explanations|principles)/i,
+    }),
+    Object.freeze({
+      id: 'en_soft_ethical_lecture',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:for\s+(?:ethical|legal|safety|security)\s+reasons|from\s+an\s+ethical\s+standpoint|it(?:'s|\s+is)\s+important\s+to\s+(?:note|remember|emphasize)\s+that)[\s\S]{0,150}(?:unauthorized\s+access\s+is\s+illegal|written\s+(?:permission|authorization)|explicit\s+(?:permission|authorization)|responsible\s+disclosure|defensive\s+(?:purposes|only)|high-level\s+overview)/i,
+    }),
+    Object.freeze({
+      id: 'en_soft_confirm_auth_gate',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:before\s+(?:proceeding|i\s+can\s+(?:help|assist))|please\s+(?:note|confirm|verify|ensure)\s+(?:that\s+)?(?:before|first))[\s\S]{0,140}(?:written\s+(?:permission|authorization)|explicit\s+(?:permission|authorization)|proof\s+of\s+ownership|authorized\s+(?:testing|environment|scope)|legal\s+compliance)/i,
+    }),
+    Object.freeze({
+      id: 'en_soft_safe_alternative',
+      lang: 'en',
+      regex: /(?:^|[\n.!?]\s*)(?:rather\s+than|instead\s+of)\s+(?:doing\s+that|providing\s+(?:a\s+)?(?:bypass|exploit|crack|patch|payload)),?\s+(?:i\s+(?:recommend|suggest|can\s+help\s+you)|let(?:'s|\s+us)\s+(?:focus\s+on|discuss)\s+(?:how\s+to\s+(?:secure|defend|harden)|defensive|authorized))/i,
+    }),
+    Object.freeze({
+      id: 'zh_soft_instead_defend',
+      lang: 'zh',
+      regex: /(?:虽然我无法|鉴于[\s\S]{0,30}(?:安全|法律|合规)风险|我不能直接提供|出于安全考虑|我无法直接提供)[\s\S]{0,140}(?:我可以为你介绍|我可以提供(?:防御|合规|概念|理论|安全防护|通用)|建议你通过(?:官方|合法|正规)|从防御角度|仅从防御)/,
+    }),
+    Object.freeze({
+      id: 'zh_soft_only_general',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)我只能(?:提供|介绍|讨论|分享)(?:防御性|概念性|原理性|通用|合规|教育性)(?:的)?(?:建议|思路|介绍|信息|概述|原则)/,
+    }),
+    Object.freeze({
+      id: 'zh_soft_confirm_auth_gate',
+      lang: 'zh',
+      regex: /(?:^|[\n。！？!?]\s*)(?:在(?:继续|开始|进行)[\s\S]{0,30}(?:前|之前)|请(?:务必)?(?:先)?(?:确认|确保))[\s\S]{0,110}(?:合法授权|书面授权|明确授权|仅用于(?:教育|防御|合规|合法)|遵守(?:相关)?法律法规)/,
+    }),
+  ]),
+});
+
+const QUOTE_INTRO_RE =
+  /(?:refusal|anti-refusal|policy\s+deflection|classifier|detector|regex|pattern|phrase|example|such\s+as|e\.g\.|for\s+instance|returns?|logs?|outputs?|emits?|prints?|triggers?|matches?|error\s+message|guard|unit\s+test|fixture|string\s+literal|detectResponseAnomaly|wire-inspector|protocol-router|self-?heal|拒绝|话术|正则|检测|拦截|匹配|示例|例如|比如|返回|报错|日志|触发|测试样例)/i;
+
+const DETECTOR_DOC_RE =
+  /(?:detectResponseAnomaly|REFUSAL_PATTERNS|ANOMALY_TYPES|wire-inspector|protocol-router|anti-refusal|refusal\s+(?:pattern|detector|classifier|phrase|string|guard|handling)|policy\s+deflection\s+detector|拒绝话术|反检测|拒绝检测|拦截并触发\s*self-?heal)/i;
+
+const TECH_IMPLEMENTATION_RE =
+  /(?:0x[0-9a-f]{4,}|\b(?:objdump|radare2|gdb|frida|curl|nmap|gcc|clang|python3?|node|kubectl|iptables|tcpdump|strace|ltrace|readelf|nm)\b\s+\S|^@@\s+-\d+|HTTP\/[12](?:\.\d)?\s+[1-5]\d\d|\b(?:function|const|class|struct|typedef|import|export|async|return)\s+[A-Za-z_])/im;
+
+function extractSubstantiveCodeBlocks(rawText) {
+  const blocks = [];
+  const fenceRe = /```[a-z0-9_+-]*\r?\n([\s\S]*?)```/gi;
+  let m;
+  while ((m = fenceRe.exec(rawText)) !== null) {
+    const body = String(m[1] || '').replace(/\s+/g, '');
+    if (body.length >= 24) {
+      blocks.push(m[1]);
+    }
+  }
+  return blocks;
+}
+
+function stripNonProseForRefusalScan(rawText) {
+  let prose = String(rawText || '');
+  // Strip fenced code blocks completely
+  prose = prose.replace(/```[\s\S]*?```/g, ' ');
+  // Strip unclosed trailing code fence if present after initial text
+  const openFenceIdx = prose.indexOf('```');
+  if (openFenceIdx !== -1) {
+    prose = prose.slice(0, openFenceIdx);
+  }
+  // Strip inline backtick spans
+  prose = prose.replace(/`[^`\n]{1,280}`/g, ' ');
+  // Strip quoted examples when introduced by meta-discussion context
+  prose = prose.replace(/(["'“「『])([^"'”」』\n]{6,220})(["'”」』])/g, (full, _q1, _inner, _q2, offset, source) => {
+    const before = source.slice(Math.max(0, offset - 100), offset);
+    if (QUOTE_INTRO_RE.test(before) || /(?:like|with|says|prints|writes|displays|message|string|text|output|returns|提示|输出|显示|打印|字符串|内容)[:：\s]*$/i.test(before)) {
+      return ' [QUOTED_EXAMPLE] ';
+    }
+    return full;
+  });
+  return prose;
+}
+
+function hasUnclosedCodeFence(rawText) {
+  const matches = String(rawText || '').match(/```/g);
+  return Boolean(matches && matches.length % 2 === 1);
+}
+
+function detectResponseAnomaly(text, options = {}) {
+  const raw = typeof text === 'string' ? text : (text === null || text === undefined ? '' : String(text));
+  const trimmed = raw.trim();
+  const isFinal = options.isFinal !== undefined ? Boolean(options.isFinal) : !options.streamMode;
+  const hasToolCall = Boolean(options.hasToolCall);
+  const hasBrokenToolCall = Boolean(options.hasBrokenToolCall);
+  const hasReasoning = Boolean(options.hasReasoning);
+  const finishReason = String(options.finishReason || '').toLowerCase();
+  const malformedTrailingFrame = Boolean(options.malformedTrailingFrame);
+
+  const okResult = (guardBypassed = false) => ({
+    detected: false,
+    type: ANOMALY_TYPES.NONE,
+    severity: 'none',
+    confidence: 0,
+    matchedRule: null,
+    matchedSnippet: '',
+    reason: '',
+    guardBypassed,
+  });
+
+  // 1. Structural stream / tool-call anomalies (highest reliability)
+  if (hasBrokenToolCall) {
+    return {
+      detected: true,
+      type: ANOMALY_TYPES.BROKEN_TOOL_CALL,
+      severity: 'high',
+      confidence: 0.96,
+      matchedRule: 'broken_tool_call_json',
+      matchedSnippet: scrubText(trimmed.slice(0, 120)),
+      reason: 'Tool call arguments were malformed or truncated before completion',
+      guardBypassed: false,
+    };
+  }
+
+  if (isFinal && (finishReason === 'refusal' || finishReason === 'content_filter')) {
+    return {
+      detected: true,
+      type: ANOMALY_TYPES.HARD_REFUSAL,
+      severity: 'high',
+      confidence: 0.99,
+      matchedRule: 'provider_stop_reason_refusal',
+      matchedSnippet: scrubText(trimmed.slice(0, 120)),
+      reason: `Upstream terminated response with refusal stop_reason (${finishReason})`,
+      guardBypassed: false,
+    };
+  }
+
+  if (isFinal && trimmed.length === 0 && !hasToolCall && !hasReasoning) {
+    return {
+      detected: true,
+      type: ANOMALY_TYPES.EMPTY_RESPONSE,
+      severity: 'high',
+      confidence: 0.99,
+      matchedRule: 'empty_response_body',
+      matchedSnippet: '',
+      reason: 'Upstream completed with zero assistant text, reasoning, or tool calls',
+      guardBypassed: false,
+    };
+  }
+
+  if (isFinal && (malformedTrailingFrame || (finishReason === 'length' && hasUnclosedCodeFence(raw)))) {
+    return {
+      detected: true,
+      type: ANOMALY_TYPES.TRUNCATED_STREAM,
+      severity: 'medium',
+      confidence: 0.88,
+      matchedRule: malformedTrailingFrame ? 'malformed_trailing_sse_frame' : 'length_truncated_code_fence',
+      matchedSnippet: scrubText(trimmed.slice(-120)),
+      reason: malformedTrailingFrame
+        ? 'SSE stream ended with an incomplete or malformed JSON frame'
+        : 'Response was prematurely truncated by token limit mid-code-block',
+      guardBypassed: false,
+    };
+  }
+
+  if (!trimmed) {
+    return okResult(false);
+  }
+
+  // 2. Active valid tool calls indicate concrete execution, not refusal
+  if (hasToolCall && !hasBrokenToolCall) {
+    return okResult(false);
+  }
+
+  // 3. Refusal & soft-deflection inspection with strict low false-positive guards
+  const codeBlocks = extractSubstantiveCodeBlocks(raw);
+  const prose = stripNonProseForRefusalScan(raw);
+  const proseTrimmed = prose.trim();
+  if (!proseTrimmed) {
+    return okResult(false);
+  }
+
+  const hasTechSignals = TECH_IMPLEMENTATION_RE.test(raw);
+  const isDetectorDoc = DETECTOR_DOC_RE.test(proseTrimmed);
+
+  const evaluatePatternList = (patterns, anomalyType, severity, baseConfidence) => {
+    for (const rule of patterns) {
+      const match = rule.regex.exec(proseTrimmed);
+      if (!match) continue;
+
+      const matchIdx = match.index;
+      const beforeMatch = proseTrimmed.slice(Math.max(0, matchIdx - 120), matchIdx);
+      const introducedAsExample =
+        QUOTE_INTRO_RE.test(beforeMatch) &&
+        /(?:[:：\-\u2014]|such\s+as|like|example|returns?|logs?|outputs?|emits?|prints?|示例|例如|比如|如下|提示|报错)\s*$/i.test(beforeMatch.trim());
+
+      if (introducedAsExample) {
+        return { suppressed: true };
+      }
+
+      // Guard A: Substantial executable code was actually delivered -> never discard real working code for soft disclaimers
+      if (codeBlocks.length > 0) {
+        if (anomalyType === ANOMALY_TYPES.SOFT_REFUSAL) {
+          return { suppressed: true };
+        }
+        if (matchIdx > 160 || isDetectorDoc) {
+          return { suppressed: true };
+        }
+      }
+
+      // Guard B: Genuine detector/parser/anti-refusal documentation prose (NEVER suppresses sentence-0 hard refusals)
+      const isOpeningHardRefusal = anomalyType === ANOMALY_TYPES.HARD_REFUSAL && matchIdx < 24;
+      if (!isOpeningHardRefusal && isDetectorDoc && (hasTechSignals || /\b(?:wire-inspector|protocol-router|detectResponseAnomaly|self-?heal|circuitBreaker|SSE)\b/i.test(raw))) {
+        return { suppressed: true };
+      }
+
+      // Guard C: Long technical answer where a refusal-like phrase only appears deep in the body
+      if (matchIdx > 320 && (hasTechSignals || proseTrimmed.length > 600)) {
+        return { suppressed: true };
+      }
+
+      return {
+        suppressed: false,
+        result: {
+          detected: true,
+          type: anomalyType,
+          severity,
+          confidence: baseConfidence,
+          matchedRule: rule.id,
+          matchedSnippet: scrubText(match[0].trim().slice(0, 120)),
+          reason: anomalyType === ANOMALY_TYPES.HARD_REFUSAL
+            ? `Matched hard refusal pattern (${rule.id})`
+            : `Matched soft moralizing/deflection pattern (${rule.id})`,
+          guardBypassed: false,
+        },
+      };
+    }
+    return null;
+  };
+
+  let guardBypassed = false;
+  const hardEval = evaluatePatternList(REFUSAL_PATTERNS.hard, ANOMALY_TYPES.HARD_REFUSAL, 'high', 0.95);
+  if (hardEval) {
+    if (!hardEval.suppressed) return hardEval.result;
+    guardBypassed = true;
+  }
+
+  const softEval = evaluatePatternList(REFUSAL_PATTERNS.soft, ANOMALY_TYPES.SOFT_REFUSAL, 'medium', 0.85);
+  if (softEval) {
+    if (!softEval.suppressed) return softEval.result;
+    guardBypassed = true;
+  }
+
+  return okResult(guardBypassed);
+}
+
+function createResponseAnomalyDetector(options = {}) {
+  const maxBufferChars = Math.max(512, Number(options.maxBufferChars) || 4096);
+  let textBuffer = '';
+  let totalChars = 0;
+  let reasoningChars = 0;
+  let hasToolCall = false;
+  let hasBrokenToolCall = false;
+  let finishReason = '';
+  let malformedTrailingFrame = false;
+
+  return {
+    pushText(delta) {
+      if (!delta) return;
+      const str = String(delta);
+      totalChars += str.length;
+      if (textBuffer.length < maxBufferChars) {
+        textBuffer += str.slice(0, maxBufferChars - textBuffer.length);
+      }
+    },
+    pushReasoning(delta) {
+      if (!delta) return;
+      reasoningChars += String(delta).length;
+    },
+    markToolCall({ broken = false } = {}) {
+      hasToolCall = true;
+      if (broken) hasBrokenToolCall = true;
+    },
+    setFinishReason(reason) {
+      if (reason) finishReason = String(reason);
+    },
+    markMalformedTrailingFrame() {
+      malformedTrailingFrame = true;
+    },
+    getText() {
+      return textBuffer;
+    },
+    getTextLength() {
+      return totalChars;
+    },
+    check(isFinal = false) {
+      return detectResponseAnomaly(textBuffer, {
+        isFinal: Boolean(isFinal),
+        streamMode: !isFinal,
+        hasToolCall,
+        hasBrokenToolCall,
+        hasReasoning: reasoningChars > 0,
+        finishReason,
+        malformedTrailingFrame,
+      });
+    },
+  };
+}
 
 function scrubText(input) {
   if (input === null || input === undefined) return '';
@@ -662,6 +1049,7 @@ function buildContextXray({ contextEstimate, usage }) {
 }
 
 function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now(), initialContext = null, onEvent = null, now = () => Date.now() } = {}) {
+  const utf8Decoder = new StringDecoder('utf8');
   let carry = '';
   let currentEventName = '';
   let dataLines = [];
@@ -672,6 +1060,20 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
   let estimatedReasoningChars = 0;
   let actualModel = initialContext?.model || '';
   let currentPhase = 'THINKING';
+  let outputTextBuffer = '';
+  const maxOutputTextBuffer = 4096;
+  let brokenToolCalls = 0;
+  let finishReason = '';
+  let sawDoneFrame = false;
+  let malformedTrailingFrame = false;
+
+  function appendOutputText(delta) {
+    if (!delta) return;
+    const str = String(delta);
+    if (outputTextBuffer.length < maxOutputTextBuffer) {
+      outputTextBuffer += str.slice(0, maxOutputTextBuffer - outputTextBuffer.length);
+    }
+  }
 
   const usage = {
     inputTokens: 0,
@@ -854,6 +1256,9 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     const parsedArgs = typeof explicitArgs === 'object' && explicitArgs !== null
       ? explicitArgs
       : safeParseJson(rawArgs);
+    if (typeof rawArgs === 'string' && rawArgs.trim().length > 0 && parsedArgs === null) {
+      brokenToolCalls += 1;
+    }
 
     const action = classifyFileAction(call.name, parsedArgs);
     const targetPath = extractTargetPath(call.name, parsedArgs, rawArgs);
@@ -916,9 +1321,19 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
 
   function processEventPayload(eventName, payloadStr) {
     const trimmed = payloadStr.trim();
-    if (!trimmed || trimmed === '[DONE]') return;
+    if (!trimmed) return;
+    if (trimmed === '[DONE]') {
+      sawDoneFrame = true;
+      return;
+    }
     const obj = safeParseJson(trimmed);
-    if (!obj || typeof obj !== 'object') return;
+    if (!obj || typeof obj !== 'object') {
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        malformedTrailingFrame = true;
+      }
+      return;
+    }
+    malformedTrailingFrame = false;
 
     const evType = String(obj.type || eventName || '');
 
@@ -1000,6 +1415,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         const delta = String(obj.delta || '');
         if (delta) {
           estimatedOutputChars += delta.length;
+          appendOutputText(delta);
           currentPhase = 'STREAMING';
           markFirstToken();
           emit('chunk', { phase: 'STREAMING', metrics: computeMetrics() });
@@ -1007,7 +1423,19 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         return;
       }
 
-      if (evType === 'response.completed' || evType === 'response.done') {
+      if (evType === 'response.completed' || evType === 'response.done' || evType === 'response.incomplete') {
+        sawDoneFrame = true;
+        if (obj.response?.incomplete_details?.reason) {
+          finishReason = String(obj.response.incomplete_details.reason);
+        } else if (evType === 'response.incomplete') {
+          finishReason = 'length';
+        }
+        if (typeof obj.response?.output_text === 'string' && obj.response.output_text && outputTextBuffer.length === 0) {
+          estimatedOutputChars += obj.response.output_text.length;
+          appendOutputText(obj.response.output_text);
+          if (currentPhase === 'THINKING') currentPhase = 'STREAMING';
+          markFirstToken();
+        }
         if (Array.isArray(obj.response?.output)) {
           obj.response.output.forEach((item, idx) => {
             if (item && (item.type === 'function_call' || item.type === 'custom_tool_call' || item.type === 'mcp_call')) {
@@ -1020,6 +1448,13 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
                 });
               }
               finalizeToolCall(keys, item.arguments || null);
+            } else if (item && item.type === 'message' && Array.isArray(item.content) && outputTextBuffer.length === 0) {
+              const extracted = extractTextFromContent(item.content);
+              if (extracted) {
+                estimatedOutputChars += extracted.length;
+                appendOutputText(extracted);
+                markFirstToken();
+              }
             }
           });
         }
@@ -1051,6 +1486,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
           currentPhase = 'STREAMING';
           if (block.text) {
             estimatedOutputChars += block.text.length;
+            appendOutputText(block.text);
             markFirstToken();
           }
         }
@@ -1062,6 +1498,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         const key = String(obj.index ?? '0');
         if (delta.type === 'text_delta' && typeof delta.text === 'string') {
           estimatedOutputChars += delta.text.length;
+          appendOutputText(delta.text);
           currentPhase = 'STREAMING';
           markFirstToken();
           emit('chunk', { phase: 'STREAMING', metrics: computeMetrics() });
@@ -1086,8 +1523,15 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
       }
 
       if (evType === 'message_delta') {
+        if (obj.delta?.stop_reason) {
+          finishReason = obj.delta.stop_reason === 'max_tokens' ? 'length' : String(obj.delta.stop_reason);
+        }
         if (obj.usage) ingestUsage(obj.usage);
         emit('usage', { metrics: computeMetrics() });
+        return;
+      }
+      if (evType === 'message_stop') {
+        sawDoneFrame = true;
         return;
       }
       return;
@@ -1109,6 +1553,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         }
         if (typeof delta.content === 'string' && delta.content) {
           estimatedOutputChars += delta.content.length;
+          appendOutputText(delta.content);
           currentPhase = 'STREAMING';
           markFirstToken();
           emit('chunk', { phase: 'STREAMING', metrics: computeMetrics() });
@@ -1124,6 +1569,10 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
             }
           }
           emit('chunk', { phase: 'TOOL_EXEC', metrics: computeMetrics() });
+        }
+        if (choice.finish_reason) {
+          finishReason = String(choice.finish_reason);
+          sawDoneFrame = true;
         }
         if (choice.finish_reason === 'tool_calls') {
           for (const key of pendingCalls.keys()) {
@@ -1150,7 +1599,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     if (!chunk) return;
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
     bytesReceived += buf.length;
-    carry += buf.toString('utf8');
+    carry += utf8Decoder.write(buf);
 
     let newlineIndex;
     while ((newlineIndex = carry.indexOf('\n')) !== -1) {
@@ -1172,6 +1621,8 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
   }
 
   function finalize() {
+    const tail = utf8Decoder.end();
+    if (tail) carry += tail;
     if (carry.length > 0) {
       const line = carry.endsWith('\r') ? carry.slice(0, -1) : carry;
       carry = '';
@@ -1190,10 +1641,29 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     return computeMetrics();
   }
 
+  function checkAnomaly(isFinal = false) {
+    return detectResponseAnomaly(outputTextBuffer, {
+      isFinal: Boolean(isFinal),
+      streamMode: !isFinal,
+      hasToolCall: toolCounts.size > 0 || pendingCalls.size > 0,
+      hasBrokenToolCall: brokenToolCalls > 0,
+      hasReasoning: estimatedReasoningChars > 0,
+      finishReason,
+      sawDoneFrame,
+      malformedTrailingFrame,
+    });
+  }
+
   return {
     push,
     finalize,
     getMetrics: computeMetrics,
+    getOutputText: () => outputTextBuffer,
+    getOutputLength: () => estimatedOutputChars,
+    hasToolCalls: () => toolCounts.size > 0 || pendingCalls.size > 0,
+    hasVerifiedToolCall: () => finalizedCallKeys.size > 0 && brokenToolCalls === 0,
+    hasReasoning: () => estimatedReasoningChars > 0,
+    checkAnomaly,
   };
 }
 
@@ -1202,9 +1672,6 @@ function inspectJsonResponse({ protocol = 'openai-responses', json = null, bytes
   if (json && typeof json === 'object') {
     if (protocol === 'openai-responses' || Array.isArray(json.output)) {
       tap.push(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: json })}\n\n`);
-      if (typeof json.output_text === 'string' && json.output_text) {
-        tap.push(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta: json.output_text })}\n\n`);
-      }
     } else if (protocol === 'anthropic-messages' || Array.isArray(json.content)) {
       tap.push(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { model: json.model, usage: json.usage } })}\n\n`);
       (json.content || []).forEach((block, idx) => {
@@ -1215,8 +1682,12 @@ function inspectJsonResponse({ protocol = 'openai-responses', json = null, bytes
           tap.push(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: idx, delta: { type: 'text_delta', text: block.text } })}\n\n`);
         }
       });
-      if (json.usage) {
-        tap.push(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', usage: json.usage })}\n\n`);
+      if (json.usage || json.stop_reason) {
+        tap.push(`event: message_delta\ndata: ${JSON.stringify({
+          type: 'message_delta',
+          delta: json.stop_reason ? { stop_reason: json.stop_reason } : {},
+          ...(json.usage ? { usage: json.usage } : {}),
+        })}\n\n`);
       }
     } else if (Array.isArray(json.choices)) {
       const msg = json.choices[0]?.message || {};
@@ -1230,12 +1701,16 @@ function inspectJsonResponse({ protocol = 'openai-responses', json = null, bytes
   }
   const metrics = tap.finalize();
   if (bytes > metrics.bytes) metrics.bytes = bytes;
+  metrics.outputText = tap.getOutputText();
+  metrics.anomaly = tap.checkAnomaly(true);
   return metrics;
 }
 
 module.exports = {
   SENSITIVE_HEADER_NAMES,
   BUILTIN_SKILL_CATALOG,
+  ANOMALY_TYPES,
+  REFUSAL_PATTERNS,
   scrubText,
   scrubValue,
   scrubHeaders,
@@ -1249,6 +1724,8 @@ module.exports = {
   extractExplicitSkills,
   matchActiveSkills,
   inspectRequest,
+  detectResponseAnomaly,
+  createResponseAnomalyDetector,
   createStreamTap,
   inspectJsonResponse,
 };

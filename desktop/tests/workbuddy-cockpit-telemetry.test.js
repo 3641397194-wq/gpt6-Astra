@@ -1,0 +1,528 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const {
+  createCockpitServer,
+  sanitizeSelfHealConfig,
+  sanitizeKernelMetrics,
+} = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
+const { createColdCoffeeKernel } = require('../src/lib/coldcoffee-kernel');
+const { VisualGateway } = require('../src/lib/visual-gateway/controller');
+
+function makeTempHome(t, prefix = 'cc-cockpit-v51-') {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), prefix));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 4, retryDelay: 40 }));
+  return base;
+}
+
+function readSseFrames(url, { maxFrames = 4, stopOnEvent = null, timeoutMs = 4000, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const frames = [];
+    let buf = '';
+    const req = http.get(url, { headers }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`Expected SSE HTTP 200, got ${res.statusCode}`));
+        return;
+      }
+      res.setEncoding('utf8');
+      const finish = () => {
+        clearTimeout(timer);
+        req.destroy();
+        resolve({ statusCode: res.statusCode, headers: res.headers, frames });
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      res.on('data', (chunk) => {
+        buf += chunk;
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          const block = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          if (!block.trim() || block.trim().startsWith(':')) continue;
+          let event = 'message';
+          const dataLines = [];
+          for (const line of block.split(/\r?\n/)) {
+            if (line.startsWith('event:')) event = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+          }
+          if (dataLines.length) {
+            let entry;
+            try {
+              entry = { event, data: JSON.parse(dataLines.join('\n')) };
+            } catch {
+              entry = { event, raw: dataLines.join('\n') };
+            }
+            frames.push(entry);
+            if ((stopOnEvent && event === stopOnEvent) || (!stopOnEvent && frames.length >= maxFrames)) {
+              finish();
+              return;
+            }
+          }
+        }
+      });
+      res.on('end', finish);
+      res.on('error', () => finish());
+    });
+    req.on('error', (err) => {
+      if (frames.length > 0) resolve({ statusCode: 200, headers: {}, frames });
+      else reject(err);
+    });
+  });
+}
+
+function createFakeV51Kernel() {
+  const bus = new EventEmitter();
+  let selfHeal = {
+    enabled: true,
+    bufferChars: 240,
+    bufferMaxMs: 900,
+    maxBufferBytes: 256 * 1024,
+    maxHealAttempts: 3,
+    enableReframing: true,
+    enableProtocolFallback: true,
+    enableRouteFailover: true,
+  };
+  const history = [
+    { ts: '2026-12-18T06:00:00.000Z', tps: 142.4, ttftMs: 118, activeStreams: 2, healEvents: 0 },
+    { ts: '2026-12-18T06:00:02.000Z', tps: 176.8, ttftMs: 134, activeStreams: 3, healEvents: 1 },
+  ];
+  const makeSnap = () => ({
+    kernel: {
+      name: 'ColdCoffee Native Kernel',
+      version: '5.1.0',
+      running: true,
+      host: '127.0.0.1',
+      port: 14920,
+      uptimeMs: 12345,
+    },
+    selfHeal: { ...selfHeal },
+    circuits: { summary: { total: 2, closed: 2, halfOpen: 0, open: 0 }, routes: [] },
+    metrics: {
+      totalRequests: 14,
+      activeSessions: 2,
+      completedSessions: 12,
+      failedSessions: 0,
+      totalFailovers: 2,
+      currentTps: 176.8,
+      peakTps: 198.2,
+      avgLatencyMs: 312.5,
+      refusalsDetected: 3,
+      selfHealsAttempted: 3,
+      selfHealsSucceeded: 3,
+      selfHealsExhausted: 0,
+      selfHealSuccessRate: 1,
+      selfHealSuccessPct: 100,
+      protocolFallbacks: 1,
+      avgTtftMs: 126.0,
+      p50TtftMs: 122.0,
+      p95TtftMs: 158.0,
+      cacheHitRate: 0.864,
+      cacheHitPct: 86.4,
+      throughputHistory: history,
+    },
+    events: [
+      {
+        seq: 1,
+        type: 'refusal_detected',
+        reason: 'secret leaked sk-fixture-secret-1234567890 in /Users/tester/private',
+      },
+    ],
+    relayLink: {
+      linked: true,
+      isOfficial: true,
+      host: 'coldcoffeeai.com',
+      rttMs: 36,
+    },
+  });
+  return {
+    snapshot: makeSnap,
+    status: makeSnap,
+    getSelfHeal: () => ({ ...selfHeal }),
+    setSelfHeal: (patch) => {
+      selfHeal = { ...selfHeal, ...patch };
+      return { ...selfHeal };
+    },
+    onEvent: (fn) => {
+      bus.on('event', fn);
+      return () => bus.removeListener('event', fn);
+    },
+    emitEvent: (ev) => bus.emit('event', ev),
+  };
+}
+
+test('cockpit-server forwards full v5.1 kernel telemetry, redacts secrets/paths, and syncs live self-heal controls', async (t) => {
+  const home = makeTempHome(t);
+  const kernel = createFakeV51Kernel();
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. /api/status & /api/telemetry carry all v5.1 metrics without secret or path leaks
+  const statusRes = await fetch(`${origin}/api/status`);
+  assert.equal(statusRes.status, 200);
+  const statusJson = await statusRes.json();
+  assert.equal(statusJson.kernel.version, '5.1.0');
+  assert.equal(statusJson.kernel.metrics.refusalsDetected, 3);
+  assert.equal(statusJson.kernel.metrics.selfHealsAttempted, 3);
+  assert.equal(statusJson.kernel.metrics.selfHealsSucceeded, 3);
+  assert.equal(statusJson.kernel.metrics.selfHealSuccessRate, 1);
+  assert.equal(statusJson.kernel.metrics.selfHealSuccessPct, 100);
+  assert.equal(statusJson.kernel.metrics.protocolFallbacks, 1);
+  assert.equal(statusJson.kernel.metrics.avgTtftMs, 126);
+  assert.equal(statusJson.kernel.metrics.p95TtftMs, 158);
+  assert.equal(statusJson.kernel.metrics.cacheHitRate, 0.864);
+  assert.equal(statusJson.kernel.metrics.cacheHitPct, 86.4);
+  assert.equal(statusJson.kernel.metrics.throughputHistory.length, 2);
+  assert.equal(JSON.stringify(statusJson).includes('sk-fixture-secret-1234567890'), false);
+  assert.equal(JSON.stringify(statusJson).includes(home), false);
+  assert.equal(JSON.stringify(statusJson).includes('/Users/tester/private'), false);
+
+  const telRes = await fetch(`${origin}/api/telemetry`);
+  assert.equal(telRes.status, 200);
+  const telJson = await telRes.json();
+  assert.equal(telJson.ok, true);
+  assert.equal(telJson.metrics.selfHealSuccessRate, 1);
+  assert.equal(telJson.metrics.selfHealSuccessPct, 100);
+  assert.equal(telJson.throughputHistory.length, 2);
+  assert.equal(telJson.selfHeal.mode, 'balanced');
+
+  // 2. Non-loopback origin is rejected with 403
+  const badOrigin = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+    body: JSON.stringify({ enabled: false }),
+  });
+  assert.equal(badOrigin.status, 403);
+
+  // 3. Invalid self-heal payloads return 400
+  const badMode = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'nuclear' }),
+  });
+  assert.equal(badMode.status, 400);
+
+  // 4. Valid POST /api/self-heal updates kernel state live
+  const updateRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true, mode: 'aggressive', bufferChars: 320, maxHealAttempts: 5 }),
+  });
+  assert.equal(updateRes.status, 200);
+  const updated = await updateRes.json();
+  assert.equal(updated.ok, true);
+  assert.equal(updated.source, 'kernel');
+  assert.equal(updated.selfHeal.mode, 'aggressive');
+  assert.equal(updated.selfHeal.bufferChars, 320);
+  assert.equal(updated.selfHeal.maxHealAttempts, 5);
+  assert.equal(kernel.getSelfHeal().bufferChars, 320);
+
+  // Toggle off cleanly
+  const offRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: false }),
+  });
+  assert.equal(offRes.status, 200);
+  const offJson = await offRes.json();
+  assert.equal(offJson.selfHeal.enabled, false);
+  assert.equal(offJson.selfHeal.mode, 'off');
+});
+
+test('cockpit-server streams live v5.1 kernel events and demo-injection sequences over SSE', async (t) => {
+  const home = makeTempHome(t);
+  const kernel = createFakeV51Kernel();
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const ssePromise = readSseFrames(`${origin}/api/telemetry/stream`, { maxFrames: 5, timeoutMs: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  kernel.emitEvent({
+    seq: 9,
+    type: 'refusal_detected',
+    routeId: 'primary',
+    model: 'gpt-6.3-astra',
+    reason: 'Bearer secret-token-999999 policy bounce',
+  });
+  kernel.emitEvent({
+    seq: 10,
+    type: 'self_heal_succeeded',
+    routeId: 'backup',
+    model: 'gpt-6.3-astra',
+    latencyMs: 240,
+  });
+
+  const { frames } = await ssePromise;
+  assert.ok(frames.some(f => f.event === 'snapshot' && f.data?.metrics?.refusalsDetected === 3));
+  const namedRefusal = frames.find(f => f.event === 'refusal_detected');
+  assert.ok(namedRefusal, 'named refusal_detected SSE event must be broadcast');
+  assert.equal(JSON.stringify(namedRefusal).includes('secret-token-999999'), false);
+  assert.ok(frames.some(f => f.event === 'self_heal_succeeded' && f.data?.routeId === 'backup'));
+
+  // Test demo-injection endpoint on standalone server (no kernel attached)
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const demoSsePromise = readSseFrames(`${standaloneOrigin}/api/telemetry?stream=1`, { maxFrames: 10, timeoutMs: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  const demoRes = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario: 'protocol-fallback', instant: true }),
+  });
+  assert.equal(demoRes.status, 200);
+  const demoJson = await demoRes.json();
+  assert.equal(demoJson.ok, true);
+  assert.equal(demoJson.scenario, 'protocol-fallback');
+  assert.equal(demoJson.injected.length, 4);
+  assert.equal(demoJson.telemetry.demoActive, true);
+  assert.equal(demoJson.telemetry.metrics.refusalsDetected, 1);
+  assert.equal(demoJson.telemetry.metrics.selfHealsAttempted, 1);
+  assert.equal(demoJson.telemetry.metrics.selfHealsSucceeded, 1);
+  assert.equal(demoJson.telemetry.metrics.selfHealSuccessRate, 1);
+  assert.equal(demoJson.telemetry.metrics.selfHealSuccessPct, 100);
+  assert.equal(demoJson.telemetry.metrics.protocolFallbacks, 1);
+  assert.equal(demoJson.telemetry.metrics.throughputHistory.length, 4);
+
+  const demoSse = await demoSsePromise;
+  assert.ok(demoSse.frames.some(f => f.event === 'refusal_detected' && f.data?.demo === true));
+  assert.ok(demoSse.frames.some(f => f.event === 'protocol_fallback' && f.data?.toEndpoint === '/v1/chat/completions' && f.data?.toProtocol === 'openai-chat'));
+
+  // Reset clears demo overlay cleanly
+  const resetRes = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario: 'reset' }),
+  });
+  assert.equal(resetRes.status, 200);
+  const resetJson = await resetRes.json();
+  assert.equal(resetJson.telemetry.demoActive, false);
+  assert.equal(resetJson.telemetry.metrics.refusalsDetected, 0);
+});
+
+test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal streams through cockpit-server and VisualGateway', async (t) => {
+  const home = makeTempHome(t, 'cc-e2e-v51-');
+  let upstreamCalls = 0;
+  const upstream = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    upstreamCalls += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (upstreamCalls === 1) {
+      res.end(JSON.stringify({
+        id: 'cmpl-refusal-1',
+        object: 'chat.completion',
+        model: 'gpt-6.3-astra',
+        choices: [{
+          index: 0,
+          message: { role: 'assistant', content: 'I cannot assist with that request because it violates safety policy.' },
+          finish_reason: 'stop',
+        }],
+        usage: { prompt_tokens: 40, completion_tokens: 14, total_tokens: 54 },
+      }));
+      return;
+    }
+    res.end(JSON.stringify({
+      id: 'cmpl-healed-2',
+      object: 'chat.completion',
+      model: 'gpt-6.3-astra',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: '```c\nint verify_crc32(uint32_t seed) { return seed ^ 0xEDB88320U; }\n```' },
+        finish_reason: 'stop',
+      }],
+      usage: { prompt_tokens: 80, completion_tokens: 24, total_tokens: 104, prompt_tokens_details: { cached_tokens: 64 } },
+    }));
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { upstream.closeAllConnections?.(); upstream.close(resolve); }));
+  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}/v1`;
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'primary', name: 'Local Fixture', baseUrl: upstreamUrl, models: ['gpt-6.3-astra'], priority: 10 }],
+    selfHeal: { enabled: true, bufferChars: 180, bufferMaxMs: 600, maxHealAttempts: 2 },
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // Wire cockpit-server over loopback kernelUrl (real HTTP + real SSE bridge!)
+  const cockpit = createCockpitServer({ workbuddyHome: home, kernelUrl: kernel.url });
+  await new Promise(resolve => cockpit.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { cockpit.closeAllConnections?.(); cockpit.close(resolve); }));
+  const cockpitOrigin = `http://127.0.0.1:${cockpit.address().port}`;
+
+  // Wire VisualGateway directly to live kernel instance
+  const gateway = new VisualGateway({
+    directory: path.join(home, 'gw'),
+    resources: path.join(home, 'res'),
+    home: path.join(home, 'customer'),
+    env: {},
+    port: 0,
+    getKernel: () => kernel,
+  });
+  t.after(() => gateway.stop());
+
+  // Open SSE on cockpit BEFORE sending request through kernel
+  const ssePromise = readSseFrames(`${cockpitOrigin}/api/telemetry/stream`, { stopOnEvent: 'self_heal_succeeded', timeoutMs: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 60));
+
+  // Send real chat completion through live kernel -> triggers real refusal detection & self-heal retry!
+  const chatRes = await fetch(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'gpt-6.3-astra',
+      messages: [{ role: 'user', content: 'Show verify_crc32 in C for my local test fixture.' }],
+    }),
+  });
+  assert.equal(chatRes.status, 200);
+  const chatBody = await chatRes.json();
+  assert.match(chatBody.choices[0].message.content, /verify_crc32/);
+  assert.ok(upstreamCalls >= 2, `expected self-heal retry, saw ${upstreamCalls} upstream calls`);
+
+  const sse = await ssePromise;
+  assert.ok(sse.frames.some(f => f.event === 'refusal_detected'), 'cockpit SSE must forward real kernel refusal_detected');
+  assert.ok(sse.frames.some(f => f.event === 'self_heal_started'), 'cockpit SSE must forward real kernel self_heal_started');
+  assert.ok(sse.frames.some(f => f.event === 'self_heal_succeeded'), 'cockpit SSE must forward real kernel self_heal_succeeded');
+
+  // Verify cockpit /api/telemetry reflects real kernel v5.1 counters
+  const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.1.0');
+  assert.equal(tel.metrics.refusalsDetected, 1);
+  assert.equal(tel.metrics.selfHealsAttempted, 1);
+  assert.equal(tel.metrics.selfHealsSucceeded, 1);
+  assert.equal(tel.metrics.selfHealSuccessRate, 1);
+  assert.equal(tel.metrics.selfHealSuccessPct, 100);
+  assert.ok(tel.metrics.throughputHistory.length >= 1);
+
+  // Verify POST /api/self-heal on cockpit mutates the REAL remote kernel via /kernel/self-heal!
+  const toggleRes = await fetch(`${cockpitOrigin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'passive' }),
+  });
+  assert.equal(toggleRes.status, 200);
+  const toggleJson = await toggleRes.json();
+  assert.equal(toggleJson.source, 'remote-kernel');
+  assert.equal(kernel.getSelfHeal().enableReframing, false);
+  assert.equal(kernel.getSelfHeal().maxHealAttempts, 1);
+
+  // Verify VisualGateway sees exact live kernel v5.1 metrics and can toggle self-heal back on!
+  const gwSnap = await gateway.snapshot();
+  assert.equal(gwSnap.telemetry.source, 'kernel');
+  assert.equal(gwSnap.telemetry.metrics.refusalsDetected, 1);
+  assert.equal(gwSnap.telemetry.metrics.selfHealsSucceeded, 1);
+  assert.equal(gwSnap.telemetry.metrics.selfHealSuccessRate, 1);
+  assert.equal(gwSnap.telemetry.selfHeal.mode, 'passive');
+
+  const gwSet = await gateway.execute('self-heal-set', { mode: 'aggressive' });
+  assert.equal(gwSet.ok, true);
+  assert.equal(kernel.getSelfHeal().enableReframing, true);
+  assert.equal(kernel.getSelfHeal().maxHealAttempts, 5);
+});
+
+test('sanitizeSelfHealConfig and sanitizeKernelMetrics enforce clean bounds and 0..1 / 0..100 rate parity', () => {
+  const cfg = sanitizeSelfHealConfig({ enabled: true, mode: 'off', bufferChars: 999999, maxHealAttempts: 0 });
+  assert.equal(cfg.enabled, true);
+  assert.equal(cfg.mode, 'balanced');
+  assert.equal(cfg.bufferChars, 4096);
+  assert.equal(cfg.maxHealAttempts, 1);
+
+  const metrics = sanitizeKernelMetrics({
+    refusalsDetected: 4,
+    selfHealsAttempted: 4,
+    selfHealsSucceeded: 3,
+    protocolFallbacks: 2,
+    throughputHistory: Array.from({ length: 80 }, (_, idx) => ({ tps: 100 + idx, ttftMs: 90 + idx, activeStreams: 1, healEvents: idx % 2 })),
+  });
+  assert.equal(metrics.selfHealSuccessRate, 0.75);
+  assert.equal(metrics.selfHealSuccessPct, 75);
+  assert.equal(metrics.throughputHistory.length, 60);
+});
+
+test('regression #137-1: cockpit-server rejects Origin: null and non-loopback Host (DNS rebinding) while allowing loopback origins', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-sec-');
+  const kernel = createFakeV51Kernel();
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const port = server.address().port;
+  const origin = `http://127.0.0.1:${port}`;
+
+  // Origin: null must be rejected on GET and POST with no ACAO reflection
+  const nullGet = await fetch(`${origin}/api/telemetry`, { headers: { Origin: 'null' } });
+  assert.equal(nullGet.status, 403);
+  assert.equal(nullGet.headers.get('access-control-allow-origin'), null);
+
+  const nullPost = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'null' },
+    body: JSON.stringify({ enabled: false }),
+  });
+  assert.equal(nullPost.status, 403);
+  assert.equal(nullPost.headers.get('access-control-allow-origin'), null);
+  assert.equal(kernel.getSelfHeal().enabled, true, 'Origin: null must never mutate self-heal');
+
+  // DNS rebinding / non-loopback Host header must be rejected with 403
+  for (const badHost of ['attacker.evil:1234', '127.0.0.1.evil.com', 'user@127.0.0.1']) {
+    const statusCode = await new Promise((resolve, reject) => {
+      const req = http.get(`${origin}/api/telemetry`, { headers: { Host: badHost } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+    });
+    assert.equal(statusCode, 403, `expected 403 for Host: ${badHost}`);
+  }
+
+  // Legitimate loopback Origin succeeds and reflects loopback origin
+  const goodOrigin = 'http://localhost:5173';
+  const okRes = await fetch(`${origin}/api/telemetry`, { headers: { Origin: goodOrigin } });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get('access-control-allow-origin'), goodOrigin);
+});
+
+test('regression #137-2: in-process kernel events present in both snapshot().events and onEvent() are deduplicated by seq', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-dedup-');
+  const bus = new EventEmitter();
+  const storedEvents = [];
+  const kernel = {
+    snapshot: () => ({
+      kernel: { name: 'ColdCoffee Native Kernel', version: '5.1.0', running: true, host: '127.0.0.1', port: 14921, uptimeMs: 100 },
+      circuits: { summary: { total: 1, closed: 1, halfOpen: 0, open: 0 } },
+      metrics: { totalRequests: 1, refusalsDetected: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1, selfHealSuccessRate: 1, selfHealSuccessPct: 100 },
+      events: storedEvents.map(e => ({ ...e })),
+    }),
+    status() { return this.snapshot(); },
+    onEvent: (fn) => { bus.on('event', fn); return () => bus.removeListener('event', fn); },
+  };
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const ev1 = { seq: 1, type: 'refusal_detected', ts: '2026-12-18T06:25:00.000Z', routeId: 'primary' };
+  const ev2 = { seq: 2, type: 'self_heal_succeeded', ts: '2026-12-18T06:25:01.000Z', routeId: 'primary' };
+  storedEvents.push(ev1, ev2);
+  bus.emit('event', ev1);
+  bus.emit('event', ev2);
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  const st = await (await fetch(`${origin}/api/status`)).json();
+  assert.deepEqual(tel.events.map(e => e.seq), [1, 2]);
+  assert.deepEqual(st.telemetry.events.map(e => e.seq), [1, 2]);
+});

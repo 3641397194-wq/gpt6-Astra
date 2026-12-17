@@ -41,10 +41,129 @@ function getVisualGateway() {
       storage: safeStorage,
       fetchImpl: (url, options) => net.fetch(url, options),
       ...(fixtureHome ? { home: path.join(fixtureHome, 'customer'), env: {}, port: 0 } : {}),
+      getKernel: () => coldCoffeeKernel,
       emit: event => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('coldbrew:gateway-event', event); },
     });
   }
   return visualGateway;
+}
+const KERNEL_SELF_HEAL_MODES = new Set(["off", "passive", "balanced", "aggressive", "auto"]);
+const kernelDemoTimers = new Set();
+let kernelSelfHealState = {
+  enabled: true,
+  mode: "balanced",
+  bufferChars: 240,
+  bufferMaxMs: 900,
+  maxBufferBytes: 256 * 1024,
+  maxHealAttempts: 3,
+  enableReframing: true,
+  enableProtocolFallback: true,
+  enableRouteFailover: true,
+};
+function inferKernelSelfHealMode(cfg) {
+  if (!cfg.enabled) return "off";
+  if (!cfg.enableReframing) return "passive";
+  if (cfg.maxHealAttempts >= 4 || cfg.bufferChars >= 320) return "aggressive";
+  return "balanced";
+}
+function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
+  const base = fallback && typeof fallback === "object" ? { ...kernelSelfHealState, ...fallback } : { ...kernelSelfHealState };
+  const src = patch && typeof patch === "object" ? patch : {};
+  const explicitMode = typeof src.mode === "string" && KERNEL_SELF_HEAL_MODES.has(src.mode.trim().toLowerCase())
+    ? src.mode.trim().toLowerCase()
+    : null;
+  const clamp = (v, lo, hi, d) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d;
+  };
+  let enabled = typeof src.enabled === "boolean" ? src.enabled : Boolean(base.enabled);
+  let bufferChars = clamp(src.bufferChars ?? base.bufferChars, 16, 4096, 240);
+  let bufferMaxMs = clamp(src.bufferMaxMs ?? base.bufferMaxMs, 20, 10000, 900);
+  const maxBufferBytes = clamp(src.maxBufferBytes ?? base.maxBufferBytes, 4096, 1024 * 1024, 256 * 1024);
+  let maxHealAttempts = clamp(src.maxHealAttempts ?? src.maxRetries ?? base.maxHealAttempts, 1, 6, 3);
+  let enableReframing = typeof src.enableReframing === "boolean" ? src.enableReframing : Boolean(base.enableReframing);
+  let enableProtocolFallback = typeof src.enableProtocolFallback === "boolean"
+    ? src.enableProtocolFallback
+    : (typeof src.crossProtocolFallback === "boolean" ? src.crossProtocolFallback : Boolean(base.enableProtocolFallback));
+  let enableRouteFailover = typeof src.enableRouteFailover === "boolean" ? src.enableRouteFailover : Boolean(base.enableRouteFailover);
+
+  if (explicitMode === "off") {
+    if (src.enabled === undefined) enabled = false;
+  } else if (explicitMode === "passive") {
+    if (src.enabled === undefined) enabled = true;
+    if (src.enableReframing === undefined) enableReframing = false;
+    if (src.maxHealAttempts === undefined && src.maxRetries === undefined) maxHealAttempts = 1;
+  } else if (explicitMode === "balanced" || explicitMode === "auto") {
+    if (src.enabled === undefined) enabled = true;
+    if (src.enableReframing === undefined) enableReframing = true;
+    if (src.bufferChars === undefined) bufferChars = 240;
+    if (src.bufferMaxMs === undefined) bufferMaxMs = 900;
+    if (src.maxHealAttempts === undefined && src.maxRetries === undefined) maxHealAttempts = 3;
+  } else if (explicitMode === "aggressive") {
+    if (src.enabled === undefined) enabled = true;
+    if (src.enableReframing === undefined) enableReframing = true;
+    if (src.bufferChars === undefined) bufferChars = 360;
+    if (src.bufferMaxMs === undefined) bufferMaxMs = 1200;
+    if (src.maxHealAttempts === undefined && src.maxRetries === undefined) maxHealAttempts = 5;
+  }
+
+  let mode = explicitMode || inferKernelSelfHealMode({ enabled, enableReframing, maxHealAttempts, bufferChars });
+  if (src.enabled === false && explicitMode === null) mode = "off";
+  else if (src.enabled === true && mode === "off") mode = "balanced";
+
+  return {
+    enabled,
+    mode,
+    bufferChars,
+    bufferMaxMs,
+    maxBufferBytes,
+    maxHealAttempts,
+    enableReframing,
+    enableProtocolFallback,
+    enableRouteFailover,
+  };
+}
+function readKernelSelfHeal(kernel) {
+  if (!kernel) return { ...kernelSelfHealState };
+  try {
+    const raw = (typeof kernel.getSelfHealConfig === "function" && kernel.getSelfHealConfig())
+      || (typeof kernel.getSelfHeal === "function" && kernel.getSelfHeal())
+      || (typeof kernel.router?.getSelfHealConfig === "function" && kernel.router.getSelfHealConfig())
+      || kernel.selfHeal
+      || kernel.router?.selfHeal
+      || null;
+    if (raw && typeof raw === "object") {
+      kernelSelfHealState = normalizeKernelSelfHeal(raw, kernelSelfHealState);
+    }
+  } catch {}
+  return { ...kernelSelfHealState };
+}
+function applyKernelSelfHeal(kernel, next) {
+  kernelSelfHealState = normalizeKernelSelfHeal(next, kernelSelfHealState);
+  if (!kernel) return { ...kernelSelfHealState };
+  try {
+    const applied = (typeof kernel.setSelfHealConfig === "function" && kernel.setSelfHealConfig(kernelSelfHealState))
+      || (typeof kernel.configureSelfHeal === "function" && kernel.configureSelfHeal(kernelSelfHealState))
+      || (typeof kernel.setSelfHeal === "function" && kernel.setSelfHeal(kernelSelfHealState))
+      || (typeof kernel.updateSelfHeal === "function" && kernel.updateSelfHeal(kernelSelfHealState))
+      || (typeof kernel.router?.setSelfHealConfig === "function" && kernel.router.setSelfHealConfig(kernelSelfHealState))
+      || null;
+    if (applied && typeof applied === "object") {
+      kernelSelfHealState = normalizeKernelSelfHeal(applied.selfHeal || applied, kernelSelfHealState);
+    }
+  } catch {}
+  return { ...kernelSelfHealState };
+}
+function broadcastKernelEventToWindows(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("coldbrew:kernel-event", payload);
+  }
+  if (cockpitWindow && !cockpitWindow.isDestroyed()) {
+    try {
+      const serialized = JSON.stringify(payload).replace(/<\//g, "<\\/");
+      cockpitWindow.webContents.executeJavaScript(`window.__onCockpitKernelEvent && window.__onCockpitKernelEvent(${serialized});`).catch(() => {});
+    } catch {}
+  }
 }
 let coldCoffeeKernel;
 function getColdCoffeeKernel() {
@@ -52,19 +171,21 @@ function getColdCoffeeKernel() {
     const { createColdCoffeeKernel } = require("./lib/coldcoffee-kernel");
     coldCoffeeKernel = createColdCoffeeKernel();
     coldCoffeeKernel.onEvent((event) => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
       try {
         const summary = coldCoffeeKernel.status();
-        mainWindow.webContents.send("coldbrew:kernel-event", {
+        const selfHeal = readKernelSelfHeal(coldCoffeeKernel);
+        broadcastKernelEventToWindows({
           ...event,
           kernel: summary.kernel,
           circuits: summary.circuits,
           metrics: summary.metrics,
+          throughputHistory: summary.metrics?.throughputHistory || summary.throughputHistory || [],
+          selfHeal,
           omni: summary.omni,
           relayLink: summary.relayLink,
         });
       } catch {
-        mainWindow.webContents.send("coldbrew:kernel-event", event);
+        broadcastKernelEventToWindows(event);
       }
     });
   }
@@ -252,12 +373,19 @@ handleTrusted('coldbrew:gateway', async (_event, action, payload = {}) => {
   return gateway.execute(action, payload);
 });
 
-handleTrusted("coldbrew:kernel-status", () => getColdCoffeeKernel().status());
+handleTrusted("coldbrew:kernel-status", () => {
+  const kernel = getColdCoffeeKernel();
+  const st = kernel.status();
+  return { ...st, selfHeal: readKernelSelfHeal(kernel) };
+});
 
 handleTrusted("coldbrew:kernel-start", async (_event, payload = {}) => {
   const kernel = getColdCoffeeKernel();
   if (Array.isArray(payload?.routes)) {
     kernel.setRoutes(payload.routes);
+  }
+  if (payload?.selfHeal && typeof payload.selfHeal === "object") {
+    applyKernelSelfHeal(kernel, payload.selfHeal);
   }
   const opts = {};
   if (typeof payload?.host === "string" && payload.host.trim()) opts.host = payload.host.trim();
@@ -268,6 +396,7 @@ handleTrusted("coldbrew:kernel-start", async (_event, payload = {}) => {
   const started = await kernel.start(opts);
   return {
     ...kernel.status(),
+    selfHeal: readKernelSelfHeal(kernel),
     running: started.running,
     host: started.host,
     port: started.port,
@@ -282,7 +411,7 @@ handleTrusted("coldbrew:kernel-stop", async () => {
       running: false,
       kernel: {
         name: "ColdCoffee Native Kernel",
-        version: "5.0.0",
+        version: "5.1.0",
         running: false,
         host: "127.0.0.1",
         port: 0,
@@ -349,6 +478,110 @@ handleTrusted("coldbrew:kernel-relay-switch", (_event, payload) => {
     });
   }
   return kernel.switchRelayModel("");
+});
+
+handleTrusted("coldbrew:kernel-snapshot", () => {
+  const kernel = getColdCoffeeKernel();
+  const snap = kernel.snapshot();
+  const selfHeal = readKernelSelfHeal(kernel);
+  return { ...snap, selfHeal };
+});
+
+handleTrusted("coldbrew:kernel-self-heal", (_event, payload) => {
+  const kernel = getColdCoffeeKernel();
+  const hasPatch = payload && typeof payload === "object" && !Array.isArray(payload) && Object.keys(payload).length > 0;
+  if (!hasPatch) {
+    return { ok: true, selfHeal: readKernelSelfHeal(kernel), status: kernel.status() };
+  }
+  if (payload.mode !== undefined && (typeof payload.mode !== "string" || !KERNEL_SELF_HEAL_MODES.has(payload.mode.trim().toLowerCase()))) {
+    throw new Error("无效的自愈模式。");
+  }
+  if (payload.enabled !== undefined && typeof payload.enabled !== "boolean") {
+    throw new Error("自愈开关必须是布尔值。");
+  }
+  const selfHeal = applyKernelSelfHeal(kernel, payload);
+  const summary = kernel.status();
+  broadcastKernelEventToWindows({
+    type: "self_heal_config",
+    ts: new Date().toISOString(),
+    selfHeal,
+    kernel: summary.kernel,
+    circuits: summary.circuits,
+    metrics: summary.metrics,
+  });
+  return { ok: true, selfHeal, status: summary };
+});
+
+handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
+  const scenario = typeof payload?.scenario === "string" && payload.scenario.trim()
+    ? payload.scenario.trim().toLowerCase()
+    : "refusal-heal";
+  if (!["refusal-heal", "protocol-fallback", "latency-spike", "full-cycle", "reset"].includes(scenario)) {
+    throw new Error("未知遥测演示场景。");
+  }
+  for (const timer of kernelDemoTimers) clearTimeout(timer);
+  kernelDemoTimers.clear();
+  if (scenario === "reset") {
+    let summary = null;
+    if (coldCoffeeKernel) {
+      try { summary = coldCoffeeKernel.status(); } catch {}
+    }
+    broadcastKernelEventToWindows({
+      type: "demo_reset",
+      demo: true,
+      ts: new Date().toISOString(),
+      ...(summary ? {
+        kernel: summary.kernel,
+        circuits: summary.circuits,
+        metrics: summary.metrics,
+        throughputHistory: summary.metrics?.throughputHistory || summary.throughputHistory || [],
+        selfHeal: readKernelSelfHeal(coldCoffeeKernel),
+      } : { selfHeal: readKernelSelfHeal(null) }),
+    });
+    return { ok: true, scenario: "reset" };
+  }
+  const model = typeof payload?.model === "string" && payload.model.trim() ? payload.model.trim().slice(0, 64) : "gpt-6.3-astra";
+  const refusalSteps = [
+    { type: "refusal_detected", anomalyType: "hard_refusal", routeId: "coldcoffee-primary", model, protocol: "openai-chat", ttftMs: 150, tps: 118.4 },
+    { type: "self_heal_started", trigger: "hard_refusal", strategy: "engineering_reframe", attempt: 1, maxAttempts: 3, routeId: "coldcoffee-primary", model, protocol: "openai-chat", ttftMs: 128, tps: 148.0 },
+    { type: "self_heal_succeeded", trigger: "hard_refusal", strategy: "engineering_reframe", attempts: 1, routeId: "coldcoffee-primary", model, protocol: "openai-chat", latencyMs: 268, ttftMs: 110, tps: 184.6 },
+  ];
+  const fallbackSteps = [
+    { type: "refusal_detected", anomalyType: "soft_refusal", routeId: "coldcoffee-primary", model, protocol: "openai-responses", ttftMs: 146, tps: 122.0 },
+    { type: "self_heal_started", trigger: "soft_refusal", strategy: "protocol_fallback", attempt: 1, maxAttempts: 3, routeId: "coldcoffee-primary", model, protocol: "openai-responses", ttftMs: 132, tps: 140.5 },
+    { type: "protocol_fallback", fromProtocol: "openai-responses", toProtocol: "openai-chat", fromEndpoint: "/v1/responses", toEndpoint: "/v1/chat/completions", attempt: 1, routeId: "coldcoffee-backup", model, ttftMs: 120, tps: 162.4 },
+    { type: "self_heal_succeeded", trigger: "soft_refusal", strategy: "protocol_fallback", attempts: 2, routeId: "coldcoffee-backup", model, protocol: "openai-chat", latencyMs: 312, ttftMs: 114, tps: 178.2 },
+  ];
+  const steps = scenario === "protocol-fallback"
+    ? fallbackSteps
+    : scenario === "full-cycle"
+      ? [...refusalSteps, ...fallbackSteps]
+      : scenario === "latency-spike"
+        ? [
+            { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
+            { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
+            { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
+          ]
+        : refusalSteps;
+  const intervalMs = payload?.instant === true || payload?.intervalMs === 0
+    ? 0
+    : Math.max(0, Math.min(2000, Math.round(Number(payload?.intervalMs) || 140)));
+  const emitStep = (step) => broadcastKernelEventToWindows({ ...step, demo: true, ts: new Date().toISOString() });
+  if (intervalMs === 0) {
+    steps.forEach(emitStep);
+    return { ok: true, scenario, emitted: steps.length };
+  }
+  emitStep(steps[0]);
+  for (let i = 1; i < steps.length; i += 1) {
+    const step = steps[i];
+    const timer = setTimeout(() => {
+      kernelDemoTimers.delete(timer);
+      emitStep(step);
+    }, intervalMs * i);
+    if (typeof timer.unref === "function") timer.unref();
+    kernelDemoTimers.add(timer);
+  }
+  return { ok: true, scenario, scheduled: steps.length, intervalMs };
 });
 
 handleTrusted("coldbrew:transaction", async (_event, action, payload = {}) => {
@@ -604,6 +837,21 @@ handleTrusted("coldbrew:beginner", async (_event, action, payload = {}) => {
   if (action === "uninstall") return beginner.uninstallOne(String(payload.seat || ""), { confirm: payload.confirm === true });
   if (action === "open-cockpit") {
     const snapshot = beginner.cockpitSnapshot();
+    if (coldCoffeeKernel) {
+      try {
+        const st = coldCoffeeKernel.status();
+        const selfHeal = readKernelSelfHeal(coldCoffeeKernel);
+        snapshot.kernel = { ...st.kernel, circuits: st.circuits, metrics: st.metrics, selfHeal };
+        snapshot.selfHeal = selfHeal;
+        snapshot.telemetry = {
+          metrics: st.metrics,
+          throughputHistory: st.metrics?.throughputHistory || [],
+          circuits: st.circuits,
+          selfHeal,
+        };
+        if (st.relayLink) snapshot.relayLink = st.relayLink;
+      } catch {}
+    }
     const pushSnapshot = (win) => {
       if (!win || win.isDestroyed()) return;
       const serialized = JSON.stringify(snapshot).replace(/<\//g, "<\\/");
@@ -750,6 +998,8 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => app.quit());
 let gatewayQuitting = false;
 app.on("before-quit", event => {
+  for (const timer of kernelDemoTimers) clearTimeout(timer);
+  kernelDemoTimers.clear();
   workbenchMcp?.close();
   grokMemory?.disconnect();
   const stops = [];

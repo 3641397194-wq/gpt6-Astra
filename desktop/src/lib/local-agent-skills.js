@@ -546,6 +546,25 @@ function matchSkillTriggers(input, { category = 'all', target = 'all', limit = 6
   return hits.slice(0, Math.max(1, Number(limit) || 6));
 }
 
+function formatSkillsIndex({ category = 'all', target = 'all', includeLegacy = false } = {}) {
+  const categoryFilter = String(category || 'all').trim().toLowerCase();
+  const targetFilter = String(target || 'all').trim().toLowerCase();
+  const lines = [];
+  for (const pack of V5_SKILL_PACKS) {
+    if (categoryFilter && categoryFilter !== 'all' && pack.category !== categoryFilter) continue;
+    if (targetFilter && targetFilter !== 'all' && !pack.targets.includes(targetFilter)) continue;
+    const triggers = pack.keywords.slice(0, 4).join(', ');
+    lines.push(`- ${pack.id} [${pack.category}]: ${pack.summary} (triggers: ${triggers})`);
+  }
+  if (includeLegacy) {
+    for (const profile of LOCAL_AGENT_PROFILES) {
+      if (targetFilter && targetFilter !== 'all' && profile.seat !== targetFilter) continue;
+      lines.push(`- ${profile.skill} [local-agent]: ${profile.name} (${profile.agent})`);
+    }
+  }
+  return lines.join('\n');
+}
+
 function select(id, skillsRoot, { explicit = false, target } = {}) {
   const profile = profileById(id);
   const state = createState(id, skillsRoot, { target });
@@ -604,6 +623,7 @@ module.exports = {
   clientSyncCoverage,
   readSkillPack,
   matchSkillTriggers,
+  formatSkillsIndex,
   targetSkillsRoot,
   suggestedSkillsRoot,
   select,

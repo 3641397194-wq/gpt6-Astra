@@ -78,6 +78,7 @@ class MagpieEngine {
     this.stopGraceMs = stopGraceMs; this.forceKillWaitMs = forceKillWaitMs; this.forceKill = forceKill;
     this.process = null; this.starting = null; this.webKey = crypto.randomBytes(32).toString('hex');
     this.port = 0; this.webPort = 0; this.error = ''; this.logs = []; this.stopping = false;
+    this.startedAt = 0; this.bootCount = 0; this.lastTraceAt = 0;
   }
   async start() {
     if (this.starting) return this.starting;
@@ -117,13 +118,16 @@ class MagpieEngine {
     this.process = child;
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { this.logs.push(chunk.toString().replaceAll(this.webKey, '[local-control]')); if (this.logs.length > 30) this.logs.shift(); });
     child.on('error', () => { this.error = '网关核心启动失败'; });
-    child.on('exit', () => { if (this.process === child) { this.process = null; this.ready = false; if (!this.stopping) this.error = '网关核心已停止，请点击重新启动'; } });
+    child.on('exit', () => { if (this.process === child) { this.process = null; this.ready = false; this.startedAt = 0; if (!this.stopping) this.error = '网关核心已停止，请点击重新启动'; } });
     const limit = Date.now() + 30000;
     while (Date.now() < limit) {
       if (!this.process || this.error) throw new Error(this.error || '网关启动中断');
       try {
         await this.api('gateway/trace');
         this.ready = true;
+        this.startedAt = Date.now();
+        this.bootCount += 1;
+        this.lastTraceAt = this.startedAt;
         if (shouldPersistPort(this.port, anchorPort)) {
           fs.writeFileSync(portFile, JSON.stringify({ port: this.port }), { mode: 0o600 });
         }
@@ -137,11 +141,24 @@ class MagpieEngine {
     const response = await fetch(`${this.webUrl}/api/${endpoint}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie: `magpie_web_${this.webPort}=${this.webKey}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30000) });
     if (!response.ok) { let message = ''; try { message = (await response.json()).error || ''; } catch {} throw new Error(message || `网关操作失败（${response.status}）`); }
     if (response.status === 204) return {};
-    return response.json();
+    const data = await response.json();
+    if (endpoint === 'gateway/trace') this.lastTraceAt = Date.now();
+    return data;
   }
-  status() { return { running: !!this.process && !!this.ready, version: PIN.version, port: this.port, url: this.url || '', portChanged: this.portChanged === true, error: this.error, isolated: true, accountsDiscovery: false, license: 'MIT' }; }
+  status() {
+    const running = !!this.process && !!this.ready;
+    return {
+      running, version: PIN.version, port: this.port, url: this.url || '',
+      portChanged: this.portChanged === true, error: this.error, isolated: true,
+      accountsDiscovery: false, license: 'MIT',
+      uptimeMs: running && this.startedAt > 0 ? Math.max(0, Date.now() - this.startedAt) : 0,
+      bootCount: this.bootCount,
+      lastTraceAt: this.lastTraceAt || 0,
+      portPool: [...PORT_CANDIDATES],
+    };
+  }
   async stop() {
-    this.stopping = true; this.ready = false;
+    this.stopping = true; this.ready = false; this.startedAt = 0;
     const child = this.process;
     if (!child) return;
     const waitWithTimeout = (promise, ms) => new Promise(resolve => {

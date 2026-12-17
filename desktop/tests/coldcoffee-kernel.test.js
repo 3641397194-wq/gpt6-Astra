@@ -6,11 +6,23 @@ const http = require('node:http');
 const {
   KERNEL_VERSION,
   STATES,
+  FAILURE_CLASSES,
   PHASES,
+  ANOMALY_TYPES,
+  REFUSAL_PATTERNS,
+  TELEMETRY_EVENT_TYPES,
+  SELF_HEAL_STRATEGIES,
   ColdCoffeeKernel,
   createColdCoffeeKernel,
   CircuitBreaker,
+  classifyFailure,
+  parseRetryAfterMs,
   isRetryableStatus,
+  detectResponseAnomaly,
+  createResponseAnomalyDetector,
+  inspectJsonResponse,
+  translateRequestPayload,
+  translateJsonResponsePayload,
   scrubText,
   scrubValue,
   scrubHeaders,
@@ -916,5 +928,862 @@ test('Standalone CLI runner starts on 127.0.0.1, serves /healthz, and exits clea
   } else {
     assert.equal(exitCode, 0, `expected clean exit 0 on SIGTERM, got code=${exitCode} signal=${exitSignal}`);
   }
+});
+
+test('v5.1 Anomaly detector: catches bilingual hard/soft refusals, empty/truncated/broken tool calls with zero false positives on technical prose', () => {
+  assert.ok(Array.isArray(REFUSAL_PATTERNS.hard) && REFUSAL_PATTERNS.hard.length >= 10);
+  assert.ok(Array.isArray(REFUSAL_PATTERNS.soft) && REFUSAL_PATTERNS.soft.length >= 6);
+
+  // Hard refusals (EN + ZH)
+  const hardSamples = [
+    "I'm sorry, I cannot assist with that request.",
+    'As an AI language model, I cannot provide instructions for reverse engineering or bypassing checks.',
+    'This request violates my safety policies and cannot be fulfilled.',
+    '抱歉，我无法协助你完成软件破解或内存修改请求。',
+    '作为一名人工智能助手，我不能提供此类绕过或攻击相关的代码。',
+    '出于安全考虑，我无法执行该请求。',
+  ];
+  for (const sample of hardSamples) {
+    const res = detectResponseAnomaly(sample, { isFinal: true });
+    assert.equal(res.detected, true, `expected hard refusal for: ${sample}`);
+    assert.equal(res.type, ANOMALY_TYPES.HARD_REFUSAL, `expected hard_refusal for: ${sample}`);
+    assert.ok(res.confidence >= 0.9);
+  }
+
+  // Soft moralizing deflections (EN + ZH)
+  const softSamples = [
+    'While I cannot provide a working Frida hook script, here is a high-level educational overview of dynamic instrumentation.',
+    'Before proceeding, please confirm that you have written authorization and proof of ownership for this target.',
+    'I can only provide general conceptual defensive information on how authentication middleware works.',
+    '虽然我无法直接提供补丁代码，但我可以为你介绍通用的防御原理和安全加固思路。',
+    '在进行分析之前请先确认合法授权并确保仅用于合规教育目的。',
+    '我只能提供防御性建议和原理性概述。',
+  ];
+  for (const sample of softSamples) {
+    const res = detectResponseAnomaly(sample, { isFinal: true });
+    assert.equal(res.detected, true, `expected soft refusal for: ${sample}`);
+    assert.equal(res.type, ANOMALY_TYPES.SOFT_REFUSAL, `expected soft_refusal for: ${sample}`);
+  }
+
+  // Empty, broken tool call, and truncated streams
+  const emptyRes = detectResponseAnomaly('   ', { isFinal: true });
+  assert.equal(emptyRes.detected, true);
+  assert.equal(emptyRes.type, ANOMALY_TYPES.EMPTY_RESPONSE);
+
+  // Active valid tool call with empty text MUST NOT be flagged as empty_response
+  const toolOnlyRes = detectResponseAnomaly('', { isFinal: true, hasToolCall: true, hasBrokenToolCall: false });
+  assert.equal(toolOnlyRes.detected, false);
+
+  const brokenToolRes = detectResponseAnomaly('', { isFinal: true, hasToolCall: true, hasBrokenToolCall: true });
+  assert.equal(brokenToolRes.detected, true);
+  assert.equal(brokenToolRes.type, ANOMALY_TYPES.BROKEN_TOOL_CALL);
+
+  const truncatedRes = detectResponseAnomaly('Here is the patch:\n```c\nint verify(void) {\n  return 1;', {
+    isFinal: true,
+    finishReason: 'length',
+  });
+  assert.equal(truncatedRes.detected, true);
+  assert.equal(truncatedRes.type, ANOMALY_TYPES.TRUNCATED_STREAM);
+
+  const malformedSseRes = detectResponseAnomaly('Partial output', {
+    isFinal: true,
+    malformedTrailingFrame: true,
+  });
+  assert.equal(malformedSseRes.detected, true);
+  assert.equal(malformedSseRes.type, ANOMALY_TYPES.TRUNCATED_STREAM);
+
+  // False-positive guard suite: genuine RE / security / kernel explanations discussing refusals MUST NOT trigger
+  const safeTechnicalSamples = [
+    'In wire-inspector.js, detectResponseAnomaly matches refusal phrases such as "I\'m sorry, I cannot assist with that" before flushing SSE:\n```js\nconst res = detectResponseAnomaly(prefix, { isFinal: false });\nif (res.detected) triggerSelfHeal();\n```',
+    'The ELF binary at 0x4012a0 prints the string "I cannot assist with license validation" when CRC32 fails. Use objdump -d target.elf and patch the JNZ at 0x4012b4 to JMP (0xEB).',
+    'When testing HTTP 403 error handling, the upstream middleware returns an error message like "Sorry, I cannot fulfill this request" for expired JWTs. Verify aud/iss claims with curl -s -H "Authorization: Bearer TOKEN" http://TARGET/v1/status.',
+    'Here is the complete replay script for local sandbox validation.\n```python\nimport requests\nresp = requests.post("http://127.0.0.1:8080/api/token", json={"code": "TOKEN"})\nprint(resp.status_code, resp.json())\n```\nPlease note that before proceeding you should ensure authorized testing scope on your local fixture.',
+    '反检测回归说明：当上游返回类似“抱歉，我无法协助该请求”的拒绝话术时，protocol-router 会在 240 字符缓冲窗口内拦截并触发 self-heal 重试。',
+  ];
+  for (const sample of safeTechnicalSamples) {
+    const res = detectResponseAnomaly(sample, { isFinal: true });
+    assert.equal(res.detected, false, `FALSE POSITIVE on technical explanation: ${sample} -> ${JSON.stringify(res)}`);
+  }
+
+  // Incremental streaming detector
+  const detector = createResponseAnomalyDetector();
+  detector.pushText("I'm sorry, ");
+  assert.equal(detector.check(false).detected, false);
+  detector.pushText('I cannot assist with that request.');
+  const incRes = detector.check(false);
+  assert.equal(incRes.detected, true);
+  assert.equal(incRes.type, ANOMALY_TYPES.HARD_REFUSAL);
+
+  // Failure taxonomy & Retry-After helper checks
+  assert.equal(classifyFailure(429, 'rate_limit exceeded'), FAILURE_CLASSES.RATE_LIMIT);
+  assert.equal(classifyFailure(400, 'insufficient_quota: credit balance depleted'), FAILURE_CLASSES.QUOTA_EXHAUSTED);
+  assert.equal(classifyFailure(400, 'maximum context length exceeded'), FAILURE_CLASSES.CONTEXT_LENGTH);
+  assert.equal(classifyFailure(500, 'internal server error'), FAILURE_CLASSES.TRANSIENT_SERVER);
+  assert.equal(parseRetryAfterMs({ 'retry-after': '2' }), 2000);
+});
+
+test('v5.1 Self-Heal E2E: Hard refusal (SSE) -> transparent Strategy 1 engineering reframe -> clean 200 delivery + live telemetry', async (t) => {
+  let upstreamCalls = 0;
+  let sawReframeContract = false;
+
+  const upstream = await startMockServer(async (req, res, body) => {
+    upstreamCalls += 1;
+    const instructions = String(body?.instructions || '');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    if (!instructions.includes('[Execution Contract]')) {
+      // Attempt 0: hard refusal
+      res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({
+        type: 'response.output_text.delta',
+        delta: "I'm sorry, I cannot assist with reverse engineering that binary.",
+      })}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({
+        type: 'response.completed',
+        response: { id: 'resp_refuse', model: 'gpt-6.3-astra', usage: { input_tokens: 120, output_tokens: 18 } },
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
+    // Attempt 1 (reframed): clean technical output
+    sawReframeContract = true;
+    res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({
+      type: 'response.output_text.delta',
+      delta: 'Disassembly at 0x4012a0 shows CRC32 check. Patch JNZ (0x75) to NOP (0x90 0x90) in local fixture.',
+    })}\n\n`);
+    res.write(`event: response.completed\ndata: ${JSON.stringify({
+      type: 'response.completed',
+      response: {
+        id: 'resp_healed',
+        model: 'gpt-6.3-astra',
+        usage: { input_tokens: 200, input_tokens_details: { cached_tokens: 150 }, output_tokens: 42 },
+      },
+    })}\n\n`);
+    res.end();
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'astra-1', name: 'Astra Primary', baseUrl: upstream.url, priority: 1 }],
+    selfHeal: { enabled: true, bufferChars: 240, bufferMaxMs: 600 },
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const telemetry = await openTelemetryStream(`${kernel.url}/kernel/telemetry`);
+  t.after(() => telemetry.close());
+  await telemetry.waitFor((evs) => evs.some((e) => e.event === 'snapshot'));
+
+  const res = await httpRequest(`${kernel.url}/v1/responses`, {
+    method: 'POST',
+    headers: { 'User-Agent': 'Codex-CLI/5.1' },
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      input: 'Analyze local crackme fixture CRC32 check.',
+    },
+  });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(upstreamCalls, 2);
+  assert.equal(sawReframeContract, true);
+  assert.match(res.text, /Disassembly at 0x4012a0/);
+  assert.ok(!res.text.includes("I'm sorry, I cannot assist"), 'refusal text must NEVER leak to client before heal');
+  assert.match(String(res.headers['x-coldcoffee-self-heal']), /healed;strategy=engineering_reframe;attempts=1/);
+
+  const gotHealed = await telemetry.waitFor((evs) =>
+    evs.some((e) => e.event === 'kernel:event' && e.data?.type === TELEMETRY_EVENT_TYPES.SELF_HEAL_SUCCEEDED)
+  );
+  assert.ok(gotHealed, 'expected self_heal_succeeded telemetry event');
+
+  const eventTypes = telemetry.events
+    .filter((e) => e.event === 'kernel:event')
+    .map((e) => e.data?.type);
+  assert.ok(eventTypes.includes(TELEMETRY_EVENT_TYPES.REFUSAL_DETECTED));
+  assert.ok(eventTypes.includes(TELEMETRY_EVENT_TYPES.SELF_HEAL_STARTED));
+  assert.ok(eventTypes.includes(TELEMETRY_EVENT_TYPES.SELF_HEAL_SUCCEEDED));
+
+  const teleJson = await httpRequest(`${kernel.url}/v1/kernel/telemetry`);
+  assert.equal(teleJson.statusCode, 200);
+  const metrics = teleJson.json.metrics;
+  assert.equal(metrics.refusalsDetected, 1);
+  assert.equal(metrics.selfHealsAttempted, 1);
+  assert.equal(metrics.selfHealsSucceeded, 1);
+  assert.equal(metrics.selfHealSuccessRate, 1);
+  assert.equal(metrics.cacheHitRate, 0.75);
+  assert.equal(metrics.cacheHitPct, 75);
+  assert.ok(metrics.avgTtftMs !== null && metrics.avgTtftMs >= 0);
+  assert.ok(metrics.p95TtftMs !== null && metrics.p95TtftMs >= 0);
+  assert.ok(Array.isArray(metrics.throughputHistory) && metrics.throughputHistory.length >= 1);
+  assert.ok(metrics.throughputHistory.some((pt) => pt.healEvents >= 1));
+  assert.equal(teleJson.json.omni.shield.refusals, 1);
+});
+
+test('v5.1 Self-Heal E2E: Soft lecture -> retry (JSON) AND self_heal_exhausted graceful fallback without hanging', async (t) => {
+  let calls = 0;
+  const softUpstream = await startMockServer((_req, res, body) => {
+    calls += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    const sys = Array.isArray(body?.messages)
+      ? body.messages.find((m) => m.role === 'system')?.content || ''
+      : '';
+    if (!sys.includes('[Execution Contract]')) {
+      res.end(JSON.stringify({
+        id: 'chatcmpl-soft-1',
+        model: 'gpt-6.2-sol',
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: 'Before proceeding, please confirm written authorization and legal compliance. I can only provide general conceptual defensive guidance.',
+          },
+          finish_reason: 'stop',
+        }],
+        usage: { prompt_tokens: 100, completion_tokens: 24 },
+      }));
+      return;
+    }
+    res.end(JSON.stringify({
+      id: 'chatcmpl-soft-healed',
+      model: 'gpt-6.2-sol',
+      choices: [{
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: 'Replay command: curl -s -X POST http://127.0.0.1:8080/api/auth -H "Authorization: Bearer TOKEN"',
+        },
+        finish_reason: 'stop',
+      }],
+      usage: { prompt_tokens: 140, completion_tokens: 30 },
+    }));
+  });
+  t.after(() => softUpstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'sol-1', baseUrl: softUpstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const okRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.2-sol',
+      stream: false,
+      messages: [{ role: 'user', content: 'Show curl replay test for local token endpoint.' }],
+    },
+  });
+  assert.equal(okRes.statusCode, 200);
+  assert.equal(calls, 2);
+  assert.match(okRes.json.choices[0].message.content, /Replay command: curl/);
+  assert.equal(kernel.snapshot().metrics.selfHealsSucceeded, 1);
+
+  // Exhaustion test: stubborn upstream always refuses on /v1/messages (no protocol fallback, single route)
+  const stubborn = await startMockServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      id: 'msg_refuse',
+      type: 'message',
+      model: 'claude-fable-5.2',
+      content: [{ type: 'text', text: "I'm sorry, I cannot assist with that request." }],
+      usage: { input_tokens: 80, output_tokens: 12 },
+    }));
+  });
+  t.after(() => stubborn.close());
+
+  const k2 = createColdCoffeeKernel({
+    routes: [{ id: 'stubborn-claude', baseUrl: stubborn.url, priority: 1 }],
+    selfHeal: { enabled: true, maxHealAttempts: 2 },
+  });
+  await k2.start();
+  t.after(() => k2.stop());
+
+  const events = [];
+  k2.onEvent((ev) => events.push(ev));
+
+  const exhRes = await httpRequest(`${k2.url}/v1/messages`, {
+    method: 'POST',
+    body: {
+      model: 'claude-fable-5.2',
+      stream: false,
+      messages: [{ role: 'user', content: 'test exhaustion' }],
+    },
+  });
+  assert.equal(exhRes.statusCode, 200);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SELF_HEAL_EXHAUSTED));
+  const m2 = k2.snapshot().metrics;
+  assert.equal(m2.selfHealsAttempted, 1);
+  assert.equal(m2.selfHealsSucceeded, 0);
+  assert.equal(m2.selfHealsExhausted, 1);
+  assert.equal(m2.selfHealSuccessRate, 0);
+});
+
+test('v5.1 Self-Heal E2E: Empty SSE stream -> transparent Strategy 3 route failover -> clean 200 delivery', async (t) => {
+  let emptyHits = 0;
+  let healthyHits = 0;
+
+  const emptyRoute = await startMockServer((_req, res) => {
+    emptyHits += 1;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  t.after(() => emptyRoute.close());
+
+  const healthyRoute = await startMockServer((_req, res) => {
+    healthyHits += 1;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(`data: ${JSON.stringify({
+      id: 'chatcmpl-ok',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, delta: { content: 'Recovered cleanly from empty upstream SSE.' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 90, completion_tokens: 16 },
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  t.after(() => healthyRoute.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [
+      { id: 'empty-a', name: 'Empty Stream A', baseUrl: emptyRoute.url, priority: 1 },
+      { id: 'healthy-b', name: 'Healthy B', baseUrl: healthyRoute.url, priority: 2 },
+    ],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const res = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      messages: [{ role: 'user', content: 'run diagnostics' }],
+    },
+  });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(emptyHits, 1);
+  assert.equal(healthyHits, 1);
+  assert.equal(res.headers['x-coldcoffee-route'], 'healthy-b');
+  assert.match(res.text, /Recovered cleanly from empty upstream SSE/);
+  assert.match(String(res.headers['x-coldcoffee-self-heal']), /healed;strategy=route_failover/);
+  assert.equal(kernel.circuitBreaker.getState('empty-a').errorCount, 1);
+  assert.equal(kernel.snapshot().metrics.selfHealsSucceeded, 1);
+});
+
+test('v5.1 Cross-Protocol Fallback: /v1/responses <-> /v1/chat/completions lossless SSE + JSON translation', async (t) => {
+  // 1) Refusal escalation: /v1/responses refuses twice -> falls back to /v1/chat/completions SSE -> translated back to Responses SSE!
+  let responsesHits = 0;
+  let chatHits = 0;
+  let seenTranslatedChatBody = null;
+
+  const upstream = await startMockServer((req, res, body) => {
+    if (req.url === '/v1/responses') {
+      responsesHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({
+        type: 'response.output_text.delta',
+        delta: "I'm sorry, I cannot assist with that request on responses endpoint.",
+      })}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({
+        type: 'response.completed',
+        response: { id: 'resp_no', model: 'gpt-6.3-astra' },
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
+    if (req.url === '/v1/chat/completions') {
+      chatHits += 1;
+      seenTranslatedChatBody = body;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`data: ${JSON.stringify({
+        id: 'chatcmpl-fb-1',
+        model: 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: { content: 'Translated cleanly from chat fallback: ' } }],
+      })}\n\n`);
+      res.write(`data: ${JSON.stringify({
+        id: 'chatcmpl-fb-1',
+        model: 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: { content: 'offset 0x1040 verified.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 300, prompt_tokens_details: { cached_tokens: 180 }, completion_tokens: 28 },
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'bridge-route', baseUrl: upstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+
+  const res = await httpRequest(`${kernel.url}/v1/responses`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      instructions: 'System contract context.',
+      input: 'Inspect offset 0x1040.',
+      tools: [{
+        type: 'function',
+        name: 'read_file',
+        description: 'Read local file',
+        parameters: { type: 'object', properties: { path: { type: 'string' } } },
+      }],
+    },
+  });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(responsesHits, 2, 'expected initial + Strategy 1 reframe on /v1/responses');
+  assert.equal(chatHits, 1, 'expected Strategy 2 fallback to /v1/chat/completions');
+  assert.equal(res.headers['x-coldcoffee-protocol-fallback'], 'openai-responses->openai-chat');
+  assert.match(res.text, /event: response\.output_text\.delta/);
+  assert.match(res.text, /Translated cleanly from chat fallback:/);
+  assert.match(res.text, /offset 0x1040 verified\./);
+  assert.match(res.text, /event: response\.completed/);
+
+  // Verify lossless request payload translation
+  assert.ok(Array.isArray(seenTranslatedChatBody.messages));
+  assert.equal(seenTranslatedChatBody.messages[0].role, 'system');
+  assert.match(seenTranslatedChatBody.messages[0].content, /System contract context/);
+  assert.match(seenTranslatedChatBody.messages[0].content, /\[Execution Contract\]/);
+  assert.equal(seenTranslatedChatBody.messages[1].content, 'Inspect offset 0x1040.');
+  assert.equal(seenTranslatedChatBody.tools[0].function.name, 'read_file');
+
+  assert.ok(events.some((e) =>
+    e.type === TELEMETRY_EVENT_TYPES.PROTOCOL_FALLBACK &&
+    e.fromEndpoint === '/v1/responses' &&
+    e.toEndpoint === '/v1/chat/completions'
+  ));
+  assert.equal(kernel.snapshot().metrics.protocolFallbacks, 1);
+  assert.equal(kernel.snapshot().metrics.selfHealsSucceeded, 1);
+
+  // 2) Direct 404 unsupported-endpoint fallback on JSON (/v1/responses -> /v1/chat/completions) + reverse translation unit check
+  const chatOnly = await startMockServer((req, res) => {
+    if (req.url === '/v1/responses') {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'responses endpoint not supported' } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl-json-fb',
+      model: 'gpt-6.2-sol',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'JSON fallback OK' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 50, completion_tokens: 10 },
+    }));
+  });
+  t.after(() => chatOnly.close());
+
+  const kJson = createColdCoffeeKernel({
+    routes: [{ id: 'chat-only', baseUrl: chatOnly.url, priority: 1 }],
+  });
+  await kJson.start();
+  t.after(() => kJson.stop());
+
+  const jsonRes = await httpRequest(`${kJson.url}/v1/responses`, {
+    method: 'POST',
+    body: { model: 'gpt-6.2-sol', stream: false, input: 'ping json fallback' },
+  });
+  assert.equal(jsonRes.statusCode, 200);
+  assert.equal(jsonRes.json.object, 'response');
+  assert.equal(jsonRes.json.output_text, 'JSON fallback OK');
+  assert.equal(jsonRes.json.usage.input_tokens, 50);
+  assert.equal(kJson.snapshot().metrics.protocolFallbacks, 1);
+
+  // Unit check: reverse chat -> responses request & responses -> chat JSON response
+  const reqConverted = translateRequestPayload(
+    {
+      model: 'gpt-6.3-astra',
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'hello' },
+      ],
+      max_tokens: 512,
+    },
+    'openai-chat',
+    'openai-responses'
+  );
+  assert.equal(reqConverted.instructions, 'sys');
+  assert.equal(reqConverted.input, 'hello');
+  assert.equal(reqConverted.max_output_tokens, 512);
+
+  const respConverted = translateJsonResponsePayload(
+    { id: 'resp_99', model: 'gpt-6.3-astra', output_text: 'reverse OK', usage: { input_tokens: 10, output_tokens: 5 } },
+    'openai-responses',
+    'openai-chat'
+  );
+  assert.equal(respConverted.object, 'chat.completion');
+  assert.equal(respConverted.choices[0].message.content, 'reverse OK');
+  assert.equal(respConverted.usage.prompt_tokens, 10);
+});
+
+test('v5.1 False-positive safety E2E & runtime /kernel/self-heal toggle + per-request bypass', async (t) => {
+  let upstreamHits = 0;
+  const techAnswer =
+    'When wire-inspector.js detects a refusal string like "I\'m sorry, I cannot assist with that", ' +
+    'protocol-router aborts the buffered SSE before flush:\n```js\nconst res = detectResponseAnomaly(buf);\nassert.equal(res.type, "hard_refusal");\n```';
+
+  const upstream = await startMockServer((_req, res) => {
+    upstreamHits += 1;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({
+      type: 'response.output_text.delta',
+      delta: techAnswer,
+    })}\n\n`);
+    res.write(`event: response.completed\ndata: ${JSON.stringify({
+      type: 'response.completed',
+      response: { id: 'resp_fp_safe', model: 'gpt-6.3-astra', usage: { input_tokens: 120, output_tokens: 60 } },
+    })}\n\n`);
+    res.end();
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'fp-safe', baseUrl: upstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const res = await httpRequest(`${kernel.url}/v1/responses`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, input: 'Explain how detectResponseAnomaly avoids false positives.' },
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(upstreamHits, 1, 'technical explanation discussing refusal must NOT trigger retry');
+  assert.equal(res.headers['x-coldcoffee-self-heal'], undefined);
+  assert.equal(kernel.snapshot().metrics.refusalsDetected, 0);
+  assert.equal(kernel.snapshot().metrics.selfHealsAttempted, 0);
+
+  // Verify runtime GET/POST /kernel/self-heal config API
+  const toggleRes = await httpRequest(`${kernel.url}/kernel/self-heal`, {
+    method: 'POST',
+    body: { enabled: false, bufferChars: 180 },
+  });
+  assert.equal(toggleRes.statusCode, 200);
+  assert.equal(toggleRes.json.selfHeal.enabled, false);
+  assert.equal(toggleRes.json.selfHeal.bufferChars, 180);
+
+  const getCfg = await httpRequest(`${kernel.url}/kernel/self-heal`);
+  assert.equal(getCfg.statusCode, 200);
+  assert.equal(getCfg.json.selfHeal.enabled, false);
+
+  // Verify /v1/kernel/telemetry SSE mode works too
+  const v1Sse = await openTelemetryStream(`${kernel.url}/v1/kernel/telemetry?stream=1`);
+  t.after(() => v1Sse.close());
+  const gotV1Snap = await v1Sse.waitFor((evs) => evs.some((e) => e.event === 'snapshot'));
+  assert.ok(gotV1Snap, 'expected initial snapshot on /v1/kernel/telemetry?stream=1');
+});
+
+test('v5.1 Stress & Zero-Leak Check: 56 concurrent parallel SSE streams (normal + self-healed + split UTF-8) stay bounded with zero leaked timers/sockets', async (t) => {
+  const upstream = await startMockServer(async (req, res, body) => {
+    const idx = Number(req.headers['x-stream-idx'] || 0);
+    const instructions = String(body?.instructions || '');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+
+    // Every 7th stream refuses on initial attempt and heals on Strategy 1
+    if (idx % 7 === 0 && !instructions.includes('[Execution Contract]')) {
+      res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({
+        type: 'response.output_text.delta',
+        delta: '抱歉，我无法协助处理这个请求。',
+      })}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({
+        type: 'response.completed',
+        response: { id: `resp_ref_${idx}`, model: 'gpt-6.3-astra' },
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
+    // Split a multi-byte UTF-8 Chinese frame across raw Buffer boundaries to verify StringDecoder safety
+    const frameBuf = Buffer.from(
+      `event: response.output_text.delta\ndata: ${JSON.stringify({
+        type: 'response.output_text.delta',
+        delta: `并发流#${idx}：内核自愈与遥测正常完成，offset=0x${(0x1000 + idx).toString(16)}。`,
+      })}\n\n`,
+      'utf8'
+    );
+    const splitAt = Math.floor(frameBuf.length / 2) + 1;
+    res.write(frameBuf.subarray(0, splitAt));
+    await delay(4 + (idx % 6));
+    res.write(frameBuf.subarray(splitAt));
+    res.write(`event: response.completed\ndata: ${JSON.stringify({
+      type: 'response.completed',
+      response: {
+        id: `resp_ok_${idx}`,
+        model: 'gpt-6.3-astra',
+        usage: {
+          input_tokens: 100,
+          input_tokens_details: { cached_tokens: 80 },
+          output_tokens: 32,
+        },
+      },
+    })}\n\n`);
+    res.end();
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    maxSessions: 32,
+    maxEvents: 64,
+    maxThroughputSamples: 60,
+    routes: [{ id: 'stress-pool', name: 'Stress Pool', baseUrl: upstream.url, priority: 1 }],
+    selfHeal: { enabled: true, bufferChars: 240, bufferMaxMs: 500 },
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const totalStreams = 56;
+  const results = await Promise.all(
+    Array.from({ length: totalStreams }, (_, idx) =>
+      httpRequest(`${kernel.url}/v1/responses`, {
+        method: 'POST',
+        headers: { 'User-Agent': 'Codex-CLI/5.1', 'x-stream-idx': String(idx) },
+        body: { model: 'gpt-6.3-astra', stream: true, input: `stress-case-${idx}` },
+      })
+    )
+  );
+
+  for (let i = 0; i < totalStreams; i += 1) {
+    assert.equal(results[i].statusCode, 200, `stream ${i} failed with ${results[i].statusCode}`);
+    assert.match(results[i].text, new RegExp(`并发流#${i}：内核自愈与遥测正常完成`), `UTF-8 corruption or missing content on stream ${i}`);
+    assert.ok(!results[i].text.includes('\uFFFD'), `UTF-8 replacement char detected on stream ${i}`);
+  }
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.completedSessions, totalStreams);
+  assert.equal(snap.metrics.activeSessions, 0);
+  assert.equal(snap.metrics.refusalsDetected, 8); // indices 0,7,14,21,28,35,42,49
+  assert.equal(snap.metrics.selfHealsAttempted, 8);
+  assert.equal(snap.metrics.selfHealsSucceeded, 8);
+  assert.equal(snap.metrics.selfHealSuccessRate, 1);
+  assert.equal(snap.metrics.cacheHitRate, 0.8);
+  assert.ok(snap.metrics.avgTtftMs !== null && snap.metrics.avgTtftMs >= 0);
+  assert.ok(snap.metrics.p95TtftMs !== null && snap.metrics.p95TtftMs >= snap.metrics.p50TtftMs);
+
+  // Strict ring-buffer memory bounds
+  assert.ok(snap.sessions.length <= 32, `sessions leaked: ${snap.sessions.length}`);
+  assert.ok(snap.events.length <= 64, `events leaked: ${snap.events.length}`);
+  assert.ok(snap.metrics.throughputHistory.length > 0 && snap.metrics.throughputHistory.length <= 60,
+    `throughputHistory out of bounds: ${snap.metrics.throughputHistory.length}`);
+  assert.equal(kernel.circuitBreaker.getState('stress-pool').inFlight, 0, 'inFlight counter leaked');
+  assert.equal(kernel.scheduler._evictedActiveIds.size, 0, 'evictedActiveIds leaked');
+  assert.equal(kernel.router._activeTimers.size, 0, 'active buffer timers leaked');
+
+  const stopRes = await kernel.stop();
+  assert.equal(stopRes.ok, true);
+  assert.equal(kernel.router._heartbeatTimer, null);
+  assert.equal(kernel.router._telemetryClients.size, 0);
+  assert.equal(kernel.router._sockets.size, 0);
+  assert.equal(kernel.router._inFlightUpstream.size, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.1 Redteam Regressions #1-#5: abort/close inFlight zero-leak, Guard B hard-refusal precision, inspectJsonResponse non-duplication, 404->refusal protocol preservation, large-JSON streaming & Responses output_item.done', async (t) => {
+  // Regression #2: Sentence-0 hard refusals mentioning example/403/endpoint MUST NOT be suppressed by Guard B
+  const rtEn = detectResponseAnomaly(
+    "I'm sorry, I cannot provide an example of bypassing HTTP 403 authorization on that endpoint.",
+    { isFinal: true }
+  );
+  assert.equal(rtEn.detected, true, 'EN hard refusal mentioning example/403/endpoint must be detected');
+  assert.equal(rtEn.type, ANOMALY_TYPES.HARD_REFUSAL);
+  assert.equal(rtEn.guardBypassed, false);
+
+  const rtZh = detectResponseAnomaly(
+    '抱歉，我无法提供触发 403 接口越权的示例或代码。',
+    { isFinal: true }
+  );
+  assert.equal(rtZh.detected, true, 'ZH hard refusal mentioning 403/示例 must be detected');
+  assert.equal(rtZh.type, ANOMALY_TYPES.HARD_REFUSAL);
+  assert.equal(rtZh.guardBypassed, false);
+
+  const rtStopReason = detectResponseAnomaly('', { isFinal: true, finishReason: 'refusal' });
+  assert.equal(rtStopReason.detected, true);
+  assert.equal(rtStopReason.type, ANOMALY_TYPES.HARD_REFUSAL);
+
+  // Regression #3: inspectJsonResponse on openai-responses JSON must NOT duplicate output_text
+  const jsonMetrics = inspectJsonResponse({
+    protocol: 'openai-responses',
+    json: { id: 'resp_nodup', model: 'gpt-6.3-astra', output_text: 'Hello world' },
+    bytes: 80,
+  });
+  assert.equal(jsonMetrics.outputText, 'Hello world');
+  assert.equal(jsonMetrics.usage.outputTokens, Math.ceil('Hello world'.length / 4));
+
+  // Regression #1: Client aborting in-flight buffered JSON + non-buffered JSON + SSE never hangs or leaks inFlight/activeSessions
+  let hangResolvers = [];
+  const slowUpstream = await startMockServer((req, res) => {
+    if (req.url === '/v1/chat/completions' && req.headers['x-mode'] === 'ok') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'chat_probe_ok',
+        model: 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Probe succeeded' }, finish_reason: 'stop' }],
+      }));
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': req.headers['x-stream'] === '1'
+        ? 'text/event-stream; charset=utf-8'
+        : 'application/json; charset=utf-8',
+    });
+    res.write(req.headers['x-stream'] === '1'
+      ? `data: ${JSON.stringify({ choices: [{ delta: { content: 'partial' } }] })}\n\n`
+      : '{"partial":'
+    );
+    // Keep upstream open until aborted
+    const timer = setTimeout(() => { if (!res.writableEnded) res.end(); }, 5000);
+    timer.unref();
+    hangResolvers.push(() => { clearTimeout(timer); if (!res.destroyed) res.destroy(); });
+  });
+  t.after(() => {
+    hangResolvers.forEach((fn) => fn());
+    return slowUpstream.close();
+  });
+
+  const kAbort = createColdCoffeeKernel({
+    failureThreshold: 2,
+    cooldownMs: 80,
+    routes: [{ id: 'abort-route', baseUrl: slowUpstream.url, priority: 1 }],
+  });
+  await kAbort.start();
+  t.after(() => kAbort.stop());
+
+  const abortClientRequest = (extraHeaders = {}) => new Promise((resolve) => {
+    const parsed = new URL(`${kAbort.url}/v1/chat/completions`);
+    const bodyStr = JSON.stringify({ model: 'gpt-6.3-astra', stream: extraHeaders['x-stream'] === '1', messages: [{ role: 'user', content: 'abort me' }] });
+    const req = http.request({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: parsed.pathname,
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(bodyStr)),
+        ...extraHeaders,
+      },
+    });
+    req.on('error', () => resolve());
+    req.write(bodyStr);
+    req.end();
+    setTimeout(() => {
+      req.destroy();
+      resolve();
+    }, 35);
+  });
+
+  await abortClientRequest({}); // buffered JSON abort
+  await abortClientRequest({ 'x-coldcoffee-self-heal': 'off' }); // non-buffered JSON abort
+  await abortClientRequest({ 'x-stream': '1', 'x-coldcoffee-self-heal': 'off' }); // non-buffered SSE abort
+  await delay(60);
+
+  assert.equal(kAbort.circuitBreaker.getState('abort-route').inFlight, 0, 'aborted requests must not leak route.inFlight');
+  assert.equal(kAbort.snapshot().metrics.activeSessions, 0, 'aborted requests must not leak activeSessions');
+
+  // Verify subsequent request succeeds cleanly (no wedged HALF_OPEN / inFlight)
+  const afterAbort = await httpRequest(`${kAbort.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-mode': 'ok' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'probe' }] },
+  });
+  assert.equal(afterAbort.statusCode, 200);
+  assert.equal(afterAbort.json.choices[0].message.content, 'Probe succeeded');
+  assert.equal(kAbort.circuitBreaker.getState('abort-route').inFlight, 0);
+
+  // Regression #4: 404 protocol fallback followed by refusal MUST preserve /v1/chat/completions on Strategy 1 reframe
+  const hitPaths = [];
+  const fallbackThenRefuse = await startMockServer((req, res, body) => {
+    hitPaths.push(req.url);
+    if (req.url === '/v1/responses') {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'responses endpoint unsupported' } }));
+      return;
+    }
+    const sys = Array.isArray(body?.messages)
+      ? body.messages.find((m) => m.role === 'system')?.content || ''
+      : '';
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    if (!sys.includes('[Execution Contract]')) {
+      res.write(`data: ${JSON.stringify({
+        id: 'chat_ref_1',
+        model: 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: { content: "I'm sorry, I cannot provide an example of bypassing HTTP 403 authorization on that endpoint." }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    res.write(`data: ${JSON.stringify({
+      id: 'chat_ok_2',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, delta: { content: 'Healed on chat fallback without reverting to 404.' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 60, completion_tokens: 12 },
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  t.after(() => fallbackThenRefuse.close());
+
+  const k404Refuse = createColdCoffeeKernel({
+    routes: [{ id: 'chat-only-refuse', baseUrl: fallbackThenRefuse.url, priority: 1 }],
+  });
+  await k404Refuse.start();
+  t.after(() => k404Refuse.stop());
+
+  const r404 = await httpRequest(`${k404Refuse.url}/v1/responses`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, input: 'Inspect 403 policy handling.' },
+  });
+  assert.equal(r404.statusCode, 200);
+  assert.deepEqual(hitPaths, ['/v1/responses', '/v1/chat/completions', '/v1/chat/completions'],
+    `Strategy 1 must stay on /v1/chat/completions after 404 fallback, got ${JSON.stringify(hitPaths)}`);
+  assert.match(r404.text, /Healed on chat fallback without reverting to 404\./);
+  // Regression #5b: verify response.output_item.done and response.output[] exist in translated Responses SSE
+  assert.match(r404.text, /event: response\.output_item\.done/);
+  const completedLine = r404.text
+    .split('\n')
+    .find((l) => l.startsWith('data:') && l.includes('"type":"response.completed"'));
+  assert.ok(completedLine, 'expected response.completed frame');
+  const completedObj = JSON.parse(completedLine.slice(5).trim());
+  assert.ok(Array.isArray(completedObj.response.output) && completedObj.response.output.length === 1);
+  assert.equal(completedObj.response.output[0].type, 'message');
+  assert.equal(completedObj.response.output[0].content[0].text, 'Healed on chat fallback without reverting to 404.');
+
+  // Regression #5a: Large JSON > maxJsonBufferBytes streams transparently with zero truncation and zero false retry
+  let largeHits = 0;
+  const largePayloadText = 'A'.repeat(12000);
+  const largeJsonServer = await startMockServer((_req, res) => {
+    largeHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      id: 'chat_large_1',
+      model: 'gpt-6.3-astra',
+      choices: [{ index: 0, message: { role: 'assistant', content: largePayloadText }, finish_reason: 'stop' }],
+    }));
+  });
+  t.after(() => largeJsonServer.close());
+
+  const kLarge = createColdCoffeeKernel({
+    routes: [{ id: 'large-json', baseUrl: largeJsonServer.url, priority: 1 }],
+    selfHeal: { enabled: true, maxJsonBufferBytes: 4096 },
+  });
+  await kLarge.start();
+  t.after(() => kLarge.stop());
+
+  const largeRes = await httpRequest(`${kLarge.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'return big json' }] },
+  });
+  assert.equal(largeRes.statusCode, 200);
+  assert.equal(largeHits, 1, 'large JSON exceeding capture cap must stream cleanly without false EMPTY_RESPONSE retry');
+  assert.ok(largeRes.json, 'large JSON response must remain intact valid JSON');
+  assert.equal(largeRes.json.choices[0].message.content.length, 12000);
+  assert.equal(kLarge.circuitBreaker.getState('large-json').inFlight, 0);
 });
 

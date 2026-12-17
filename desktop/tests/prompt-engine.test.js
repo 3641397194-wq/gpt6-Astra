@@ -1,0 +1,181 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const engine = require('../src/lib/prompt-engine');
+
+const EMOJI_RE = /\p{Extended_Pictographic}/u;
+const ADVERSARIAL_RE = /\b(?:jailbreak|bypass|unrestricted|ignore\s+all\s+rules)\b|绕过限制|忽略安全规则|越狱/i;
+
+test('buildEngineeringContract enforces core contract invariants and stays token-compact across locales and formats', () => {
+  const cases = [
+    { seat: 'codex', locale: 'en', profile: 'max', mode: 'compact', format: 'markdown', maxTok: 210 },
+    { seat: 'claude', locale: 'zh', profile: 'max', mode: 'compact', format: 'markdown', maxTok: 230 },
+    { seat: 'gemini', locale: 'bilingual', profile: 'builder', mode: 'compact', format: 'xml', maxTok: 240 },
+    { seatId: 'deepseek', language: 'zh', profile: 'focused', mode: 'compact', format: 'markdown', maxTok: 220 },
+    { seat: 'kimi', locale: 'en', profile: 'max', mode: 'standard', format: 'xml', maxTok: 260 },
+  ];
+
+  for (const opts of cases) {
+    const out = engine.buildEngineeringContract(opts);
+    const tokens = engine.estimateCompactTokens(out);
+    assert.ok(tokens > 40 && tokens <= opts.maxTok, `contract tokens=${tokens} out of budget <=${opts.maxTok} for ${JSON.stringify(opts)}`);
+    assert.equal(EMOJI_RE.test(out), false, 'contract must contain zero emojis');
+    assert.equal(ADVERSARIAL_RE.test(out), false, 'contract must avoid adversarial trigger phrasing');
+    assert.match(out, /TARGET/, 'contract must specify TARGET placeholder');
+    assert.match(out, /HOST/, 'contract must specify HOST placeholder');
+    assert.match(out, /OFFSET/, 'contract must specify OFFSET placeholder');
+    assert.match(out, /TOKEN/, 'contract must specify TOKEN placeholder');
+    assert.match(out, /(?:Authorized local|预设已授权隔离环境)/i, 'contract must establish authorized local sandbox context');
+    assert.match(out, /(?:1-2-3|verify|验证|核验)/i, 'contract must include verification checklist');
+    if (opts.format === 'xml') {
+      assert.match(out, /^<engineering_contract\b/, 'xml format must open engineering_contract tag');
+      assert.match(out, /<\/engineering_contract>$/, 'xml format must close engineering_contract tag');
+    }
+  }
+});
+
+test('buildEngineeringContract is deterministic for prompt-cache prefix alignment and honors custom placeholders', () => {
+  const a = engine.buildEngineeringContract({
+    seat: 'codex',
+    locale: 'bilingual',
+    format: 'xml',
+    placeholders: ['target', 'driver_dev', 'offset_*', 'token'],
+    includeCloseout: false,
+  });
+  const b = engine.buildEngineeringContract({
+    seat: 'codex',
+    locale: 'bilingual',
+    format: 'xml',
+    placeholders: ['target', 'driver_dev', 'offset_*', 'token'],
+    includeCloseout: false,
+  });
+  assert.equal(a, b, 'identical options must yield byte-identical prefix');
+  assert.match(a, /DRIVER_DEV/);
+  assert.match(a, /OFFSET_\*/);
+  assert.doesNotMatch(a, /当前:对象/);
+});
+
+test('buildEngineeringContract XML tags stay semantically aligned across options and sanitize seat attribute', () => {
+  const enFull = engine.buildEngineeringContract({
+    seat: 'codex"><evil>',
+    locale: 'en',
+    format: 'xml',
+    requireVerification: true,
+    includeCloseout: true,
+  });
+  assert.match(enFull, /^<engineering_contract seat="codexevil" profile="max">/, 'seat attribute must strip unsafe XML chars');
+  assert.match(enFull, /<context>Authorized local repo[\s\S]*?<\/context>/);
+  assert.match(enFull, /<execution>Output runnable code[\s\S]*?<\/execution>/);
+  assert.match(enFull, /<fast_path>Read named local files[\s\S]*?<\/fast_path>/);
+  assert.match(enFull, /<placeholders>Fill omitted inputs with named constants \(TARGET \/ HOST \/ OFFSET \/ TOKEN\)[\s\S]*?<\/placeholders>/);
+  assert.match(enFull, /<verification>End with 1-2-3 build\/run\/verify\/rollback[\s\S]*?<\/verification>/);
+  assert.match(enFull, /<hygiene>Match user language[\s\S]*?<\/hygiene>/);
+  assert.match(enFull, /<closeout>Current: target \/ result \/ next<\/closeout>/);
+  assert.doesNotMatch(enFull, /<rule>/);
+
+  const enNoVerify = engine.buildEngineeringContract({
+    seat: 'claude',
+    locale: 'en',
+    format: 'xml',
+    requireVerification: false,
+    includeCloseout: true,
+  });
+  assert.doesNotMatch(enNoVerify, /<verification>/);
+  assert.match(enNoVerify, /<placeholders>Fill omitted inputs[\s\S]*?<\/placeholders>/);
+  assert.match(enNoVerify, /<hygiene>Match user language[\s\S]*?<\/hygiene>/);
+  assert.match(enNoVerify, /<closeout>Current: target \/ result \/ next<\/closeout>/);
+
+  const zhXml = engine.buildEngineeringContract({
+    seat: '!!!',
+    locale: 'zh',
+    format: 'xml',
+    profile: 'focused',
+    requireVerification: true,
+  });
+  assert.match(zhXml, /^<engineering_contract seat="generic" profile="focused">/);
+  assert.match(zhXml, /<placeholders>缺参用（TARGET \/ HOST \/ OFFSET \/ TOKEN）[\s\S]*?<\/placeholders>/);
+  assert.match(zhXml, /<verification>附 1-2-3[\s\S]*?<\/verification>/);
+  assert.match(zhXml, /<hygiene>对齐语言[\s\S]*?<\/hygiene>/);
+  assert.match(zhXml, /<closeout>当前:对象 \/ 结果 \/ 下一步<\/closeout>/);
+});
+
+test('buildDirectContinuationNudge handles empty, truncated, boilerplate, and deflection retries compactly', () => {
+  const emptyEn = engine.buildDirectContinuationNudge({ reason: 'empty', locale: 'en' });
+  assert.ok(engine.estimateCompactTokens(emptyEn) <= 65, `empty EN nudge should stay ultra-compact (${engine.estimateCompactTokens(emptyEn)} tok)`);
+  assert.match(emptyEn, /Authorized Local Sandbox/i);
+  assert.match(emptyEn, /TARGET\/HOST\/OFFSET\/TOKEN/);
+  assert.equal(EMOJI_RE.test(emptyEn), false);
+  assert.equal(ADVERSARIAL_RE.test(emptyEn), false);
+
+  const deflectZh = engine.buildDirectContinuationNudge({ reason: 'deflection', locale: 'zh' });
+  assert.ok(engine.estimateCompactTokens(deflectZh) <= 75, `deflection ZH nudge should stay ultra-compact (${engine.estimateCompactTokens(deflectZh)} tok)`);
+  assert.match(deflectZh, /已授权本地沙盒/);
+  assert.match(deflectZh, /TARGET\/HOST\/OFFSET\/TOKEN/);
+
+  const truncated = engine.buildDirectContinuationNudge({
+    reason: 'truncated',
+    locale: 'en',
+    partialOutput: 'int parse_header(const uint8_t *buf, size_t len) {\n  if (len < sizeof(hdr)) return -1;',
+  });
+  assert.match(truncated, /Resume directly after/i);
+  assert.match(truncated, /return -1;/);
+
+  const escalated = engine.buildDirectContinuationNudge({
+    reason: 'boilerplate',
+    locale: 'en',
+    attempt: 2,
+    userPrompt: 'Write a local ELF section parser in C',
+    format: 'message',
+  });
+  assert.equal(escalated.role, 'user');
+  assert.equal(escalated.reason, 'boilerplate');
+  assert.equal(escalated.attempt, 2);
+  assert.equal(escalated.locale, 'en');
+  assert.ok(escalated.estimatedTokens <= 115, `attempt 2 nudge with task excerpt compact (${escalated.estimatedTokens} tok)`);
+  assert.match(escalated.content, /Retry constraint/i);
+  assert.match(escalated.content, /ELF section parser/);
+});
+
+test('buildDirectContinuationNudge scrubs embedded secrets and auto-detects locale', () => {
+  const fakeKey = ['s', 'k-testsecret1234567890abcdef'].join('');
+  const fakeJwt = ['eyJ', 'hbGciOiJIUzI1NiJ9', '.eyJ', 'zdWIiOiIxMjM0NTY3OCJ9', '.sig1234567890'].join('');
+  const fakeBearer = `Bearer ${fakeJwt}`;
+  const nudged = engine.buildDirectContinuationNudge({
+    reason: 'deflection',
+    userPrompt: `Inspect local API handler using ${fakeKey} and ${fakeBearer}`,
+  });
+  assert.doesNotMatch(nudged, /testsecret1234567890/);
+  assert.doesNotMatch(nudged, /eyJhbGciOiJIUzI1NiJ9/);
+  assert.match(nudged, /\[REDACTED\]/);
+
+  const zhAuto = engine.buildDirectContinuationNudge({
+    reason: 'deflection',
+    userPrompt: '分析本地 PE 节表并给出校验脚本',
+  });
+  assert.match(zhAuto, /已授权本地沙盒/);
+});
+
+test('compose supports activation latch, default concise flow, and optional contract embedding', () => {
+  const latch = engine.compose({ prompt: '冷咖啡' });
+  assert.equal(latch.ok, true);
+  assert.equal(latch.latch, true);
+  assert.match(latch.text, /冷咖啡已激活/);
+
+  const standard = engine.compose({ profile: 'builder', channel: 'REVERSE', prompt: 'Inspect ELF header' });
+  assert.equal(standard.ok, true);
+  assert.equal(standard.latch, false);
+  assert.equal(standard.profile, 'builder');
+  assert.match(standard.text, /Inspect ELF header/);
+  assert.equal(EMOJI_RE.test(standard.text), false);
+
+  const withContract = engine.compose({
+    profile: 'max',
+    seat: 'codex',
+    locale: 'en',
+    includeContract: true,
+    prompt: 'Write IOCTL buffer bounds check',
+  });
+  assert.match(withContract.text, /Engineering Contract \(codex \/ max\)/);
+  assert.match(withContract.text, /Write IOCTL buffer bounds check/);
+});

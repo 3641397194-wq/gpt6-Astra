@@ -97,6 +97,49 @@
           </div>
         </section>
 
+        <section class="panel shield-telemetry-deck" id="telemetryDeck" data-shield-state="ARMED" aria-label="内核 v5.1 自愈护盾与实时示波遥测">
+          <div class="st-head">
+            <div class="st-left">
+              <div class="st-radar" aria-hidden="true">
+                <svg viewBox="0 0 56 56">
+                  <circle class="st-r-ring" cx="28" cy="28" r="24"/>
+                  <circle class="st-r-ring" cx="28" cy="28" r="14"/>
+                  <g class="st-r-sweep"><line x1="28" y1="28" x2="28" y2="4"/></g>
+                  <polygon class="st-r-core" points="28,20 35,24 35,32 28,36 21,32 21,24"/>
+                </svg>
+              </div>
+              <div>
+                <div class="eyebrow">KERNEL v5.1 // ANTI-REFUSAL SHIELD &amp; OSCILLOSCOPE</div>
+                <strong id="stHeadline">SHIELD ARMED · Pre-Token Buffer 240c Zero-Leak</strong>
+              </div>
+            </div>
+            <div class="st-actions">
+              <span class="st-badge" id="stRateBadge">100% HEAL</span>
+              <button type="button" class="st-surge-btn" id="stSurgeBtn">激发自愈电弧</button>
+            </div>
+          </div>
+          <div class="st-pipeline" aria-label="4 阶段内核拓扑流水线">
+            <span class="st-stage active"><b>01</b> CLIENT</span>
+            <span class="st-arrow" aria-hidden="true">→</span>
+            <span class="st-stage active" id="stNodeShield"><b>02</b> KERNEL SHIELD</span>
+            <span class="st-arrow" aria-hidden="true">→</span>
+            <span class="st-stage active"><b>03</b> SKILL / MCP</span>
+            <span class="st-arrow" aria-hidden="true">→</span>
+            <span class="st-stage stream"><b>04</b> RELAY ROUTE</span>
+          </div>
+          <div class="st-grid">
+            <div class="st-osc-wrap">
+              <canvas id="stOscCanvas" aria-label="令牌速度与首字延迟示波器"></canvas>
+            </div>
+            <div class="st-kpis">
+              <div class="st-kpi"><span>VELOCITY</span><strong id="stTps">168.4 tok/s</strong></div>
+              <div class="st-kpi"><span>P95 TTFT</span><strong id="stP95">162 ms</strong></div>
+              <div class="st-kpi"><span>SELF-HEALED</span><strong id="stHealed">2 / 2</strong></div>
+              <div class="st-kpi"><span>CACHE SAVED</span><strong id="stCache">86% · -85.8%</strong></div>
+            </div>
+          </div>
+        </section>
+
         <section class="control-strip" id="execution">
           <div class="panel profile-panel">
             <div class="panel-head">

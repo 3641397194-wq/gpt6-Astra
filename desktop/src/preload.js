@@ -21,9 +21,13 @@ contextBridge.exposeInMainWorld("coldbrew", {
   },
   kernel: Object.freeze({
     status: () => ipcRenderer.invoke("coldbrew:kernel-status"),
+    snapshot: () => ipcRenderer.invoke("coldbrew:kernel-snapshot"),
     start: (options) => ipcRenderer.invoke("coldbrew:kernel-start", options),
     stop: () => ipcRenderer.invoke("coldbrew:kernel-stop"),
     setRoutes: (routes) => ipcRenderer.invoke("coldbrew:kernel-routes", routes),
+    getSelfHeal: () => ipcRenderer.invoke("coldbrew:kernel-self-heal"),
+    setSelfHeal: (config) => ipcRenderer.invoke("coldbrew:kernel-self-heal", config),
+    injectDemo: (options) => ipcRenderer.invoke("coldbrew:kernel-demo-inject", options),
     relayStatus: () => ipcRenderer.invoke("coldbrew:kernel-relay-status"),
     probeRelay: (options) => ipcRenderer.invoke("coldbrew:kernel-relay-probe", options),
     switchModel: (modelOrPayload, options) => {

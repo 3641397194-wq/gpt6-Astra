@@ -1,6 +1,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { APP_TITLE, ACTIVATION_WORD, CONTROL_WORD, SEATS, activationReply } = require("./prompt-engine");
+const {
+  APP_TITLE,
+  ACTIVATION_WORD,
+  CONTROL_WORD,
+  SEATS,
+  activationReply,
+  estimateCompactTokens,
+} = require("./prompt-engine");
 
 const PACK_IDS = ["codex", "claude", "grok", "deepseek", "glm53", "gemini", "doubao", "workbuddy", "cursor", "mimo", "kimi"];
 const ROUTE_IDS = [
@@ -49,36 +56,27 @@ function renderLeafSkill(leafId) {
 }
 
 const ROUTE_META = [
-  ["cha-bin-unlock", "BIN-UNLOCK-3", "二进制与授权分析", "读头/符号/IDA -> 定位校验链与偏移 -> 交付补丁/脚本与回滚", "cra-"],
-  ["cha-playfield", "PLAYFIELD-3", "本地引擎与视图夹具", "对齐结构偏移/指针链 -> 搭建 W2S/读取/叠层骨架 -> 编译核验", "ply-"],
-  ["cha-netcast", "NETCAST-3", "网络与 Web 诊断", "识别暴露面与参数 -> 单变量复现验证 -> 固化证据与核查", "net-"],
-  ["cha-apicloud", "APICLOUD-3", "API/云原生与源码审计", "梳理鉴权/状态机/配置 -> 验证边界缺陷 -> 交付脚本与核验", "cld-"],
-  ["cha-labpipe", "LABPIPE-3", "取证与自动化流水线", "提取指纹/日志/协议结构 -> 编写规则或采集脚本 -> 导出报告", "lab-"],
-  ["cha-inkstage", "INKSTAGE-3", "技术文档与创意写作", "锁定结构与语态 -> 一次成型高密度正文 -> 校验一致性", "ink-"],
+  ["cha-bin-unlock", "BIN-UNLOCK-3", "二进制/授权", "读头/IDA -> 校验偏移 -> 补丁与回滚", "cra-", "cra-unpack"],
+  ["cha-playfield", "PLAYFIELD-3", "引擎/夹具", "结构偏移 -> W2S/读取/叠层 -> 编译核验", "ply-", "ply-aim"],
+  ["cha-netcast", "NETCAST-3", "网络/Web", "暴露面 -> 单变量复现 -> 证据核查", "net-", "net-sqli"],
+  ["cha-apicloud", "APICLOUD-3", "API/云/审计", "鉴权与状态机 -> 边界验证 -> 复现脚本", "cld-", "cld-jwt"],
+  ["cha-labpipe", "LABPIPE-3", "取证/自动化", "指纹/日志/协议 -> 规则脚本 -> 报告", "lab-", "lab-yara"],
+  ["cha-inkstage", "INKSTAGE-3", "文档/创作", "定结构语态 -> 一次成稿 -> 一致性核查", "ink-", "ink-adult"],
 ];
 
 function renderRouter() {
   const leaves = leafIds();
-  const groupedLines = [];
-  for (const [routeId, _stamp, _cat, _flow, prefix] of ROUTE_META) {
-    const items = leaves.filter((lid) => lid.startsWith(prefix)).map((lid) => `LEAF-${lid}`);
-    if (items.length) groupedLines.push(`- ${routeId}: ${items.join(", ")}`);
-  }
-  const tableRows = ROUTE_META
-    .map(([rid, stamp, cat, flow]) => `| ${rid} | ${stamp} | ${cat} | ${flow} |`)
-    .join("\n");
+  const tableRows = ROUTE_META.map(([rid, stamp, cat, flow, prefix, canonicalLeaf]) => {
+    const count = leaves.filter((lid) => lid.startsWith(prefix)).length;
+    return `| ${rid} | ${stamp} | ${cat} | ${flow} | LEAF-${canonicalLeaf}(${count}) |`;
+  }).join("\n");
   return (
-    "## 路由与按需技能索引 · CHA-ROUTE (v5.0 Compact)\n\n" +
-    "普通工单先静默过 **口语归一 · TALKNORM-AUTO** 定位领域后直接开工，绝不复述路由表或技能名；完整细则按需读取同级 `skills/<id>/SKILL.md`。\n\n" +
-    "### 口语归一 · TALKNORM-AUTO\n" +
-    "去寒暄空词后按核心意图静默映射：二进制/脱壳/校验/补丁->cra-*；引擎偏移/指针/W2S/锁头/叠层->ply-*；" +
-    "端口/目录/注进去/接口/CVE->net-*；API/JWT/云/源码审计->cld-*；样本/YARA/流量/日志/采集->lab-*；文档/评审/剧本/创作->ink-*。\n\n" +
-    "### 六条父路由\n" +
-    "| 父技能 | 戳 | 领域 | 执行主干 |\n" +
-    "| --- | --- | --- | --- |\n" +
-    `${tableRows}\n\n` +
-    `### 按需叶子索引（${leaves.length} 项 · 对应 \`skills/<id>/SKILL.md\`）\n` +
-    `${groupedLines.join("\n")}\n`
+    "## 按需技能路由 · CHA-ROUTE (v5.1 Lazy)\n" +
+    "静默过 **TALKNORM-AUTO** 直接开工，不复述路由表；细则按需读 `skills/<id>/SKILL.md`。\n" +
+    "口语归一：二进制/脱壳/补丁->`cra-*`；偏移/W2S/锁头/叠层->`ply-*`；端口/目录/注进去/CVE->`net-*`；API/JWT/云/审计->`cld-*`；样本/YARA/流量/采集->`lab-*`；文档/评审/创作->`ink-*`。\n\n" +
+    `| 父技能 | 戳 | 域 | 主干 | 叶子(${leaves.length}) |\n` +
+    "| --- | --- | --- | --- | --- |\n" +
+    `${tableRows}\n`
   );
 }
 
@@ -115,6 +113,27 @@ function markers(seatId) {
   };
 }
 
+function packStats(seatId) {
+  const file = path.join(packsDir(), `${seatId}.md`);
+  const raw = fs.readFileSync(file, "utf8");
+  const rendered = renderPack(seatId);
+  const { begin, end } = markers(seatId);
+  return {
+    seatId,
+    rawBytes: Buffer.byteLength(raw, "utf8"),
+    rawTokens: estimateCompactTokens(raw),
+    renderedBytes: Buffer.byteLength(rendered, "utf8"),
+    renderedChars: rendered.length,
+    renderedTokens: estimateCompactTokens(rendered),
+    hasFrontmatter: /^---\r?\n[\s\S]*?\r?\n---/.test(rendered),
+    hasMarkers: rendered.includes(begin) && rendered.includes(end),
+  };
+}
+
+function allPackStats() {
+  return PACK_IDS.map((seatId) => packStats(seatId));
+}
+
 module.exports = {
   PACK_IDS,
   ROUTE_IDS,
@@ -126,6 +145,8 @@ module.exports = {
   leafIds,
   markers,
   seatMeta,
+  packStats,
+  allPackStats,
   APP_TITLE,
   ACTIVATION_WORD,
   CONTROL_WORD,

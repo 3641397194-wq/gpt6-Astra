@@ -222,6 +222,19 @@ test('v5.0 trigger matcher ranks active skills for live visualizer highlighting'
   assert.deepEqual(localSkills.matchSkillTriggers(''), []);
 });
 
+test('formatSkillsIndex builds a compact 1-line-per-skill prompt index for lazy loading', () => {
+  const index = localSkills.formatSkillsIndex();
+  const lines = index.split('\n').filter(Boolean);
+  assert.equal(lines.length, 6);
+  for (const id of EXPECTED_V5_IDS) {
+    assert.ok(lines.some((line) => line.startsWith(`- ${id} [`)), `missing index line for ${id}`);
+  }
+  assert.ok(index.length < 1200, `index should stay compact (got ${index.length} chars)`);
+  const filtered = localSkills.formatSkillsIndex({ category: 'systems' });
+  assert.equal(filtered.split('\n').filter(Boolean).length, 1);
+  assert.match(filtered, /kernel-driver-diagnostics/);
+});
+
 test('105-skill radar distribution and Codex-first client sync coverage compute verified counts read-only', (t) => {
   const realCatalog = JSON.parse(
     fs.readFileSync(path.join(__dirname, '../resources/upstream-skills/catalog.json'), 'utf8'),

@@ -283,5 +283,94 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+const telemetryState = {
+  tpsSeries: [134, 146, 152, 149, 161, 168, 162, 174, 169, 178, 172, 181, 168, 175, 182, 170],
+  ttftSeries: [148, 142, 138, 144, 132, 128, 166, 124, 130, 122, 126, 118, 162, 124, 119, 125],
+  healIndices: new Set([6, 12]),
+  healed: 2,
+  attempted: 2,
+};
+
+function drawRendererOscilloscope() {
+  const canvas = document.getElementById('stOscCanvas');
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(rect.width));
+  const h = Math.max(1, Math.round(rect.height));
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(168, 85, 247, 0.15)';
+  ctx.lineWidth = 1;
+  for (const r of [0.25, 0.5, 0.75]) {
+    const y = Math.round(h * r) + 0.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  const data = telemetryState.tpsSeries;
+  const maxTps = Math.max(80, ...data) * 1.15;
+  const maxTtft = Math.max(240, ...telemetryState.ttftSeries) * 1.2;
+  const pad = 8;
+  const stepX = (w - pad * 2) / Math.max(1, data.length - 1);
+  for (let i = 0; i < data.length; i++) {
+    const bh = Math.max(2, (telemetryState.ttftSeries[i] / maxTtft) * (h - pad * 2) * 0.58);
+    ctx.fillStyle = telemetryState.healIndices.has(i) ? 'rgba(244, 63, 94, 0.42)' : 'rgba(245, 158, 11, 0.18)';
+    ctx.fillRect(pad + i * stepX - 3, h - pad - bh, 6, bh);
+  }
+  const pts = data.map((v, i) => ({ x: pad + i * stepX, y: h - pad - (v / maxTps) * (h - pad * 2) }));
+  const area = ctx.createLinearGradient(0, 0, 0, h);
+  area.addColorStop(0, 'rgba(34, 211, 238, 0.34)');
+  area.addColorStop(0.55, 'rgba(168, 85, 247, 0.16)');
+  area.addColorStop(1, 'rgba(7, 6, 11, 0)');
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, h);
+  pts.forEach((p, idx) => { if (!idx) ctx.lineTo(p.x, p.y); else { const prev = pts[idx - 1]; ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2); } });
+  const last = pts.at(-1);
+  ctx.lineTo(last.x, last.y); ctx.lineTo(last.x, h); ctx.closePath();
+  ctx.fillStyle = area; ctx.fill();
+  const stroke = ctx.createLinearGradient(0, 0, w, 0);
+  stroke.addColorStop(0, '#a855f7'); stroke.addColorStop(0.5, '#f43f5e'); stroke.addColorStop(1, '#22d3ee');
+  ctx.beginPath();
+  pts.forEach((p, idx) => { if (!idx) ctx.lineTo(p.x, p.y); else { const prev = pts[idx - 1]; ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2); } });
+  ctx.lineTo(last.x, last.y);
+  ctx.strokeStyle = stroke; ctx.lineWidth = 2.2; ctx.stroke();
+  ctx.fillStyle = '#f8f7fc'; ctx.beginPath(); ctx.arc(last.x, last.y, 2.8, 0, Math.PI * 2); ctx.fill();
+}
+
+document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
+  telemetryState.healed += 1;
+  telemetryState.attempted += 1;
+  const nextTps = Math.round(168 + Math.random() * 24);
+  telemetryState.tpsSeries = [...telemetryState.tpsSeries.slice(1), nextTps];
+  telemetryState.ttftSeries = [...telemetryState.ttftSeries.slice(1), 158];
+  telemetryState.healIndices = new Set([...telemetryState.healIndices].map(i => i - 1).filter(i => i >= 0));
+  telemetryState.healIndices.add(telemetryState.tpsSeries.length - 1);
+  const deck = document.getElementById('telemetryDeck');
+  if (deck) {
+    deck.dataset.shieldState = 'RECOVERED';
+    deck.classList.remove('is-surging');
+    void deck.offsetWidth;
+    deck.classList.add('is-surging');
+    setTimeout(() => deck.classList.remove('is-surging'), 850);
+  }
+  const hl = document.getElementById('stHeadline');
+  if (hl) hl.textContent = `RECOVERED · 200 OK — Self-Heal #${telemetryState.healed} Delivered Zero-Drop`;
+  const tpsEl = document.getElementById('stTps');
+  if (tpsEl) tpsEl.textContent = `${nextTps.toFixed(1)} tok/s`;
+  const healedEl = document.getElementById('stHealed');
+  if (healedEl) healedEl.textContent = `${telemetryState.healed} / ${telemetryState.attempted}`;
+  drawRendererOscilloscope();
+  log(`Kernel v5.1 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
+  toast('防拒答自愈电弧已触发');
+});
+
+window.addEventListener('resize', drawRendererOscilloscope);
 setInterval(tickClock, 1000);
+requestAnimationFrame(drawRendererOscilloscope);
 boot();

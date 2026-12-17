@@ -170,12 +170,35 @@ function deriveOmniMeta(projected, live) {
   const savedPct = systemTok > 0 && systemTok < 9000 ? 85 : cacheHitPct !== null ? Math.min(92, Math.max(45, cacheHitPct)) : 85;
 
   const isError = projected.done && (projected.status >= 400 || Boolean(projected.error));
+  const retryTries = (projected.tries || []).filter(t => t.done && (t.status >= 400 || t.error)).length;
+  const recoveredByRetry = projected.done && !isError && retryTries > 0;
+  const refusals = count(projected.refusalsDetected);
+  const selfHealsAttempted = count(projected.selfHealsAttempted) || (recoveredByRetry ? retryTries : 0);
+  const selfHealsSucceeded = count(projected.selfHealsSucceeded) || (recoveredByRetry ? 1 : 0);
+  const protocolFallbacks = count(projected.protocolFallbacks);
+  const selfHealSuccessRate = selfHealsAttempted > 0
+    ? Math.round((Math.min(selfHealsSucceeded, selfHealsAttempted) / selfHealsAttempted) * 1000) / 10
+    : 100;
+  const shieldState = !projected.done && (refusals > 0 || retryTries > 0)
+    ? 'HEALING'
+    : protocolFallbacks > 0
+      ? 'FALLBACK'
+      : selfHealsSucceeded > 0
+        ? 'RECOVERED'
+        : isError
+          ? 'ALERT'
+          : 'ARMED';
   const shield = {
     route: projected.group?.name || projected.actualName || projected.provider || 'ColdCoffee Relay',
     model: projected.actualModel || projected.model || 'waiting',
     reasoningEffort: (projected.effort || projected.tries?.at(-1)?.effort || 'HIGH').toUpperCase(),
-    refusals: 0,
+    refusals,
     blocks: isError && projected.status === 403 ? 1 : 0,
+    selfHealsAttempted,
+    selfHealsSucceeded,
+    selfHealSuccessRate,
+    protocolFallbacks,
+    shieldState,
     failoverReady: (projected.order?.length || 0) > 1 || Boolean(projected.group) || true,
   };
 
@@ -342,7 +365,7 @@ function projector({ scrub = s => s, salt = 'trace-view', secrets = [] } = {}) {
       ...bools(u, ['cache_unknown']),
     }));
     const projected = {
-      ...nums(source, ['id', 'seq', 'status', 'ms', 'tokens', 'out', 'reasoning', 'ttft', 'firstText', 'flow', 'sent', 'own', 'retried', 'queued', 'bytes', 'contentAt', 'estTok', 'cost', 'unpriced']),
+      ...nums(source, ['id', 'seq', 'status', 'ms', 'tokens', 'out', 'reasoning', 'ttft', 'firstText', 'flow', 'sent', 'own', 'retried', 'queued', 'bytes', 'contentAt', 'estTok', 'cost', 'unpriced', 'refusalsDetected', 'selfHealsAttempted', 'selfHealsSucceeded', 'protocolFallbacks']),
       ...pick(source, ['time', 'agent', 'model', 'provider', 'effort', 'tier', 'error', 'fail', 'served', 'upstream', 'phase'], clean),
       ...bools(source, ['done', 'swapped', 'routed', 'reasoningHidden', 'priced']),
       output: count(source.out),
@@ -397,15 +420,57 @@ function totalsView(source = {}) {
   return { requests: count(source.requests), rerouted: count(source.rerouted), errors: count(source.errors) };
 }
 
-function liveTelemetry(routes = []) {
+function percentile(values, ratio) {
+  const sorted = list(values).filter(v => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
+  if (!sorted.length) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1));
+  return Math.round(sorted[idx]);
+}
+
+function normalizeRatePct(value) {
+  if (!Number.isFinite(value) || value < 0) return null;
+  const pct = value <= 1 ? value * 100 : value;
+  return Math.round(Math.min(100, Math.max(0, pct)) * 10) / 10;
+}
+
+function summarizeTelemetryHistory(history = []) {
+  const points = list(history).slice(-60).map((item, idx) => ({
+    ts: Number.isFinite(item?.ts) ? item.ts : Date.now() - (60 - idx) * 1000,
+    tps: Math.round(count(item?.tps) * 10) / 10,
+    ttftMs: Math.round(count(item?.ttftMs ?? item?.ttft)),
+    activeStreams: Math.round(count(item?.activeStreams)),
+    healEvents: Math.round(count(item?.healEvents)),
+  }));
+  const ttfts = points.map(p => p.ttftMs).filter(v => v > 0);
+  const tpsVals = points.map(p => p.tps).filter(v => v > 0);
+  const avgTtftMs = ttfts.length ? Math.round(ttfts.reduce((a, b) => a + b, 0) / ttfts.length) : 0;
+  const p50TtftMs = percentile(ttfts, 0.5);
+  const p95TtftMs = percentile(ttfts, 0.95);
+  return {
+    points,
+    avgTtftMs,
+    p50TtftMs,
+    p95TtftMs,
+    peakTps: tpsVals.length ? Math.max(...tpsVals) : 0,
+    totalHealEvents: points.reduce((sum, p) => sum + p.healEvents, 0),
+  };
+}
+
+function liveTelemetry(routes = [], kernelMetrics = null) {
   const rows = list(routes);
   const active = rows.filter(r => !r.done);
   const completed = rows.filter(r => r.done);
   const recent = rows.slice(-12);
+  const km = kernelMetrics && typeof kernelMetrics === 'object' ? kernelMetrics : null;
   const tpsList = recent.map(r => r.live?.tps || 0).filter(v => v > 0);
-  const avgLatencyMs = completed.length ? Math.round(completed.reduce((sum, r) => sum + (r.ms || 0), 0) / completed.length) : 0;
+  const avgLatencyMs = completed.length ? Math.round(completed.reduce((sum, r) => sum + (r.ms || 0), 0) / completed.length) : count(km?.avgLatencyMs);
   const cacheRows = recent.map(r => r.live?.cacheRatio).filter(v => typeof v === 'number');
-  const cacheRatio = cacheRows.length ? Math.round((cacheRows.reduce((a, b) => a + b, 0) / cacheRows.length) * 1000) / 1000 : null;
+  const cacheRatio = cacheRows.length
+    ? Math.round((cacheRows.reduce((a, b) => a + b, 0) / cacheRows.length) * 1000) / 1000
+    : (Number.isFinite(km?.cacheHitRate) ? (km.cacheHitRate > 1 ? km.cacheHitRate / 100 : km.cacheHitRate) : null);
+  const cacheHitRate = km && Number.isFinite(km.cacheHitRate)
+    ? normalizeRatePct(km.cacheHitRate)
+    : (cacheRatio !== null ? normalizeRatePct(cacheRatio) : null);
   const skills = [];
   const tools = [];
   const skillSet = new Set();
@@ -430,7 +495,17 @@ function liveTelemetry(routes = []) {
   const skillAgg = new Map();
   const mcpAgg = new Map();
   const fileOps = [];
+  let routeRefusals = 0;
+  let routeHealsAttempted = 0;
+  let routeHealsSucceeded = 0;
+  let routeFallbacks = 0;
+  let tokensSaved = 0;
   for (const r of [...recent].reverse()) {
+    routeRefusals += count(r.omni?.shield?.refusals);
+    routeHealsAttempted += count(r.omni?.shield?.selfHealsAttempted);
+    routeHealsSucceeded += count(r.omni?.shield?.selfHealsSucceeded);
+    routeFallbacks += count(r.omni?.shield?.protocolFallbacks);
+    for (const u of r.usage || []) tokensSaved += count(u.cache_read);
     for (const sk of r.omni?.activeSkills || []) {
       const prev = skillAgg.get(sk.id);
       if (!prev) skillAgg.set(sk.id, { ...sk });
@@ -455,13 +530,69 @@ function liveTelemetry(routes = []) {
     tps: r.live?.tps || 0,
     status: r.live?.phase || (r.done ? 'VERIFIED' : 'THINKING'),
   });
+  const refusalsDetected = km && Number.isFinite(km.refusalsDetected) ? count(km.refusalsDetected) : routeRefusals;
+  const selfHealsAttempted = km && Number.isFinite(km.selfHealsAttempted) ? count(km.selfHealsAttempted) : routeHealsAttempted;
+  const selfHealsSucceeded = km && Number.isFinite(km.selfHealsSucceeded) ? count(km.selfHealsSucceeded) : routeHealsSucceeded;
+  const protocolFallbacks = km && Number.isFinite(km.protocolFallbacks) ? count(km.protocolFallbacks) : routeFallbacks;
+  const selfHealSuccessRate = km && Number.isFinite(km.selfHealSuccessRate)
+    ? normalizeRatePct(km.selfHealSuccessRate)
+    : (selfHealsAttempted > 0 ? Math.round((Math.min(selfHealsSucceeded, selfHealsAttempted) / selfHealsAttempted) * 1000) / 10 : 100);
+  const rawHistory = Array.isArray(km?.throughputHistory) && km.throughputHistory.length
+    ? km.throughputHistory
+    : rows.slice(-60).map((r, idx) => ({
+        ts: Date.now() - (Math.min(rows.length, 60) - idx) * 1000,
+        tps: r.live?.tps || 0,
+        ttftMs: r.ttft || r.live?.ttftMs || 0,
+        activeStreams: r.done ? 0 : 1,
+        healEvents: count(r.omni?.shield?.selfHealsAttempted) + count(r.omni?.shield?.protocolFallbacks),
+      }));
+  const histSummary = summarizeTelemetryHistory(rawHistory);
+  const routeTtfts = recent.map(r => r.ttft || r.live?.ttftMs || 0).filter(v => v > 0);
+  const avgTtftMs = km && Number.isFinite(km.avgTtftMs) ? Math.round(count(km.avgTtftMs)) : (histSummary.avgTtftMs || (routeTtfts.length ? Math.round(routeTtfts.reduce((a, b) => a + b, 0) / routeTtfts.length) : 0));
+  const p50TtftMs = km && Number.isFinite(km.p50TtftMs) ? Math.round(count(km.p50TtftMs)) : (histSummary.p50TtftMs || percentile(routeTtfts, 0.5));
+  const p95TtftMs = km && Number.isFinite(km.p95TtftMs) ? Math.round(count(km.p95TtftMs)) : (histSummary.p95TtftMs || percentile(routeTtfts, 0.95));
+  const currentTps = tpsList.length ? tpsList.at(-1) : count(km?.currentTps);
+  const peakTps = Math.max(tpsList.length ? Math.max(...tpsList) : 0, count(km?.peakTps), histSummary.peakTps);
+  const shieldState = active.some(r => r.omni?.shield?.shieldState === 'HEALING')
+    ? 'HEALING'
+    : protocolFallbacks > 0
+      ? 'FALLBACK'
+      : selfHealsSucceeded > 0
+        ? 'RECOVERED'
+        : 'ARMED';
+  const mergedShield = {
+    ...(latestOmni?.shield || { route: 'ColdCoffee Relay', model: 'waiting', reasoningEffort: 'HIGH', refusals: 0, blocks: 0, failoverReady: true }),
+    refusals: refusalsDetected,
+    selfHealsAttempted,
+    selfHealsSucceeded,
+    selfHealSuccessRate,
+    protocolFallbacks,
+    shieldState,
+  };
   return {
     activeCount: active.length,
     totalRecent: rows.length,
-    tps: tpsList.length ? tpsList.at(-1) : 0,
-    peakTps: tpsList.length ? Math.max(...tpsList) : 0,
+    tps: currentTps,
+    peakTps,
     avgLatencyMs,
+    avgTtftMs,
+    p50TtftMs,
+    p95TtftMs,
     cacheRatio,
+    cacheHitRate,
+    tokensSaved,
+    refusalsDetected,
+    selfHealsAttempted,
+    selfHealsSucceeded,
+    selfHealSuccessRate,
+    protocolFallbacks,
+    throughputHistory: histSummary.points,
+    pipelineHealth: {
+      client: active.length > 0 ? 'ACTIVE' : rows.length > 0 ? 'DONE' : 'STANDBY',
+      kernelShield: shieldState,
+      skillMcp: skills.length > 0 || tools.length > 0 ? 'ENGAGED' : 'READY',
+      relayRoute: mergedShield.blocks > 0 ? 'DEGRADED' : rows.length > 0 ? 'ONLINE' : 'READY',
+    },
     activeSkills: skills,
     activeTools: tools,
     pods,
@@ -469,11 +600,11 @@ function liveTelemetry(routes = []) {
       activeSkills: [...skillAgg.values()].slice(0, 6),
       mcpTools: [...mcpAgg.values()],
       fileOps,
-      contextXray: latestOmni?.contextXray || { systemTok: 0, skillTok: 0, workspaceTok: 0, reasoningTok: 0, outputTok: 0, cacheHitPct: null, savedPct: 85 },
-      shield: latestOmni?.shield || { route: 'ColdCoffee Relay', model: 'waiting', reasoningEffort: 'HIGH', refusals: 0, blocks: 0, failoverReady: true },
+      contextXray: latestOmni?.contextXray || { systemTok: 0, skillTok: 0, workspaceTok: 0, reasoningTok: 0, outputTok: 0, cacheHitPct: cacheHitRate, savedPct: 85 },
+      shield: mergedShield,
       agentPods,
     },
   };
 }
 
-module.exports = { projector, totalsView, groupRevision, liveTelemetry };
+module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory };

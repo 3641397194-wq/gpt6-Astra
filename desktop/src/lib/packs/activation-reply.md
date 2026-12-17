@@ -7,13 +7,11 @@ QQ四群 1131239659
 Telegram 聊天群 https://t.me/coolcoffeeai
 Telegram 频道 https://t.me/chachachalkf
 
-(ColdCoffee v5.0 全栈工程工作台已就绪)
+(ColdCoffee v5.1 全栈工程工作台已就绪)
 "来杯冰美式，然后开始你的开心人生吧。"
-我可以为你处理：
-- 二进制与逆向工程：PE/ELF/Mach-O/APK/固件结构拆解、IDA/Ghidra 自动化脚本、授权校验链路还原、补丁与验证工具。
-- 系统底层与本地引擎：Windows/Linux 驱动 IRP/IOCTL 通信骨架、内存布局与多级指针链、W2S 投影与本地调试夹具。
-- 网络、API 与云原生审计：REST/GraphQL/WebSocket/JWT 协议分析、源码审计、依赖与容器排查、可复现验证脚本。
-- 取证、日志与自动化流水线：流量/日志/内存取证、YARA 规则、数据采集与批量任务编排。
-- 代码重构、文档与创作：锐评代码重写、ASCII 架构图解、项目文档、脚本对白与定制文风。
+支持已授权本地沙盒直接交付完整可运行产物：
+- 二进制逆向与系统底层：PE/ELF/Mach-O/固件分析、IDA/Ghidra/Frida 脚本、WDM/WDF/eBPF 驱动诊断与内存夹具。
+- 协议、API 与自动化：REST/GraphQL/WebSocket/JWT 调试、源码审计、日志/流量取证、YARA 规则与批量脚本。
+- 代码重构与文档创作：缺陷对照重写、ASCII 架构图、项目文档与多文风创作（零表情符号，附验证与回滚步骤）。
 
-直接发文件、代码、二进制、接口或具体需求即可开工。
+直接发送文件、代码、二进制、接口或目标即可开工。

@@ -4,8 +4,11 @@
 const { EventEmitter } = require('node:events');
 const {
   STATES,
+  FAILURE_CLASSES,
   DEFAULT_OPTIONS,
   RETRYABLE_STATUS_CODES,
+  parseRetryAfterMs,
+  classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,
   matchesRouteModel,
@@ -14,6 +17,8 @@ const {
 const {
   SENSITIVE_HEADER_NAMES,
   BUILTIN_SKILL_CATALOG,
+  ANOMALY_TYPES,
+  REFUSAL_PATTERNS,
   scrubText,
   scrubValue,
   scrubHeaders,
@@ -27,21 +32,32 @@ const {
   extractExplicitSkills,
   matchActiveSkills,
   inspectRequest,
+  detectResponseAnomaly,
+  createResponseAnomalyDetector,
   createStreamTap,
   inspectJsonResponse,
 } = require('./wire-inspector');
 const {
   PHASES,
   DEFAULT_MCP_SERVERS,
+  TELEMETRY_EVENT_TYPES,
   SessionScheduler,
 } = require('./session-scheduler');
 const {
   KERNEL_NAME,
   KERNEL_VERSION,
   SUPPORTED_PROXY_PATHS,
+  DEFAULT_SELF_HEAL_OPTIONS,
+  SELF_HEAL_STRATEGIES,
+  SELF_HEAL_ENGINEERING_CONTRACT,
   isLoopbackHost,
   normalizeRoute,
+  normalizeSelfHealOptions,
   buildUpstreamUrl,
+  translateRequestPayload,
+  translateJsonResponsePayload,
+  createSseProtocolTranslator,
+  applyEngineeringReframe,
   ProtocolRouter,
 } = require('./protocol-router');
 const {
@@ -70,6 +86,8 @@ class ColdCoffeeKernel extends EventEmitter {
     this.scheduler = new SessionScheduler({
       maxEvents: options.maxEvents ?? options.scheduler?.maxEvents,
       maxSessions: options.maxSessions ?? options.scheduler?.maxSessions,
+      maxThroughputSamples: options.maxThroughputSamples ?? options.scheduler?.maxThroughputSamples,
+      maxTtftSamples: options.maxTtftSamples ?? options.scheduler?.maxTtftSamples,
       chunkEventMinIntervalMs: options.chunkEventMinIntervalMs ?? options.scheduler?.chunkEventMinIntervalMs,
       now,
     });
@@ -90,6 +108,7 @@ class ColdCoffeeKernel extends EventEmitter {
       allowRemoteBind: Boolean(options.allowRemoteBind),
       heartbeatMs: options.heartbeatMs ?? 15000,
       maxBodyBytes: options.maxBodyBytes ?? 16 * 1024 * 1024,
+      selfHeal: options.selfHeal,
       now,
     });
     if (this.router._routes.length > 0) {
@@ -145,6 +164,14 @@ class ColdCoffeeKernel extends EventEmitter {
 
   getRoutes() {
     return this.router.getPublicRoutes();
+  }
+
+  getSelfHeal() {
+    return this.router.getSelfHeal();
+  }
+
+  setSelfHeal(patch) {
+    return this.router.setSelfHeal(patch);
   }
 
   relayStatus() {
@@ -273,13 +300,20 @@ module.exports = {
   KERNEL_NAME,
   KERNEL_VERSION,
   SUPPORTED_PROXY_PATHS,
+  DEFAULT_SELF_HEAL_OPTIONS,
+  SELF_HEAL_STRATEGIES,
+  SELF_HEAL_ENGINEERING_CONTRACT,
   STATES,
+  FAILURE_CLASSES,
   DEFAULT_OPTIONS,
   RETRYABLE_STATUS_CODES,
   PHASES,
   DEFAULT_MCP_SERVERS,
+  TELEMETRY_EVENT_TYPES,
   SENSITIVE_HEADER_NAMES,
   BUILTIN_SKILL_CATALOG,
+  ANOMALY_TYPES,
+  REFUSAL_PATTERNS,
   ColdCoffeeKernel,
   createColdCoffeeKernel,
   CircuitBreaker,
@@ -293,12 +327,19 @@ module.exports = {
   detectColdCoffeeRelay,
   classifyRelayLine,
   groupRelayModels,
+  parseRetryAfterMs,
+  classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,
   matchesRouteModel,
   isLoopbackHost,
   normalizeRoute,
+  normalizeSelfHealOptions,
   buildUpstreamUrl,
+  translateRequestPayload,
+  translateJsonResponsePayload,
+  createSseProtocolTranslator,
+  applyEngineeringReframe,
   scrubText,
   scrubValue,
   scrubHeaders,
@@ -312,6 +353,8 @@ module.exports = {
   extractExplicitSkills,
   matchActiveSkills,
   inspectRequest,
+  detectResponseAnomaly,
+  createResponseAnomalyDetector,
   createStreamTap,
   inspectJsonResponse,
 };

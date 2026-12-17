@@ -21,8 +21,28 @@ const DEFAULT_MCP_SERVERS = Object.freeze([
   'Shell / File Patch',
 ]);
 
+const TELEMETRY_EVENT_TYPES = Object.freeze({
+  REFUSAL_DETECTED: 'refusal_detected',
+  SELF_HEAL_STARTED: 'self_heal_started',
+  SELF_HEAL_SUCCEEDED: 'self_heal_succeeded',
+  SELF_HEAL_EXHAUSTED: 'self_heal_exhausted',
+  PROTOCOL_FALLBACK: 'protocol_fallback',
+});
+
 function round1(value) {
   return Math.round(value * 10) / 10;
+}
+
+function round4(value) {
+  return Math.round(value * 10000) / 10000;
+}
+
+function computePercentile(samples, percentile) {
+  if (!Array.isArray(samples) || samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const rank = Math.ceil((percentile / 100) * sorted.length) - 1;
+  const idx = Math.min(sorted.length - 1, Math.max(0, rank));
+  return round1(sorted[idx]);
 }
 
 class SessionScheduler extends EventEmitter {
@@ -30,6 +50,8 @@ class SessionScheduler extends EventEmitter {
     super();
     this.maxEvents = Math.max(16, Number(options.maxEvents) || 200);
     this.maxSessions = Math.max(8, Number(options.maxSessions) || 64);
+    this.maxThroughputSamples = Math.max(10, Number(options.maxThroughputSamples) || 60);
+    this.maxTtftSamples = Math.max(32, Number(options.maxTtftSamples) || 256);
     this.chunkEventMinIntervalMs = Math.max(0, Number(options.chunkEventMinIntervalMs ?? 40));
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
 
@@ -37,13 +59,23 @@ class SessionScheduler extends EventEmitter {
     this._eventSeq = 0;
     this._sessions = new Map();
     this._sessionOrder = [];
+    this._evictedActiveIds = new Set();
     this._events = [];
+    this._ttftSamples = [];
+    this._throughputHistory = [];
+    this._pendingHealEvents = 0;
+    this._lastThroughputSampleMs = 0;
 
     this._totals = {
       totalRequests: 0,
       completedSessions: 0,
       failedSessions: 0,
       totalFailovers: 0,
+      refusalsDetected: 0,
+      selfHealsAttempted: 0,
+      selfHealsSucceeded: 0,
+      selfHealsExhausted: 0,
+      protocolFallbacks: 0,
       totalInputTokens: 0,
       totalCachedTokens: 0,
       totalReasoningTokens: 0,
@@ -62,6 +94,10 @@ class SessionScheduler extends EventEmitter {
       let victimIdx = this._sessionOrder.findIndex((id) => this._sessions.get(id)?.done === true);
       if (victimIdx === -1) victimIdx = 0;
       const [victimId] = this._sessionOrder.splice(victimIdx, 1);
+      const victim = this._sessions.get(victimId);
+      if (victim && !victim.done) {
+        this._evictedActiveIds.add(victimId);
+      }
       this._sessions.delete(victimId);
     }
   }
@@ -107,6 +143,10 @@ class SessionScheduler extends EventEmitter {
       bytes: session.bytes,
       statusCode: session.statusCode,
       retries: session.retries,
+      refusalsDetected: session.refusalsDetected,
+      selfHealed: session.selfHealed,
+      selfHealStrategy: session.selfHealStrategy,
+      protocolFallbacks: session.protocolFallbacks,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -175,6 +215,12 @@ class SessionScheduler extends EventEmitter {
       bytes: 0,
       statusCode: 0,
       retries: 0,
+      refusalsDetected: 0,
+      selfHealed: false,
+      selfHealStrategy: '',
+      protocolFallbacks: 0,
+      _healEpisodeStarted: false,
+      _healEpisodeSettled: false,
       attempts: [],
       progressPct: 6,
       error: null,
@@ -367,6 +413,7 @@ class SessionScheduler extends EventEmitter {
       const due = nowMs - session.lastChunkEventAtMs >= this.chunkEventMinIntervalMs;
       if (phaseChanged || firstTokenArrived || due || tapEventType === 'usage') {
         session.lastChunkEventAtMs = nowMs;
+        this._recordThroughputSample({ ttftMs: session.ttftMs });
         this._pushEvent(phaseChanged ? 'session:phase' : 'session:chunk', {
           sessionId,
           phase: session.phase,
@@ -383,9 +430,250 @@ class SessionScheduler extends EventEmitter {
     return this._projectSession(session);
   }
 
+  _recordThroughputSample({ ttftMs = null, force = false } = {}) {
+    const nowMs = this.now();
+    if (!force && this._throughputHistory.length > 0 && nowMs - this._lastThroughputSampleMs < 100 && this._pendingHealEvents === 0) {
+      return;
+    }
+    let activeStreams = 0;
+    let activeTps = 0;
+    let latestTps = 0;
+    let latestTtft = ttftMs;
+
+    for (const sess of this._sessions.values()) {
+      if (!sess.done) {
+        activeStreams += 1;
+        activeTps += Number(sess.tps) || 0;
+      }
+      if (sess.tps > 0) latestTps = sess.tps;
+      if (latestTtft === null && sess.ttftMs !== null) latestTtft = sess.ttftMs;
+    }
+
+    const tps = round1(activeStreams > 0 ? activeTps : latestTps);
+    const sampleTtft = latestTtft !== null && Number.isFinite(Number(latestTtft))
+      ? round1(Number(latestTtft))
+      : (this._totals.ttftCount > 0 ? round1(this._totals.ttftSumMs / this._totals.ttftCount) : null);
+    const healEvents = this._pendingHealEvents;
+    this._pendingHealEvents = 0;
+    this._lastThroughputSampleMs = nowMs;
+
+    this._throughputHistory.push({
+      ts: new Date(nowMs).toISOString(),
+      tps,
+      ttftMs: sampleTtft,
+      activeStreams,
+      healEvents,
+    });
+    while (this._throughputHistory.length > this.maxThroughputSamples) {
+      this._throughputHistory.shift();
+    }
+  }
+
+  recordRefusalDetected(sessionId, {
+    routeId = '',
+    protocol = '',
+    anomalyType = 'hard_refusal',
+    confidence = 0,
+    matchedRule = null,
+    snippet = '',
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.refusalsDetected += 1;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.refusalsDetected += 1;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.REFUSAL_DETECTED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      anomalyType: scrubText(anomalyType).slice(0, 32),
+      confidence: Number.isFinite(Number(confidence)) ? round4(Number(confidence)) : 0,
+      matchedRule: matchedRule ? scrubText(matchedRule).slice(0, 64) : null,
+      snippet: scrubText(snippet).slice(0, 140),
+      reason: scrubText(reason).slice(0, 200),
+    });
+  }
+
+  recordSelfHealStarted(sessionId, {
+    routeId = '',
+    protocol = '',
+    trigger = 'hard_refusal',
+    strategy = 'engineering_reframe',
+    attempt = 1,
+    maxAttempts = 3,
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const isNewEpisode = session ? !session._healEpisodeStarted : Number(attempt) <= 1;
+    if (isNewEpisode) {
+      this._totals.selfHealsAttempted += 1;
+      if (session) {
+        session._healEpisodeStarted = true;
+        session._healEpisodeSettled = false;
+      }
+    }
+    this._pendingHealEvents += 1;
+    if (session && !session.done) {
+      session.phase = PHASES.RETRY;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.SELF_HEAL_STARTED, {
+      sessionId: sessionId || '',
+      phase: PHASES.RETRY,
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      trigger: scrubText(trigger).slice(0, 32),
+      strategy: scrubText(strategy).slice(0, 40),
+      attempt: Math.max(1, Number(attempt) || 1),
+      maxAttempts: Math.max(1, Number(maxAttempts) || 3),
+      reason: scrubText(reason).slice(0, 200),
+    });
+  }
+
+  recordSelfHealSucceeded(sessionId, {
+    routeId = '',
+    protocol = '',
+    trigger = 'hard_refusal',
+    strategy = 'engineering_reframe',
+    attempts = 1,
+    latencyMs = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    if (!session || !session._healEpisodeSettled) {
+      if (session && !session._healEpisodeStarted) {
+        session._healEpisodeStarted = true;
+        this._totals.selfHealsAttempted += 1;
+      }
+      this._totals.selfHealsSucceeded += 1;
+      if (session) {
+        session._healEpisodeSettled = true;
+        session.selfHealed = true;
+        session.selfHealStrategy = scrubText(strategy).slice(0, 40);
+      }
+    }
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.SELF_HEAL_SUCCEEDED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      trigger: scrubText(trigger).slice(0, 32),
+      strategy: scrubText(strategy).slice(0, 40),
+      attempts: Math.max(1, Number(attempts) || 1),
+      latencyMs: Math.max(0, Math.round(Number(latencyMs) || 0)),
+    });
+  }
+
+  recordSelfHealExhausted(sessionId, {
+    routeId = '',
+    protocol = '',
+    trigger = 'hard_refusal',
+    attempts = 1,
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    if (!session || !session._healEpisodeSettled) {
+      if (session && !session._healEpisodeStarted) {
+        session._healEpisodeStarted = true;
+        this._totals.selfHealsAttempted += 1;
+      }
+      this._totals.selfHealsExhausted += 1;
+      if (session) {
+        session._healEpisodeSettled = true;
+      }
+    }
+    this._pendingHealEvents += 1;
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.SELF_HEAL_EXHAUSTED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      trigger: scrubText(trigger).slice(0, 32),
+      attempts: Math.max(1, Number(attempts) || 1),
+      reason: scrubText(reason).slice(0, 200),
+    });
+  }
+
+  recordProtocolFallback(sessionId, {
+    routeId = '',
+    fromProtocol = '',
+    toProtocol = '',
+    fromEndpoint = '',
+    toEndpoint = '',
+    attempt = 1,
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.protocolFallbacks += 1;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.protocolFallbacks += 1;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.PROTOCOL_FALLBACK, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      fromProtocol: scrubText(fromProtocol).slice(0, 32),
+      toProtocol: scrubText(toProtocol).slice(0, 32),
+      fromEndpoint: scrubText(fromEndpoint).slice(0, 64),
+      toEndpoint: scrubText(toEndpoint).slice(0, 64),
+      attempt: Math.max(1, Number(attempt) || 1),
+      reason: scrubText(reason).slice(0, 200),
+    });
+  }
+
   completeSession(sessionId, { statusCode = 200, metrics = null, latencyMs = null, routeId = '' } = {}) {
     const session = this._sessions.get(sessionId);
-    if (!session || session.done) return null;
+    if (!session) {
+      if (!this._evictedActiveIds.delete(sessionId)) return null;
+      this._totals.completedSessions += 1;
+      if (metrics?.usage) {
+        this._totals.totalInputTokens += metrics.usage.inputTokens || 0;
+        this._totals.totalCachedTokens += metrics.usage.cachedTokens || 0;
+        this._totals.totalReasoningTokens += metrics.usage.reasoningTokens || 0;
+        this._totals.totalOutputTokens += metrics.usage.outputTokens || 0;
+      }
+      const ttftVal = metrics?.ttftMs !== null && metrics?.ttftMs !== undefined && Number.isFinite(Number(metrics.ttftMs))
+        ? Math.max(0, Math.round(Number(metrics.ttftMs)))
+        : null;
+      if (ttftVal !== null) {
+        this._totals.ttftSumMs += ttftVal;
+        this._totals.ttftCount += 1;
+        this._ttftSamples.push(ttftVal);
+        if (this._ttftSamples.length > this.maxTtftSamples) {
+          this._ttftSamples.shift();
+        }
+      }
+      if (latencyMs !== null && Number.isFinite(Number(latencyMs))) {
+        this._totals.latencySumMs += Math.max(0, Math.round(Number(latencyMs)));
+        this._totals.latencyCount += 1;
+      }
+      if (Number.isFinite(Number(metrics?.tps)) && Number(metrics.tps) > this._totals.peakTps) {
+        this._totals.peakTps = round1(Number(metrics.tps));
+      }
+      this._recordThroughputSample({ ttftMs: ttftVal, force: true });
+      return null;
+    }
+    if (session.done) return null;
     const nowMs = this.now();
     if (routeId) session.routeId = scrubText(routeId).slice(0, 64);
     this._applyTapMetrics(session, metrics);
@@ -429,12 +717,17 @@ class SessionScheduler extends EventEmitter {
     if (session.ttftMs !== null) {
       this._totals.ttftSumMs += session.ttftMs;
       this._totals.ttftCount += 1;
+      this._ttftSamples.push(session.ttftMs);
+      if (this._ttftSamples.length > this.maxTtftSamples) {
+        this._ttftSamples.shift();
+      }
     }
     this._totals.latencySumMs += session.latencyMs;
     this._totals.latencyCount += 1;
     if (session.tps > this._totals.peakTps) {
       this._totals.peakTps = session.tps;
     }
+    this._recordThroughputSample({ ttftMs: session.ttftMs, force: true });
 
     const projected = this._projectSession(session);
     this._pushEvent('session:done', {
@@ -455,7 +748,17 @@ class SessionScheduler extends EventEmitter {
 
   failSession(sessionId, { statusCode = 502, error = 'upstream-error', latencyMs = null, metrics = null } = {}) {
     const session = this._sessions.get(sessionId);
-    if (!session || session.done) return null;
+    if (!session) {
+      if (!this._evictedActiveIds.delete(sessionId)) return null;
+      this._totals.failedSessions += 1;
+      if (latencyMs !== null && Number.isFinite(Number(latencyMs))) {
+        this._totals.latencySumMs += Math.max(0, Math.round(Number(latencyMs)));
+        this._totals.latencyCount += 1;
+      }
+      this._recordThroughputSample({ ttftMs: metrics?.ttftMs ?? null, force: true });
+      return null;
+    }
+    if (session.done) return null;
     const nowMs = this.now();
     this._applyTapMetrics(session, metrics);
 
@@ -481,6 +784,7 @@ class SessionScheduler extends EventEmitter {
     this._totals.failedSessions += 1;
     this._totals.latencySumMs += session.latencyMs;
     this._totals.latencyCount += 1;
+    this._recordThroughputSample({ ttftMs: session.ttftMs, force: true });
 
     const projected = this._projectSession(session);
     this._pushEvent('session:error', {
@@ -502,7 +806,7 @@ class SessionScheduler extends EventEmitter {
   }
 
   getActiveCount() {
-    let active = 0;
+    let active = this._evictedActiveIds.size;
     for (const session of this._sessions.values()) {
       if (!session.done) active += 1;
     }
@@ -585,12 +889,20 @@ class SessionScheduler extends EventEmitter {
     const healthyRoutes = circuitSnapshot?.summary
       ? circuitSnapshot.summary.closed + circuitSnapshot.summary.halfOpen
       : 0;
+    const selfHealSuccessRate = this._totals.selfHealsAttempted > 0
+      ? Math.min(1, round4(this._totals.selfHealsSucceeded / this._totals.selfHealsAttempted))
+      : null;
+
     const shield = {
       client: focus?.client || 'Codex CLI',
       route: focus?.routeName || focus?.routeId || 'ColdCoffee Native Kernel',
       model: focus?.actualModel || focus?.model || 'waiting',
       reasoningEffort: focus?.reasoningEffort || 'READY',
-      refusals: 0,
+      refusals: this._totals.refusalsDetected,
+      selfHealsAttempted: this._totals.selfHealsAttempted,
+      selfHealsSucceeded: this._totals.selfHealsSucceeded,
+      selfHealSuccessRate,
+      protocolFallbacks: this._totals.protocolFallbacks,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -633,6 +945,7 @@ class SessionScheduler extends EventEmitter {
       .map((s) => this._projectSession(s));
 
     const activeSessions = sessions.filter((s) => !s.done);
+    const activeSessionsCount = activeSessions.length + this._evictedActiveIds.size;
     const currentTps = activeSessions.length > 0
       ? round1(activeSessions.reduce((acc, s) => acc + (s.tps || 0), 0))
       : (sessions.at(-1)?.tps || 0);
@@ -640,19 +953,31 @@ class SessionScheduler extends EventEmitter {
     const avgTtftMs = this._totals.ttftCount > 0
       ? round1(this._totals.ttftSumMs / this._totals.ttftCount)
       : null;
+    const p50TtftMs = computePercentile(this._ttftSamples, 50);
+    const p95TtftMs = computePercentile(this._ttftSamples, 95);
     const avgLatencyMs = this._totals.latencyCount > 0
       ? round1(this._totals.latencySumMs / this._totals.latencyCount)
       : null;
     const cacheHitPct = this._totals.totalInputTokens > 0
       ? Math.min(100, round1((this._totals.totalCachedTokens / this._totals.totalInputTokens) * 100))
       : null;
+    const cacheHitRate = this._totals.totalInputTokens > 0
+      ? Math.min(1, round4(this._totals.totalCachedTokens / this._totals.totalInputTokens))
+      : null;
+    const selfHealSuccessRate = this._totals.selfHealsAttempted > 0
+      ? Math.min(1, round4(this._totals.selfHealsSucceeded / this._totals.selfHealsAttempted))
+      : null;
+    const selfHealSuccessPct = this._totals.selfHealsAttempted > 0
+      ? Math.min(100, round1((this._totals.selfHealsSucceeded / this._totals.selfHealsAttempted) * 100))
+      : null;
+    const throughputHistory = this._throughputHistory.map((sample) => ({ ...sample }));
 
     const omni = this._buildOmni(sessions, circuitSnapshot);
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.0.0',
+        version: kernelMeta.version || '5.1.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -661,20 +986,32 @@ class SessionScheduler extends EventEmitter {
       },
       metrics: {
         totalRequests: this._totals.totalRequests,
-        activeSessions: activeSessions.length,
+        activeSessions: activeSessionsCount,
         completedSessions: this._totals.completedSessions,
         failedSessions: this._totals.failedSessions,
         totalFailovers: this._totals.totalFailovers,
+        refusalsDetected: this._totals.refusalsDetected,
+        selfHealsAttempted: this._totals.selfHealsAttempted,
+        selfHealsSucceeded: this._totals.selfHealsSucceeded,
+        selfHealsExhausted: this._totals.selfHealsExhausted,
+        selfHealSuccessRate,
+        selfHealSuccessPct,
+        protocolFallbacks: this._totals.protocolFallbacks,
         totalInputTokens: this._totals.totalInputTokens,
         totalCachedTokens: this._totals.totalCachedTokens,
         totalReasoningTokens: this._totals.totalReasoningTokens,
         totalOutputTokens: this._totals.totalOutputTokens,
         avgTtftMs,
+        p50TtftMs,
+        p95TtftMs,
         avgLatencyMs,
         currentTps,
         peakTps: this._totals.peakTps,
         cacheHitPct,
+        cacheHitRate,
+        throughputHistory,
       },
+      throughputHistory,
       circuits: circuitSnapshot || {
         summary: { total: 0, closed: 0, halfOpen: 0, open: 0 },
         routes: [],
@@ -691,5 +1028,6 @@ class SessionScheduler extends EventEmitter {
 module.exports = {
   PHASES,
   DEFAULT_MCP_SERVERS,
+  TELEMETRY_EVENT_TYPES,
   SessionScheduler,
 };

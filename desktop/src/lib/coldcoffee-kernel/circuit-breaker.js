@@ -14,7 +14,7 @@ const DEFAULT_OPTIONS = Object.freeze({
   maxHalfOpenProbes: 1,
 });
 
-const RETRYABLE_STATUS_CODES = new Set([408, 425, 429, 502, 503, 504, 529]);
+const RETRYABLE_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504, 529]);
 
 const RETRYABLE_BODY_PATTERN =
   /(?:at\s+capacity|overloaded|rate[\s_-]*limit(?:ed)?|too\s+many\s+requests|temporarily\s+unavailable|service\s+unavailable|capacity\s+exceeded|upstream\s+(?:timeout|unavailable)|server\s+is\s+overloaded)/i;
@@ -33,6 +33,52 @@ const RETRYABLE_ERROR_CODES = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_SOCKET',
 ]);
+
+const FAILURE_CLASSES = Object.freeze({
+  TRANSIENT_SERVER: 'TRANSIENT_SERVER',
+  RATE_LIMIT: 'RATE_LIMIT',
+  QUOTA_EXHAUSTED: 'QUOTA_EXHAUSTED',
+  CREDENTIAL_REJECTED: 'CREDENTIAL_REJECTED',
+  CONTEXT_LENGTH: 'CONTEXT_LENGTH',
+  NETWORK_ERROR: 'NETWORK_ERROR',
+  NON_RETRYABLE: 'NON_RETRYABLE',
+});
+
+const QUOTA_EXHAUSTED_PATTERN =
+  /(?:insufficient[_\s-]*quota|quota[_\s-]*exceeded|credit[_\s-]*balance|billing[_\s-]*hard[_\s-]*limit|spend[_\s-]*limit|out\s+of\s+credits)/i;
+
+const CONTEXT_LENGTH_PATTERN =
+  /(?:context[_\s-]*length[_\s-]*exceeded|maximum\s+context\s+length|prompt\s+is\s+too\s+long|too\s+many\s+tokens)/i;
+
+function parseRetryAfterMs(headers = null, maxMs = 60000) {
+  if (!headers || typeof headers !== 'object') return null;
+  const raw = headers['retry-after'] ?? headers['Retry-After'];
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (Number.isFinite(num) && num >= 0) {
+    return Math.min(maxMs, Math.round(num * 1000));
+  }
+  const parsedDate = Date.parse(String(raw));
+  if (Number.isFinite(parsedDate)) {
+    const delta = parsedDate - Date.now();
+    return delta > 0 ? Math.min(maxMs, delta) : 0;
+  }
+  return null;
+}
+
+function classifyFailure(status, bodySnippet = '', err = null) {
+  if (err && isRetryableNetworkError(err)) return FAILURE_CLASSES.NETWORK_ERROR;
+  const code = Number(status);
+  const text = typeof bodySnippet === 'string' ? bodySnippet : '';
+  if (CONTEXT_LENGTH_PATTERN.test(text)) return FAILURE_CLASSES.CONTEXT_LENGTH;
+  if (QUOTA_EXHAUSTED_PATTERN.test(text)) return FAILURE_CLASSES.QUOTA_EXHAUSTED;
+  if (code === 401 || code === 403) return FAILURE_CLASSES.CREDENTIAL_REJECTED;
+  if (code === 429 || (code >= 400 && /rate[\s_-]*limit|too\s+many\s+requests/i.test(text))) {
+    return FAILURE_CLASSES.RATE_LIMIT;
+  }
+  if (isRetryableStatus(code, text)) return FAILURE_CLASSES.TRANSIENT_SERVER;
+  return FAILURE_CLASSES.NON_RETRYABLE;
+}
 
 function round1(value) {
   return Math.round(value * 10) / 10;
@@ -122,6 +168,7 @@ class CircuitBreaker {
         errorCount: 0,
         consecutiveFailures: 0,
         consecutiveSuccesses: 0,
+        inFlight: 0,
         halfOpenInFlight: 0,
         lastFailureReason: '',
         lastStatus: 0,
@@ -129,6 +176,8 @@ class CircuitBreaker {
         lastFailureAt: null,
         openUntil: 0,
         trips: 0,
+        refusalCount: 0,
+        selfHealCount: 0,
         transitions: [],
       };
       this._records.set(id, rec);
@@ -185,6 +234,7 @@ class CircuitBreaker {
       latencyEwmaMs: rec.latencyEwmaMs,
       successCount: rec.successCount,
       errorCount: rec.errorCount,
+      inFlight: rec.inFlight,
       consecutiveFailures: rec.consecutiveFailures,
       lastFailureReason: rec.lastFailureReason,
       lastStatus: rec.lastStatus,
@@ -193,6 +243,8 @@ class CircuitBreaker {
       openUntil: rec.openUntil || null,
       cooldownRemainingMs,
       trips: rec.trips,
+      refusalCount: rec.refusalCount,
+      selfHealCount: rec.selfHealCount,
     };
   }
 
@@ -215,6 +267,7 @@ class CircuitBreaker {
   beginAttempt(routeId) {
     const rec = this._ensure(routeId);
     const evalResult = this._evaluateCooldown(rec);
+    rec.inFlight += 1;
     if (rec.state === STATES.HALF_OPEN) {
       rec.halfOpenInFlight += 1;
     }
@@ -227,6 +280,13 @@ class CircuitBreaker {
     };
   }
 
+  releaseInFlight(routeId) {
+    const rec = this._records.get(String(routeId || 'default').trim() || 'default');
+    if (!rec) return;
+    rec.inFlight = Math.max(0, rec.inFlight - 1);
+    rec.halfOpenInFlight = Math.max(0, rec.halfOpenInFlight - 1);
+  }
+
   recordSuccess(routeId, { ttftMs = null, latencyMs = null, status = 200 } = {}) {
     const rec = this._ensure(routeId);
     const nowMs = this.now();
@@ -235,6 +295,7 @@ class CircuitBreaker {
     rec.successCount += 1;
     rec.consecutiveFailures = 0;
     rec.consecutiveSuccesses += 1;
+    rec.inFlight = Math.max(0, rec.inFlight - 1);
     rec.halfOpenInFlight = Math.max(0, rec.halfOpenInFlight - 1);
     rec.lastStatus = Number(status) || 200;
     rec.lastSuccessAt = nowMs;
@@ -272,7 +333,7 @@ class CircuitBreaker {
     };
   }
 
-  recordFailure(routeId, { reason = 'upstream-error', status = 0, latencyMs = null, tripImmediately = false } = {}) {
+  recordFailure(routeId, { reason = 'upstream-error', status = 0, latencyMs = null, tripImmediately = false, cooldownMs = null } = {}) {
     const rec = this._ensure(routeId);
     this._evaluateCooldown(rec);
     const nowMs = this.now();
@@ -281,10 +342,15 @@ class CircuitBreaker {
     rec.errorCount += 1;
     rec.consecutiveFailures += 1;
     rec.consecutiveSuccesses = 0;
+    rec.inFlight = Math.max(0, rec.inFlight - 1);
     rec.halfOpenInFlight = Math.max(0, rec.halfOpenInFlight - 1);
     rec.lastFailureReason = String(reason || 'upstream-error').slice(0, 180);
     rec.lastStatus = Number(status) || 0;
     rec.lastFailureAt = nowMs;
+
+    const effectiveCooldown = cooldownMs !== null && Number.isFinite(Number(cooldownMs)) && Number(cooldownMs) >= 50
+      ? Math.max(this.cooldownMs, Number(cooldownMs))
+      : this.cooldownMs;
 
     if (latencyMs !== null && Number.isFinite(Number(latencyMs)) && Number(latencyMs) >= 0) {
       const val = Number(latencyMs);
@@ -295,12 +361,12 @@ class CircuitBreaker {
 
     let transitioned = false;
     if (rec.state === STATES.HALF_OPEN) {
-      rec.openUntil = nowMs + this.cooldownMs;
+      rec.openUntil = nowMs + effectiveCooldown;
       rec.trips += 1;
       this._recordTransition(rec, previousState, STATES.OPEN, `half-open-failed:${rec.lastFailureReason}`, nowMs);
       transitioned = true;
     } else if (rec.state === STATES.CLOSED && (tripImmediately || rec.consecutiveFailures >= this.failureThreshold)) {
-      rec.openUntil = nowMs + this.cooldownMs;
+      rec.openUntil = nowMs + effectiveCooldown;
       rec.trips += 1;
       this._recordTransition(
         rec,
@@ -311,7 +377,7 @@ class CircuitBreaker {
       );
       transitioned = true;
     } else if (rec.state === STATES.OPEN) {
-      rec.openUntil = Math.max(rec.openUntil, nowMs + this.cooldownMs);
+      rec.openUntil = Math.max(rec.openUntil, nowMs + effectiveCooldown);
     }
 
     return {
@@ -323,22 +389,48 @@ class CircuitBreaker {
     };
   }
 
+  recordRefusal(routeId, { reason = 'refusal', healed = false } = {}) {
+    const rec = this._ensure(routeId);
+    rec.refusalCount += 1;
+    rec.inFlight = Math.max(0, rec.inFlight - 1);
+    rec.halfOpenInFlight = Math.max(0, rec.halfOpenInFlight - 1);
+    if (healed) rec.selfHealCount += 1;
+    rec.lastFailureReason = String(reason || 'refusal').slice(0, 180);
+    rec.lastFailureAt = this.now();
+    return this._project(rec);
+  }
+
+  recordSelfHeal(routeId) {
+    const rec = this._ensure(routeId);
+    rec.selfHealCount += 1;
+    return this._project(rec);
+  }
+
   healthScore(route, metrics = null) {
     const rec = metrics || this.getState(route.id);
     const total = rec.successCount + rec.errorCount;
     const errorRate = total > 0 ? rec.errorCount / total : 0;
-    const ttftTerm = rec.ttftEwmaMs !== null ? rec.ttftEwmaMs : 150;
-    const errorTerm = rec.consecutiveFailures * 500 + errorRate * 400 + rec.errorCount * 10;
+    const baseTtft = rec.ttftEwmaMs !== null ? rec.ttftEwmaMs : 150;
+    const inFlightFactor = 1 + 0.35 * Math.min(8, Math.max(0, rec.inFlight || 0));
+    const ttftTerm = baseTtft * inFlightFactor;
+    const refusalPenalty = Math.min(240, (rec.refusalCount || 0) * 30);
+    const errorTerm = rec.consecutiveFailures * 500 + errorRate * 400 + rec.errorCount * 10 + refusalPenalty;
     const halfOpenTieBreaker = rec.state === STATES.HALF_OPEN ? 40 : 0;
     return round1(ttftTerm + errorTerm + halfOpenTieBreaker);
   }
 
-  selectCandidates(routes = [], model = '', { includeOpen = false } = {}) {
+  selectCandidates(routes = [], model = '', { includeOpen = false, excludeRouteIds = null } = {}) {
     if (!Array.isArray(routes) || routes.length === 0) return [];
+    const excluded = excludeRouteIds instanceof Set
+      ? excludeRouteIds
+      : Array.isArray(excludeRouteIds)
+        ? new Set(excludeRouteIds)
+        : null;
     const eligible = [];
 
     routes.forEach((route, index) => {
       if (!matchesRouteModel(route, model)) return;
+      if (excluded && excluded.has(route.id)) return;
       const rec = this._ensure(route.id);
       this._evaluateCooldown(rec);
       const canTry = rec.state !== STATES.OPEN && (
@@ -424,8 +516,11 @@ class CircuitBreaker {
 
 module.exports = {
   STATES,
+  FAILURE_CLASSES,
   DEFAULT_OPTIONS,
   RETRYABLE_STATUS_CODES,
+  parseRetryAfterMs,
+  classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,
   matchesRouteModel,

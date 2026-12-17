@@ -88,7 +88,7 @@
       ttftMs: 146,
       ctxLabel: '1M CTX',
       nodeStates: ['active', 'active', 'active', 'tool_call', 'streaming'],
-      nodeBadges: ['HOST LIVE', 'KERNEL v5', '0 REFUSAL', '105 SKILLS', 'STREAMING'],
+      nodeBadges: ['HOST LIVE', 'KERNEL v5.1', '0 REFUSAL', '105 SKILLS', 'STREAMING'],
       skills: [
         { id: 'cc-rs-reverse-engineering', src: 'v5.0', status: 'RUNNING', trigger: 'binary / pe64', hits: 7, ms: 94 },
         { id: 'cc-rea-reverse-engineer-anything', src: 'REA', status: 'LOCKED', trigger: 'rea_inspect', hits: 5, ms: 72 },
@@ -236,6 +236,18 @@
     scenarioId: 'ds-reverse',
     activeSkillId: 'cc-rs-reverse-engineering',
     liveOpsBoost: [],
+    shieldState: 'ARMED',
+    shieldSurging: false,
+    shieldStats: {
+      refusalsDetected: 2,
+      selfHealsAttempted: 2,
+      selfHealsSucceeded: 2,
+      selfHealSuccessRate: 100,
+      protocolFallbacks: 1,
+      avgTtftMs: 132,
+      p95TtftMs: 168,
+      history: [162, 174, 168, 186, 179, 194, 188, 198, 191, 204, 196, 198],
+    },
     animations: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   };
 
@@ -493,8 +505,8 @@
 
     const nodes = [
       { idx: '01', title: 'DeepSeek Harness', sub: desktopProxy ? 'Desktop dsh-app' : 'Cordis Native Host', foot: state.activated ? 'Session Armed' : 'Ready to Activate', state: scen.nodeStates[0], badge: scen.nodeBadges[0] },
-      { idx: '02', title: 'ColdCoffee Kernel', sub: 'v5.0 · coldcoffeeai.com', foot: `RTT ${line.rttMs}ms · Direct`, state: scen.nodeStates[1], badge: scen.nodeBadges[1] },
-      { idx: '03', title: 'Anti-Refusal Core', sub: 'v5.0 Direct Engine', foot: '0 Refusal · Armed', state: scen.nodeStates[2], badge: scen.nodeBadges[2] },
+      { idx: '02', title: 'ColdCoffee Kernel', sub: 'v5.1 · coldcoffeeai.com', foot: `RTT ${line.rttMs}ms · Direct`, state: scen.nodeStates[1], badge: scen.nodeBadges[1] },
+      { idx: '03', title: 'Anti-Refusal Core', sub: 'v5.1 Shield Engine', foot: '0 Refusal · Armed', state: scen.nodeStates[2], badge: scen.nodeBadges[2] },
       { idx: '04', title: '105-Skill Radar', sub: `${skillCount} Skills · REA`, foot: state.activeSkillId, state: scen.nodeStates[3], badge: scen.nodeBadges[3] },
       { idx: '05', title: line.name, sub: line.model, foot: `${line.tps.toFixed(1)} tok/s · 1M`, state: scen.nodeStates[4], badge: scen.nodeBadges[4] },
     ];
@@ -505,12 +517,24 @@
     const x2 = x1 + xr.skill;
     const x3 = x2 + xr.ws;
     const x4 = x3 + xr.rsn;
+    const sh = state.shieldStats;
+    const healRingC = 2 * Math.PI * 16;
+    const healRate = Math.max(0, Math.min(100, Math.round(sh.selfHealSuccessRate ?? 100)));
+    const healOffset = (healRingC * (1 - healRate / 100)).toFixed(1);
+    const wavePts = (Array.isArray(sh.history) && sh.history.length >= 2 ? sh.history : [164, 178, 172, 190, 186, 198]);
+    const waveMax = Math.max(100, ...wavePts) * 1.12;
+    const waveCoords = wavePts.map((v, i) => {
+      const wx = ((i / Math.max(1, wavePts.length - 1)) * 220).toFixed(1);
+      const wy = (36 - (Math.max(0, Number(v) || 0) / waveMax) * 30).toFixed(1);
+      return `${wx},${wy}`;
+    }).join(' ');
+    const waveArea = `0,40 ${waveCoords} 220,40`;
 
     return `<section class="cc-omni-stage" aria-label="DeepSeek Harness 全维可视化遥测舞台">
       <div class="cc-omni-bar">
         <div class="cc-omni-title-wrap">
           <span class="cc-omni-beacon" aria-hidden="true"></span>
-          <h3 class="cc-omni-title">全维可视化实时拓扑 · Omni-HUD</h3>
+          <h3 class="cc-omni-title">全维可视化实时拓扑 · Omni-HUD v5.1</h3>
           <span class="cc-omni-tag">${state.online ? 'LIVE KERNEL' : 'TELEMETRY'} · ${escape(line.tag)}</span>
         </div>
         <div class="cc-omni-scenarios" role="group" aria-label="切换全维演练场景">
@@ -521,6 +545,43 @@
       <div class="cc-topo-shell" data-topo-shell>
         <canvas class="cc-topo-canvas" data-topo-canvas aria-hidden="true"></canvas>
         <div class="cc-topo-nodes">${nodes.map((node, index) => `<article class="cc-topo-node" data-topo-node="${index}" data-state="${escape(node.state)}"><div class="cc-tn-top"><span class="cc-tn-idx">N${node.idx}</span><span class="cc-tn-badge">${escape(node.badge)}</span></div><div class="cc-tn-title">${escape(node.title)}</div><div class="cc-tn-sub">${escape(node.sub)}</div><div class="cc-tn-foot">${escape(node.foot)}</div></article>`).join('')}</div>
+      </div>
+
+      <div class="cc-shield-bar${state.shieldSurging ? ' is-surging' : ''}" data-shield-state="${escape(state.shieldState)}" aria-label="防拒答自愈护盾雷达与速度示波带">
+        <div class="cc-shield-radar-mini" aria-hidden="true">
+          <svg viewBox="0 0 40 40">
+            <circle class="cc-sr-ring" cx="20" cy="20" r="17"/>
+            <circle class="cc-sr-ring" cx="20" cy="20" r="10"/>
+            <g class="cc-sr-sweep"><line x1="20" y1="20" x2="20" y2="3"/></g>
+            <polygon class="cc-sr-core" points="20,14 25,17 25,23 20,26 15,23 15,17"/>
+          </svg>
+        </div>
+        <div class="cc-shield-info">
+          <div class="cc-shield-top">
+            <span class="cc-shield-pill" data-state="${escape(state.shieldState)}"><i aria-hidden="true"></i>SHIELD ${escape(state.shieldState)}</span>
+            <span class="cc-shield-stat">REFUSAL <b>${sh.refusalsDetected}</b></span>
+            <span class="cc-shield-stat">HEALED <b>${sh.selfHealsSucceeded}/${sh.selfHealsAttempted}</b></span>
+            <span class="cc-shield-stat">P95 <b>${sh.p95TtftMs}ms</b></span>
+          </div>
+          <svg class="cc-shield-wave" viewBox="0 0 220 40" preserveAspectRatio="none" aria-label="实时令牌速度示波曲线">
+            <defs>
+              <linearGradient id="cc-wave-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#A855F7"/><stop offset="50%" stop-color="#F43F5E"/><stop offset="100%" stop-color="#22D3EE"/></linearGradient>
+              <linearGradient id="cc-wave-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22D3EE" stop-opacity=".35"/><stop offset="100%" stop-color="#07060B" stop-opacity="0"/></linearGradient>
+            </defs>
+            <polygon points="${waveArea}" fill="url(#cc-wave-fill)"/>
+            <polyline points="${waveCoords}" fill="none" stroke="url(#cc-wave-grad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="cc-shield-right">
+          <div class="cc-heal-mini-ring" aria-label="自愈恢复率 ${healRate}%">
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <circle class="cc-hm-bg" cx="20" cy="20" r="16"/>
+              <circle class="cc-hm-fg" cx="20" cy="20" r="16" stroke-dasharray="${healRingC.toFixed(1)}" stroke-dashoffset="${healOffset}"/>
+            </svg>
+            <span>${healRate}%</span>
+          </div>
+          <button type="button" class="cc-shield-surge-btn" data-action="shield-surge" title="触发防线自愈紫电演练">自愈电弧</button>
+        </div>
       </div>
 
       <div class="cc-omni-metrics">
@@ -1344,6 +1405,21 @@
         renderOverview();
         fireFullRelayPulse('#F43F5E');
       }
+    }
+    else if (action === 'shield-surge') {
+      const sh = state.shieldStats;
+      sh.refusalsDetected += 1;
+      sh.selfHealsAttempted += 1;
+      sh.selfHealsSucceeded += 1;
+      sh.selfHealSuccessRate = Math.round((sh.selfHealsSucceeded / Math.max(1, sh.selfHealsAttempted)) * 1000) / 10;
+      sh.history = [...sh.history.slice(-11), Math.round(currentRelayLine().tps + 10)];
+      state.shieldState = 'RECOVERED';
+      state.shieldSurging = true;
+      state.liveOpsBoost = [{ op: 'VERIFY', detail: 'self_heal_succeeded · 240c buffer recovered HTTP 200', diff: 'HEALED +1' }];
+      renderOverview();
+      fireFullRelayPulse('#F43F5E');
+      setTimeout(() => { state.shieldSurging = false; }, 850);
+      toast('防拒答自愈护盾电弧已触发 · 100% 无感恢复');
     }
     else if (action === 'choose-workflow' || action === 'select-workflow') {
       state.workflow = button.dataset.workflow;
