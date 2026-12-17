@@ -638,6 +638,9 @@ function detectProtocol(pathname) {
   if (clean.endsWith('/v1/messages') || clean === '/messages') {
     return { protocol: 'anthropic-messages', endpoint: '/v1/messages' };
   }
+  if (/\/v1beta\/models\/[^/]+:(?:stream)?generatecontent$/i.test(clean)) {
+    return { protocol: 'google-gemini', endpoint: String(pathname || '').split('?')[0] };
+  }
   if (clean.endsWith('/v1/models') || clean === '/models') {
     return { protocol: 'models', endpoint: '/v1/models' };
   }
@@ -921,8 +924,11 @@ function inspectRequest({ method = 'POST', path = '/', headers = {}, body = null
   const proto = detectProtocol(path);
   const client = detectClient(headers);
   const payload = body && typeof body === 'object' ? body : {};
-  const model = scrubText(String(payload.model || headers['x-model'] || '')).slice(0, 96);
-  const stream = Boolean(payload.stream);
+  let pathModel = '';
+  const gemPathMatch = String(path || '').match(/\/v1beta\/models\/([^/:?]+):/i);
+  if (gemPathMatch) pathModel = gemPathMatch[1];
+  const model = scrubText(String(payload.model || headers['x-model'] || pathModel || '')).slice(0, 96);
+  const stream = Boolean(payload.stream) || /:streamGenerateContent/i.test(String(path || ''));
 
   let reasoningEffort = 'MEDIUM';
   if (typeof payload.reasoning?.effort === 'string' && payload.reasoning.effort.trim()) {
@@ -1044,11 +1050,446 @@ function inspectRequest({ method = 'POST', path = '/', headers = {}, body = null
   };
 }
 
+const CACHE_SAVINGS_WEIGHTS = Object.freeze({
+  openai: 0.50,
+  anthropic: 0.90,
+  gemini: 0.75,
+  deepseek: 0.90,
+});
+
+function resolveUsageProvider({ protocol = '', model = '', rawUsage = null } = {}) {
+  const m = String(model || '').toLowerCase();
+  const p = String(protocol || '').toLowerCase();
+  const u = rawUsage && typeof rawUsage === 'object' ? rawUsage : {};
+  if (u.prompt_cache_hit_tokens !== undefined || u.prompt_cache_miss_tokens !== undefined || m.includes('deepseek')) {
+    return 'deepseek';
+  }
+  if (
+    p === 'google-gemini' ||
+    u.promptTokenCount !== undefined ||
+    u.cachedContentTokenCount !== undefined ||
+    u.candidatesTokenCount !== undefined ||
+    m.includes('gemini')
+  ) {
+    return 'gemini';
+  }
+  if (
+    p === 'anthropic-messages' ||
+    u.cache_read_input_tokens !== undefined ||
+    u.cache_creation_input_tokens !== undefined ||
+    u.cache_creation !== undefined ||
+    m.includes('claude')
+  ) {
+    return 'anthropic';
+  }
+  return 'openai';
+}
+
 function safeParseJson(str) {
   try {
     return JSON.parse(str);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Deterministic, zero-corruption Tool-Call JSON Auto-Repair state machine.
+ * - Valid JSON returns byte-for-byte untouched ({ repaired: false, valid: true, text: raw }).
+ * - Repairs root-level markdown code fences, trailing commas, unescaped control chars in strings,
+ *   invalid \' escapes, trailing garbage past matching root close, unclosed strings/escapes,
+ *   dangling incomplete object keys/colons (rolled back to last completed pair), truncated primitives,
+ *   and unclosed braces/brackets.
+ * - Fails closed unless final JSON.parse(repaired) strictly succeeds.
+ */
+function repairToolCallJson(raw, { maxBytes = 512 * 1024, maxDepth = 64 } = {}) {
+  const fail = () => ({
+    repaired: false,
+    valid: false,
+    text: typeof raw === 'string' ? raw : '',
+    parsed: null,
+    fixes: [],
+    appendOnlySuffix: '',
+  });
+
+  if (typeof raw !== 'string') return fail();
+  if (raw.length === 0 || raw.trim().length === 0) return fail();
+  if (Buffer.byteLength(raw, 'utf8') > maxBytes) return fail();
+
+  // 1. Zero-touch fast path: valid JSON is NEVER mutated
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      repaired: false,
+      valid: true,
+      text: raw,
+      parsed,
+      fixes: [],
+      appendOnlySuffix: '',
+    };
+  } catch {
+    // proceed to deterministic state-machine repair
+  }
+
+  const fixes = [];
+  const addFix = (tag) => {
+    if (!fixes.includes(tag)) fixes.push(tag);
+  };
+
+  let src = raw;
+
+  // 2. Strip optional short leading label prose (e.g. "Arguments:\n```json..." or "Arguments: {...}")
+  //    strictly before root { / [ / ``` fence, then unwrap root-only markdown code fences.
+  const trimmedStart = src.trimStart();
+  if (trimmedStart !== src) {
+    src = trimmedStart;
+  }
+  const labelMatch = /^([A-Za-z0-9 _-]{1,40}:\s*)(?=[\[{]|```)/.exec(src);
+  if (labelMatch) {
+    src = src.slice(labelMatch[1].length);
+    addFix('strip_leading_prose');
+  }
+
+  const leadingFence = /^\s*```(?:json|jsonc|javascript|js)?\s*(?:\r?\n)?/i;
+  if (leadingFence.test(src)) {
+    src = src.replace(leadingFence, '');
+    addFix('strip_markdown_fence');
+  }
+  const trailingFence = /(?:\r?\n)?\s*```\s*$/;
+  if (trailingFence.test(src)) {
+    src = src.replace(trailingFence, '');
+    addFix('strip_markdown_fence');
+  }
+
+  src = src.trimStart();
+  if (src[0] !== '{' && src[0] !== '[') {
+    return fail();
+  }
+
+  // Try fast parse after fence/prose unwrap alone
+  try {
+    const parsed = JSON.parse(src);
+    return {
+      repaired: true,
+      valid: true,
+      text: src,
+      parsed,
+      fixes,
+      appendOnlySuffix: '',
+    };
+  } catch {
+    // continue to single-pass lexer
+  }
+
+  // 3. Single-pass JSON lexer with frame state tracking
+  const out = [];
+  const stack = []; // { ch: '{'|'[', state: string, entryStartIdx: number, literalBuf: string, literalStartIdx: number }
+  let inString = false;
+  let stringRole = ''; // 'key' | 'value'
+  let escaped = false;
+  let unicodeRemaining = 0;
+  let unicodeStartIdx = -1;
+  let rootClosed = false;
+
+  const isWs = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+  const isHex = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+  const topFrame = () => (stack.length > 0 ? stack[stack.length - 1] : null);
+
+  const trimTrailingComma = () => {
+    let idx = out.length - 1;
+    while (idx >= 0 && isWs(out[idx])) idx -= 1;
+    if (idx >= 0 && out[idx] === ',') {
+      out.splice(idx, 1);
+      addFix('remove_trailing_comma');
+      return true;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+
+    if (rootClosed) {
+      if (!isWs(ch)) {
+        addFix('trim_trailing_garbage');
+        break;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (unicodeRemaining > 0) {
+        if (isHex(ch)) {
+          out.push(ch);
+          unicodeRemaining -= 1;
+          if (unicodeRemaining === 0) unicodeStartIdx = -1;
+          continue;
+        }
+        // Malformed \u escape mid-string: strip partial \u... and reprocess current char
+        if (unicodeStartIdx >= 0) out.length = unicodeStartIdx;
+        unicodeRemaining = 0;
+        unicodeStartIdx = -1;
+        addFix('fix_invalid_escape');
+      }
+
+      if (escaped) {
+        escaped = false;
+        if (ch === 'u') {
+          unicodeStartIdx = out.length - 1; // points to '\'
+          unicodeRemaining = 4;
+          out.push(ch);
+        } else if (ch === '\'' || ch === '`') {
+          // Common LLM hallucination: \' inside double-quoted JSON string
+          out.pop(); // remove '\'
+          out.push(ch);
+          addFix('fix_invalid_escape');
+        } else if ('"\\/bfnrt'.includes(ch)) {
+          out.push(ch);
+        } else {
+          // Escape literal unknown backslash safely so JSON stays valid
+          out.push('\\', ch);
+          addFix('fix_invalid_escape');
+        }
+        continue;
+      }
+
+      if (ch === '\\') {
+        escaped = true;
+        out.push(ch);
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        out.push(ch);
+        const frame = topFrame();
+        if (frame) {
+          if (frame.ch === '{' && stringRole === 'key') {
+            frame.state = 'COLON';
+          } else {
+            frame.state = 'COMMA_OR_CLOSE';
+          }
+        }
+        stringRole = '';
+        continue;
+      }
+      if (ch === '\n') {
+        out.push('\\n');
+        addFix('escape_control_chars');
+        continue;
+      }
+      if (ch === '\r') {
+        out.push('\\r');
+        addFix('escape_control_chars');
+        continue;
+      }
+      if (ch === '\t') {
+        out.push('\\t');
+        addFix('escape_control_chars');
+        continue;
+      }
+      const code = ch.charCodeAt(0);
+      if (code < 0x20) {
+        out.push(`\\u${code.toString(16).padStart(4, '0')}`);
+        addFix('escape_control_chars');
+        continue;
+      }
+      out.push(ch);
+      continue;
+    }
+
+    // Outside string
+    if (isWs(ch)) {
+      const frame = topFrame();
+      if (frame && frame.state === 'VALUE_LITERAL') {
+        frame.state = 'COMMA_OR_CLOSE';
+        frame.literalBuf = '';
+      }
+      out.push(ch);
+      continue;
+    }
+
+    if (ch === '"') {
+      const frame = topFrame();
+      if (frame && frame.ch === '{' && (frame.state === 'KEY_OR_CLOSE' || frame.state === 'KEY')) {
+        if (frame.state === 'KEY_OR_CLOSE') {
+          frame.entryStartIdx = out.length;
+        }
+        frame.state = 'IN_KEY';
+        stringRole = 'key';
+      } else {
+        if (frame) frame.state = 'IN_VALUE_STRING';
+        stringRole = 'value';
+      }
+      inString = true;
+      out.push(ch);
+      continue;
+    }
+
+    if (ch === '{' || ch === '[') {
+      if (stack.length >= maxDepth) return fail();
+      const parent = topFrame();
+      if (parent && parent.state === 'VALUE') {
+        parent.state = 'IN_CHILD';
+      }
+      out.push(ch);
+      stack.push({
+        ch,
+        state: ch === '{' ? 'KEY_OR_CLOSE' : 'VALUE_OR_CLOSE',
+        entryStartIdx: out.length,
+        literalBuf: '',
+        literalStartIdx: -1,
+      });
+      continue;
+    }
+
+    if (ch === '}' || ch === ']') {
+      const frame = topFrame();
+      if (!frame) {
+        addFix('trim_extra_closing_delimiter');
+        rootClosed = true;
+        continue;
+      }
+      trimTrailingComma();
+      const expectedClose = frame.ch === '{' ? '}' : ']';
+      if (ch !== expectedClose) {
+        addFix('fix_mismatched_delimiter');
+      }
+      out.push(expectedClose);
+      stack.pop();
+      const parent = topFrame();
+      if (parent) {
+        parent.state = 'COMMA_OR_CLOSE';
+      } else {
+        rootClosed = true;
+      }
+      continue;
+    }
+
+    if (ch === ':') {
+      const frame = topFrame();
+      if (frame && frame.ch === '{') {
+        frame.state = 'VALUE';
+      }
+      out.push(ch);
+      continue;
+    }
+
+    if (ch === ',') {
+      const frame = topFrame();
+      if (frame) {
+        frame.entryStartIdx = out.length;
+        frame.state = frame.ch === '{' ? 'KEY' : 'VALUE';
+        frame.literalBuf = '';
+      }
+      out.push(ch);
+      continue;
+    }
+
+    // Primitive literal character (number / true / false / null)
+    const frame = topFrame();
+    if (frame) {
+      if (frame.state === 'VALUE' || frame.state === 'VALUE_OR_CLOSE') {
+        frame.state = 'VALUE_LITERAL';
+        frame.literalBuf = ch;
+        frame.literalStartIdx = out.length;
+      } else if (frame.state === 'VALUE_LITERAL') {
+        frame.literalBuf += ch;
+      }
+    }
+    out.push(ch);
+  }
+
+  // 4. EOF cleanup
+  if (inString) {
+    if (unicodeRemaining > 0 && unicodeStartIdx >= 0) {
+      out.length = unicodeStartIdx;
+      unicodeRemaining = 0;
+      addFix('trim_dangling_escape');
+    } else if (escaped) {
+      out.pop();
+      escaped = false;
+      addFix('trim_dangling_escape');
+    }
+    const frame = topFrame();
+    if (frame && frame.ch === '{' && stringRole === 'key') {
+      // Truncated mid-key inside object -> roll back dangling incomplete key
+      out.length = frame.entryStartIdx;
+      frame.state = 'COMMA_OR_CLOSE';
+      inString = false;
+      stringRole = '';
+      addFix('rollback_dangling_key');
+    } else {
+      out.push('"');
+      inString = false;
+      if (frame) frame.state = 'COMMA_OR_CLOSE';
+      stringRole = '';
+      addFix('close_unclosed_string');
+    }
+  }
+
+  // Unwind open frames from innermost to root
+  while (stack.length > 0) {
+    const frame = stack.pop();
+
+    // Trim trailing whitespace inside open frame
+    while (out.length > 0 && isWs(out[out.length - 1])) {
+      out.pop();
+    }
+
+    if (frame.state === 'VALUE_LITERAL' && frame.literalBuf) {
+      const lit = frame.literalBuf;
+      if ('true'.startsWith(lit) && lit !== 'true') {
+        out.push('true'.slice(lit.length));
+        addFix('complete_truncated_literal');
+      } else if ('false'.startsWith(lit) && lit !== 'false') {
+        out.push('false'.slice(lit.length));
+        addFix('complete_truncated_literal');
+      } else if ('null'.startsWith(lit) && lit !== 'null') {
+        out.push('null'.slice(lit.length));
+        addFix('complete_truncated_literal');
+      } else if (/^-?\d+(?:\.|[eE][+-]?)$/.test(lit)) {
+        // Incomplete trailing decimal or exponent -> trim incomplete suffix
+        const cleaned = lit.replace(/(?:\.|[eE][+-]?)$/, '');
+        out.length = frame.literalStartIdx;
+        out.push(cleaned);
+        addFix('trim_incomplete_number');
+      } else if (lit === '-') {
+        // Lone minus sign -> roll back entry
+        if (frame.ch === '{') {
+          out.length = frame.entryStartIdx;
+          addFix('rollback_dangling_pair');
+        } else {
+          out.length = frame.literalStartIdx;
+          trimTrailingComma();
+          addFix('trim_incomplete_number');
+        }
+      }
+    } else if (frame.ch === '{' && (frame.state === 'KEY' || frame.state === 'IN_KEY' || frame.state === 'COLON' || frame.state === 'VALUE')) {
+      // Roll back dangling incomplete key / colon / trailing comma to last completed pair
+      out.length = frame.entryStartIdx;
+      addFix(frame.state === 'KEY' ? 'remove_trailing_comma' : 'rollback_dangling_pair');
+    } else {
+      trimTrailingComma();
+    }
+
+    out.push(frame.ch === '{' ? '}' : ']');
+    addFix('close_unclosed_delimiters');
+  }
+
+  const candidate = out.join('');
+  try {
+    const parsed = JSON.parse(candidate);
+    const appendOnlySuffix = candidate.startsWith(raw) ? candidate.slice(raw.length) : '';
+    return {
+      repaired: true,
+      valid: true,
+      text: candidate,
+      parsed,
+      fixes,
+      appendOnlySuffix,
+    };
+  } catch {
+    return fail();
   }
 }
 
@@ -1116,10 +1557,18 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
 
   const usage = {
     inputTokens: 0,
+    promptTokens: 0,
+    uncachedInputTokens: 0,
     cachedTokens: 0,
+    cacheWriteTokens: 0,
     reasoningTokens: 0,
     outputTokens: 0,
+    provider: resolveUsageProvider({ protocol, model: initialContext?.model || '' }),
   };
+  let anthropicRawInputSeen = false;
+  let anthropicRawInput = 0;
+  let anthropicCacheRead = 0;
+  let anthropicCacheWrite = 0;
 
   const pendingCalls = new Map();
   const callAliases = new Map();
@@ -1174,12 +1623,19 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
       ? Math.round((effectiveOutput / (genWindowMs / 1000)) * 10) / 10
       : 0;
 
+    const effectivePrompt = usage.promptTokens || usage.inputTokens || initialContext?.contextEstimate?.estimatedInputTok || 0;
+    const clampedCached = Math.min(effectivePrompt, Math.max(0, usage.cachedTokens || 0));
+    const provider = usage.provider || resolveUsageProvider({ protocol, model: actualModel || initialContext?.model || '' });
     const mergedUsage = {
-      inputTokens: usage.inputTokens || initialContext?.contextEstimate?.estimatedInputTok || 0,
-      cachedTokens: usage.cachedTokens,
+      inputTokens: effectivePrompt,
+      promptTokens: effectivePrompt,
+      uncachedInputTokens: Math.max(0, effectivePrompt - clampedCached - (usage.cacheWriteTokens || 0)),
+      cachedTokens: clampedCached,
+      cacheWriteTokens: Math.max(0, usage.cacheWriteTokens || 0),
       reasoningTokens: effectiveReasoning,
       outputTokens: effectiveOutput,
-      totalTokens: (usage.inputTokens || initialContext?.contextEstimate?.estimatedInputTok || 0) + effectiveOutput,
+      totalTokens: effectivePrompt + effectiveOutput,
+      provider,
     };
     const contextXray = buildContextXray({
       contextEstimate: initialContext?.contextEstimate,
@@ -1221,7 +1677,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     }
   }
 
-  function registerToolStart(key, { name, server = '', argumentsText = '', aliases = [] }) {
+  function registerToolStart(key, { name, server = '', argumentsText = '', aliases = [], id = '', callId = '', outputIndex = null, blockIndex = null }) {
     const cleanName = scrubText(String(name || '')).slice(0, 64);
     if (!cleanName) return;
     const primaryKey = String(key);
@@ -1229,15 +1685,27 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     if (!call) {
       call = {
         key: primaryKey,
+        id: id ? String(id) : '',
+        callId: callId ? String(callId) : '',
+        outputIndex: outputIndex !== null && outputIndex !== undefined ? Number(outputIndex) : null,
+        blockIndex: blockIndex !== null && blockIndex !== undefined ? Number(blockIndex) : null,
         name: cleanName,
         server: classifyMcpServer(cleanName, server),
         argumentsText: '',
+        validJson: true,
+        repaired: false,
         startedAt: now(),
       };
       pendingCalls.set(primaryKey, call);
-    } else if (cleanName && !call.name) {
-      call.name = cleanName;
-      call.server = classifyMcpServer(cleanName, server);
+    } else {
+      if (cleanName && !call.name) {
+        call.name = cleanName;
+        call.server = classifyMcpServer(cleanName, server);
+      }
+      if (id && !call.id) call.id = String(id);
+      if (callId && !call.callId) call.callId = String(callId);
+      if (outputIndex !== null && outputIndex !== undefined && call.outputIndex === null) call.outputIndex = Number(outputIndex);
+      if (blockIndex !== null && blockIndex !== undefined && call.blockIndex === null) call.blockIndex = Number(blockIndex);
     }
     callAliases.set(primaryKey, call.key);
     for (const alias of aliases) {
@@ -1292,11 +1760,17 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     const rawArgs = typeof explicitArgs === 'string' && explicitArgs.length > 0
       ? explicitArgs
       : call.argumentsText;
+    if (typeof explicitArgs === 'string' && explicitArgs.length > 0) {
+      call.argumentsText = explicitArgs.slice(0, 16384);
+    }
     const parsedArgs = typeof explicitArgs === 'object' && explicitArgs !== null
       ? explicitArgs
       : safeParseJson(rawArgs);
     if (typeof rawArgs === 'string' && rawArgs.trim().length > 0 && parsedArgs === null) {
       brokenToolCalls += 1;
+      call.validJson = false;
+    } else {
+      call.validJson = true;
     }
 
     const action = classifyFileAction(call.name, parsedArgs);
@@ -1338,24 +1812,183 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     });
   }
 
+  function markToolCallRepaired(key, repairedText, parsedArgs = null) {
+    const call = resolveCall([key]);
+    if (!call) return false;
+    if (!call.validJson && brokenToolCalls > 0) {
+      brokenToolCalls -= 1;
+    }
+    call.argumentsText = String(repairedText || '').slice(0, 16384);
+    call.validJson = true;
+    call.repaired = true;
+    const argsObj = parsedArgs && typeof parsedArgs === 'object' ? parsedArgs : safeParseJson(call.argumentsText);
+    const targetPath = extractTargetPath(call.name, argsObj, call.argumentsText);
+    if (targetPath && !observedFiles.includes(targetPath)) {
+      observedFiles.push(targetPath);
+    }
+    if (targetPath) {
+      const action = classifyFileAction(call.name, argsObj);
+      const existingOp = [...fileOps].reverse().find((op) => op.tool === call.name);
+      if (existingOp) {
+        existingOp.path = targetPath;
+        existingOp.action = action;
+      }
+      const prevMcp = mcpMap.get(call.server);
+      if (prevMcp) {
+        prevMcp.target = targetPath;
+      }
+      mergeSkillsFromTool(call.name, targetPath);
+    }
+    return true;
+  }
+
   function ingestUsage(rawUsage) {
     if (!rawUsage || typeof rawUsage !== 'object') return;
-    const input = rawUsage.input_tokens ?? rawUsage.prompt_tokens;
-    const output = rawUsage.output_tokens ?? rawUsage.completion_tokens;
-    const cached =
+    const detectedProvider = resolveUsageProvider({
+      protocol,
+      model: actualModel || initialContext?.model || '',
+      rawUsage,
+    });
+    usage.provider = detectedProvider;
+
+    const toNonNeg = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+
+    // Dispatch extraction strictly by wire payload schema / protocol (never model name alone),
+    // while keeping usage.provider = detectedProvider for cacheByProvider bucketing & savings weights.
+    const hasAnthropicCacheKeys =
+      rawUsage.cache_read_input_tokens !== undefined ||
+      rawUsage.cache_creation_input_tokens !== undefined ||
+      rawUsage.cache_creation !== undefined;
+    const hasOpenAiSchemaKeys =
+      rawUsage.prompt_tokens !== undefined ||
+      rawUsage.prompt_tokens_details !== undefined ||
+      rawUsage.input_tokens_details !== undefined;
+    const hasAnthropicSchema =
+      hasAnthropicCacheKeys ||
+      (protocol === 'anthropic-messages' && !hasOpenAiSchemaKeys);
+
+    // Anthropic Messages API: input_tokens is UNCACHED ONLY!
+    // totalPromptTokens = input_tokens + cache_read_input_tokens + cache_creation_input_tokens
+    if (hasAnthropicSchema) {
+      const uncachedIn = toNonNeg(rawUsage.input_tokens);
+      const cacheRead = toNonNeg(rawUsage.cache_read_input_tokens);
+      let cacheWrite = toNonNeg(rawUsage.cache_creation_input_tokens);
+      if (rawUsage.cache_creation && typeof rawUsage.cache_creation === 'object') {
+        const w5m = toNonNeg(rawUsage.cache_creation.ephemeral_5m_input_tokens) || 0;
+        const w1h = toNonNeg(rawUsage.cache_creation.ephemeral_1h_input_tokens) || 0;
+        const subWrite = w5m + w1h;
+        if (cacheWrite === null || subWrite > cacheWrite) {
+          cacheWrite = subWrite;
+        }
+      }
+      const output = toNonNeg(rawUsage.output_tokens);
+      const reasoning = toNonNeg(rawUsage.reasoning_tokens);
+
+      if (uncachedIn !== null) {
+        anthropicRawInput = uncachedIn;
+        anthropicRawInputSeen = true;
+      }
+      if (cacheRead !== null) anthropicCacheRead = cacheRead;
+      if (cacheWrite !== null) anthropicCacheWrite = cacheWrite;
+      if (anthropicRawInputSeen || anthropicCacheRead > 0 || anthropicCacheWrite > 0) {
+        const totalPrompt = anthropicRawInput + anthropicCacheRead + anthropicCacheWrite;
+        usage.promptTokens = totalPrompt;
+        usage.inputTokens = totalPrompt;
+        usage.uncachedInputTokens = anthropicRawInput;
+        usage.cachedTokens = Math.min(totalPrompt, anthropicCacheRead);
+        usage.cacheWriteTokens = anthropicCacheWrite;
+      }
+      if (output !== null) usage.outputTokens = output;
+      if (reasoning !== null) usage.reasoningTokens = reasoning;
+      return;
+    }
+
+    // Gemini native usageMetadata: promptTokenCount already includes cachedContentTokenCount
+    const hasGeminiSchema =
+      rawUsage.promptTokenCount !== undefined ||
+      rawUsage.cachedContentTokenCount !== undefined ||
+      rawUsage.candidatesTokenCount !== undefined ||
+      rawUsage.thoughtsTokenCount !== undefined ||
+      (protocol === 'google-gemini' && !hasOpenAiSchemaKeys);
+    if (hasGeminiSchema) {
+      const prompt = toNonNeg(rawUsage.promptTokenCount ?? rawUsage.prompt_tokens ?? rawUsage.input_tokens);
+      const cached = toNonNeg(
+        rawUsage.cachedContentTokenCount ??
+        rawUsage.prompt_tokens_details?.cached_tokens ??
+        rawUsage.input_tokens_details?.cached_tokens ??
+        rawUsage.cached_tokens
+      );
+      const output = toNonNeg(rawUsage.candidatesTokenCount ?? rawUsage.completion_tokens ?? rawUsage.output_tokens);
+      const reasoning = toNonNeg(
+        rawUsage.thoughtsTokenCount ??
+        rawUsage.completion_tokens_details?.reasoning_tokens ??
+        rawUsage.output_tokens_details?.reasoning_tokens ??
+        rawUsage.reasoning_tokens
+      );
+      if (prompt !== null) {
+        usage.promptTokens = prompt;
+        usage.inputTokens = prompt;
+      }
+      if (cached !== null) {
+        usage.cachedTokens = usage.promptTokens > 0 ? Math.min(usage.promptTokens, cached) : cached;
+      }
+      if (output !== null) usage.outputTokens = output;
+      if (reasoning !== null) usage.reasoningTokens = reasoning;
+      return;
+    }
+
+    // DeepSeek: prompt_tokens already includes prompt_cache_hit_tokens (fallback hit + miss)
+    if (
+      rawUsage.prompt_cache_hit_tokens !== undefined ||
+      rawUsage.prompt_cache_miss_tokens !== undefined
+    ) {
+      const hit = toNonNeg(rawUsage.prompt_cache_hit_tokens ?? rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.cached_tokens);
+      const miss = toNonNeg(rawUsage.prompt_cache_miss_tokens);
+      let prompt = toNonNeg(rawUsage.prompt_tokens ?? rawUsage.input_tokens);
+      if (prompt === null && (hit !== null || miss !== null)) {
+        prompt = (hit || 0) + (miss || 0);
+      }
+      const output = toNonNeg(rawUsage.completion_tokens ?? rawUsage.output_tokens);
+      const reasoning = toNonNeg(rawUsage.completion_tokens_details?.reasoning_tokens ?? rawUsage.reasoning_tokens);
+      if (prompt !== null) {
+        usage.promptTokens = prompt;
+        usage.inputTokens = prompt;
+      }
+      if (hit !== null) {
+        usage.cachedTokens = usage.promptTokens > 0 ? Math.min(usage.promptTokens, hit) : hit;
+      }
+      if (output !== null) usage.outputTokens = output;
+      if (reasoning !== null) usage.reasoningTokens = reasoning;
+      return;
+    }
+
+    // OpenAI Chat & Responses: prompt_tokens / input_tokens already include cached_tokens
+    const input = toNonNeg(rawUsage.input_tokens ?? rawUsage.prompt_tokens);
+    const output = toNonNeg(rawUsage.output_tokens ?? rawUsage.completion_tokens);
+    const cached = toNonNeg(
       rawUsage.input_tokens_details?.cached_tokens ??
       rawUsage.prompt_tokens_details?.cached_tokens ??
-      rawUsage.cached_tokens ??
-      rawUsage.cache_read_input_tokens;
-    const reasoning =
+      rawUsage.cached_tokens
+    );
+    const reasoning = toNonNeg(
       rawUsage.output_tokens_details?.reasoning_tokens ??
       rawUsage.completion_tokens_details?.reasoning_tokens ??
-      rawUsage.reasoning_tokens;
+      rawUsage.reasoning_tokens
+    );
 
-    if (Number.isFinite(Number(input)) && Number(input) >= 0) usage.inputTokens = Number(input);
-    if (Number.isFinite(Number(output)) && Number(output) >= 0) usage.outputTokens = Number(output);
-    if (Number.isFinite(Number(cached)) && Number(cached) >= 0) usage.cachedTokens = Number(cached);
-    if (Number.isFinite(Number(reasoning)) && Number(reasoning) >= 0) usage.reasoningTokens = Number(reasoning);
+    if (input !== null) {
+      usage.promptTokens = input;
+      usage.inputTokens = input;
+    }
+    if (output !== null) usage.outputTokens = output;
+    if (cached !== null) {
+      usage.cachedTokens = usage.promptTokens > 0 ? Math.min(usage.promptTokens, cached) : cached;
+    }
+    if (reasoning !== null) usage.reasoningTokens = reasoning;
   }
 
   function processEventPayload(eventName, payloadStr) {
@@ -1392,6 +2025,9 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
             server: item.server_label || '',
             argumentsText: typeof item.arguments === 'string' ? item.arguments : '',
             aliases,
+            id: item.id || '',
+            callId: item.call_id || '',
+            outputIndex: obj.output_index ?? null,
           });
         } else if (item.type === 'reasoning') {
           currentPhase = 'THINKING';
@@ -1514,9 +2150,18 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         const block = obj.content_block;
         const key = String(obj.index ?? block.id ?? pendingCalls.size);
         if (block.type === 'tool_use') {
+          let initArgs = '';
+          if (typeof block.input === 'string') {
+            initArgs = block.input;
+          } else if (block.input && typeof block.input === 'object' && Object.keys(block.input).length > 0) {
+            initArgs = JSON.stringify(block.input);
+          }
           registerToolStart(key, {
             name: block.name,
-            argumentsText: block.input && Object.keys(block.input).length ? JSON.stringify(block.input) : '',
+            argumentsText: initArgs,
+            id: block.id || '',
+            callId: block.id || '',
+            blockIndex: obj.index ?? pendingCalls.size,
           });
         } else if (block.type === 'thinking') {
           currentPhase = 'THINKING';
@@ -1590,6 +2235,46 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
       return;
     }
 
+    // --- Google Gemini SSE / JSON candidates + usageMetadata ---
+    if (protocol === 'google-gemini' || Array.isArray(obj.candidates) || obj.usageMetadata) {
+      if (obj.modelVersion || obj.model) actualModel = scrubText(obj.modelVersion || obj.model);
+      if (obj.usageMetadata) ingestUsage(obj.usageMetadata);
+      if (Array.isArray(obj.candidates)) {
+        for (const cand of obj.candidates) {
+          const parts = Array.isArray(cand?.content?.parts) ? cand.content.parts : [];
+          for (const part of parts) {
+            if (!part || typeof part !== 'object') continue;
+            if (part.thought && typeof part.text === 'string' && part.text) {
+              estimatedReasoningChars += part.text.length;
+              currentPhase = 'THINKING';
+              markFirstToken();
+              emit('chunk', { phase: 'THINKING', metrics: computeMetrics() });
+            } else if (typeof part.text === 'string' && part.text) {
+              estimatedOutputChars += part.text.length;
+              appendOutputText(part.text);
+              currentPhase = 'STREAMING';
+              markFirstToken();
+              emit('chunk', { phase: 'STREAMING', metrics: computeMetrics() });
+            } else if (part.functionCall && part.functionCall.name) {
+              const key = `gem-${pendingCalls.size}`;
+              const argsText = typeof part.functionCall.args === 'string'
+                ? part.functionCall.args
+                : JSON.stringify(part.functionCall.args || {});
+              registerToolStart(key, { name: part.functionCall.name, argumentsText: argsText });
+              finalizeToolCall(key, argsText);
+            }
+          }
+          if (cand?.finishReason) {
+            const fr = String(cand.finishReason).toLowerCase();
+            finishReason = fr === 'max_tokens' ? 'length' : (fr === 'safety' || fr === 'recitation' ? 'content_filter' : fr);
+            sawDoneFrame = true;
+          }
+        }
+      }
+      if (obj.usageMetadata) emit('usage', { metrics: computeMetrics() });
+      return;
+    }
+
     // --- OpenAI Chat Completions SSE ---
     if (obj.model) actualModel = scrubText(obj.model);
     if (obj.usage) ingestUsage(obj.usage);
@@ -1615,7 +2300,12 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
           for (const tc of delta.tool_calls) {
             const key = String(tc.index ?? tc.id ?? '0');
             if (tc.function?.name) {
-              registerToolStart(key, { name: tc.function.name });
+              registerToolStart(key, {
+                name: tc.function.name,
+                id: tc.id || '',
+                callId: tc.id || '',
+                outputIndex: tc.index ?? 0,
+              });
             }
             if (tc.function?.arguments) {
               appendToolArgs(key, tc.function.arguments);
@@ -1710,6 +2400,29 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     });
   }
 
+  function getToolCalls() {
+    return [...pendingCalls.values()].map((c) => ({
+      key: c.key,
+      id: c.id || '',
+      callId: c.callId || '',
+      outputIndex: c.outputIndex,
+      blockIndex: c.blockIndex,
+      name: c.name,
+      server: c.server,
+      argumentsText: c.argumentsText,
+      validJson: c.validJson,
+      repaired: c.repaired,
+      finalized: finalizedCallKeys.has(c.key),
+    }));
+  }
+
+  function getBrokenToolCalls() {
+    return getToolCalls().filter((c) => {
+      if (typeof c.argumentsText !== 'string' || c.argumentsText.trim().length === 0) return false;
+      return safeParseJson(c.argumentsText) === null;
+    });
+  }
+
   return {
     push,
     finalize,
@@ -1718,6 +2431,11 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     getOutputLength: () => estimatedOutputChars,
     hasToolCalls: () => toolCounts.size > 0 || pendingCalls.size > 0,
     hasVerifiedToolCall: () => finalizedCallKeys.size > 0 && brokenToolCalls === 0,
+    hasBrokenToolCalls: () => brokenToolCalls > 0 || getBrokenToolCalls().length > 0,
+    getToolCalls,
+    getBrokenToolCalls,
+    markToolCallRepaired,
+    sawDoneFrame: () => sawDoneFrame,
     hasReasoning: () => estimatedReasoningChars > 0,
     checkAnomaly,
   };
@@ -1726,7 +2444,9 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
 function inspectJsonResponse({ protocol = 'openai-responses', json = null, bytes = 0, startTimeMs = Date.now(), initialContext = null, now = () => Date.now() } = {}) {
   const tap = createStreamTap({ protocol, startTimeMs, initialContext, now });
   if (json && typeof json === 'object') {
-    if (protocol === 'openai-responses' || Array.isArray(json.output)) {
+    if (protocol === 'google-gemini' || Array.isArray(json.candidates) || json.usageMetadata) {
+      tap.push(`data: ${JSON.stringify(json)}\n\n`);
+    } else if (protocol === 'openai-responses' || Array.isArray(json.output)) {
       tap.push(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: json })}\n\n`);
     } else if (protocol === 'anthropic-messages' || Array.isArray(json.content)) {
       tap.push(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { model: json.model, usage: json.usage } })}\n\n`);
@@ -1772,6 +2492,7 @@ module.exports = {
   BUILTIN_SKILL_CATALOG,
   ANOMALY_TYPES,
   REFUSAL_PATTERNS,
+  CACHE_SAVINGS_WEIGHTS,
   scrubText,
   scrubValue,
   scrubHeaders,
@@ -1779,6 +2500,8 @@ module.exports = {
   estimateTokens,
   detectProtocol,
   detectClient,
+  resolveUsageProvider,
+  repairToolCallJson,
   classifyMcpServer,
   classifyFileAction,
   extractTargetPath,

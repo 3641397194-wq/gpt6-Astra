@@ -1331,6 +1331,11 @@
 .cc-rs12-err { fill: #f59e0b; }
 .cc-shield-diag-btn { padding: 4px 8px; border-radius: 7px; border: 1px solid rgba(34, 211, 238, 0.48); background: rgba(14, 22, 34, 0.88); color: #a5f3fc; font: 700 9.5px/1.2 var(--cc-mono); cursor: pointer; }
 .cc-shield-diag-btn:hover { border-color: #22d3ee; color: #fff; box-shadow: 0 0 12px rgba(34, 211, 238, 0.32); }
+.cc-shield-stat.tool b { color: #6ee7b7; }
+.cc-shield-stat.saved b { color: #67e8f9; }
+.cc-cache-micro { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; font: 600 9px/1.2 var(--cc-mono); color: #a19bb8; }
+.cc-cache-micro span { padding: 2px 6px; border-radius: 999px; border: 1px solid rgba(168, 85, 247, 0.24); background: rgba(11, 9, 20, 0.86); font-variant-numeric: tabular-nums; }
+.cc-cache-micro b { color: #f8f7fc; font-weight: 700; }
 
 /* ---- Responsive Breakpoints ---- */
 @media (max-width: 960px) {

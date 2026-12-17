@@ -11,6 +11,7 @@ const {
   PHASES,
   ANOMALY_TYPES,
   REFUSAL_PATTERNS,
+  CACHE_SAVINGS_WEIGHTS,
   TELEMETRY_EVENT_TYPES,
   SELF_HEAL_STRATEGIES,
   ColdCoffeeKernel,
@@ -21,12 +22,15 @@ const {
   isRetryableStatus,
   detectResponseAnomaly,
   createResponseAnomalyDetector,
+  repairToolCallJson,
+  resolveUsageProvider,
   inspectJsonResponse,
   translateRequestPayload,
   translateJsonResponsePayload,
   createSseProtocolTranslator,
   resolveModelCapabilities,
   clampAnthropicCacheControl,
+  applyAnthropicAutoCacheBreakpoints,
   normalizeRequestForModel,
   normalizeGeminiContentlessCandidate,
   compactContextPayload,
@@ -371,7 +375,7 @@ test('Invariant 2: /v1/chat/completions and /v1/messages real SSE streaming pass
         message: {
           id: 'msg_01',
           model: 'claude-fable-5.2',
-          usage: { input_tokens: 1600, cache_read_input_tokens: 1200 },
+          usage: { input_tokens: 400, cache_read_input_tokens: 1200 },
         },
       })}\n\n`);
       await delay(8);
@@ -1951,7 +1955,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.2.0');
+  assert.equal(KERNEL_VERSION, '5.3.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -2570,5 +2574,583 @@ test('v5.2 Redteam Regressions #158-1..5: hedge exhaustion zero-double-hit, acti
   assert.equal(kStreamHedge.circuitBreaker.getState('p-stream').inFlight, 0);
   assert.equal(kStreamHedge.circuitBreaker.getState('s-standby').inFlight, 0);
   assert.equal(kStreamHedge.router._activeTimers.size, 0, 'all hedge and watchdog timers must be cleaned up');
+});
+
+test('v5.3 Tool-Call JSON Auto-Repair: zero-corruption invariants + live JSON, buffered SSE, and post-flush SSE recovery', async (t) => {
+  // 1. Valid JSON containing fences, trailing commas, and braces inside strings MUST stay byte-for-byte untouched
+  const validTricky = '{"path":"src/demo.js","snippet":"```json\\n{\\"x\\":1,}\\n```","note":"keep } untouched"}';
+  const validRes = repairToolCallJson(validTricky);
+  assert.equal(validRes.valid, true);
+  assert.equal(validRes.repaired, false);
+  assert.equal(validRes.text, validTricky);
+  assert.deepEqual(validRes.fixes, []);
+
+  // 2. Markdown code fences + trailing comma
+  const fencedRes = repairToolCallJson('```json\n{"path":"src/main.js","lines":[1,2,],}\n```');
+  assert.equal(fencedRes.valid, true);
+  assert.equal(fencedRes.repaired, true);
+  assert.deepEqual(fencedRes.parsed, { path: 'src/main.js', lines: [1, 2] });
+  assert.ok(fencedRes.fixes.includes('strip_markdown_fence'));
+  assert.ok(fencedRes.fixes.includes('remove_trailing_comma'));
+
+  // 3. Truncated string + unclosed braces/brackets (append-only suffix)
+  const truncRes = repairToolCallJson('{"path":"src/app.js","args":["--check');
+  assert.equal(truncRes.valid, true);
+  assert.equal(truncRes.repaired, true);
+  assert.deepEqual(truncRes.parsed, { path: 'src/app.js', args: ['--check'] });
+  assert.equal(truncRes.appendOnlySuffix, '"]}');
+
+  // 4. Dangling incomplete key or colon rolled back to last completed pair (no bogus null invented)
+  const danglingKeyRes = repairToolCallJson('{"path":"a.js","incomp');
+  assert.equal(danglingKeyRes.valid, true);
+  assert.deepEqual(danglingKeyRes.parsed, { path: 'a.js' });
+
+  const danglingColonRes = repairToolCallJson('{"path":"a.js","line":');
+  assert.equal(danglingColonRes.valid, true);
+  assert.deepEqual(danglingColonRes.parsed, { path: 'a.js' });
+
+  // 5. Unescaped newlines/tabs, invalid \' escape, incomplete \u12, trailing garbage, truncated boolean
+  const ctrlRes = repairToolCallJson('{"code":"line1\nline2\tindent","quote":"don\\\'t","ok":tru');
+  assert.equal(ctrlRes.valid, true);
+  assert.deepEqual(ctrlRes.parsed, { code: 'line1\nline2\tindent', quote: "don't", ok: true });
+
+  const unicodeTruncRes = repairToolCallJson('{"s":"hello\\u12');
+  assert.equal(unicodeTruncRes.valid, true);
+  assert.deepEqual(unicodeTruncRes.parsed, { s: 'hello' });
+
+  const extraCloseRes = repairToolCallJson('{"ok":true}}');
+  assert.equal(extraCloseRes.valid, true);
+  assert.deepEqual(extraCloseRes.parsed, { ok: true });
+
+  // #177-2 regression: short prose label directly preceding markdown code fence
+  const labeledFenceRes = repairToolCallJson('Arguments:\n```json\n{"path":"/tmp/a"}\n```');
+  assert.equal(labeledFenceRes.valid, true);
+  assert.equal(labeledFenceRes.repaired, true);
+  assert.deepEqual(labeledFenceRes.parsed, { path: '/tmp/a' });
+  assert.ok(labeledFenceRes.fixes.includes('strip_leading_prose'));
+  assert.ok(labeledFenceRes.fixes.includes('strip_markdown_fence'));
+
+  // 6. Fail-closed guards: empty, non-JSON garbage, excessive depth
+  assert.equal(repairToolCallJson('').valid, false);
+  assert.equal(repairToolCallJson('   ').valid, false);
+  assert.equal(repairToolCallJson('not json at all @@@').valid, false);
+  assert.equal(repairToolCallJson('['.repeat(70)).valid, false);
+
+  // 7. Live loopback E2E: JSON repair + buffered SSE repair + post-flush append-only SSE repair + unrepairable self-heal
+  let jsonHits = 0;
+  let sseBufferedHits = 0;
+  let ssePostFlushHits = 0;
+  let unrepairableHits = 0;
+
+  const upstream = await startMockServer(async (req, res, body) => {
+    const mode = req.headers['x-repair-mode'];
+    if (mode === 'json') {
+      jsonHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'chatcmpl_repair_1',
+        object: 'chat.completion',
+        model: body.model,
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: 'call_json_1',
+              type: 'function',
+              function: {
+                name: 'read_file',
+                arguments: '```json\n{"path":"desktop/src/main.js",}\n```',
+              },
+            }],
+          },
+          finish_reason: 'tool_calls',
+        }],
+        usage: { prompt_tokens: 200, completion_tokens: 30 },
+      }));
+      return;
+    }
+
+    if (mode === 'sse_buffered') {
+      sseBufferedHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`event: response.output_item.added\ndata: ${JSON.stringify({
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { id: 'fc_buf_1', call_id: 'call_buf_1', type: 'function_call', name: 'edit_file' },
+      })}\n\n`);
+      res.write(`event: response.function_call_arguments.delta\ndata: ${JSON.stringify({
+        type: 'response.function_call_arguments.delta',
+        item_id: 'fc_buf_1',
+        call_id: 'call_buf_1',
+        output_index: 0,
+        delta: '{"path":"desktop/src/kernel.js","line":42,',
+      })}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({
+        type: 'response.completed',
+        response: {
+          id: 'resp_buf_1',
+          model: body.model,
+          output: [{
+            id: 'fc_buf_1',
+            call_id: 'call_buf_1',
+            type: 'function_call',
+            name: 'edit_file',
+            arguments: '{"path":"desktop/src/kernel.js","line":42,',
+          }],
+          usage: { input_tokens: 300, output_tokens: 25 },
+        },
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
+    if (mode === 'sse_post_flush') {
+      ssePostFlushHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      // Emit >240 chars of clean text first so pre-flush buffer commits to client
+      res.write(`data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'Inspecting workspace configuration before applying tool call. '.repeat(6) }, finish_reason: null }],
+      })}\n\n`);
+      await delay(10);
+      // Now emit truncated tool call without closing quote/brace and end stream abruptly without [DONE]
+      res.write(`data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            tool_calls: [{
+              index: 0,
+              id: 'call_post_1',
+              type: 'function',
+              function: { name: 'read_file', arguments: '{"path":"src/post.js' },
+            }],
+          },
+          finish_reason: null,
+        }],
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
+    if (mode === 'unrepairable') {
+      unrepairableHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (unrepairableHits === 1) {
+        res.end(JSON.stringify({
+          id: 'chatcmpl_bad',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id: 'call_bad', type: 'function', function: { name: 'read_file', arguments: '@@@garbage@@@' } }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        }));
+      } else if (req.url === '/v1/responses') {
+        res.end(JSON.stringify({
+          id: 'resp_good',
+          object: 'response',
+          status: 'completed',
+          model: body.model,
+          output: [{
+            id: 'fc_ok',
+            call_id: 'call_ok',
+            type: 'function_call',
+            name: 'read_file',
+            arguments: '{"path":"ok.js"}',
+          }],
+        }));
+      } else {
+        res.end(JSON.stringify({
+          id: 'chatcmpl_good',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id: 'call_ok', type: 'function', function: { name: 'read_file', arguments: '{"path":"ok.js"}' } }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        }));
+      }
+      return;
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'repair-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // E2E A: Non-streaming JSON repair
+  const jRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-repair-mode': 'json' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'read main' }] },
+  });
+  assert.equal(jRes.statusCode, 200);
+  assert.equal(jsonHits, 1, 'repaired in-place with zero upstream retries');
+  assert.equal(jRes.headers['x-coldcoffee-tool-json-repaired'], '1');
+  assert.deepEqual(JSON.parse(jRes.json.choices[0].message.tool_calls[0].function.arguments), { path: 'desktop/src/main.js' });
+
+  // E2E B: Pre-flush buffered Responses SSE repair
+  const bRes = await httpRequest(`${kernel.url}/v1/responses`, {
+    method: 'POST',
+    headers: { 'x-repair-mode': 'sse_buffered' },
+    body: { model: 'gpt-6.3-astra', stream: true, input: 'edit kernel' },
+  });
+  assert.equal(bRes.statusCode, 200);
+  assert.equal(sseBufferedHits, 1, 'buffered SSE repaired without retrying upstream');
+  assert.equal(bRes.headers['x-coldcoffee-tool-json-repaired'], '1');
+  assert.ok(bRes.text.includes('\\"line\\":42}'));
+
+  // E2E C: Post-flush append-only SSE repair
+  const pRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-repair-mode': 'sse_post_flush' },
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: 'stream then tool' }] },
+  });
+  assert.equal(pRes.statusCode, 200);
+  assert.equal(ssePostFlushHits, 1);
+  // Reassemble all streamed tool_calls[0].function.arguments deltas from SSE
+  let reassembled = '';
+  for (const frame of pRes.text.split('\n\n')) {
+    const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
+    if (!dataLine) continue;
+    const obj = JSON.parse(dataLine.slice(5).trim());
+    const argDelta = obj.choices?.[0]?.delta?.tool_calls?.[0]?.function?.arguments;
+    if (argDelta) reassembled += argDelta;
+  }
+  assert.deepEqual(JSON.parse(reassembled), { path: 'src/post.js' });
+
+  // E2E D: Truly unrepairable garbage still falls back to BROKEN_TOOL_CALL self-heal retry
+  const uRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-repair-mode': 'unrepairable' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'unrepairable' }] },
+  });
+  assert.equal(uRes.statusCode, 200);
+  assert.equal(unrepairableHits, 2);
+  assert.deepEqual(JSON.parse(uRes.json.choices[0].message.tool_calls[0].function.arguments), { path: 'ok.js' });
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.toolJsonRepaired, 3);
+  assert.equal(snap.omni.shield.toolJsonRepaired, 3);
+  const repairEvents = events.filter((e) => e.type === TELEMETRY_EVENT_TYPES.TOOL_JSON_REPAIRED);
+  assert.equal(repairEvents.length, 3);
+  assert.deepEqual(repairEvents.map((e) => e.mode), ['json', 'sse_buffered', 'sse_post_flush_append']);
+});
+
+test('v5.3 Unified 4-Provider Cache Economics: OpenAI, Anthropic uncached+read+write, Gemini usageMetadata, DeepSeek cache_hit', async (t) => {
+  const upstream = await startMockServer((req, res) => {
+    if (req.url === '/v1/responses') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'resp_cache_1',
+        model: 'gpt-6.3-astra',
+        output_text: 'OpenAI cached ok.',
+        usage: { input_tokens: 2000, output_tokens: 80, input_tokens_details: { cached_tokens: 1000 } },
+      }));
+      return;
+    }
+    if (req.url === '/v1/messages') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      // Anthropic wire semantics: input_tokens (200) is UNCACHED ONLY! Total prompt = 200 + 1600 + 200 = 2000.
+      res.write(`event: message_start\ndata: ${JSON.stringify({
+        type: 'message_start',
+        message: {
+          id: 'msg_cache_1',
+          model: 'claude-fable-5.2',
+          usage: { input_tokens: 200, cache_read_input_tokens: 1600, cache_creation_input_tokens: 200 },
+        },
+      })}\n\n`);
+      res.write(`event: content_block_delta\ndata: ${JSON.stringify({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: 'Anthropic cached ok.' },
+      })}\n\n`);
+      // message_delta omits cache counters -> MUST NOT zero out message_start cacheRead/cacheWrite!
+      res.write(`event: message_delta\ndata: ${JSON.stringify({
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn' },
+        usage: { output_tokens: 75 },
+      })}\n\n`);
+      res.write(`event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`);
+      res.end();
+      return;
+    }
+    if (req.url.includes('/v1beta/models/gemini-4:generateContent')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        modelVersion: 'gemini-4',
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Gemini cached ok.' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 800, candidatesTokenCount: 60, thoughtsTokenCount: 40 },
+      }));
+      return;
+    }
+    if (req.url === '/v1/chat/completions') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'chatcmpl_ds_1',
+        object: 'chat.completion',
+        model: 'deepseek-reasoner',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'DeepSeek cached ok.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1000, prompt_cache_hit_tokens: 900, prompt_cache_miss_tokens: 100, completion_tokens: 50 },
+      }));
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'cache-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  assert.equal((await httpRequest(`${kernel.url}/v1/responses`, {
+    method: 'POST', body: { model: 'gpt-6.3-astra', stream: false, input: 'hi openai' },
+  })).statusCode, 200);
+
+  assert.equal((await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST', body: { model: 'claude-fable-5.2', stream: true, messages: [{ role: 'user', content: 'hi claude' }] },
+  })).statusCode, 200);
+
+  assert.equal((await httpRequest(`${kernel.url}/v1beta/models/gemini-4:generateContent`, {
+    method: 'POST', body: { contents: [{ role: 'user', parts: [{ text: 'hi gemini' }] }] },
+  })).statusCode, 200);
+
+  assert.equal((await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST', body: { model: 'deepseek-reasoner', stream: false, messages: [{ role: 'user', content: 'hi deepseek' }] },
+  })).statusCode, 200);
+
+  const snap = kernel.snapshot();
+  const m = snap.metrics;
+  assert.equal(m.totalPromptTokens, 6000);
+  assert.equal(m.totalInputTokens, 6000);
+  assert.equal(m.totalCachedTokens, 4300);
+  assert.equal(m.totalCacheWriteTokens, 200);
+  // 1000*0.50 + 1600*0.90 + 800*0.75 + 900*0.90 = 500 + 1440 + 600 + 810 = 3350
+  assert.equal(m.estimatedTokensSaved, 3350);
+  assert.ok(m.cacheHitRate > 0.71 && m.cacheHitRate <= 1.0);
+
+  assert.equal(m.cacheByProvider.openai.promptTokens, 2000);
+  assert.equal(m.cacheByProvider.openai.cachedTokens, 1000);
+  assert.equal(m.cacheByProvider.openai.hitRate, 0.5);
+  assert.equal(m.cacheByProvider.openai.estimatedTokensSaved, 500);
+
+  assert.equal(m.cacheByProvider.anthropic.promptTokens, 2000);
+  assert.equal(m.cacheByProvider.anthropic.cachedTokens, 1600);
+  assert.equal(m.cacheByProvider.anthropic.cacheWriteTokens, 200);
+  assert.equal(m.cacheByProvider.anthropic.hitRate, 0.8);
+  assert.equal(m.cacheByProvider.anthropic.estimatedTokensSaved, 1440);
+
+  assert.equal(m.cacheByProvider.gemini.promptTokens, 1000);
+  assert.equal(m.cacheByProvider.gemini.cachedTokens, 800);
+  assert.equal(m.cacheByProvider.gemini.hitRate, 0.8);
+  assert.equal(m.cacheByProvider.gemini.estimatedTokensSaved, 600);
+
+  assert.equal(m.cacheByProvider.deepseek.promptTokens, 1000);
+  assert.equal(m.cacheByProvider.deepseek.cachedTokens, 900);
+  assert.equal(m.cacheByProvider.deepseek.hitRate, 0.9);
+  assert.equal(m.cacheByProvider.deepseek.estimatedTokensSaved, 810);
+
+  assert.equal(snap.omni.cacheEconomics.estimatedTokensSaved, 3350);
+  assert.equal(resolveUsageProvider({ protocol: 'google-gemini' }), 'gemini');
+  assert.equal(CACHE_SAVINGS_WEIGHTS.anthropic, 0.9);
+
+  // #177-1 regressions: cross-protocol claude-* & gemini-* over OpenAI-compatible relays + Anthropic cache_creation object fallback
+  const claudeOverChat = inspectJsonResponse({
+    protocol: 'openai-chat',
+    json: {
+      model: 'claude-sonnet-4-6',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 800 } },
+    },
+  });
+  assert.equal(claudeOverChat.usage.provider, 'anthropic');
+  assert.equal(claudeOverChat.usage.promptTokens, 1000);
+  assert.equal(claudeOverChat.usage.cachedTokens, 800);
+  assert.equal(claudeOverChat.usage.outputTokens, 50);
+
+  const claudeOverResp = inspectJsonResponse({
+    protocol: 'openai-responses',
+    json: {
+      model: 'claude-fable-5.2',
+      output_text: 'ok',
+      usage: { input_tokens: 1000, output_tokens: 40, input_tokens_details: { cached_tokens: 750 } },
+    },
+  });
+  assert.equal(claudeOverResp.usage.provider, 'anthropic');
+  assert.equal(claudeOverResp.usage.promptTokens, 1000);
+  assert.equal(claudeOverResp.usage.cachedTokens, 750);
+  assert.equal(claudeOverResp.usage.outputTokens, 40);
+
+  const geminiOverChat = inspectJsonResponse({
+    protocol: 'openai-chat',
+    json: {
+      model: 'gemini-2.5-pro',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+      usage: {
+        prompt_tokens: 1000,
+        completion_tokens: 80,
+        prompt_tokens_details: { cached_tokens: 600 },
+        completion_tokens_details: { reasoning_tokens: 30 },
+      },
+    },
+  });
+  assert.equal(geminiOverChat.usage.provider, 'gemini');
+  assert.equal(geminiOverChat.usage.promptTokens, 1000);
+  assert.equal(geminiOverChat.usage.cachedTokens, 600);
+  assert.equal(geminiOverChat.usage.reasoningTokens, 30);
+  assert.equal(geminiOverChat.usage.outputTokens, 80);
+
+  const anthropicCacheCreationObj = inspectJsonResponse({
+    protocol: 'anthropic-messages',
+    json: {
+      model: 'claude-fable-5.2',
+      content: [{ type: 'text', text: 'ok' }],
+      usage: {
+        input_tokens: 150,
+        cache_read_input_tokens: 500,
+        cache_creation_input_tokens: 0,
+        cache_creation: { ephemeral_5m_input_tokens: 350, ephemeral_1h_input_tokens: 0 },
+        output_tokens: 20,
+      },
+    },
+  });
+  assert.equal(anthropicCacheCreationObj.usage.promptTokens, 1000);
+  assert.equal(anthropicCacheCreationObj.usage.cachedTokens, 500);
+  assert.equal(anthropicCacheCreationObj.usage.cacheWriteTokens, 350);
+});
+
+test('v5.3 Opt-In Auto Cache Breakpoints: Anthropic /v1/messages prefix tagging, caller-managed respect & 4-breakpoint clamp', async (t) => {
+  const longSystem = 'Static architectural contract and workspace specification. '.repeat(25); // > 1024 chars
+  const longTools = Array.from({ length: 8 }, (_, i) => ({
+    name: `tool_op_${i}`,
+    description: `Executes deterministic verification step ${i} across workspace modules with strict invariants.`,
+    input_schema: { type: 'object', properties: { path: { type: 'string' }, mode: { type: 'string' } } },
+  }));
+
+  // 1. Disabled by default: leaves system & tools untouched
+  const offNorm = normalizeRequestForModel({
+    model: 'claude-fable-5.2',
+    system: longSystem,
+    tools: longTools,
+    messages: [{ role: 'user', content: 'run check' }],
+  }, { protocol: 'anthropic-messages', model: 'claude-fable-5.2', autoCacheBreakpoints: false });
+  assert.equal(typeof offNorm.payload.system, 'string');
+  assert.equal(offNorm.payload.tools[longTools.length - 1].cache_control, undefined);
+
+  // 2. Enabled: marks last tool AND converts string system -> block with ephemeral cache_control
+  const onNorm = normalizeRequestForModel({
+    model: 'claude-fable-5.2',
+    system: longSystem,
+    tools: longTools,
+    messages: [{ role: 'user', content: 'run check' }],
+  }, { protocol: 'anthropic-messages', model: 'claude-fable-5.2', autoCacheBreakpoints: true });
+  assert.equal(onNorm.normalized, true);
+  assert.ok(onNorm.changes.includes('auto_cache_breakpoints:2'));
+  assert.ok(Array.isArray(onNorm.payload.system));
+  assert.deepEqual(onNorm.payload.system[0].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(onNorm.payload.tools[longTools.length - 1].cache_control, { type: 'ephemeral' });
+
+  // 3. Caller-managed markers (>0 existing) are NEVER overridden; >4 still clamped to latest 4
+  const manualPayload = {
+    model: 'claude-fable-5.2',
+    system: longSystem,
+    tools: longTools,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'manual', cache_control: { type: 'ephemeral' } }] }],
+  };
+  const manualRes = applyAnthropicAutoCacheBreakpoints(manualPayload);
+  assert.equal(manualRes.added, 0);
+  assert.equal(manualRes.skipped, 'caller_managed');
+  assert.equal(typeof manualPayload.system, 'string');
+
+  const sixMarkers = {
+    model: 'claude-fable-5.2',
+    system: [
+      { type: 'text', text: 's1', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 's2', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 's3', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 's4', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 's5', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 's6', cache_control: { type: 'ephemeral' } },
+    ],
+    messages: [{ role: 'user', content: 'hi' }],
+  };
+  const clampedNorm = normalizeRequestForModel(sixMarkers, {
+    protocol: 'anthropic-messages',
+    model: 'claude-fable-5.2',
+    autoCacheBreakpoints: true,
+  });
+  assert.equal(clampedNorm.payload.system.filter((b) => b.cache_control).length, 4);
+  assert.equal(clampedNorm.payload.system[0].cache_control, undefined);
+  assert.deepEqual(clampedNorm.payload.system[5].cache_control, { type: 'ephemeral' });
+
+  // 4. Short prefix (< 1024 chars) adds 0 breakpoints
+  const shortNorm = normalizeRequestForModel({
+    model: 'claude-fable-5.2',
+    system: 'Short system prompt.',
+    messages: [{ role: 'user', content: 'hi' }],
+  }, { protocol: 'anthropic-messages', model: 'claude-fable-5.2', autoCacheBreakpoints: true });
+  assert.equal(typeof shortNorm.payload.system, 'string');
+
+  // 5. Live runtime toggle via POST /kernel/self-heal { autoCacheBreakpoints: true }
+  let seenUpstreamBody = null;
+  const upstream = await startMockServer((_req, res, body) => {
+    seenUpstreamBody = body;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'msg_bp_1',
+      model: 'claude-fable-5.2',
+      content: [{ type: 'text', text: 'Breakpoint applied.' }],
+      usage: { input_tokens: 100, cache_creation_input_tokens: 900, output_tokens: 12 },
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'bp-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const cfgRes = await httpRequest(`${kernel.url}/kernel/self-heal`, {
+    method: 'POST',
+    body: { autoCacheBreakpoints: true },
+  });
+  assert.equal(cfgRes.statusCode, 200);
+  assert.equal(cfgRes.json.selfHeal.autoCacheBreakpoints, true);
+
+  const liveRes = await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST',
+    body: {
+      model: 'claude-fable-5.2',
+      stream: false,
+      system: longSystem,
+      tools: longTools,
+      messages: [{ role: 'user', content: 'hello' }],
+    },
+  });
+  assert.equal(liveRes.statusCode, 200);
+  assert.ok(Array.isArray(seenUpstreamBody.system));
+  assert.deepEqual(seenUpstreamBody.system[0].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(seenUpstreamBody.tools[longTools.length - 1].cache_control, { type: 'ephemeral' });
+  assert.equal(kernel.snapshot().metrics.totalCacheWriteTokens, 900);
+  assert.equal(kernel.snapshot().metrics.totalPromptTokens, 1000);
 });
 

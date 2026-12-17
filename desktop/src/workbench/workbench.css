@@ -1990,3 +1990,152 @@ dialog p {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   ColdCoffee v5.3 High-Contrast Light Theme (WCAG AA/AAA)
+   ========================================================================== */
+body[data-theme="v5-light"],
+body[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f3fa;
+  --bg-elev: #ede9fe;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-solid: #ffffff;
+  --surface-raised: #f8f6fd;
+  --panel: #ffffff;
+  --panel-hover: #f3effc;
+  --line: #d8cdf8;
+  --line-soft: #e6dff9;
+  --line-strong: #8b5cf6;
+  --line-hot: #be123c;
+  --violet: #6d28d9;
+  --violet-glow: #5b21b6;
+  --violet-deep: #4c1d95;
+  --crimson: #be123c;
+  --crimson-deep: #9f1239;
+  --crimson-soft: #9f1239;
+  --cyan: #0e7490;
+  --emerald: #047857;
+  --gold: #b45309;
+  --gold-bg: #fef3c7;
+  --gold-line: #d97706;
+  --text: #161126;
+  --muted: #4c4563;
+  --dim: #5e5578;
+  --accent: #6d28d9;
+  --accent-deep: #be123c;
+  --accent-soft: #5b21b6;
+  --soft: #4c1d95;
+  background:
+    radial-gradient(920px 520px at 14% -8%, rgba(109, 40, 217, 0.08), transparent 60%),
+    radial-gradient(760px 460px at 88% 4%, rgba(190, 18, 60, 0.06), transparent 60%),
+    linear-gradient(rgba(109, 40, 217, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(109, 40, 217, 0.04) 1px, transparent 1px),
+    #f5f3fa;
+  background-size: auto, auto, 44px 44px, 44px 44px, auto;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .topbar,
+body[data-theme="light"] .topbar,
+body[data-theme="v5-light"] .sidebar,
+body[data-theme="light"] .sidebar {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: #d8cdf8;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .brand strong,
+body[data-theme="v5-light"] .top-state,
+body[data-theme="v5-light"] .sidebar .nav,
+body[data-theme="v5-light"] .sidebar .nav span,
+body[data-theme="v5-light"] h1,
+body[data-theme="v5-light"] h2,
+body[data-theme="v5-light"] h3,
+body[data-theme="v5-light"] strong,
+body[data-theme="v5-light"] label {
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .top-state {
+  background: #ffffff;
+  border-color: #d8cdf8;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .top-state .version {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+  color: #4c1d95;
+}
+
+body[data-theme="v5-light"] .vg-heading h1,
+body[data-theme="v5-light"] .vg-heading h2,
+body[data-theme="v5-light"] .vg-heading strong,
+body[data-theme="v5-light"] .vg-heading .model-title,
+body[data-theme="v5-light"] .vg-heading .vg-hero-sign,
+body[data-theme="v5-light"] .noir62-banner h1,
+body[data-theme="v5-light"] .noir62-banner strong {
+  color: #f8f7fc;
+}
+
+body[data-theme="v5-light"] .vg-heading .vg-pill,
+body[data-theme="v5-light"] .vg-heading .vg-primary,
+body[data-theme="v5-light"] .vg-heading .vg-secondary {
+  color: #f8f7fc;
+}
+
+body[data-theme="v5-light"] .vg-heading .vg-gold-btn {
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .sidebar .nav {
+  background: #f8f6fd;
+  border-color: #e6dff9;
+}
+
+body[data-theme="v5-light"] .sidebar .nav.active {
+  background: #ede9fe;
+  border-color: #6d28d9;
+  color: #4c1d95;
+}
+
+body[data-theme="v5-light"] .sidebar .nav.active span {
+  color: #4c1d95;
+}
+
+body[data-theme="v5-light"] button,
+body[data-theme="v5-light"] .display-controls,
+body[data-theme="v5-light"] .v4-hud-strip,
+body[data-theme="v5-light"] .v4-hud-pill,
+body[data-theme="v5-light"] .closed-pitch,
+body[data-theme="v5-light"] .panel,
+body[data-theme="v5-light"] .relay-codex-onboarding,
+body[data-theme="v5-light"] .relay-api-banner {
+  background: #ffffff;
+  border-color: #d8cdf8;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] input,
+body[data-theme="v5-light"] select,
+body[data-theme="v5-light"] textarea {
+  background: #f8f6fd;
+  border-color: #c4b5fd;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .closed-pitch p,
+body[data-theme="v5-light"] .sidebar .side-bottom p,
+body[data-theme="v5-light"] .panel-subtitle,
+body[data-theme="v5-light"] .footnote {
+  color: #4c4563;
+}
+
+body[data-theme="v5-light"] .v4-hud-pill.core,
+body[data-theme="v5-light"] .v4-hud-jump,
+body[data-theme="v5-light"] .closed-go {
+  background: #ede9fe;
+  border-color: #6d28d9;
+  color: #4c1d95;
+}

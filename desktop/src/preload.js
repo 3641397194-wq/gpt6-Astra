@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld("coldbrew", {
     setSelfHeal: (config) => ipcRenderer.invoke("coldbrew:kernel-self-heal", config),
     injectDemo: (options) => ipcRenderer.invoke("coldbrew:kernel-demo-inject", options),
     exportDiagnostics: (options) => ipcRenderer.invoke("coldbrew:kernel-diagnostics-export", options),
+    queryTraces: (options) => ipcRenderer.invoke("coldbrew:kernel-traces", options),
     relayStatus: () => ipcRenderer.invoke("coldbrew:kernel-relay-status"),
     probeRelay: (options) => ipcRenderer.invoke("coldbrew:kernel-relay-probe", options),
     switchModel: (modelOrPayload, options) => {

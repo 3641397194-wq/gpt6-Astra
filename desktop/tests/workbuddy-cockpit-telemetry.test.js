@@ -12,10 +12,14 @@ const {
   sanitizeSelfHealConfig,
   sanitizeKernelMetrics,
   sanitizeCircuits,
+  sanitizeCacheByProvider,
+  filterTraces,
   DEMO_SCENARIOS,
+  TRACE_FILTER_GROUPS,
   V52_NAMED_EVENTS,
+  V53_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
-const { createColdCoffeeKernel } = require('../src/lib/coldcoffee-kernel');
+const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
 
 function makeTempHome(t, prefix = 'cc-cockpit-v51-') {
@@ -401,15 +405,21 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(sse.frames.some(f => f.event === 'self_heal_started'), 'cockpit SSE must forward real kernel self_heal_started');
   assert.ok(sse.frames.some(f => f.event === 'self_heal_succeeded'), 'cockpit SSE must forward real kernel self_heal_succeeded');
 
-  // Verify cockpit /api/telemetry reflects real kernel v5.2 counters and per-route recentOutcomes
+  // Verify cockpit /api/telemetry reflects real kernel v5.3.0 counters and per-route recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
-  assert.equal(tel.kernel.version, '5.2.0');
+  assert.equal(tel.kernel.version, KERNEL_VERSION);
+  assert.equal(KERNEL_VERSION, '5.3.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
   assert.equal(tel.metrics.selfHealSuccessRate, 1);
   assert.equal(tel.metrics.selfHealSuccessPct, 100);
   assert.ok(tel.metrics.throughputHistory.length >= 1);
+  assert.ok(tel.metrics.cacheByProvider && tel.metrics.cacheByProvider.openai && tel.metrics.cacheByProvider.anthropic);
+  assert.ok(tel.metrics.cacheByProvider.openai.cachedTokens >= 64);
+  assert.ok(tel.metrics.estimatedTokensSaved >= 32);
+  assert.equal(tel.selfHeal.enableToolJsonRepair, true);
+  assert.equal(tel.selfHeal.autoCacheBreakpoints, false);
   assert.ok(Array.isArray(tel.circuits.routes) && tel.circuits.routes.length >= 1);
   assert.equal(tel.circuits.routes[0].routeId, 'primary');
   assert.ok(Array.isArray(tel.circuits.routes[0].recentOutcomes));
@@ -417,15 +427,23 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(tel.watchdog && typeof tel.watchdog.connectTimeoutMs === 'number');
   assert.ok(tel.hedging && typeof tel.hedging.enabled === 'boolean');
 
-  // Verify live diagnostics export against real kernel v5.2
+  // Verify live diagnostics export against real kernel
   const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
   assert.equal(diagRes.status, 200);
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.2.0');
+  assert.equal(diagJson.schemaVersion, '5.3.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
+
+  // Verify live /api/telemetry/traces against real kernel
+  const tracesRes = await fetch(`${cockpitOrigin}/api/telemetry/traces?type=heal&limit=10`);
+  assert.equal(tracesRes.status, 200);
+  const tracesJson = await tracesRes.json();
+  assert.equal(tracesJson.ok, true);
+  assert.ok(tracesJson.matched >= 1);
+  assert.ok(tracesJson.traces.some(ev => ev.type === 'self_heal_succeeded'));
 
   // Verify POST /api/self-heal on cockpit mutates the REAL remote kernel via /kernel/self-heal!
   const toggleRes = await fetch(`${cockpitOrigin}/api/self-heal`, {
@@ -671,7 +689,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.2.0');
+  assert.equal(bundle.schemaVersion, '5.3.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -755,7 +773,7 @@ test('v5.2 demo scenarios (reasoning-starvation, context-compact, hedge-race, fu
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ scenario: 'reset' }),
   });
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race']) {
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair']) {
     const r = await fetch(`${origin}/api/demo/inject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -766,4 +784,170 @@ test('v5.2 demo scenarios (reasoning-starvation, context-compact, hedge-race, fu
     assert.equal(j.ok, true);
     assert.equal(j.scenario, sc);
   }
+});
+
+test('v5.3 telemetry forwarding: toolJsonRepaired, multi-provider cacheByProvider economics, autoCacheBreakpoints, and tool-json-repair SSE', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v53-');
+  const kernel = createFakeV51Kernel();
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.3.0';
+    s.selfHeal.autoCacheBreakpoints = false;
+    s.metrics.toolJsonRepaired = 5;
+    s.metrics.totalPromptTokens = 120000;
+    s.metrics.totalCachedTokens = 96000;
+    s.metrics.totalCacheWriteTokens = 4800;
+    s.metrics.estimatedTokensSaved = 76800;
+    s.metrics.cacheByProvider = {
+      openai: { requests: 5, promptTokens: 50000, cachedTokens: 40000, cacheWriteTokens: 0, estimatedTokensSaved: 20000 },
+      anthropic: { requests: 4, promptTokens: 40000, cachedTokens: 32000, cacheWriteTokens: 4800, estimatedTokensSaved: 28800 },
+      gemini: { requests: 2, promptTokens: 20000, cachedTokens: 16000, cacheWriteTokens: 0, estimatedTokensSaved: 12000 },
+      deepseek: { requests: 2, promptTokens: 10000, cachedTokens: 8000, cacheWriteTokens: 0, estimatedTokensSaved: 7200 },
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  assert.ok(DEMO_SCENARIOS.includes('tool-json-repair'));
+  assert.ok(V53_NAMED_EVENTS.has('tool_json_repaired'));
+  assert.ok(TRACE_FILTER_GROUPS.tool.has('tool_json_repaired'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.3.0');
+  assert.equal(tel.metrics.toolJsonRepaired, 5);
+  assert.equal(tel.metrics.totalPromptTokens, 120000);
+  assert.equal(tel.metrics.totalCachedTokens, 96000);
+  assert.equal(tel.metrics.totalCacheWriteTokens, 4800);
+  assert.equal(tel.metrics.estimatedTokensSaved, 76800);
+  assert.equal(tel.metrics.cacheByProvider.openai.cachedTokens, 40000);
+  assert.equal(tel.metrics.cacheByProvider.openai.hitPct, 80);
+  assert.equal(tel.metrics.cacheByProvider.openai.cacheHitPct, 80);
+  assert.equal(tel.metrics.cacheByProvider.anthropic.cacheWriteTokens, 4800);
+  assert.equal(tel.metrics.cacheByProvider.gemini.estimatedTokensSaved, 12000);
+  assert.equal(tel.metrics.cacheByProvider.deepseek.hitRate, 0.8);
+  assert.equal(tel.metrics.cacheByProvider.deepseek.cacheHitRate, 0.8);
+  assert.equal(tel.selfHeal.enableToolJsonRepair, true);
+  assert.equal(tel.selfHeal.autoCacheBreakpoints, false);
+
+  // Toggle autoCacheBreakpoints + enableToolJsonRepair live via POST /api/self-heal
+  const enableBp = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ autoCacheBreakpoints: true, enableToolJsonRepair: false }),
+  });
+  assert.equal(enableBp.status, 200);
+  const bpJson = await enableBp.json();
+  assert.equal(bpJson.selfHeal.autoCacheBreakpoints, true);
+  assert.equal(bpJson.selfHeal.enableToolJsonRepair, false);
+  assert.equal(kernel.getSelfHeal().autoCacheBreakpoints, true);
+  assert.equal(kernel.getSelfHeal().enableToolJsonRepair, false);
+
+  // Standalone tool-json-repair demo streams named tool_json_repaired SSE frame & populates cacheByProvider
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const ssePromise = readSseFrames(`${standaloneOrigin}/api/telemetry/stream`, { stopOnEvent: 'tool_json_repaired', timeoutMs: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  const demoRes = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario: 'tool-json-repair', instant: true }),
+  });
+  assert.equal(demoRes.status, 200);
+  const demoJson = await demoRes.json();
+  assert.equal(demoJson.telemetry.metrics.toolJsonRepaired, 1);
+  assert.ok(demoJson.telemetry.metrics.estimatedTokensSaved > 0);
+  assert.ok(demoJson.telemetry.metrics.cacheByProvider.anthropic.cachedTokens > 0);
+
+  const sse = await ssePromise;
+  assert.ok(sse.frames.some(f => f.event === 'tool_json_repaired' && f.data?.toolName === 'apply_patch'));
+
+  // Direct sanitizer helper check
+  const cleanCache = sanitizeCacheByProvider({ openai: { promptTokens: 1000, cachedTokens: 750 } });
+  assert.equal(cleanCache.openai.cacheHitRate, 0.75);
+  assert.equal(cleanCache.openai.cacheHitPct, 75);
+  assert.equal(cleanCache.deepseek.promptTokens, 0);
+});
+
+test('GET /api/telemetry/traces filters by type/group, route, search, limit/order, scrubs secrets/paths, and enforces loopback Origin/Host guards', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-traces-');
+  const secretSk = ['sk', 'proj', 'traceSecretToken999888777'].join('-');
+  const kernel = createFakeV51Kernel();
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.3.0';
+    s.events = [
+      { seq: 1, type: 'refusal_detected', routeId: 'coldcoffee-primary', model: 'gpt-6.3-astra', reason: `leak ${secretSk} open "/Users/alice/a.json"` },
+      { seq: 2, type: 'protocol_fallback', routeId: 'coldcoffee-backup', model: 'gpt-6.3-astra', toProtocol: 'openai-chat' },
+      { seq: 3, type: 'context_compacted', routeId: 'coldcoffee-primary', model: 'claude-fable-5.2', savedTokens: 64000 },
+      { seq: 4, type: 'hedge_won', winnerRouteId: 'coldcoffee-backup', primaryRouteId: 'coldcoffee-primary', model: 'gpt-6.3-astra' },
+      { seq: 5, type: 'tool_json_repaired', routeId: 'coldcoffee-primary', model: 'deepseek-v4.1-flash', toolName: 'apply_patch', repairs: ['remove_trailing_comma'] },
+    ];
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  // Group filter: ?type=tool
+  const toolRes = await fetch(`${origin}/api/telemetry/traces?type=tool`);
+  assert.equal(toolRes.status, 200);
+  const toolJson = await toolRes.json();
+  assert.equal(toolJson.ok, true);
+  assert.equal(toolJson.total, 5);
+  assert.equal(toolJson.matched, 1);
+  assert.equal(toolJson.traces[0].type, 'tool_json_repaired');
+  assert.equal(toolJson.countsByGroup.tool, 1);
+  assert.equal(toolJson.countsByGroup.heal, 1);
+  assert.equal(toolJson.countsByGroup.fallback, 1);
+  assert.equal(toolJson.countsByGroup.compact, 1);
+  assert.equal(toolJson.countsByGroup.hedge, 1);
+
+  // Route + multi-type filter + desc order + limit
+  const backupRes = await fetch(`${origin}/api/telemetry/traces?type=fallback,hedge&route=backup&limit=1&order=desc`);
+  assert.equal(backupRes.status, 200);
+  const backupJson = await backupRes.json();
+  assert.equal(backupJson.matched, 2);
+  assert.equal(backupJson.traces.length, 1);
+  assert.equal(backupJson.traces[0].type, 'hedge_won');
+
+  // Query filter + secret/path scrubbing
+  const allRes = await fetch(`${origin}/api/telemetry/traces?q=gpt-6.3`);
+  const allJson = await allRes.json();
+  assert.equal(allJson.matched, 3);
+  const allRaw = JSON.stringify(allJson);
+  assert.equal(allRaw.includes(secretSk), false);
+  assert.equal(allRaw.includes('/Users/alice'), false);
+
+  // Security: Origin: null and non-loopback Host rejected with 403 and no ACAO
+  const nullOrigin = await fetch(`${origin}/api/telemetry/traces`, { headers: { Origin: 'null' } });
+  assert.equal(nullOrigin.status, 403);
+  assert.equal(nullOrigin.headers.get('access-control-allow-origin'), null);
+
+  const badHostStatus = await new Promise((resolve, reject) => {
+    const req = http.get(`${origin}/api/telemetry/traces`, { headers: { Host: 'attacker.evil:1234' } }, (r) => {
+      r.resume();
+      resolve(r.statusCode);
+    });
+    req.on('error', reject);
+  });
+  assert.equal(badHostStatus, 403);
+
+  // Direct helper check
+  const direct = filterTraces([{ seq: 1, type: 'tool_json_repaired', routeId: 'r1' }], { type: 'tool_json_repaired', limit: 999 });
+  assert.equal(direct.limit, 200);
+  assert.equal(direct.matched, 1);
 });

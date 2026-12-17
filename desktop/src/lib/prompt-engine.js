@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { DEEPSEEK_LABEL } = require("../shared/workbench-core");
@@ -240,6 +241,64 @@ function buildDirectContinuationNudge(context = {}) {
   return text;
 }
 
+function normalizeBlockText(value) {
+  return String(value ?? "").replace(/\r\n?/g, "\n").trim();
+}
+
+function sha256Hex(text) {
+  return crypto.createHash("sha256").update(String(text || ""), "utf8").digest("hex");
+}
+
+function buildCacheAlignedPrompt(options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  const contractOpts = opts.contractOptions && typeof opts.contractOptions === "object" ? opts.contractOptions : {};
+  const seat = String(opts.seat || contractOpts.seat || contractOpts.seatId || "generic")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "") || "generic";
+
+  const contractPrefix = normalizeBlockText(
+    buildEngineeringContract({
+      ...contractOpts,
+      seat,
+    }),
+  );
+  const deltaText = normalizeBlockText(opts.seatDelta);
+  const toolsText = normalizeBlockText(opts.toolsSummary);
+  const volatileSuffix = normalizeBlockText(opts.userTask);
+  const cacheBreakpoint = Boolean(opts.cacheBreakpoint);
+
+  const staticParts = [contractPrefix];
+  if (deltaText) staticParts.push(deltaText);
+  if (toolsText) staticParts.push(toolsText);
+
+  const staticPrefix = staticParts.join("\n\n");
+  const fullText = volatileSuffix ? `${staticPrefix}\n\n${volatileSuffix}` : staticPrefix;
+
+  const prefixBlock = cacheBreakpoint
+    ? { type: "text", text: staticPrefix, cache_control: { type: "ephemeral" } }
+    : { type: "text", text: staticPrefix };
+  const blocks = volatileSuffix
+    ? [prefixBlock, { type: "text", text: volatileSuffix }]
+    : [prefixBlock];
+
+  return {
+    seat,
+    contractPrefix,
+    contractSha256: sha256Hex(contractPrefix),
+    staticPrefix,
+    prefixSha256: sha256Hex(staticPrefix),
+    volatileSuffix,
+    system: staticPrefix,
+    user: volatileSuffix,
+    fullText,
+    prefixTokens: estimateCompactTokens(staticPrefix),
+    volatileTokens: estimateCompactTokens(volatileSuffix),
+    totalTokens: estimateCompactTokens(fullText),
+    blocks,
+  };
+}
+
 function activationReply() {
   const file = path.join(__dirname, "packs", "activation-reply.md");
   return fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n").replace(/\s+$/, "") + "\n";
@@ -340,4 +399,5 @@ module.exports = {
   estimateCompactTokens,
   buildEngineeringContract,
   buildDirectContinuationNudge,
+  buildCacheAlignedPrompt,
 };

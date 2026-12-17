@@ -25,12 +25,22 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableContextCompaction: true,
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
+  enableToolJsonRepair: true,
+  autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
 const MAX_HISTORY_SAMPLES = 60;
 const MAX_RECENT_EVENTS = 40;
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
 const MAX_ROUTE_OUTCOMES = 12;
+const CACHE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'gemini', 'deepseek']);
+const TRACE_FILTER_GROUPS = Object.freeze({
+  heal: new Set(['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'reasoning_starvation_healed']),
+  fallback: new Set(['protocol_fallback', 'route_failover', 'circuit_open', 'circuit_half_open', 'circuit_closed', 'model_normalized']),
+  compact: new Set(['context_compacted']),
+  hedge: new Set(['hedge_won', 'hedge_cancelled']),
+  tool: new Set(['tool_json_repaired', 'tool_call', 'mcp_tool']),
+});
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -39,6 +49,7 @@ const DEMO_SCENARIOS = Object.freeze([
   'reasoning-starvation',
   'context-compact',
   'hedge-race',
+  'tool-json-repair',
   'full-cycle',
   'reset',
 ]);
@@ -175,6 +186,12 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const enableEncryptedReasoningFailSoft = typeof src.enableEncryptedReasoningFailSoft === 'boolean'
     ? src.enableEncryptedReasoningFailSoft
     : base.enableEncryptedReasoningFailSoft !== false;
+  const enableToolJsonRepair = typeof src.enableToolJsonRepair === 'boolean'
+    ? src.enableToolJsonRepair
+    : base.enableToolJsonRepair !== false;
+  const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
+    ? src.autoCacheBreakpoints
+    : Boolean(base.autoCacheBreakpoints);
   const contextBudgetTokens = clampInt(
     src.contextBudgetTokens ?? base.contextBudgetTokens,
     1024,
@@ -226,7 +243,90 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableContextCompaction,
     enableReasoningStarvationHeal,
     enableEncryptedReasoningFailSoft,
+    enableToolJsonRepair,
+    autoCacheBreakpoints,
     contextBudgetTokens,
+  };
+}
+
+function normalizeCacheByProvider(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const p of CACHE_PROVIDERS) {
+    const b = src[p] && typeof src[p] === 'object' ? src[p] : {};
+    const promptTokens = Math.max(0, Math.round(Number(b.promptTokens ?? b.inputTokens ?? 0) || 0));
+    const cachedTokens = Math.max(0, Math.round(Number(b.cachedTokens ?? b.cacheReadTokens ?? 0) || 0));
+    const cacheWriteTokens = Math.max(0, Math.round(Number(b.cacheWriteTokens ?? b.cacheCreationTokens ?? 0) || 0));
+    const estimatedTokensSaved = b.estimatedTokensSaved !== undefined && b.estimatedTokensSaved !== null
+      ? Math.max(0, Math.round(Number(b.estimatedTokensSaved) || 0))
+      : Math.max(0, Math.round(Number(b.tokensSaved ?? cachedTokens) || 0));
+    const requests = Math.max(0, Math.round(Number(b.requests ?? b.count ?? 0) || 0));
+    const rates = normalizeRateAndPct(b.hitRate ?? b.cacheHitRate, b.hitPct ?? b.cacheHitPct, cachedTokens, promptTokens);
+    out[p] = {
+      requests,
+      promptTokens,
+      cachedTokens,
+      cacheWriteTokens,
+      estimatedTokensSaved,
+      hitRate: rates.rate,
+      hitPct: rates.pct,
+      cacheHitRate: rates.rate,
+      cacheHitPct: rates.pct,
+    };
+  }
+  return out;
+}
+
+function eventMatchesTraceToken(ev, token) {
+  if (!token || token === 'all') return true;
+  const evType = String(ev?.type || '').trim().toLowerCase();
+  if (evType === token) return true;
+  const grp = TRACE_FILTER_GROUPS[token];
+  if (grp && grp.has(evType)) return true;
+  if (token === 'tool' && typeof ev?.toolName === 'string' && ev.toolName.trim()) return true;
+  return false;
+}
+
+function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc' } = {}) {
+  const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0 };
+  for (const ev of all) {
+    for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
+      if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
+    }
+  }
+  const typeTokens = String(type || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const routeFilter = String(route || '').trim().toLowerCase();
+  const qFilter = String(q || '').trim().toLowerCase().slice(0, 64);
+  const safeLimit = clampInt(limit, 1, 200, 50);
+  const safeOrder = String(order || 'asc').trim().toLowerCase() === 'desc' ? 'desc' : 'asc';
+  const matched = all.filter(ev => {
+    if (typeTokens.length > 0 && !typeTokens.includes('all')) {
+      if (!typeTokens.some(tok => eventMatchesTraceToken(ev, tok))) return false;
+    }
+    if (routeFilter) {
+      const fields = [ev.routeId, ev.winnerRouteId, ev.primaryRouteId, ev.secondaryRouteId, ev.loserRouteId, ev.routeName]
+        .filter(Boolean).map(v => String(v).toLowerCase());
+      if (!fields.some(v => v.includes(routeFilter))) return false;
+    }
+    if (qFilter) {
+      const hay = [ev.type, ev.model, ev.routeId, ev.strategy, ev.trigger, ev.reason, ev.toolName, ev.protocol]
+        .filter(Boolean).map(v => String(v).toLowerCase()).join(' ');
+      if (!hay.includes(qFilter)) return false;
+    }
+    return true;
+  });
+  const traces = safeOrder === 'desc' ? matched.slice(-safeLimit).reverse() : matched.slice(-safeLimit);
+  return {
+    ok: true,
+    ts: new Date().toISOString(),
+    total: all.length,
+    matched: matched.length,
+    limit: safeLimit,
+    order: safeOrder,
+    filters: { type: typeTokens.length ? typeTokens.join(',') : 'all', route: routeFilter, q: qFilter },
+    countsByGroup,
+    traces,
   };
 }
 
@@ -442,6 +542,27 @@ class VisualGateway {
     const modelNormalizations = Math.max(0, Math.round(Number(km?.modelNormalizations || 0))) + (demo?.modelNormalizations || 0);
     const hedgesWon = Math.max(0, Math.round(Number(km?.hedgesWon || 0))) + (demo?.hedgesWon || 0);
     const hedgesCancelled = Math.max(0, Math.round(Number(km?.hedgesCancelled || 0))) + (demo?.hedgesCancelled || 0);
+    const toolJsonRepaired = Math.max(0, Math.round(Number(km?.toolJsonRepaired || 0))) + (demo?.toolJsonRepaired || 0);
+    const totalInputTokens = Math.max(0, Math.round(Number(km?.totalInputTokens) || 0));
+    const livePromptTokens = Math.max(0, Math.round(Number(km?.totalPromptTokens ?? km?.totalInputTokens) || 0));
+    const hasLivePromptTokens = livePromptTokens > 0;
+    const liveCachedTokens = Math.max(0, Math.round(Number(km?.totalCachedTokens) || 0));
+    const liveCacheWriteTokens = Math.max(0, Math.round(Number(km?.totalCacheWriteTokens) || 0));
+    const liveEstimatedSaved = km?.estimatedTokensSaved !== undefined && km?.estimatedTokensSaved !== null
+      ? Math.max(0, Math.round(Number(km.estimatedTokensSaved) || 0))
+      : liveCachedTokens;
+    const totalPromptTokens = hasLivePromptTokens ? livePromptTokens : (demo ? 107000 : 0);
+    const totalCachedTokens = hasLivePromptTokens ? liveCachedTokens : (demo ? 93440 : 0);
+    const totalCacheWriteTokens = hasLivePromptTokens ? liveCacheWriteTokens : (demo ? 3720 : 0);
+    const estimatedTokensSaved = hasLivePromptTokens ? liveEstimatedSaved : (demo ? 67044 : 0);
+    const cacheByProvider = hasLivePromptTokens
+      ? normalizeCacheByProvider(km?.cacheByProvider)
+      : (demo ? normalizeCacheByProvider({
+          openai: { requests: 4, promptTokens: 42000, cachedTokens: 36960, cacheWriteTokens: 0, estimatedTokensSaved: 18480 },
+          anthropic: { requests: 3, promptTokens: 31000, cachedTokens: 27280, cacheWriteTokens: 3720, estimatedTokensSaved: 24552 },
+          gemini: { requests: 2, promptTokens: 18000, cachedTokens: 15120, cacheWriteTokens: 0, estimatedTokensSaved: 11340 },
+          deepseek: { requests: 2, promptTokens: 16000, cachedTokens: 14080, cacheWriteTokens: 0, estimatedTokensSaved: 12672 },
+        }) : normalizeCacheByProvider(km?.cacheByProvider));
     const healRates = !demo
       ? normalizeRateAndPct(km?.selfHealSuccessRate, km?.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted)
       : normalizeRateAndPct(null, null, selfHealsSucceeded, selfHealsAttempted);
@@ -472,8 +593,8 @@ class VisualGateway {
     const cacheRates = normalizeRateAndPct(
       km?.cacheHitRate ?? gwCacheAvg ?? (demo?.cacheHitRate ?? null),
       km?.cacheHitPct ?? null,
-      Math.max(0, Math.round(Number(km?.totalCachedTokens) || 0)),
-      Math.max(0, Math.round(Number(km?.totalInputTokens) || 0))
+      totalCachedTokens,
+      totalPromptTokens || totalInputTokens
     );
 
     const currentTps = Number(km?.currentTps) > 0
@@ -529,7 +650,7 @@ class VisualGateway {
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.2.0'),
+        version: String(kernelMeta.version || '5.3.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
@@ -546,6 +667,12 @@ class VisualGateway {
         completedSessions: Math.max(0, Math.round(Number(km?.completedSessions ?? safeRoutes.filter(r => r.done && !r.error).length) || 0)),
         failedSessions: Math.max(0, Math.round(Number(km?.failedSessions ?? safeRoutes.filter(r => r.done && (r.error || r.status >= 400)).length) || 0)),
         totalFailovers: Math.max(0, Math.round(Number(km?.totalFailovers || 0))),
+        totalInputTokens,
+        totalPromptTokens,
+        totalCachedTokens,
+        totalCacheWriteTokens,
+        estimatedTokensSaved,
+        cacheByProvider,
         refusalsDetected,
         selfHealsAttempted,
         selfHealsSucceeded,
@@ -558,6 +685,7 @@ class VisualGateway {
         modelNormalizations,
         hedgesWon,
         hedgesCancelled,
+        toolJsonRepaired,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
@@ -581,7 +709,7 @@ class VisualGateway {
     return this.scrubPayload({
       ok: true,
       sanitized: true,
-      schemaVersion: '5.2.0',
+      schemaVersion: '5.3.0',
       exportedAt: new Date().toISOString(),
       source: tel.source,
       environment: {
@@ -600,6 +728,10 @@ class VisualGateway {
       throughputHistory: tel.throughputHistory,
       recentEvents: tel.recentEvents,
     });
+  }
+  queryTraces(query = {}) {
+    const tel = this.telemetry([]);
+    return this.scrubPayload(filterTraces(tel.recentEvents, query));
   }
   clearDemoTimers() {
     for (const timer of this._demoTimers) clearTimeout(timer);
@@ -621,7 +753,7 @@ class VisualGateway {
     if (!this._demoTelemetry) {
       this._demoTelemetry = {
         refusalsDetected: 0, selfHealsAttempted: 0, selfHealsSucceeded: 0, protocolFallbacks: 0,
-        reasoningStarvationsHealed: 0, contextCompactions: 0, modelNormalizations: 0, hedgesWon: 0, hedgesCancelled: 0,
+        reasoningStarvationsHealed: 0, contextCompactions: 0, modelNormalizations: 0, hedgesWon: 0, hedgesCancelled: 0, toolJsonRepaired: 0,
         ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
         cacheHitRate: 86.4, throughputHistory: [],
         routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
@@ -657,6 +789,10 @@ class VisualGateway {
       { type: 'hedge_won', winnerRouteId: 'coldcoffee-backup', loserRouteId: 'coldcoffee-primary', routeId: 'coldcoffee-backup', winnerTtftMs: 96, hedgeDelayMs: 1200, model, counters: { hedgesWon: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'ok' }, ttftMs: 96, tps: 198.6 },
       { type: 'hedge_cancelled', routeId: 'coldcoffee-primary', winnerRouteId: 'coldcoffee-backup', reason: 'winner_first_content_byte', socketDrained: true, model, counters: { hedgesCancelled: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'fallback' }, ttftMs: 96, tps: 198.6 },
     ];
+    const toolJsonSteps = [
+      { type: 'tool_json_repaired', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', toolName: 'apply_patch', callId: 'call_demo_patch_1', fixes: ['strip_code_fence', 'remove_trailing_comma', 'close_unterminated_brace'], repairs: ['strip_code_fence', 'remove_trailing_comma', 'close_unterminated_brace'], originalLength: 184, repairedLength: 171, mode: 'sse_buffered', counters: { toolJsonRepaired: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, ttftMs: 118, tps: 166.2 },
+      { type: 'self_heal_succeeded', trigger: 'malformed_tool_json', strategy: 'tool_json_repair', attempts: 1, routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', toolName: 'apply_patch', latencyMs: 196, counters: { selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, ttftMs: 108, tps: 188.4 },
+    ];
     const allSteps = scenario === 'protocol-fallback'
       ? fallbackSteps
       : scenario === 'reasoning-starvation'
@@ -665,15 +801,17 @@ class VisualGateway {
           ? compactSteps
           : scenario === 'hedge-race'
             ? hedgeSteps
-            : scenario === 'latency-spike'
-              ? [
-                  { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-                  { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-                  { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-                ]
-              : scenario === 'full-cycle'
-                ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps]
-                : refusalSteps;
+            : scenario === 'tool-json-repair'
+              ? toolJsonSteps
+              : scenario === 'latency-spike'
+                ? [
+                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                  ]
+                : scenario === 'full-cycle'
+                  ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps]
+                  : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -688,6 +826,7 @@ class VisualGateway {
       this._demoTelemetry.modelNormalizations += c.modelNormalizations || 0;
       this._demoTelemetry.hedgesWon += c.hedgesWon || 0;
       this._demoTelemetry.hedgesCancelled += c.hedgesCancelled || 0;
+      this._demoTelemetry.toolJsonRepaired += c.toolJsonRepaired || 0;
       if (step.routeOutcome && step.routeOutcome.routeId && ROUTE_OUTCOME_VALUES.has(step.routeOutcome.outcome)) {
         const rid = step.routeOutcome.routeId;
         if (!this._demoTelemetry.routeOutcomes[rid]) this._demoTelemetry.routeOutcomes[rid] = [];
@@ -1001,6 +1140,7 @@ class VisualGateway {
       if (action === 'self-heal-set') return this.setSelfHealConfig(input);
       if (action === 'demo-self-heal') return this.triggerDemoSelfHeal(input);
       if (action === 'export-diagnostics') return this.exportDiagnostics();
+      if (action === 'query-traces') return this.queryTraces(input);
       if (action === 'licenses') {
         const legal = path.join(path.dirname(this.engine.resources), 'legal');
         return { text: fs.readFileSync(path.join(legal, 'THIRD_PARTY_NOTICES.md'), 'utf8'), notices: fs.readFileSync(path.join(legal, 'OPEN_SOURCE_NOTICES.txt'), 'utf8') };
@@ -1010,4 +1150,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEMO_SCENARIOS, normalizeSelfHealConfig, normalizeCircuits };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeCircuits, normalizeCacheByProvider, filterTraces };

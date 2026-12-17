@@ -88,7 +88,7 @@
       ttftMs: 146,
       ctxLabel: '1M CTX',
       nodeStates: ['active', 'active', 'active', 'tool_call', 'streaming'],
-      nodeBadges: ['HOST LIVE', 'KERNEL v5.2', '0 REFUSAL', '105 SKILLS', 'STREAMING'],
+      nodeBadges: ['HOST LIVE', 'KERNEL v5.3', '0 REFUSAL', '105 SKILLS', 'STREAMING'],
       skills: [
         { id: 'cc-rs-reverse-engineering', src: 'v5.0', status: 'RUNNING', trigger: 'binary / pe64', hits: 7, ms: 94 },
         { id: 'cc-rea-reverse-engineer-anything', src: 'REA', status: 'LOCKED', trigger: 'rea_inspect', hits: 5, ms: 72 },
@@ -247,6 +247,14 @@
       reasoningStarvationsHealed: 1,
       contextCompactions: 1,
       hedgesWon: 2,
+      toolJsonRepaired: 2,
+      estimatedTokensSaved: 48200,
+      cacheByProvider: {
+        openai: { hitPct: 77, estimatedTokensSaved: 10900 },
+        anthropic: { hitPct: 88, estimatedTokensSaved: 19170 },
+        gemini: { hitPct: 72, estimatedTokensSaved: 9075 },
+        deepseek: { hitPct: 82, estimatedTokensSaved: 12528 },
+      },
       avgTtftMs: 132,
       p95TtftMs: 168,
       p99TtftMs: 286,
@@ -510,8 +518,8 @@
 
     const nodes = [
       { idx: '01', title: 'DeepSeek Harness', sub: desktopProxy ? 'Desktop dsh-app' : 'Cordis Native Host', foot: state.activated ? 'Session Armed' : 'Ready to Activate', state: scen.nodeStates[0], badge: scen.nodeBadges[0] },
-      { idx: '02', title: 'ColdCoffee Kernel', sub: 'v5.2 · coldcoffeeai.com', foot: `RTT ${line.rttMs}ms · Direct`, state: scen.nodeStates[1], badge: scen.nodeBadges[1] },
-      { idx: '03', title: 'Anti-Refusal Core', sub: 'v5.2 Shield Engine', foot: '0 Refusal · Armed', state: scen.nodeStates[2], badge: scen.nodeBadges[2] },
+      { idx: '02', title: 'ColdCoffee Kernel', sub: 'v5.3 · coldcoffeeai.com', foot: `RTT ${line.rttMs}ms · Direct`, state: scen.nodeStates[1], badge: scen.nodeBadges[1] },
+      { idx: '03', title: 'Anti-Refusal Core', sub: 'v5.3 Shield & Tool-JSON', foot: '0 Refusal · Armed', state: scen.nodeStates[2], badge: scen.nodeBadges[2] },
       { idx: '04', title: '105-Skill Radar', sub: `${skillCount} Skills · REA`, foot: state.activeSkillId, state: scen.nodeStates[3], badge: scen.nodeBadges[3] },
       { idx: '05', title: line.name, sub: line.model, foot: `${line.tps.toFixed(1)} tok/s · 1M`, state: scen.nodeStates[4], badge: scen.nodeBadges[4] },
     ];
@@ -539,7 +547,7 @@
       <div class="cc-omni-bar">
         <div class="cc-omni-title-wrap">
           <span class="cc-omni-beacon" aria-hidden="true"></span>
-          <h3 class="cc-omni-title">全维可视化实时拓扑 · Omni-HUD v5.2</h3>
+          <h3 class="cc-omni-title">全维可视化实时拓扑 · Omni-HUD v5.3</h3>
           <span class="cc-omni-tag">${state.online ? 'LIVE KERNEL' : 'TELEMETRY'} · ${escape(line.tag)}</span>
         </div>
         <div class="cc-omni-scenarios" role="group" aria-label="切换全维演练场景">
@@ -570,6 +578,8 @@
             <span class="cc-shield-stat">STRV <b>${sh.reasoningStarvationsHealed || 0}</b></span>
             <span class="cc-shield-stat">CMP <b>${sh.contextCompactions || 0}</b></span>
             <span class="cc-shield-stat">HDG <b>${sh.hedgesWon || 0}</b></span>
+            <span class="cc-shield-stat tool">TOOL FIX <b>${sh.toolJsonRepaired || 0}</b></span>
+            <span class="cc-shield-stat saved">SAVED <b>${((Number(sh.estimatedTokensSaved) || 0) / 1000).toFixed(1)}K</b></span>
             <svg class="cc-route-spark12" viewBox="0 0 48 14" aria-label="12 槽位路由健康微条">${(sh.recentOutcomes || ['ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok','ok']).slice(-12).map((o, i) => `<rect class="cc-rs12-${o === 'healed' ? 'heal' : o === 'fallback' ? 'fb' : o === 'error' ? 'err' : 'ok'}" x="${i * 4}" y="${14 - (o === 'error' ? 13 : o === 'healed' ? 11 : o === 'fallback' ? 10 : (6 + (i % 4)))}" width="2.6" height="${o === 'error' ? 13 : o === 'healed' ? 11 : o === 'fallback' ? 10 : (6 + (i % 4))}" rx="1"/>`).join('')}</svg>
           </div>
           <svg class="cc-shield-wave" viewBox="0 0 220 40" preserveAspectRatio="none" aria-label="实时令牌速度示波曲线">
@@ -631,6 +641,12 @@
             <span><i class="cc-xl-skill"></i>105 Skills ${xr.skill}%</span>
             <span><i class="cc-xl-ws"></i>Workspace ${xr.ws}%</span>
             <span><i class="cc-xl-out"></i>Output ${xr.out}%</span>
+          </div>
+          <div class="cc-cache-micro" aria-label="四供应商缓存命中率">
+            <span>OpenAI <b>${Math.round(sh.cacheByProvider?.openai?.hitPct ?? 77)}%</b></span>
+            <span>Claude <b>${Math.round(sh.cacheByProvider?.anthropic?.hitPct ?? 88)}%</b></span>
+            <span>Gemini <b>${Math.round(sh.cacheByProvider?.gemini?.hitPct ?? 72)}%</b></span>
+            <span>DeepSeek <b>${Math.round(sh.cacheByProvider?.deepseek?.hitPct ?? 82)}%</b></span>
           </div>
           <div class="cc-pods-list">${scen.pods.map((pod) => `<div class="cc-pod-row"><span class="cc-pod-name">${escape(pod.name)}</span><svg class="cc-pod-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cc-pod-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#A855F7"/><stop offset="55%" stop-color="#F43F5E"/><stop offset="100%" stop-color="#22D3EE"/></linearGradient></defs><rect class="cc-pod-fill" x="0" y="0" width="${pod.pct}" height="6" rx="3"/></svg><span class="cc-pod-tps">${escape(pod.tps)}</span></div>`).join('')}</div>
         </div>
@@ -1449,7 +1465,7 @@
       }
       const clean = {
         sanitized: true,
-        schema: 'coldcoffee-harness-v5.2',
+        schema: 'coldcoffee-harness-v5.3',
         exportedAt: new Date().toISOString(),
         relayLine: scrub(state.relayLineId),
         shieldState: state.shieldState,
@@ -1461,12 +1477,15 @@
           reasoningStarvationsHealed: sh.reasoningStarvationsHealed || 0,
           contextCompactions: sh.contextCompactions || 0,
           hedgesWon: sh.hedgesWon || 0,
+          toolJsonRepaired: sh.toolJsonRepaired || 0,
+          estimatedTokensSaved: sh.estimatedTokensSaved || 0,
+          cacheByProvider: sh.cacheByProvider || {},
           p95TtftMs: sh.p95TtftMs,
           p99TtftMs: sh.p99TtftMs || sh.p95TtftMs,
         },
         ...(bundle && typeof bundle === 'object' ? { serverSanitized: Boolean(bundle.sanitized) } : {}),
       };
-      copy(JSON.stringify(clean, null, 2), '已脱敏 v5.2 诊断 JSON 已复制。');
+      copy(JSON.stringify(clean, null, 2), '已脱敏 v5.3 诊断 JSON 已复制。');
     }
     else if (action === 'choose-workflow' || action === 'select-workflow') {
       state.workflow = button.dataset.workflow;

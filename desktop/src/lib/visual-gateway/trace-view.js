@@ -479,11 +479,72 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v5.2',
+    schema: 'coldcoffee-telemetry-v5.3',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
   };
+}
+
+const CACHE_PROVIDERS = [
+  ['openai', 0.5],
+  ['anthropic', 0.9],
+  ['gemini', 0.75],
+  ['deepseek', 0.9],
+];
+
+function classifyCacheProvider(rawName) {
+  const s = String(rawName || '').toLowerCase();
+  if (!s) return '';
+  if (/anthropic|claude|fable/.test(s)) return 'anthropic';
+  if (/gemini|google|vertex/.test(s)) return 'gemini';
+  if (/deepseek/.test(s)) return 'deepseek';
+  if (/openai|gpt|codex|astra|sol|o1|o3|o4/.test(s)) return 'openai';
+  return '';
+}
+
+function normalizeCacheByProvider(raw = null, routes = []) {
+  const out = {};
+  const src = raw && typeof raw === 'object' ? raw : {};
+  for (const [key, discount] of CACHE_PROVIDERS) {
+    const entry = src[key] ?? (key === 'anthropic' ? src.claude : undefined);
+    if (entry && typeof entry === 'object') {
+      const promptTokens = Math.round(count(entry.promptTokens ?? entry.totalPromptTokens ?? entry.prompt ?? entry.inputTokens));
+      const cachedTokens = Math.round(count(entry.cachedTokens ?? entry.cacheReadTokens ?? entry.cached ?? entry.cacheRead));
+      const cacheWriteTokens = Math.round(count(entry.cacheWriteTokens ?? entry.cacheWrite ?? entry.writeTokens));
+      const effectivePrompt = Math.max(promptTokens, cachedTokens);
+      const explicitRate = normalizeRatePct(entry.hitRate ?? entry.cacheHitRate ?? entry.hitPct);
+      const hitRate = explicitRate !== null
+        ? explicitRate
+        : (effectivePrompt > 0 ? Math.round((Math.min(cachedTokens, effectivePrompt) / effectivePrompt) * 1000) / 10 : 0);
+      const tokensSaved = Math.round(count(entry.tokensSaved ?? entry.estimatedTokensSaved ?? Math.round(cachedTokens * discount)));
+      out[key] = { promptTokens: effectivePrompt, cachedTokens: Math.min(cachedTokens, effectivePrompt), cacheWriteTokens, hitRate, tokensSaved };
+    } else {
+      out[key] = { promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, hitRate: 0, tokensSaved: 0 };
+    }
+  }
+  const hasKernelData = CACHE_PROVIDERS.some(([k]) => out[k].promptTokens > 0 || out[k].cachedTokens > 0 || out[k].hitRate > 0);
+  if (!hasKernelData && Array.isArray(routes) && routes.length) {
+    for (const r of routes) {
+      for (const u of list(r?.usage)) {
+        const key = classifyCacheProvider(u.provider || r.actualProvider || u.model || r.actualModel || r.model);
+        if (!key || !out[key]) continue;
+        const read = count(u.cache_read);
+        const write = count(u.cache_write);
+        const rawIn = count(u.in);
+        const total = key === 'anthropic' ? (rawIn + read + write) : Math.max(rawIn, read + write);
+        out[key].promptTokens += total;
+        out[key].cachedTokens += Math.min(read, total);
+        out[key].cacheWriteTokens += write;
+      }
+    }
+    for (const [key, discount] of CACHE_PROVIDERS) {
+      const item = out[key];
+      item.hitRate = item.promptTokens > 0 ? Math.round((Math.min(item.cachedTokens, item.promptTokens) / item.promptTokens) * 1000) / 10 : 0;
+      item.tokensSaved = Math.round(item.cachedTokens * discount);
+    }
+  }
+  return out;
 }
 
 function normalizeRecentOutcomes(raw) {
@@ -511,7 +572,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -633,6 +694,16 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const modelNormalizations = count(km?.modelNormalizations);
   const hedgesWon = count(km?.hedgesWon);
   const hedgesCancelled = count(km?.hedgesCancelled);
+  const toolJsonRepaired = count(km?.toolJsonRepaired);
+  const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
+  const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
+  const aggCached = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].cachedTokens, 0);
+  const aggWrite = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].cacheWriteTokens, 0);
+  const aggSaved = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].tokensSaved, 0);
+  const totalPromptTokens = Number.isFinite(km?.totalPromptTokens) ? Math.round(count(km.totalPromptTokens)) : aggPrompt;
+  const totalCachedTokens = Number.isFinite(km?.totalCachedTokens) ? Math.round(count(km.totalCachedTokens)) : (aggCached || tokensSaved);
+  const totalCacheWriteTokens = Number.isFinite(km?.totalCacheWriteTokens) ? Math.round(count(km.totalCacheWriteTokens)) : aggWrite;
+  const estimatedTokensSaved = Number.isFinite(km?.estimatedTokensSaved) ? Math.round(count(km.estimatedTokensSaved)) : (aggSaved || tokensSaved);
   const selfHealSuccessRate = km && Number.isFinite(km.selfHealSuccessRate)
     ? normalizeRatePct(km.selfHealSuccessRate)
     : (selfHealsAttempted > 0 ? Math.round((Math.min(selfHealsSucceeded, selfHealsAttempted) / selfHealsAttempted) * 1000) / 10 : 100);
@@ -659,7 +730,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     ? 'HEALING'
     : protocolFallbacks > 0
       ? 'FALLBACK'
-      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0
+      : selfHealsSucceeded > 0 || reasoningStarvationsHealed > 0 || toolJsonRepaired > 0
         ? 'RECOVERED'
         : 'ARMED';
   const mergedShield = {
@@ -674,6 +745,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     modelNormalizations,
     hedgesWon,
     hedgesCancelled,
+    toolJsonRepaired,
     shieldState,
   };
   return {
@@ -691,7 +763,12 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     outlierCount: histSummary.outlierCount,
     cacheRatio,
     cacheHitRate,
-    tokensSaved,
+    tokensSaved: estimatedTokensSaved || tokensSaved,
+    totalPromptTokens,
+    totalCachedTokens,
+    totalCacheWriteTokens,
+    estimatedTokensSaved,
+    cacheByProvider,
     refusalsDetected,
     selfHealsAttempted,
     selfHealsSucceeded,
@@ -702,6 +779,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     modelNormalizations,
     hedgesWon,
     hedgesCancelled,
+    toolJsonRepaired,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
     pipelineHealth: {
@@ -717,11 +795,18 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
       activeSkills: [...skillAgg.values()].slice(0, 6),
       mcpTools: [...mcpAgg.values()],
       fileOps,
-      contextXray: latestOmni?.contextXray || { systemTok: 0, skillTok: 0, workspaceTok: 0, reasoningTok: 0, outputTok: 0, cacheHitPct: cacheHitRate, savedPct: 85 },
+      contextXray: {
+        ...(latestOmni?.contextXray || { systemTok: 0, skillTok: 0, workspaceTok: 0, reasoningTok: 0, outputTok: 0, cacheHitPct: cacheHitRate, savedPct: 85 }),
+        totalPromptTokens,
+        totalCachedTokens,
+        totalCacheWriteTokens,
+        estimatedTokensSaved,
+        cacheByProvider,
+      },
       shield: mergedShield,
       agentPods,
     },
   };
 }
 
-module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory, routeHealthView, sanitizeDiagnosticBundle };
+module.exports = { projector, totalsView, groupRevision, liveTelemetry, summarizeTelemetryHistory, routeHealthView, sanitizeDiagnosticBundle, normalizeCacheByProvider };

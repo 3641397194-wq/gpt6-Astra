@@ -45,6 +45,14 @@ const LIMIT = 48 * 1024;
 const SELF_HEAL_MODES = Object.freeze(['off', 'passive', 'balanced', 'aggressive', 'auto']);
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
 const MAX_ROUTE_OUTCOMES = 12;
+const CACHE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'gemini', 'deepseek']);
+const TRACE_FILTER_GROUPS = Object.freeze({
+  heal: new Set(['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'reasoning_starvation_healed']),
+  fallback: new Set(['protocol_fallback', 'route_failover', 'circuit_open', 'circuit_half_open', 'circuit_closed', 'model_normalized']),
+  compact: new Set(['context_compacted']),
+  hedge: new Set(['hedge_won', 'hedge_cancelled']),
+  tool: new Set(['tool_json_repaired', 'tool_call', 'mcp_tool']),
+});
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
@@ -60,6 +68,8 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableContextCompaction: true,
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
+  enableToolJsonRepair: true,
+  autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
 
@@ -109,6 +119,12 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const enableEncryptedReasoningFailSoft = typeof src.enableEncryptedReasoningFailSoft === 'boolean'
     ? src.enableEncryptedReasoningFailSoft
     : base.enableEncryptedReasoningFailSoft !== false;
+  const enableToolJsonRepair = typeof src.enableToolJsonRepair === 'boolean'
+    ? src.enableToolJsonRepair
+    : base.enableToolJsonRepair !== false;
+  const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
+    ? src.autoCacheBreakpoints
+    : Boolean(base.autoCacheBreakpoints);
   const contextBudgetTokens = clampInt(
     src.contextBudgetTokens ?? base.contextBudgetTokens,
     1024,
@@ -151,6 +167,8 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableContextCompaction,
     enableReasoningStarvationHeal,
     enableEncryptedReasoningFailSoft,
+    enableToolJsonRepair,
+    autoCacheBreakpoints,
     contextBudgetTokens,
   };
 }
@@ -317,6 +335,74 @@ function sanitizeCircuits(rawCircuits, extraPaths = []) {
     routes,
   };
 }
+function sanitizeCacheByProvider(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const p of CACHE_PROVIDERS) {
+    const b = src[p] && typeof src[p] === 'object' ? src[p] : {};
+    const promptTokens = Math.max(0, Math.round(Number(b.promptTokens ?? b.inputTokens ?? 0) || 0));
+    const cachedTokens = Math.max(0, Math.round(Number(b.cachedTokens ?? b.cacheReadTokens ?? 0) || 0));
+    const cacheWriteTokens = Math.max(0, Math.round(Number(b.cacheWriteTokens ?? b.cacheCreationTokens ?? 0) || 0));
+    const estimatedTokensSaved = b.estimatedTokensSaved !== undefined && b.estimatedTokensSaved !== null
+      ? Math.max(0, Math.round(Number(b.estimatedTokensSaved) || 0))
+      : Math.max(0, Math.round(Number(b.tokensSaved ?? cachedTokens) || 0));
+    const requests = Math.max(0, Math.round(Number(b.requests ?? b.count ?? 0) || 0));
+    const rates = normalizeRateAndPct(b.hitRate ?? b.cacheHitRate, b.hitPct ?? b.cacheHitPct, cachedTokens, promptTokens);
+    out[p] = { requests, promptTokens, cachedTokens, cacheWriteTokens, estimatedTokensSaved, hitRate: rates.rate, hitPct: rates.pct, cacheHitRate: rates.rate, cacheHitPct: rates.pct };
+  }
+  return out;
+}
+function eventMatchesTraceToken(ev, token) {
+  if (!token || token === 'all') return true;
+  const evType = String(ev?.type || '').trim().toLowerCase();
+  if (evType === token) return true;
+  const grp = TRACE_FILTER_GROUPS[token];
+  if (grp && grp.has(evType)) return true;
+  if (token === 'tool' && typeof ev?.toolName === 'string' && ev.toolName.trim()) return true;
+  return false;
+}
+function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc' } = {}) {
+  const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0 };
+  for (const ev of all) {
+    for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
+      if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
+    }
+  }
+  const typeTokens = String(type || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const routeFilter = String(route || '').trim().toLowerCase();
+  const qFilter = String(q || '').trim().toLowerCase().slice(0, 64);
+  const safeLimit = clampInt(limit, 1, 200, 50);
+  const safeOrder = String(order || 'asc').trim().toLowerCase() === 'desc' ? 'desc' : 'asc';
+  const matched = all.filter(ev => {
+    if (typeTokens.length > 0 && !typeTokens.includes('all')) {
+      if (!typeTokens.some(tok => eventMatchesTraceToken(ev, tok))) return false;
+    }
+    if (routeFilter) {
+      const fields = [ev.routeId, ev.winnerRouteId, ev.primaryRouteId, ev.secondaryRouteId, ev.loserRouteId, ev.routeName]
+        .filter(Boolean).map(v => String(v).toLowerCase());
+      if (!fields.some(v => v.includes(routeFilter))) return false;
+    }
+    if (qFilter) {
+      const hay = [ev.type, ev.model, ev.routeId, ev.strategy, ev.trigger, ev.reason, ev.toolName, ev.protocol]
+        .filter(Boolean).map(v => String(v).toLowerCase()).join(' ');
+      if (!hay.includes(qFilter)) return false;
+    }
+    return true;
+  });
+  const traces = safeOrder === 'desc' ? matched.slice(-safeLimit).reverse() : matched.slice(-safeLimit);
+  return {
+    ok: true,
+    ts: new Date().toISOString(),
+    total: all.length,
+    matched: matched.length,
+    limit: safeLimit,
+    order: safeOrder,
+    filters: { type: typeTokens.length ? typeTokens.join(',') : 'all', route: routeFilter, q: qFilter },
+    countsByGroup,
+    traces,
+  };
+}
 function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const m = rawMetrics && typeof rawMetrics === 'object' ? rawMetrics : {};
   const refusalsDetected = Math.max(0, Math.round(Number(m.refusalsDetected) || 0));
@@ -329,11 +415,16 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const modelNormalizations = Math.max(0, Math.round(Number(m.modelNormalizations) || 0));
   const hedgesWon = Math.max(0, Math.round(Number(m.hedgesWon) || 0));
   const hedgesCancelled = Math.max(0, Math.round(Number(m.hedgesCancelled) || 0));
+  const toolJsonRepaired = Math.max(0, Math.round(Number(m.toolJsonRepaired) || 0));
   const healRates = normalizeRateAndPct(m.selfHealSuccessRate, m.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted);
   const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
   const totalInputTokens = Math.max(0, Math.round(Number(m.totalInputTokens) || 0));
+  const totalPromptTokens = Math.max(0, Math.round(Number(m.totalPromptTokens ?? m.totalInputTokens) || 0));
   const totalCachedTokens = Math.max(0, Math.round(Number(m.totalCachedTokens) || 0));
-  const cacheRates = normalizeRateAndPct(m.cacheHitRate, m.cacheHitPct, totalCachedTokens, totalInputTokens);
+  const totalCacheWriteTokens = Math.max(0, Math.round(Number(m.totalCacheWriteTokens) || 0));
+  const estimatedTokensSaved = Math.max(0, Math.round(Number(m.estimatedTokensSaved ?? totalCachedTokens) || 0));
+  const cacheByProvider = sanitizeCacheByProvider(m.cacheByProvider);
+  const cacheRates = normalizeRateAndPct(m.cacheHitRate, m.cacheHitPct, totalCachedTokens, totalPromptTokens || totalInputTokens);
   const rawHistory = Array.isArray(m.throughputHistory) ? m.throughputHistory : (Array.isArray(fallbackHistory) ? fallbackHistory : []);
   const throughputHistory = rawHistory.slice(-60).filter(row => row && typeof row === 'object').map(row => ({
     ts: typeof row.ts === 'string' && row.ts ? row.ts.slice(0, 40) : new Date().toISOString(),
@@ -349,7 +440,11 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     failedSessions: Math.max(0, Math.round(Number(m.failedSessions) || 0)),
     totalFailovers: Math.max(0, Math.round(Number(m.totalFailovers) || 0)),
     totalInputTokens,
+    totalPromptTokens,
     totalCachedTokens,
+    totalCacheWriteTokens,
+    estimatedTokensSaved,
+    cacheByProvider,
     totalReasoningTokens: Math.max(0, Math.round(Number(m.totalReasoningTokens) || 0)),
     totalOutputTokens: Math.max(0, Math.round(Number(m.totalOutputTokens) || 0)),
     currentTps: round1(Math.max(0, Number(m.currentTps) || 0)),
@@ -366,6 +461,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     modelNormalizations,
     hedgesWon,
     hedgesCancelled,
+    toolJsonRepaired,
     avgTtftMs: optNum(m.avgTtftMs),
     p50TtftMs: optNum(m.p50TtftMs),
     p95TtftMs: optNum(m.p95TtftMs),
@@ -618,7 +714,7 @@ export function createPluginRuntime(ctx, config = {}) {
       source,
       kernel: {
         running: Boolean(raw?.kernel?.running ?? raw?.running),
-        version: String(raw?.kernel?.version || '5.2.0'),
+        version: String(raw?.kernel?.version || '5.3.0'),
         port: Number(raw?.kernel?.port || 0) || 0,
       },
       selfHeal: { ...settings.selfHeal },
@@ -636,19 +732,19 @@ export function createPluginRuntime(ctx, config = {}) {
     const exportedAt = new Date().toISOString();
     const m = tel.metrics;
     const summaryMarkdown = [
-      '# ColdCoffee Harness Diagnostics (v5.2.0)',
+      '# ColdCoffee Harness Diagnostics (v5.3.0)',
       `- Exported: ${exportedAt}`,
       `- Source: ${tel.source}`,
       `- Kernel: ${tel.kernel.running ? 'RUNNING' : 'IDLE'} v${tel.kernel.version} (port ${tel.kernel.port})`,
       `- Self-Heal: ${tel.selfHeal.enabled ? 'ON' : 'OFF'} (mode=${tel.selfHeal.mode})`,
-      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon}`,
-      `- Latency: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps})`,
+      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired}`,
+      `- Latency/Cache: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps}) | savedTokens=${m.estimatedTokensSaved}`,
       `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open})`,
     ].join('\n');
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.2.0',
+      schemaVersion: '5.3.0',
       exportedAt,
       source: tel.source,
       environment: {
@@ -679,6 +775,19 @@ export function createPluginRuntime(ctx, config = {}) {
     if (disposed) return { status: 503, body: { ok: false, message: '插件已卸载。' } };
     if (method === 'GET' && route === '/api/status') return { status: 200, body: runtimeStatus() };
     if (method === 'GET' && route === '/api/telemetry') return { status: 200, body: await resolveTelemetry() };
+    if (method === 'GET' && route === '/api/telemetry/traces') {
+      const tel = await resolveTelemetry();
+      return {
+        status: 200,
+        body: filterTraces(tel.recentEvents || [], {
+          type: query?.get?.('type') || '',
+          route: query?.get?.('route') || '',
+          q: query?.get?.('q') || '',
+          limit: query?.get?.('limit') || '50',
+          order: query?.get?.('order') || 'asc',
+        }),
+      };
+    }
     if (method === 'GET' && route === '/api/diagnostics/export') {
       const tel = await resolveTelemetry();
       const bundle = buildDiagnosticsBundle(tel);
@@ -817,7 +926,7 @@ export function createPluginRuntime(ctx, config = {}) {
     const apiOrigin = origin();
     table.push({ kind: 'global', name: 'COLDCOFFEE_HARNESS', value: {
       basePath, apiBase: apiOrigin ? `${apiOrigin}${basePath}` : null, token,
-      status: '/api/status', telemetry: '/api/telemetry', selfHeal: '/api/self-heal', diagnostics: '/api/diagnostics/export',
+      status: '/api/status', telemetry: '/api/telemetry', traces: '/api/telemetry/traces', selfHeal: '/api/self-heal', diagnostics: '/api/diagnostics/export',
       dispatch: '/api/tasks', welcome: '/api/welcome', history: '/api/history', settings: '/api/settings',
       version: VERSION, preview: config.preview === true, styleText: `${panelStyle}\n${themeStyle}`,
       assetUrl, backgroundUrl, qqFourUrl,

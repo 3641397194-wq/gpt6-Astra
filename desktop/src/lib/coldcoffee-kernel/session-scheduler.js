@@ -2,7 +2,12 @@
 
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
-const { scrubText, scrubValue } = require('./wire-inspector');
+const {
+  scrubText,
+  scrubValue,
+  CACHE_SAVINGS_WEIGHTS,
+  resolveUsageProvider,
+} = require('./wire-inspector');
 
 const PHASES = Object.freeze({
   QUEUED: 'QUEUED',
@@ -32,6 +37,7 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   MODEL_NORMALIZED: 'model_normalized',
   HEDGE_WON: 'hedge_won',
   HEDGE_CANCELLED: 'hedge_cancelled',
+  TOOL_JSON_REPAIRED: 'tool_json_repaired',
 });
 
 function round1(value) {
@@ -86,8 +92,12 @@ class SessionScheduler extends EventEmitter {
       modelNormalizations: 0,
       hedgesWon: 0,
       hedgesCancelled: 0,
+      toolJsonRepaired: 0,
       totalInputTokens: 0,
+      totalPromptTokens: 0,
       totalCachedTokens: 0,
+      totalCacheWriteTokens: 0,
+      estimatedTokensSaved: 0,
       totalReasoningTokens: 0,
       totalOutputTokens: 0,
       ttftSumMs: 0,
@@ -96,6 +106,55 @@ class SessionScheduler extends EventEmitter {
       latencyCount: 0,
       peakTps: 0,
     };
+
+    this._cacheByProvider = {
+      openai: { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, estimatedTokensSaved: 0 },
+      anthropic: { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, estimatedTokensSaved: 0 },
+      gemini: { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, estimatedTokensSaved: 0 },
+      deepseek: { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, estimatedTokensSaved: 0 },
+    };
+  }
+
+  _accumulateCacheEconomics({ usage = null, protocol = '', model = '' } = {}) {
+    if (!usage || typeof usage !== 'object') return;
+    const promptTok = Math.max(0, Number(usage.promptTokens ?? usage.inputTokens ?? 0) || 0);
+    const cachedTok = Math.min(promptTok, Math.max(0, Number(usage.cachedTokens ?? 0) || 0));
+    const cacheWriteTok = Math.max(0, Number(usage.cacheWriteTokens ?? 0) || 0);
+    const rawProvider = usage.provider || resolveUsageProvider({ protocol, model });
+    const provider = Object.prototype.hasOwnProperty.call(this._cacheByProvider, rawProvider) ? rawProvider : 'openai';
+    const weight = CACHE_SAVINGS_WEIGHTS[provider] ?? 0.5;
+    const savedTok = Math.round(cachedTok * weight);
+
+    this._totals.totalInputTokens += promptTok;
+    this._totals.totalPromptTokens += promptTok;
+    this._totals.totalCachedTokens += cachedTok;
+    this._totals.totalCacheWriteTokens += cacheWriteTok;
+    this._totals.estimatedTokensSaved += savedTok;
+
+    const bucket = this._cacheByProvider[provider];
+    bucket.requests += 1;
+    bucket.promptTokens += promptTok;
+    bucket.cachedTokens += cachedTok;
+    bucket.cacheWriteTokens += cacheWriteTok;
+    bucket.estimatedTokensSaved += savedTok;
+  }
+
+  _projectCacheByProvider() {
+    const out = {};
+    for (const [provider, b] of Object.entries(this._cacheByProvider)) {
+      const hitRate = b.promptTokens > 0 ? Math.min(1, round4(b.cachedTokens / b.promptTokens)) : 0;
+      const hitPct = b.promptTokens > 0 ? Math.min(100, round1((b.cachedTokens / b.promptTokens) * 100)) : 0;
+      out[provider] = {
+        requests: b.requests,
+        promptTokens: b.promptTokens,
+        cachedTokens: b.cachedTokens,
+        cacheWriteTokens: b.cacheWriteTokens,
+        estimatedTokensSaved: b.estimatedTokensSaved,
+        hitRate,
+        hitPct,
+      };
+    }
+    return out;
   }
 
   _evictIfNeeded() {
@@ -157,6 +216,7 @@ class SessionScheduler extends EventEmitter {
       selfHealed: session.selfHealed,
       selfHealStrategy: session.selfHealStrategy,
       protocolFallbacks: session.protocolFallbacks,
+      toolJsonRepaired: session.toolJsonRepaired,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -203,10 +263,13 @@ class SessionScheduler extends EventEmitter {
       fileOps: [],
       usage: {
         inputTokens: est.estimatedInputTok || 0,
+        promptTokens: est.estimatedInputTok || 0,
         cachedTokens: 0,
+        cacheWriteTokens: 0,
         reasoningTokens: 0,
         outputTokens: 0,
         totalTokens: est.estimatedInputTok || 0,
+        provider: resolveUsageProvider({ protocol, model }),
       },
       contextXray: {
         systemTok: est.systemTok || 0,
@@ -229,6 +292,7 @@ class SessionScheduler extends EventEmitter {
       selfHealed: false,
       selfHealStrategy: '',
       protocolFallbacks: 0,
+      toolJsonRepaired: 0,
       _healEpisodeStarted: false,
       _healEpisodeSettled: false,
       attempts: [],
@@ -771,14 +835,50 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  recordToolJsonRepaired(sessionId, {
+    routeId = '',
+    protocol = '',
+    toolName = '',
+    callId = '',
+    fixes = [],
+    originalLength = 0,
+    repairedLength = 0,
+    mode = 'json',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.toolJsonRepaired += 1;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.toolJsonRepaired += 1;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.TOOL_JSON_REPAIRED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      toolName: scrubText(toolName).slice(0, 64),
+      callId: scrubText(callId).slice(0, 64),
+      fixes: Array.isArray(fixes) ? fixes.slice(0, 12).map((f) => scrubText(f).slice(0, 48)) : [],
+      originalLength: Math.max(0, Math.round(Number(originalLength) || 0)),
+      repairedLength: Math.max(0, Math.round(Number(repairedLength) || 0)),
+      mode: scrubText(mode).slice(0, 32) || 'json',
+    });
+  }
+
   completeSession(sessionId, { statusCode = 200, metrics = null, latencyMs = null, routeId = '' } = {}) {
     const session = this._sessions.get(sessionId);
     if (!session) {
       if (!this._evictedActiveIds.delete(sessionId)) return null;
       this._totals.completedSessions += 1;
       if (metrics?.usage) {
-        this._totals.totalInputTokens += metrics.usage.inputTokens || 0;
-        this._totals.totalCachedTokens += metrics.usage.cachedTokens || 0;
+        this._accumulateCacheEconomics({
+          usage: metrics.usage,
+          model: metrics.actualModel || '',
+        });
         this._totals.totalReasoningTokens += metrics.usage.reasoningTokens || 0;
         this._totals.totalOutputTokens += metrics.usage.outputTokens || 0;
       }
@@ -840,8 +940,11 @@ class SessionScheduler extends EventEmitter {
     }
 
     this._totals.completedSessions += 1;
-    this._totals.totalInputTokens += session.usage.inputTokens || 0;
-    this._totals.totalCachedTokens += session.usage.cachedTokens || 0;
+    this._accumulateCacheEconomics({
+      usage: session.usage,
+      protocol: session.protocol,
+      model: session.actualModel || session.model,
+    });
     this._totals.totalReasoningTokens += session.usage.reasoningTokens || 0;
     this._totals.totalOutputTokens += session.usage.outputTokens || 0;
     if (session.ttftMs !== null) {
@@ -1038,6 +1141,8 @@ class SessionScheduler extends EventEmitter {
       modelNormalizations: this._totals.modelNormalizations,
       hedgesWon: this._totals.hedgesWon,
       hedgesCancelled: this._totals.hedgesCancelled,
+      toolJsonRepaired: this._totals.toolJsonRepaired,
+      estimatedTokensSaved: this._totals.estimatedTokensSaved,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -1094,12 +1199,13 @@ class SessionScheduler extends EventEmitter {
     const avgLatencyMs = this._totals.latencyCount > 0
       ? round1(this._totals.latencySumMs / this._totals.latencyCount)
       : null;
-    const cacheHitPct = this._totals.totalInputTokens > 0
-      ? Math.min(100, round1((this._totals.totalCachedTokens / this._totals.totalInputTokens) * 100))
+    const cacheHitPct = this._totals.totalPromptTokens > 0
+      ? Math.min(100, round1((this._totals.totalCachedTokens / this._totals.totalPromptTokens) * 100))
       : null;
-    const cacheHitRate = this._totals.totalInputTokens > 0
-      ? Math.min(1, round4(this._totals.totalCachedTokens / this._totals.totalInputTokens))
+    const cacheHitRate = this._totals.totalPromptTokens > 0
+      ? Math.min(1, round4(this._totals.totalCachedTokens / this._totals.totalPromptTokens))
       : null;
+    const cacheByProvider = this._projectCacheByProvider();
     const selfHealSuccessRate = this._totals.selfHealsAttempted > 0
       ? Math.min(1, round4(this._totals.selfHealsSucceeded / this._totals.selfHealsAttempted))
       : null;
@@ -1109,11 +1215,20 @@ class SessionScheduler extends EventEmitter {
     const throughputHistory = this._throughputHistory.map((sample) => ({ ...sample }));
 
     const omni = this._buildOmni(sessions, circuitSnapshot);
+    omni.cacheEconomics = {
+      totalPromptTokens: this._totals.totalPromptTokens,
+      totalCachedTokens: this._totals.totalCachedTokens,
+      totalCacheWriteTokens: this._totals.totalCacheWriteTokens,
+      estimatedTokensSaved: this._totals.estimatedTokensSaved,
+      cacheHitRate,
+      cacheHitPct,
+      byProvider: cacheByProvider,
+    };
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.2.0',
+        version: kernelMeta.version || '5.3.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -1138,8 +1253,13 @@ class SessionScheduler extends EventEmitter {
         modelNormalizations: this._totals.modelNormalizations,
         hedgesWon: this._totals.hedgesWon,
         hedgesCancelled: this._totals.hedgesCancelled,
+        toolJsonRepaired: this._totals.toolJsonRepaired,
         totalInputTokens: this._totals.totalInputTokens,
+        totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,
+        totalCacheWriteTokens: this._totals.totalCacheWriteTokens,
+        estimatedTokensSaved: this._totals.estimatedTokensSaved,
+        cacheByProvider,
         totalReasoningTokens: this._totals.totalReasoningTokens,
         totalOutputTokens: this._totals.totalOutputTokens,
         avgTtftMs,

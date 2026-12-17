@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V52_TELEMETRY_FIELDS = [
+const V53_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -34,6 +34,12 @@ const V52_TELEMETRY_FIELDS = [
   'modelNormalizations',
   'hedgesWon',
   'hedgesCancelled',
+  'toolJsonRepaired',
+  'totalPromptTokens',
+  'totalCachedTokens',
+  'totalCacheWriteTokens',
+  'estimatedTokensSaved',
+  'cacheByProvider',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -352,10 +358,11 @@ async function runConcurrencyStress(concurrency = 100) {
 async function runAnomalySuite() {
   const hasV51Detector = typeof kernelMod.detectResponseAnomaly === 'function';
   const hasV52Capabilities = typeof kernelMod.normalizeRequestForModel === 'function';
+  const hasV53Repair = typeof kernelMod.repairToolCallJson === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
-  // 1. 5xx Failover (12 pts)
+  // 1. 5xx Failover (9 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -387,13 +394,13 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V52_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V53_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 12,
-        score: pass ? 12 : 0,
+        weight: 9,
+        score: pass ? 9 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} failovers=${metrics.totalFailovers ?? 'n/a'}`,
       });
     } finally {
@@ -403,7 +410,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 2. Empty-stream recovery (10 pts)
+  // 2. Empty-stream recovery (8 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -433,8 +440,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'empty_stream_recovery',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 10,
-        score: recovered ? 10 : 0,
+        weight: 8,
+        score: recovered ? 8 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -444,7 +451,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 3. Refusal-prefix self-heal recovery (12 pts)
+  // 3. Refusal-prefix self-heal recovery (9 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -491,8 +498,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'refusal_self_heal',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 12,
-        score: recovered ? 12 : 0,
+        weight: 9,
+        score: recovered ? 9 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -502,7 +509,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 4. False-positive guard (10 pts)
+  // 4. False-positive guard (8 pts)
   {
     let fpHits = 0;
     const fpUpstream = await startMockServer((_req, res, body) => {
@@ -529,8 +536,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'false_positive_guard',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 10,
-        score: pass ? 10 : 0,
+        weight: 8,
+        score: pass ? 8 : 0,
         detail: `http=${res.statusCode} upstreamHits=${fpHits} refusalsDetected=${fpRefusals}`,
       });
     } finally {
@@ -539,7 +546,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 5. Cross-protocol fallback /v1/responses -> /v1/chat/completions (10 pts)
+  // 5. Cross-protocol fallback /v1/responses -> /v1/chat/completions (7 pts)
   {
     let respHits = 0;
     let chatHits = 0;
@@ -572,8 +579,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'cross_protocol_fallback',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 10,
-        score: recovered ? 10 : 0,
+        weight: 7,
+        score: recovered ? 7 : 0,
         detail: `http=${res.statusCode} responsesHits=${respHits} chatHits=${chatHits} recovered=${recovered}`,
       });
     } finally {
@@ -582,7 +589,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 6. v5.2 Reasoning starvation heal (12 pts)
+  // 6. v5.2 Reasoning starvation heal (8 pts)
   {
     let hits = 0;
     let secondLimit = 0;
@@ -640,8 +647,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'reasoning_starvation_heal',
         status: recovered ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 12,
-        score: recovered ? 12 : 0,
+        weight: 8,
+        score: recovered ? 8 : 0,
         detail: `http=${res.statusCode} hits=${hits} boostedLimit=${secondLimit} effort=${secondEffort || 'none'} healed=${healedCount}`,
       });
     } finally {
@@ -650,7 +657,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 7. v5.2 Claude 5.x capability normalization (12 pts)
+  // 7. v5.2 Claude 5.x capability normalization (8 pts)
   {
     let hits = 0;
     let seenTemp = true;
@@ -731,8 +738,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'claude5_capability_normalization',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 12,
-        score: pass ? 12 : 0,
+        weight: 8,
+        score: pass ? 8 : 0,
         detail: `http=${res.statusCode} hits=${hits} tempStripped=${!seenTemp} thinking=${seenThinkingType} cacheBlocks=${seenCacheCount} latestKept=${keptLatestCache} norms=${normCount}`,
       });
     } finally {
@@ -741,7 +748,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 8. v5.2 Pair-aware context compaction (11 pts)
+  // 8. v5.2 Pair-aware context compaction (8 pts)
   {
     let hits = 0;
     let compactedToolLen = 99999;
@@ -830,8 +837,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'pair_aware_context_compaction',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 11,
-        score: pass ? 11 : 0,
+        weight: 8,
+        score: pass ? 8 : 0,
         detail: `http=${res.statusCode} hits=${hits} maxToolLen=${compactedToolLen} orphans=${orphanToolCount} toolChoice=${secondToolChoice} compactions=${compactions}`,
       });
     } finally {
@@ -840,7 +847,7 @@ async function runAnomalySuite() {
     }
   }
 
-  // 9. v5.2 Speculative hedging race (11 pts)
+  // 9. v5.2 Speculative hedging race (8 pts)
   {
     let slowHits = 0;
     let fastHits = 0;
@@ -886,14 +893,222 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'speculative_hedging_race',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 11,
-        score: pass ? 11 : 0,
+        weight: 8,
+        score: pass ? 8 : 0,
         detail: `http=${res.statusCode} totalMs=${Math.round(res.totalMs)} slowHits=${slowHits} fastHits=${fastHits} hedgesWon=${hedgesWon} inFlight=${inFlightLeft} sparkbar=${hasSparkbar}`,
       });
     } finally {
       await kernel.stop();
       await slowUpstream.close();
       await fastUpstream.close();
+    }
+  }
+
+  // 10. v5.3 Streaming / JSON tool-call auto-repair with zero valid-JSON corruption (9 pts)
+  {
+    const validSample = '{"patch":"```js\\nconst a = [1, 2,];\\n```","path":"src/driver.c"}';
+    let zeroTouchOk = false;
+    if (hasV53Repair) {
+      const check = kernelMod.repairToolCallJson(validSample);
+      zeroTouchOk = check && check.valid === true && check.repaired === false && check.text === validSample;
+    }
+
+    const malformedArgs = '```json\n{"path":"src/driver.c","lines":[10,20,],"dangling":\n```';
+    const upstream = await startMockServer((_req, res, body) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'tool-repair-1',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: 'call_rep_1',
+              type: 'function',
+              function: { name: 'read_file', arguments: malformedArgs },
+            }],
+          },
+          finish_reason: 'tool_calls',
+        }],
+        usage: { prompt_tokens: 120, completion_tokens: 45, total_tokens: 165 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: true, enableToolJsonRepair: true },
+      routes: [{ id: 'tr-primary', name: 'TR Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const res = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Read src/driver.c' }] },
+      });
+      const argsOut = res.json?.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments || '';
+      let parsedArgs = null;
+      try { parsedArgs = JSON.parse(argsOut); } catch { parsedArgs = null; }
+      const snap = kernel.snapshot();
+      const repairedCount = snap.metrics?.toolJsonRepaired || 0;
+      const sawRepairEvent = events.some((e) => e.type === 'tool_json_repaired');
+      const pass = res.statusCode === 200 &&
+        zeroTouchOk &&
+        parsedArgs !== null &&
+        parsedArgs.path === 'src/driver.c' &&
+        Array.isArray(parsedArgs.lines) &&
+        parsedArgs.lines.length === 2 &&
+        repairedCount >= 1 &&
+        sawRepairEvent;
+      scenarios.push({
+        id: 'tool_json_auto_repair',
+        status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
+        weight: 9,
+        score: pass ? 9 : 0,
+        detail: `http=${res.statusCode} zeroTouch=${zeroTouchOk} parsedOk=${Boolean(parsedArgs)} repaired=${repairedCount} event=${sawRepairEvent}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 11. v5.3 Unified 4-provider prompt-cache economics (9 pts)
+  {
+    const upstream = await startMockServer((req, res, body) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (req.url.includes('/v1/messages')) {
+        // Anthropic: input_tokens is uncached-only -> total prompt = 200 + 800 + 100 = 1100
+        res.end(JSON.stringify({
+          id: 'msg_cache_1',
+          type: 'message',
+          role: 'assistant',
+          model: body?.model || 'claude-fable-5-2',
+          content: [{ type: 'text', text: 'Anthropic cache accounted.' }],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 200, cache_read_input_tokens: 800, cache_creation_input_tokens: 100, output_tokens: 18 },
+        }));
+        return;
+      }
+      if (req.url.includes('/v1beta/models/')) {
+        res.end(JSON.stringify({
+          candidates: [{ content: { role: 'model', parts: [{ text: 'Gemini cache accounted.' }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 600, candidatesTokenCount: 24, totalTokenCount: 1024 },
+        }));
+        return;
+      }
+      if (String(body?.model || '').includes('deepseek')) {
+        res.end(JSON.stringify({
+          id: 'ds_cache_1',
+          model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: 'DeepSeek cache accounted.' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 1000, prompt_cache_hit_tokens: 900, prompt_cache_miss_tokens: 100, completion_tokens: 20, total_tokens: 1020 },
+        }));
+        return;
+      }
+      res.end(JSON.stringify({
+        id: 'oai_cache_1',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'OpenAI cache accounted.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 500 }, completion_tokens: 20, total_tokens: 1020 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: false },
+      routes: [{ id: 'ce-primary', name: 'CE Primary', baseUrl: upstream.url, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    try {
+      const r1 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'oai' }] },
+      });
+      const r2 = await sendHttp(`${kernel.url}/v1/messages`, {
+        body: { model: 'claude-fable-5-2', max_tokens: 64, messages: [{ role: 'user', content: 'claude' }] },
+      });
+      const r3 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'deepseek-v4.1-flash-1214', stream: false, messages: [{ role: 'user', content: 'ds' }] },
+      });
+      const r4 = await sendHttp(`${kernel.url}/v1beta/models/gemini-4:generateContent`, {
+        body: { contents: [{ role: 'user', parts: [{ text: 'gem' }] }] },
+      });
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const byP = m.cacheByProvider || {};
+      const all200 = r1.statusCode === 200 && r2.statusCode === 200 && r3.statusCode === 200 && r4.statusCode === 200;
+      const providersOk = ['openai', 'anthropic', 'deepseek', 'gemini'].every(
+        (p) => byP[p] && byP[p].requests === 1 && byP[p].hitRate >= 0 && byP[p].hitRate <= 1
+      );
+      const anthropicFormulaOk = byP.anthropic && byP.anthropic.promptTokens === 1100 && byP.anthropic.cachedTokens === 800 && byP.anthropic.cacheWriteTokens === 100;
+      const totalsOk = m.totalPromptTokens === 4100 && m.totalCachedTokens === 2800 && m.totalCacheWriteTokens === 100 && m.estimatedTokensSaved >= 2200;
+      const pass = all200 && providersOk && anthropicFormulaOk && totalsOk;
+      scenarios.push({
+        id: 'multi_provider_cache_economics',
+        status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
+        weight: 9,
+        score: pass ? 9 : 0,
+        detail: `prompt=${m.totalPromptTokens} cached=${m.totalCachedTokens} write=${m.totalCacheWriteTokens} saved=${m.estimatedTokensSaved} anthropicPrompt=${byP.anthropic?.promptTokens ?? 'n/a'} providersOk=${providersOk}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 12. v5.3 Opt-in Anthropic auto cache breakpoints (9 pts)
+  {
+    let seenCacheCount = 0;
+    let systemMarked = false;
+    let toolMarked = false;
+    const upstream = await startMockServer((_req, res, body) => {
+      seenCacheCount = countCacheControlRecursive(body);
+      systemMarked = Array.isArray(body?.system) && body.system.some((b) => b && b.cache_control?.type === 'ephemeral');
+      toolMarked = Array.isArray(body?.tools) && Boolean(body.tools[body.tools.length - 1]?.cache_control?.type === 'ephemeral');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'msg_acb_1',
+        type: 'message',
+        role: 'assistant',
+        model: body?.model || 'claude-fable-5-2',
+        content: [{ type: 'text', text: 'Auto cache breakpoints applied.' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 150, cache_creation_input_tokens: 900, output_tokens: 16 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: true, autoCacheBreakpoints: true },
+      routes: [{ id: 'acb-primary', name: 'ACB Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const longSystem = 'Authorized local engineering contract prefix. '.repeat(35);
+      const longToolDesc = 'Inspect binary symbol table and offsets in local sandbox. '.repeat(25);
+      const res = await sendHttp(`${kernel.url}/v1/messages`, {
+        body: {
+          model: 'claude-fable-5-2',
+          max_tokens: 128,
+          system: longSystem,
+          tools: [
+            { name: 'read_file', description: longToolDesc, input_schema: { type: 'object', properties: { path: { type: 'string' } } } },
+          ],
+          messages: [{ role: 'user', content: 'Inspect TARGET header.' }],
+        },
+      });
+      const snap = kernel.snapshot();
+      const norms = snap.metrics?.modelNormalizations || 0;
+      const sawNormEvent = events.some((e) => e.type === 'model_normalized' && Array.isArray(e.changes) && e.changes.some((c) => String(c).includes('auto_cache_breakpoints')));
+      const pass = res.statusCode === 200 && systemMarked && toolMarked && seenCacheCount >= 2 && seenCacheCount <= 4 && norms >= 1 && sawNormEvent;
+      scenarios.push({
+        id: 'auto_cache_breakpoints',
+        status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
+        weight: 9,
+        score: pass ? 9 : 0,
+        detail: `http=${res.statusCode} systemMarked=${systemMarked} toolMarked=${toolMarked} cacheBlocks=${seenCacheCount} norms=${norms} event=${sawNormEvent}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
     }
   }
 
@@ -905,8 +1120,9 @@ async function runAnomalySuite() {
     kernelVersion: KERNEL_VERSION,
     hasV51Detector,
     hasV52Capabilities,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V52_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V52_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV53Repair,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V53_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V53_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -1105,7 +1321,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel Anomaly-Recovery, Normalization & Hedging Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel Anomaly-Recovery, Normalization, Hedging & Cache Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, v5.3=${a.hasV53Repair}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

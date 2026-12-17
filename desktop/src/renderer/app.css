@@ -1532,3 +1532,108 @@ footer {
     scroll-behavior: auto !important;
   }
 }
+
+.st-theme-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 211, 238, 0.42);
+  background: rgba(12, 16, 28, 0.88);
+  color: #a5f3fc;
+  font: 700 10px/1.2 var(--mono);
+}
+
+.st-cache-bar {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.st-cp {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  background: rgba(10, 8, 18, 0.86);
+  color: var(--muted);
+  font: 600 9.5px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-cp b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.st-cp.saved {
+  margin-left: auto;
+  border-color: rgba(16, 185, 129, 0.48);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+
+/* High-Contrast Light Theme (WCAG AA/AAA) */
+body[data-theme="v5-light"],
+body[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f3fa;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-solid: #ffffff;
+  --surface-raised: #f8f6fd;
+  --ink: #161126;
+  --muted: #4c4563;
+  --dim: #5e5578;
+  --line: #d8cdf8;
+  --line-soft: #e6dff9;
+  --line-hot: #be123c;
+  --violet: #6d28d9;
+  --violet-glow: #5b21b6;
+  --crimson: #be123c;
+  --crimson-soft: #9f1239;
+  --cyan: #0e7490;
+  --emerald: #047857;
+  --amber: #b45309;
+}
+
+body[data-theme="v5-light"] .window {
+  background:
+    radial-gradient(860px 480px at 14% -6%, rgba(109, 40, 217, 0.08), transparent 60%),
+    radial-gradient(640px 420px at 88% 8%, rgba(190, 18, 60, 0.06), transparent 62%),
+    #f5f3fa;
+}
+
+body[data-theme="v5-light"] .titlebar,
+body[data-theme="v5-light"] .panel,
+body[data-theme="v5-light"] .rail {
+  background: #ffffff;
+  border-color: #d8cdf8;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .st-osc-wrap,
+body[data-theme="v5-light"] .st-kpi,
+body[data-theme="v5-light"] .st-stage,
+body[data-theme="v5-light"] .st-cp,
+body[data-theme="v5-light"] .st-slo-pill,
+body[data-theme="v5-light"] .st-theme-btn,
+body[data-theme="v5-light"] .st-viz-btn,
+body[data-theme="v5-light"] .st-diag-btn,
+body[data-theme="v5-light"] .st-surge-btn,
+body[data-theme="v5-light"] textarea {
+  background: #f8f6fd;
+  border-color: #c4b5fd;
+  color: #161126;
+}
+
+body[data-theme="v5-light"] .st-cp.saved {
+  background: #d1fae5;
+  border-color: #047857;
+  color: #065f46;
+}
+
+body[data-theme="v5-light"] .st-viz-btn[aria-pressed="true"],
+body[data-theme="v5-light"] .st-theme-btn[aria-pressed="true"] {
+  background: #ede9fe;
+  border-color: #6d28d9;
+  color: #4c1d95;
+}

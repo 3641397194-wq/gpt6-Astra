@@ -205,6 +205,71 @@ function clampAnthropicCacheControl(payload, maxBreakpoints = 4) {
   return { clamped: dropCount, kept: limit };
 }
 
+/**
+ * Opt-In Anthropic Auto Cache Breakpoints:
+ * When caller placed 0 existing cache_control markers on /v1/messages, automatically mark
+ * static tools[] (>= minPrefixChars) and/or static system (>= minPrefixChars) with
+ * { type: 'ephemeral' }, strictly enforcing the 4-breakpoint latest-kept clamp.
+ * Never overrides caller-managed cache_control layouts.
+ */
+function applyAnthropicAutoCacheBreakpoints(payload, { minPrefixChars = 1024, maxBreakpoints = 4 } = {}) {
+  if (!payload || typeof payload !== 'object') return { added: 0, clamped: 0, skipped: 'invalid_payload' };
+  const threshold = Math.max(64, Number(minPrefixChars) || 1024);
+  const limit = Math.max(1, Number(maxBreakpoints) || 4);
+
+  // Check if caller already placed any cache_control marker anywhere in tools / system / messages
+  const { kept: existingCount } = clampAnthropicCacheControl(payload, 999);
+  if (existingCount > 0) {
+    const { clamped } = clampAnthropicCacheControl(payload, limit);
+    return { added: 0, clamped, skipped: 'caller_managed' };
+  }
+
+  let added = 0;
+
+  // 1. Static tools[] prefix (>= minPrefixChars serialized)
+  if (Array.isArray(payload.tools) && payload.tools.length > 0) {
+    let serializedLen = 0;
+    try {
+      serializedLen = JSON.stringify(payload.tools).length;
+    } catch {
+      serializedLen = 0;
+    }
+    if (serializedLen >= threshold) {
+      const lastTool = payload.tools[payload.tools.length - 1];
+      if (lastTool && typeof lastTool === 'object') {
+        lastTool.cache_control = { type: 'ephemeral' };
+        added += 1;
+      }
+    }
+  }
+
+  // 2. Static system prompt (>= minPrefixChars)
+  if (typeof payload.system === 'string' && payload.system.length >= threshold) {
+    payload.system = [{
+      type: 'text',
+      text: payload.system,
+      cache_control: { type: 'ephemeral' },
+    }];
+    added += 1;
+  } else if (Array.isArray(payload.system) && payload.system.length > 0) {
+    let sysChars = 0;
+    let lastTextBlock = null;
+    for (const block of payload.system) {
+      if (block && typeof block === 'object' && typeof block.text === 'string') {
+        sysChars += block.text.length;
+        lastTextBlock = block;
+      }
+    }
+    if (sysChars >= threshold && lastTextBlock) {
+      lastTextBlock.cache_control = { type: 'ephemeral' };
+      added += 1;
+    }
+  }
+
+  const { clamped } = clampAnthropicCacheControl(payload, limit);
+  return { added, clamped, skipped: null };
+}
+
 function budgetToThinkingLevel(budgetTokens) {
   const n = Number(budgetTokens);
   if (!Number.isFinite(n) || n <= 0) return 'medium';
@@ -348,7 +413,7 @@ function normalizeGeminiContentlessCandidate(json, fallbackModel = '') {
   };
 }
 
-function normalizeRequestForModel(body, { protocol = 'openai-chat', model = '', crossProvider = false } = {}) {
+function normalizeRequestForModel(body, { protocol = 'openai-chat', model = '', crossProvider = false, autoCacheBreakpoints = false } = {}) {
   if (!body || typeof body !== 'object') {
     return { payload: body, normalized: false, changes: [], capabilities: resolveModelCapabilities(model, protocol) };
   }
@@ -388,10 +453,21 @@ function normalizeRequestForModel(body, { protocol = 'openai-chat', model = '', 
     }
   }
 
-  // Anthropic 4-breakpoint keep-latest clamp (all Claude models on /v1/messages)
-  if (protocol === 'anthropic-messages' && caps.maxCacheControlBreakpoints > 0) {
-    const { clamped } = clampAnthropicCacheControl(payload, caps.maxCacheControlBreakpoints);
-    if (clamped > 0) changes.push(`clamp_cache_control_keep_latest_4:dropped_${clamped}`);
+  // Anthropic Opt-In Auto Cache Breakpoints + 4-breakpoint keep-latest clamp
+  if (protocol === 'anthropic-messages') {
+    const bpLimit = caps.maxCacheControlBreakpoints || 4;
+    if (autoCacheBreakpoints) {
+      const autoRes = applyAnthropicAutoCacheBreakpoints(payload, { maxBreakpoints: bpLimit });
+      if (autoRes.added > 0) {
+        changes.push(`auto_cache_breakpoints:${autoRes.added}`);
+      }
+      if (autoRes.clamped > 0) {
+        changes.push(`clamp_cache_control_keep_latest_4:dropped_${autoRes.clamped}`);
+      }
+    } else if (caps.maxCacheControlBreakpoints > 0) {
+      const { clamped } = clampAnthropicCacheControl(payload, caps.maxCacheControlBreakpoints);
+      if (clamped > 0) changes.push(`clamp_cache_control_keep_latest_4:dropped_${clamped}`);
+    }
   }
 
   // 3. GPT-6.x / GPT-5.x / o-series rules
@@ -1145,6 +1221,7 @@ module.exports = {
   STARVATION_CONCISE_NUDGE,
   resolveModelCapabilities,
   clampAnthropicCacheControl,
+  applyAnthropicAutoCacheBreakpoints,
   stripCacheControlRecursive,
   isEncryptedReasoningError,
   stripEncryptedReasoning,

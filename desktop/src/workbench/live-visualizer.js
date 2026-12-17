@@ -304,6 +304,14 @@
       drawerOpen: false,
       drawerEventIdx: -1,
       drawerEntry: null,
+      traceFilter: 'all',
+      traceStreamPaused: false,
+      pausedQueue: [],
+      cmdOpen: false,
+      cmdQuery: '',
+      cmdActiveIdx: 0,
+      cmdPrevFocused: null,
+      theme: (document.body.dataset.theme === 'v5-light' || document.body.dataset.theme === 'light') ? 'v5-light' : 'v5-obsidian',
       routeHealthList: [],
       selectedNodeKey: null,
       shieldTelemetry: {
@@ -317,9 +325,20 @@
         modelNormalizations: 4,
         hedgesWon: 2,
         hedgesCancelled: 2,
+        toolJsonRepaired: 2,
+        totalPromptTokens: 86400,
+        totalCachedTokens: 69120,
+        totalCacheWriteTokens: 5400,
+        estimatedTokensSaved: 48200,
+        cacheByProvider: {
+          openai: { promptTokens: 28400, cachedTokens: 21800, cacheWriteTokens: 0, hitRate: 76.8, tokensSaved: 10900 },
+          anthropic: { promptTokens: 24200, cachedTokens: 21300, cacheWriteTokens: 2600, hitRate: 88.0, tokensSaved: 19170 },
+          gemini: { promptTokens: 16800, cachedTokens: 12100, cacheWriteTokens: 1200, hitRate: 72.0, tokensSaved: 9075 },
+          deepseek: { promptTokens: 17000, cachedTokens: 13920, cacheWriteTokens: 1600, hitRate: 81.9, tokensSaved: 12528 },
+        },
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'Pre-Token Buffer 240c Armed · v5.2 Adaptive Shield',
+        lastEventText: 'Pre-Token Buffer 240c Armed · v5.3 Adaptive Shield & Tool-JSON Repair',
         avgTtftMs: 159,
         p50TtftMs: 149,
         p95TtftMs: 286,
@@ -342,15 +361,16 @@
     };
 
     stage.dataset.mode = state.mode;
+    stage.dataset.theme = state.theme;
     stage.innerHTML = `
       <div class="lv-head">
         <div class="lv-title-wrap">
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.2 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v5.3 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.2 实时路由、自愈防线与熔断状态"><i aria-hidden="true"></i>NATIVE KERNEL v5.2 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.3 实时路由、自愈防线、Tool-JSON 修复与缓存经济学"><i aria-hidden="true"></i>NATIVE KERNEL v5.3 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -363,6 +383,8 @@
             <button type="button" class="lv-mode-btn" data-lv-mode="live" aria-pressed="false">Live Gateway</button>
             <button type="button" class="lv-mode-btn" data-lv-mode="demo" aria-pressed="true">实战演练模式</button>
           </div>
+          <button type="button" class="lv-action-btn lv-cmd-btn" id="lv-cmd-open" title="打开赛博指令面板 (Cmd/Ctrl+K)">⌘K</button>
+          <button type="button" class="lv-action-btn lv-theme-btn" id="lv-theme-toggle" aria-pressed="${state.theme === 'v5-light' ? 'true' : 'false'}" title="切换暗夜黑曜石 / 浅色高对比主题">${state.theme === 'v5-light' ? 'DARK' : 'LIGHT'}</button>
           <button type="button" class="lv-action-btn lv-surge-btn" id="lv-heal-surge" title="模拟触发一次拒答/5xx 自愈电弧演练">自愈电弧</button>
           <button type="button" class="lv-action-btn lv-diag-btn" id="lv-export-diag" title="导出已脱敏诊断遥测 JSON 并复制 Markdown 简报">EXPORT DIAG</button>
           <button type="button" class="lv-action-btn" id="lv-replay">重播脉冲</button>
@@ -473,14 +495,15 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v5.2 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v5.3 -86% TOKEN</span>
               </div>
             </div>
-            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.2 自适应推理自愈、压缩与竞速遥测">
+            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.3 自适应推理自愈、压缩、竞速与工具修复遥测">
               <span class="lv-v52-pill starve">STARVATION HEALED <b id="lv-v52-starve">1</b></span>
               <span class="lv-v52-pill compact">COMPACTIONS <b id="lv-v52-compact">1</b></span>
               <span class="lv-v52-pill hedge">HEDGES WON <b id="lv-v52-hedge">2</b></span>
               <span class="lv-v52-pill norm">NORMALIZED <b id="lv-v52-norm">4</b></span>
+              <span class="lv-v52-pill tool">TOOL JSON REPAIRED <b id="lv-v53-tool-repair">2</b></span>
             </div>
           </div>
 
@@ -529,7 +552,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.2 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.3 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -577,6 +600,17 @@
               <span class="lv-heatmap-readout" id="lv-heatmap-readout">CLICK CELL / TRACE TO REPLAY</span>
             </div>
             <canvas class="lv-heatmap-canvas" id="lv-heatmap-canvas" aria-label="60 槽位路由健康与延迟热力微图"></canvas>
+          </div>
+          <div class="lv-trace-toolbar" id="lv-trace-toolbar">
+            <div class="lv-trace-filters" id="lv-trace-filters" role="group" aria-label="操作链路类型过滤">
+              <button type="button" class="lv-tfilter-btn" data-trace-filter="all" aria-pressed="true">ALL <b data-filter-count="all">0</b></button>
+              <button type="button" class="lv-tfilter-btn" data-trace-filter="heal" aria-pressed="false">HEAL <b data-filter-count="heal">0</b></button>
+              <button type="button" class="lv-tfilter-btn" data-trace-filter="fallback" aria-pressed="false">FALLBACK <b data-filter-count="fallback">0</b></button>
+              <button type="button" class="lv-tfilter-btn" data-trace-filter="compact" aria-pressed="false">COMPACT <b data-filter-count="compact">0</b></button>
+              <button type="button" class="lv-tfilter-btn" data-trace-filter="hedge" aria-pressed="false">HEDGE <b data-filter-count="hedge">0</b></button>
+              <button type="button" class="lv-tfilter-btn" data-trace-filter="tool" aria-pressed="false">TOOL <b data-filter-count="tool">0</b></button>
+            </div>
+            <button type="button" class="lv-trace-pause-btn" id="lv-trace-pause" aria-pressed="false" title="暂停/恢复链路事件流 (Space)">PAUSE</button>
           </div>
           <ol class="lv-timeline-list" id="lv-timeline-list"></ol>
         </section>
@@ -643,6 +677,38 @@
               <span><i class="out" aria-hidden="true"></i>Out <b id="lv-xrl-out">4.1K</b></span>
             </div>
           </div>
+          <div class="lv-cache-econ" id="lv-cache-econ" aria-label="四供应商提示词缓存经济学">
+            <div class="lv-cache-econ-head">
+              <span>MULTI-PROVIDER CACHE ECONOMICS</span>
+              <span class="lv-cache-saved-badge" id="lv-cache-saved-badge">SAVED 48.2K TOK</span>
+            </div>
+            <div class="lv-cache-prov-grid" id="lv-cache-prov-grid">
+              <div class="lv-cache-prov-row" data-prov="openai">
+                <span class="lv-cp-name">OpenAI</span>
+                <svg class="lv-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="lv-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="lv-cp-fill openai" id="lv-cp-fill-openai" x="0" y="0" width="77" height="6" rx="3"/></svg>
+                <b class="lv-cp-pct" id="lv-cp-pct-openai">77%</b>
+                <small class="lv-cp-tok" id="lv-cp-tok-openai">10.9K</small>
+              </div>
+              <div class="lv-cache-prov-row" data-prov="anthropic">
+                <span class="lv-cp-name">Claude</span>
+                <svg class="lv-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="lv-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="lv-cp-fill anthropic" id="lv-cp-fill-anthropic" x="0" y="0" width="88" height="6" rx="3"/></svg>
+                <b class="lv-cp-pct" id="lv-cp-pct-anthropic">88%</b>
+                <small class="lv-cp-tok" id="lv-cp-tok-anthropic">19.2K</small>
+              </div>
+              <div class="lv-cache-prov-row" data-prov="gemini">
+                <span class="lv-cp-name">Gemini</span>
+                <svg class="lv-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="lv-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="lv-cp-fill gemini" id="lv-cp-fill-gemini" x="0" y="0" width="72" height="6" rx="3"/></svg>
+                <b class="lv-cp-pct" id="lv-cp-pct-gemini">72%</b>
+                <small class="lv-cp-tok" id="lv-cp-tok-gemini">9.1K</small>
+              </div>
+              <div class="lv-cache-prov-row" data-prov="deepseek">
+                <span class="lv-cp-name">DeepSeek</span>
+                <svg class="lv-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="lv-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="lv-cp-fill deepseek" id="lv-cp-fill-deepseek" x="0" y="0" width="82" height="6" rx="3"/></svg>
+                <b class="lv-cp-pct" id="lv-cp-pct-deepseek">82%</b>
+                <small class="lv-cp-tok" id="lv-cp-tok-deepseek">12.5K</small>
+              </div>
+            </div>
+          </div>
           <div class="lv-osc-head">
             <span class="lv-osc-legend">
               <span class="lv-osc-key tps"><i aria-hidden="true"></i>tok/s</span>
@@ -698,6 +764,7 @@
     portalHost = document.createElement('div');
     portalHost.id = 'lv-replay-portal';
     portalHost.className = 'lv-replay-portal';
+    portalHost.dataset.theme = state.theme;
     portalHost.innerHTML = `
       <div class="lv-drawer-scrim" id="lv-drawer-scrim" aria-hidden="true"></div>
       <aside class="lv-replay-drawer" id="lv-replay-drawer" role="dialog" aria-modal="false" aria-label="恢复与压缩链路回放抽屉" aria-hidden="true">
@@ -736,6 +803,19 @@
           <button type="button" class="lv-drawer-btn" id="lv-drawer-copy-md">COPY MD REPORT</button>
         </div>
       </aside>
+      <div class="lv-cmd-scrim" id="lv-cmd-scrim" aria-hidden="true"></div>
+      <div class="lv-cmd-palette" id="lv-cmd-palette" role="dialog" aria-modal="true" aria-label="赛博指令面板" aria-hidden="true">
+        <div class="lv-cmd-search-row">
+          <span class="lv-cmd-badge">⌘K</span>
+          <input type="text" id="lv-cmd-input" class="lv-cmd-input" role="combobox" aria-expanded="true" aria-controls="lv-cmd-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="输入指令或关键词：scatter / heal / tool / pause / light / export ...">
+          <button type="button" class="lv-cmd-esc" id="lv-cmd-close">ESC</button>
+        </div>
+        <ul class="lv-cmd-list" id="lv-cmd-list" role="listbox" aria-label="可执行赛博指令列表"></ul>
+        <div class="lv-cmd-foot">
+          <span>↑↓ 选择 · ENTER 执行 · ESC 关闭 · SPACE 暂停流</span>
+          <span id="lv-cmd-count">0 COMMANDS</span>
+        </div>
+      </div>
       <div class="lv-diag-toast" id="lv-diag-toast" role="status" aria-live="polite"></div>
     `;
     document.body.append(portalHost);
@@ -828,16 +908,20 @@
       const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
       const payload = {
         ...base,
-        schema: 'coldcoffee-telemetry-v5.2',
+        schema: 'coldcoffee-telemetry-v5.3',
         exportedAt: new Date().toISOString(),
         mode: state.mode,
-        kernelVersion: state.kernelStatus?.kernel?.version || '5.2.0',
+        theme: state.theme,
+        kernelVersion: state.kernelStatus?.kernel?.version || '5.3.0',
         metrics: {
           ...(base.metrics || {}),
           refusalsDetected: st.refusalsDetected || 0,
           selfHealsAttempted: st.selfHealsAttempted || 0,
           selfHealsSucceeded: st.selfHealsSucceeded || 0,
           selfHealSuccessRate: st.selfHealSuccessRate ?? 100,
+          toolJsonRepaired: st.toolJsonRepaired || 0,
+          estimatedTokensSaved: st.estimatedTokensSaved || 0,
+          cacheByProvider: st.cacheByProvider || {},
           protocolFallbacks: st.protocolFallbacks || 0,
           reasoningStarvationsHealed: st.reasoningStarvationsHealed || 0,
           contextCompactions: st.contextCompactions || 0,
@@ -977,11 +1061,147 @@
         ['#lv-v52-compact', st.contextCompactions || 0],
         ['#lv-v52-hedge', st.hedgesWon || 0],
         ['#lv-v52-norm', st.modelNormalizations || 0],
+        ['#lv-v53-tool-repair', st.toolJsonRepaired || 0],
       ];
       for (const [sel, val] of v52Map) {
         const el = q(sel);
         if (el) el.textContent = String(Math.max(0, Math.round(Number(val) || 0)));
       }
+      if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
+        renderCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
+      }
+    }
+
+    function isLightThemeActive() {
+      const t = String(document.body.dataset.theme || stage.dataset.theme || state.theme || '').toLowerCase();
+      return t === 'v5-light' || t === 'light';
+    }
+
+    function getCanvasPalette() {
+      if (isLightThemeActive()) {
+        return {
+          light: true,
+          gridMajor: 'rgba(109, 40, 217, 0.16)',
+          gridMinor: 'rgba(109, 40, 217, 0.09)',
+          pBand: 'rgba(109, 40, 217, 0.12)',
+          p50Line: 'rgba(14, 116, 144, 0.72)',
+          sloLine: 'rgba(190, 18, 60, 0.85)',
+          sloText: '#9F1239',
+          cyan: '#0E7490',
+          cyanGlow: 'rgba(14, 116, 144, 0.20)',
+          violet: '#6D28D9',
+          violetGlow: 'rgba(109, 40, 217, 0.18)',
+          crimson: '#BE123C',
+          crimsonGlow: 'rgba(190, 18, 60, 0.24)',
+          fuchsia: '#A21CAF',
+          fuchsiaGlow: 'rgba(162, 28, 175, 0.24)',
+          amber: '#B45309',
+          emerald: '#047857',
+          hmIdle1: 'rgba(109, 40, 217, 0.11)',
+          hmIdle2: 'rgba(109, 40, 217, 0.12)',
+          hmIdle3: 'rgba(14, 116, 144, 0.10)',
+          hmHover: '#161126',
+          ttftBar: 'rgba(180, 83, 9, 0.28)',
+          ttftHealBar: 'rgba(190, 18, 60, 0.52)',
+          areaTop: 'rgba(14, 116, 144, 0.24)',
+          areaMid: 'rgba(109, 40, 217, 0.14)',
+          areaBot: 'rgba(245, 243, 250, 0)',
+          crosshair: 'rgba(14, 116, 144, 0.82)',
+          dotHover: '#161126',
+        };
+      }
+      return {
+        light: false,
+        gridMajor: 'rgba(168, 85, 247, 0.14)',
+        gridMinor: 'rgba(168, 85, 247, 0.08)',
+        pBand: 'rgba(168, 85, 247, 0.14)',
+        p50Line: 'rgba(34, 211, 238, 0.45)',
+        sloLine: 'rgba(244, 63, 94, 0.78)',
+        sloText: 'rgba(254, 205, 211, 0.85)',
+        cyan: '#22D3EE',
+        cyanGlow: 'rgba(34, 211, 238, 0.24)',
+        violet: '#A855F7',
+        violetGlow: 'rgba(168, 85, 247, 0.24)',
+        crimson: '#F43F5E',
+        crimsonGlow: 'rgba(244, 63, 94, 0.30)',
+        fuchsia: '#E879F9',
+        fuchsiaGlow: 'rgba(232, 121, 249, 0.35)',
+        amber: '#F59E0B',
+        emerald: '#10B981',
+        hmIdle1: 'rgba(168, 85, 247, 0.08)',
+        hmIdle2: 'rgba(168, 85, 247, 0.10)',
+        hmIdle3: 'rgba(34, 211, 238, 0.08)',
+        hmHover: '#FFFFFF',
+        ttftBar: 'rgba(245, 158, 11, 0.18)',
+        ttftHealBar: 'rgba(244, 63, 94, 0.42)',
+        areaTop: 'rgba(34, 211, 238, 0.34)',
+        areaMid: 'rgba(168, 85, 247, 0.18)',
+        areaBot: 'rgba(7, 6, 11, 0)',
+        crosshair: 'rgba(34, 211, 238, 0.72)',
+        dotHover: '#FFFFFF',
+      };
+    }
+
+    function setTheme(nextTheme) {
+      const normalized = (nextTheme === 'v5-light' || nextTheme === 'light') ? 'v5-light' : 'v5-obsidian';
+      state.theme = normalized;
+      if (document.body.dataset.theme !== normalized) document.body.dataset.theme = normalized;
+      stage.dataset.theme = normalized;
+      if (portalHost) portalHost.dataset.theme = normalized;
+      const btn = q('#lv-theme-toggle');
+      if (btn) {
+        btn.setAttribute('aria-pressed', String(normalized === 'v5-light'));
+        btn.textContent = normalized === 'v5-light' ? 'DARK' : 'LIGHT';
+      }
+      drawSparkline();
+      drawHeatmap();
+      drawBeams(performance.now(), true);
+    }
+
+    function renderCacheEconomics(rawProviders = null, explicitSaved = null) {
+      const st = state.shieldTelemetry;
+      const src = rawProviders && typeof rawProviders === 'object' ? rawProviders : (st.cacheByProvider || {});
+      const weights = { openai: 0.5, anthropic: 0.9, gemini: 0.75, deepseek: 0.9 };
+      let totalSaved = 0;
+      for (const prov of ['openai', 'anthropic', 'gemini', 'deepseek']) {
+        const entry = src[prov] ?? (prov === 'anthropic' ? src.claude : null) ?? st.cacheByProvider?.[prov] ?? {};
+        const promptTok = Math.max(0, Number(entry.promptTokens ?? entry.totalPromptTokens ?? entry.prompt ?? 0) || 0);
+        const cachedTok = Math.max(0, Number(entry.cachedTokens ?? entry.cacheReadTokens ?? entry.cached ?? 0) || 0);
+        const effPrompt = Math.max(promptTok, cachedTok);
+        const rawRate = entry.hitPct ?? entry.cacheHitPct ?? entry.hitRate ?? entry.cacheHitRate;
+        const pct = Number.isFinite(Number(rawRate))
+          ? Math.max(0, Math.min(100, Number(rawRate) <= 1 && Number(rawRate) > 0 && entry.hitPct === undefined && entry.cacheHitPct === undefined ? Number(rawRate) * 100 : Number(rawRate)))
+          : (effPrompt > 0 ? Math.min(100, (cachedTok / effPrompt) * 100) : 0);
+        const savedTok = Math.max(0, Math.round(Number(entry.estimatedTokensSaved ?? entry.tokensSaved ?? (cachedTok * weights[prov])) || 0));
+        totalSaved += savedTok;
+        const fill = q(`#lv-cp-fill-${prov}`);
+        if (fill) fill.setAttribute('width', Math.max(2, Math.min(100, pct)).toFixed(1));
+        const pctEl = q(`#lv-cp-pct-${prov}`);
+        if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+        const tokEl = q(`#lv-cp-tok-${prov}`);
+        if (tokEl) tokEl.textContent = formatCompactTok(savedTok);
+      }
+      const badgeVal = Number.isFinite(Number(explicitSaved)) && Number(explicitSaved) > 0
+        ? Number(explicitSaved)
+        : (totalSaved || st.estimatedTokensSaved || 0);
+      st.estimatedTokensSaved = badgeVal;
+      const badge = q('#lv-cache-saved-badge');
+      if (badge) badge.textContent = `SAVED ${formatCompactTok(badgeVal)} TOK`;
+    }
+
+    function triggerToolJsonRepairDemo() {
+      const st = state.shieldTelemetry;
+      st.toolJsonRepaired = (Number(st.toolJsonRepaired) || 0) + 1;
+      renderShieldRadar({
+        toolJsonRepaired: st.toolJsonRepaired,
+        shieldState: 'RECOVERED',
+        lastEventText: `Tool-Call JSON Auto-Repaired (#${st.toolJsonRepaired}) · Unclosed Fence & Trailing Comma Closed`,
+      });
+      setNodeState('core', 'done', 'JSON FIXED', 'v5.3 Zero-Corruption Tool Lexer', `Repaired #${st.toolJsonRepaired} · Strict Parse OK`, 'SHIELD OK', 'ok');
+      pushEvent('PATCH', 'tool_json_repaired · apply_patch(args) closed trailing comma + unclosed "}"', 'TOOL FIX', '6ms', undefined, 'v5.3 Tool-JSON Auto-Repair', { kind: 'tool', anomalyType: 'MALFORMED_TOOL_JSON', strategy: 'Zero-Corruption Single-Pass Lexer -> Strict JSON.parse', model: state.relayLink.activeModel || 'gpt-6.3-astra' });
+      pushTelemetrySample({ tps: Math.max(154, Number(state.sparkline.at(-1) || 162)), ttftMs: 136, activeStreams: 3, healEvents: 1, kind: 'tool', model: state.relayLink.activeModel || 'GPT-6.3 Astra' });
+      triggerShieldSurge('recovered');
+      showDiagToast('TOOL JSON AUTO-REPAIR FIRED');
     }
 
     function triggerShieldSurge(stageKind = 'recovered', reasonText = '') {
@@ -1191,6 +1411,7 @@
 
     function inferEventKind(op, detail, diff) {
       const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
+      if (/tool_json_repaired|tool fix|malformed_tool|ida_decompile|apply_patch|exec_command|tool_call|mcp/.test(text)) return 'tool';
       if (/starvation|reasoning_starvation/.test(text)) return 'starvation';
       if (/compact|context_compact/.test(text)) return 'compacted';
       if (/hedge/.test(text)) return 'hedged';
@@ -1200,18 +1421,82 @@
       return 'normal';
     }
 
+    function matchesTraceFilter(ev, filterKey = state.traceFilter) {
+      const fk = String(filterKey || 'all').toLowerCase();
+      if (fk === 'all') return true;
+      const k = String(ev?.kind || 'normal').toLowerCase();
+      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'error';
+      if (fk === 'fallback') return k === 'fallback';
+      if (fk === 'compact') return k === 'compacted';
+      if (fk === 'hedge') return k === 'hedged';
+      if (fk === 'tool') return k === 'tool';
+      return true;
+    }
+
+    function updateTraceFilterCounts() {
+      const keys = ['all', 'heal', 'fallback', 'compact', 'hedge', 'tool'];
+      for (const k of keys) {
+        const badge = stage.querySelector(`[data-filter-count="${k}"]`);
+        if (badge) {
+          badge.textContent = String(k === 'all' ? state.events.length : state.events.filter(ev => matchesTraceFilter(ev, k)).length);
+        }
+      }
+    }
+
+    function updateTracePauseUi() {
+      const btn = q('#lv-trace-pause');
+      if (!btn) return;
+      btn.setAttribute('aria-pressed', String(state.traceStreamPaused));
+      btn.classList.toggle('is-paused', state.traceStreamPaused);
+      btn.classList.toggle('has-buffered', state.traceStreamPaused && state.pausedQueue.length > 0);
+      if (state.traceStreamPaused) {
+        btn.textContent = state.pausedQueue.length > 0 ? `RESUME +${state.pausedQueue.length} NEW` : 'RESUME';
+      } else {
+        btn.textContent = 'PAUSE';
+      }
+    }
+
+    function setTraceFilter(nextFilter) {
+      const allowed = ['all', 'heal', 'fallback', 'compact', 'hedge', 'tool'];
+      const norm = allowed.includes(String(nextFilter || '').toLowerCase()) ? String(nextFilter).toLowerCase() : 'all';
+      state.traceFilter = norm;
+      for (const btn of qAll('.lv-tfilter-btn')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.traceFilter === norm));
+      }
+      renderTimeline();
+      if (state.mode === 'live' && typeof window.coldbrew?.kernel?.queryTraces === 'function') {
+        Promise.resolve(window.coldbrew.kernel.queryTraces({ type: norm, limit: 30 }))
+          .then(res => {
+            const rows = Array.isArray(res?.traces) ? res.traces : (Array.isArray(res?.items) ? res.items : null);
+            if (rows && rows.length && state.mode === 'live') {
+              for (const ev of rows.slice(0, 10).reverse()) {
+                pushEvent(ev.op || 'VERIFY', ev.detail || ev.msg || `${ev.type || 'trace'} · ${ev.model || ''}`, String(ev.type || norm).toUpperCase().slice(0, 12), ev.latencyMs ? `${Math.round(ev.latencyMs)}ms` : 'LIVE', undefined, 'Kernel Trace Query', { ...ev, kind: inferEventKind(ev.op || 'VERIFY', ev.type || ev.detail || '', '') });
+              }
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    function toggleTraceStreamPause(explicitPaused) {
+      const next = typeof explicitPaused === 'boolean' ? explicitPaused : !state.traceStreamPaused;
+      state.traceStreamPaused = next;
+      if (!next && state.pausedQueue.length > 0) {
+        const pending = state.pausedQueue.splice(0, state.pausedQueue.length);
+        for (const row of pending) {
+          state.events.unshift(row);
+        }
+        if (state.events.length > 32) state.events.length = 32;
+        renderTimeline();
+        drawHeatmap();
+      }
+      updateTracePauseUi();
+    }
+
     function pushEvent(op, detail, diff, meta, customTime, metaTitle, extra = null) {
       const nextOp = op || 'EXEC';
       const nextDiff = diff || '';
-      const head = state.events[0];
-      if (head && head.op === nextOp && head.detail === detail && head.diff === nextDiff) {
-        head.time = customTime || formatClock();
-        head.meta = meta;
-        if (extra && typeof extra === 'object') head.extra = { ...(head.extra || {}), ...extra };
-        renderTimeline();
-        return;
-      }
-      state.events.unshift({
+      const entry = {
         id: `ev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         time: customTime || formatClock(),
         op: nextOp,
@@ -1221,22 +1506,43 @@
         metaTitle: metaTitle || meta,
         kind: extra?.kind || inferEventKind(nextOp, detail, nextDiff),
         extra: extra && typeof extra === 'object' ? extra : {},
-      });
-      if (state.events.length > 14) state.events.length = 14;
+      };
+      if (state.traceStreamPaused) {
+        state.pausedQueue.push(entry);
+        if (state.pausedQueue.length > 200) state.pausedQueue.shift();
+        updateTracePauseUi();
+        return;
+      }
+      const head = state.events[0];
+      if (head && head.op === nextOp && head.detail === detail && head.diff === nextDiff) {
+        head.time = entry.time;
+        head.meta = meta;
+        if (extra && typeof extra === 'object') head.extra = { ...(head.extra || {}), ...extra };
+        renderTimeline();
+        return;
+      }
+      state.events.unshift(entry);
+      if (state.events.length > 32) state.events.length = 32;
       renderTimeline();
       drawHeatmap();
     }
 
     function renderTimeline() {
+      updateTraceFilterCounts();
+      updateTracePauseUi();
       const list = q('#lv-timeline-list');
-      if (!state.events.length) {
+      const filtered = state.events.filter(ev => matchesTraceFilter(ev, state.traceFilter));
+      if (!filtered.length) {
         const empty = document.createElement('li');
         empty.className = 'lv-event-empty';
-        empty.textContent = '等待文件读取、补丁写入或工具执行事件进入本机网关…';
+        empty.textContent = state.traceFilter === 'all'
+          ? '等待文件读取、补丁写入或工具执行事件进入本机网关…'
+          : `当前过滤 [${state.traceFilter.toUpperCase()}] 暂无匹配链路 · 点击 ALL 查看全部`;
         list.replaceChildren(empty);
         return;
       }
-      list.replaceChildren(...state.events.slice(0, 6).map((ev, idx) => {
+      list.replaceChildren(...filtered.slice(0, 6).map(ev => {
+        const globalIdx = state.events.indexOf(ev);
         const li = document.createElement('li');
         li.className = 'lv-event';
         li.dataset.kind = ev.kind || 'normal';
@@ -1259,9 +1565,9 @@
         meta.textContent = ev.meta;
         meta.title = ev.metaTitle || ev.meta;
         li.append(op, detail, diff, meta);
-        li.addEventListener('click', () => openReplayDrawer(idx));
+        li.addEventListener('click', () => openReplayDrawer(globalIdx >= 0 ? globalIdx : ev));
         li.addEventListener('keydown', e => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openReplayDrawer(idx); }
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openReplayDrawer(globalIdx >= 0 ? globalIdx : ev); }
         });
         return li;
       }));
@@ -1275,6 +1581,7 @@
         compacted: ['COMPACTED', 'Context Overflow', '3-Stage Pair Prune', 'Window Recovered'],
         fallback: ['PROTO FALLBACK', 'Endpoint Mismatch', '/responses -> /chat', 'Lossless Bridge'],
         hedged: ['HEDGE WON', 'TTFT > 1.35x P95', '10% Budget Race', 'Winner Committed'],
+        tool: ['TOOL JSON REPAIR', 'Malformed Tool Args', 'Zero-Corruption Lexer', 'Valid JSON Emitted'],
         error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
         normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
       };
@@ -1284,21 +1591,21 @@
         kind,
         kindLabel,
         steps: [
-          { title: s1, ms: `${Math.max(8, Math.round(latNum * 0.16))}ms` },
-          { title: s2, ms: `${Math.max(18, Math.round(latNum * 0.34))}ms` },
+          { title: s1, ms: `${Math.max(6, Math.round(latNum * 0.16))}ms` },
+          { title: s2, ms: `${Math.max(12, Math.round(latNum * 0.34))}ms` },
           { title: s3, ms: `${latNum}ms` },
         ],
         cells: [
           ['TRIGGER / ANOMALY', entry?.extra?.anomalyType || entry?.diff || kindLabel],
-          ['STRATEGY / BRIDGE', entry?.extra?.strategy || entry?.metaTitle || 'Adaptive v5.2 Engine'],
+          ['STRATEGY / BRIDGE', entry?.extra?.strategy || entry?.metaTitle || 'Adaptive v5.3 Engine'],
           ['MODEL / ROUTE', `${entry?.extra?.model || state.relayLink.activeModel || 'gpt-6.3-astra'} · ${entry?.extra?.routeId || state.relayLink.host || 'coldcoffeeai.com'}`],
           ['LATENCY / TTFT', `${entry?.meta || `${latNum}ms`} · P99 ${state.shieldTelemetry.p99TtftMs || 0}ms`],
-          ['COMPACTION / SAVINGS', entry?.extra?.compactionSummary || `Context Saved -${state.shieldTelemetry.savedPct || 86}% · 0 Leak`],
+          ['CACHE / SAVINGS', entry?.extra?.compactionSummary || `Saved ${formatCompactTok(state.shieldTelemetry.estimatedTokensSaved || 48200)} tok (-${state.shieldTelemetry.savedPct || 86}%)`],
           ['SECURITY AUDIT', 'SANITIZED · 0 SECRETS / 0 PATHS'],
         ],
         scrubbed: scrubDiagValue({
           sanitized: true,
-          schema: 'coldcoffee-trace-v5.2',
+          schema: 'coldcoffee-trace-v5.3',
           timestamp: entry?.time || formatClock(),
           kind: kindLabel,
           op: entry?.op || 'VERIFY',
@@ -1315,6 +1622,8 @@
             reasoningStarvationsHealed: state.shieldTelemetry.reasoningStarvationsHealed,
             contextCompactions: state.shieldTelemetry.contextCompactions,
             hedgesWon: state.shieldTelemetry.hedgesWon,
+            toolJsonRepaired: state.shieldTelemetry.toolJsonRepaired,
+            estimatedTokensSaved: state.shieldTelemetry.estimatedTokensSaved,
           },
         }),
       };
@@ -1409,7 +1718,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.2 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.3 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -1432,8 +1741,8 @@
       if (!pill) return;
       const meta = statusLike?.kernel || {};
       const running = Boolean(meta.running);
-      const rawVer = String(meta.version || '5.2.0');
-      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.2'}`;
+      const rawVer = String(meta.version || '5.3.0');
+      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.3'}`;
       const summary = statusLike?.circuits?.summary || {};
       const openCount = Number(summary.open) || 0;
       const halfOpenCount = Number(summary.halfOpen) || 0;
@@ -1880,7 +2189,10 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.2 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.3 -${saved}% TOKEN`;
+      }
+      if (xray.cacheByProvider || xray.estimatedTokensSaved !== undefined) {
+        renderCacheEconomics(xray.cacheByProvider, xray.estimatedTokensSaved);
       }
     }
 
@@ -2097,6 +2409,7 @@
       heatmapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       heatmapCtx.clearRect(0, 0, w, h);
 
+      const pal = getCanvasPalette();
       const slots = 60;
       const src = state.throughputHistory.slice(-slots);
       const padLeft = 2;
@@ -2112,28 +2425,28 @@
         const isHover = state.hmHoverIdx === i;
 
         if (!s) {
-          heatmapCtx.fillStyle = 'rgba(168, 85, 247, 0.08)';
+          heatmapCtx.fillStyle = pal.hmIdle1;
         } else if (s.ttftMs > thresh) {
-          heatmapCtx.fillStyle = '#F43F5E';
+          heatmapCtx.fillStyle = pal.crimson;
         } else if (s.ttftMs > 220) {
-          heatmapCtx.fillStyle = '#F59E0B';
+          heatmapCtx.fillStyle = pal.amber;
         } else if (s.ttftMs > 160) {
-          heatmapCtx.fillStyle = '#A855F7';
+          heatmapCtx.fillStyle = pal.violet;
         } else {
-          heatmapCtx.fillStyle = '#22D3EE';
+          heatmapCtx.fillStyle = pal.cyan;
         }
         heatmapCtx.fillRect(x, 2, colW, laneH);
 
         const isHeal = s && (s.healEvents > 0 || s.kind === 'healed' || s.kind === 'starvation' || s.kind === 'error');
-        heatmapCtx.fillStyle = isHeal ? (s.kind === 'error' ? '#FB7185' : '#F43F5E') : 'rgba(168, 85, 247, 0.10)';
+        heatmapCtx.fillStyle = isHeal ? pal.crimson : pal.hmIdle2;
         heatmapCtx.fillRect(x, 4 + laneH, colW, laneH);
 
-        const isAux = s && (s.kind === 'fallback' || s.kind === 'compacted' || s.kind === 'hedged');
-        heatmapCtx.fillStyle = isAux ? (s.kind === 'hedged' ? '#22D3EE' : '#E879F9') : 'rgba(34, 211, 238, 0.08)';
+        const isAux = s && (s.kind === 'fallback' || s.kind === 'compacted' || s.kind === 'hedged' || s.kind === 'tool');
+        heatmapCtx.fillStyle = isAux ? (s.kind === 'hedged' ? pal.cyan : s.kind === 'tool' ? pal.emerald : pal.fuchsia) : pal.hmIdle3;
         heatmapCtx.fillRect(x, 6 + laneH * 2, colW, laneH);
 
         if (isHover) {
-          heatmapCtx.strokeStyle = '#FFFFFF';
+          heatmapCtx.strokeStyle = pal.hmHover;
           heatmapCtx.lineWidth = 1;
           heatmapCtx.strokeRect(x - 0.5, 1, colW + 1, h - 2);
         }
@@ -2182,7 +2495,8 @@
         return h - padY - norm * innerH;
       };
 
-      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.14)';
+      const pal = getCanvasPalette();
+      sparkCtx.strokeStyle = pal.gridMajor;
       sparkCtx.lineWidth = 1;
       for (const ratio of [0.25, 0.5, 0.75]) {
         const gy = Math.round(h * ratio) + 0.5;
@@ -2193,19 +2507,19 @@
       const p95 = state.shieldTelemetry.p95TtftMs || computePercentile(samples.map(s => s.ttftMs), 0.95);
       const y50 = yForMs(p50);
       const y95 = yForMs(p95);
-      sparkCtx.fillStyle = 'rgba(168, 85, 247, 0.14)';
+      sparkCtx.fillStyle = pal.pBand;
       sparkCtx.fillRect(padX, Math.min(y50, y95), w - padX * 2, Math.max(2, Math.abs(y50 - y95)));
 
       sparkCtx.save();
       sparkCtx.setLineDash([3, 4]);
-      sparkCtx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+      sparkCtx.strokeStyle = pal.p50Line;
       sparkCtx.beginPath(); sparkCtx.moveTo(padX, y50); sparkCtx.lineTo(w - padX, y50); sparkCtx.stroke();
       const ySlo = yForMs(state.sloThresholdMs || 300);
-      sparkCtx.strokeStyle = 'rgba(244, 63, 94, 0.78)';
+      sparkCtx.strokeStyle = pal.sloLine;
       sparkCtx.setLineDash([5, 3]);
       sparkCtx.beginPath(); sparkCtx.moveTo(padX, ySlo); sparkCtx.lineTo(w - padX, ySlo); sparkCtx.stroke();
       sparkCtx.restore();
-      sparkCtx.fillStyle = 'rgba(254, 205, 211, 0.85)';
+      sparkCtx.fillStyle = pal.sloText;
       sparkCtx.font = '700 8.5px monospace';
       sparkCtx.fillText(`SLO ${state.sloThresholdMs || 300}ms`, padX + 2, Math.max(10, ySlo - 3));
 
@@ -2217,22 +2531,22 @@
         const hovered = i === state.oscHoverIdx;
         sparkCtx.save();
         if (k === 'healed' || k === 'starvation') {
-          sparkCtx.fillStyle = 'rgba(244, 63, 94, 0.30)';
+          sparkCtx.fillStyle = pal.crimsonGlow;
           sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 9 : 6.5, 0, Math.PI * 2); sparkCtx.fill();
-          sparkCtx.fillStyle = '#F43F5E';
+          sparkCtx.fillStyle = pal.crimson;
           const r = hovered ? 5 : 3.8;
           sparkCtx.beginPath();
           sparkCtx.moveTo(x, y - r); sparkCtx.lineTo(x + r, y); sparkCtx.lineTo(x, y + r); sparkCtx.lineTo(x - r, y);
           sparkCtx.closePath(); sparkCtx.fill();
-        } else if (k === 'fallback' || k === 'compacted' || k === 'hedged') {
-          sparkCtx.strokeStyle = 'rgba(232, 121, 249, 0.35)';
+        } else if (k === 'fallback' || k === 'compacted' || k === 'hedged' || k === 'tool') {
+          sparkCtx.strokeStyle = k === 'tool' ? pal.cyanGlow : pal.fuchsiaGlow;
           sparkCtx.lineWidth = 4;
           sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 6 : 4.5, 0, Math.PI * 2); sparkCtx.stroke();
-          sparkCtx.strokeStyle = '#E879F9';
+          sparkCtx.strokeStyle = k === 'tool' ? pal.emerald : pal.fuchsia;
           sparkCtx.lineWidth = 1.8;
           sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 5.2 : 3.8, 0, Math.PI * 2); sparkCtx.stroke();
         } else if (k === 'error') {
-          sparkCtx.strokeStyle = '#FB7185';
+          sparkCtx.strokeStyle = pal.crimson;
           sparkCtx.lineWidth = 2;
           const r = hovered ? 4.8 : 3.6;
           sparkCtx.beginPath();
@@ -2240,9 +2554,9 @@
           sparkCtx.moveTo(x + r, y - r); sparkCtx.lineTo(x - r, y + r);
           sparkCtx.stroke();
         } else {
-          sparkCtx.fillStyle = 'rgba(34, 211, 238, 0.24)';
+          sparkCtx.fillStyle = pal.cyanGlow;
           sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 7.5 : 5, 0, Math.PI * 2); sparkCtx.fill();
-          sparkCtx.fillStyle = hovered ? '#FFFFFF' : '#22D3EE';
+          sparkCtx.fillStyle = hovered ? pal.dotHover : pal.cyan;
           sparkCtx.beginPath(); sparkCtx.arc(x, y, hovered ? 3.4 : 2.3, 0, Math.PI * 2); sparkCtx.fill();
         }
         sparkCtx.restore();
@@ -2252,7 +2566,7 @@
       if (state.oscHoverIdx >= 0 && state.oscHoverIdx < pts.length) {
         const pt = pts[state.oscHoverIdx];
         sparkCtx.save();
-        sparkCtx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+        sparkCtx.strokeStyle = pal.crosshair;
         sparkCtx.setLineDash([3, 3]);
         sparkCtx.beginPath(); sparkCtx.moveTo(pt.x, 0); sparkCtx.lineTo(pt.x, h); sparkCtx.stroke();
         sparkCtx.restore();
@@ -2296,8 +2610,9 @@
       sparkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sparkCtx.clearRect(0, 0, w, h);
 
+      const pal = getCanvasPalette();
       // CRT Phosphor Oscilloscope Reticle Grid
-      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.14)';
+      sparkCtx.strokeStyle = pal.gridMajor;
       sparkCtx.lineWidth = 1;
       for (const ratio of [0.25, 0.5, 0.75]) {
         const y = Math.round(h * ratio) + 0.5;
@@ -2306,7 +2621,7 @@
         sparkCtx.lineTo(w, y);
         sparkCtx.stroke();
       }
-      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.08)';
+      sparkCtx.strokeStyle = pal.gridMinor;
       for (let i = 1; i < 6; i++) {
         const x = Math.round((w * i) / 6) + 0.5;
         sparkCtx.beginPath();
@@ -2337,7 +2652,7 @@
         const bh = Math.max(2, (ttft / maxTtft) * innerH * 0.62);
         const bx = padX + i * stepX - barW / 2;
         const by = h - padY - bh;
-        sparkCtx.fillStyle = samples[i].healEvents > 0 ? 'rgba(244, 63, 94, 0.42)' : 'rgba(245, 158, 11, 0.18)';
+        sparkCtx.fillStyle = samples[i].healEvents > 0 ? pal.ttftHealBar : pal.ttftBar;
         sparkCtx.fillRect(bx, by, barW, bh);
       }
 
@@ -2347,7 +2662,7 @@
         const yP95 = h - padY - (p95 / maxTtft) * innerH * 0.62;
         sparkCtx.save();
         sparkCtx.setLineDash([4, 4]);
-        sparkCtx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+        sparkCtx.strokeStyle = pal.sloLine;
         sparkCtx.lineWidth = 1;
         sparkCtx.beginPath();
         sparkCtx.moveTo(padX, yP95);
@@ -2368,9 +2683,9 @@
 
       // Primary Area Gradient Fill (tok/s)
       const areaGrad = sparkCtx.createLinearGradient(0, 0, 0, h);
-      areaGrad.addColorStop(0, 'rgba(34, 211, 238, 0.34)');
-      areaGrad.addColorStop(0.5, 'rgba(168, 85, 247, 0.18)');
-      areaGrad.addColorStop(1, 'rgba(7, 6, 11, 0)');
+      areaGrad.addColorStop(0, pal.areaTop);
+      areaGrad.addColorStop(0.5, pal.areaMid);
+      areaGrad.addColorStop(1, pal.areaBot);
       sparkCtx.beginPath();
       sparkCtx.moveTo(coords[0].x, h);
       coords.forEach((p, idx) => {
@@ -2389,9 +2704,9 @@
 
       // 2-Pass Vector Bloom Velocity Curve (60fps cross-platform, zero shadowBlur overhead)
       const strokeGrad = sparkCtx.createLinearGradient(0, 0, w, 0);
-      strokeGrad.addColorStop(0, '#A855F7');
-      strokeGrad.addColorStop(0.5, '#F43F5E');
-      strokeGrad.addColorStop(1, '#22D3EE');
+      strokeGrad.addColorStop(0, pal.violet);
+      strokeGrad.addColorStop(0.5, pal.crimson);
+      strokeGrad.addColorStop(1, pal.cyan);
 
       const traceCurve = () => {
         sparkCtx.beginPath();
@@ -2406,7 +2721,7 @@
       };
 
       sparkCtx.save();
-      sparkCtx.strokeStyle = 'rgba(168, 85, 247, 0.24)';
+      sparkCtx.strokeStyle = pal.violetGlow;
       sparkCtx.lineWidth = 6;
       sparkCtx.lineJoin = 'round';
       sparkCtx.lineCap = 'round';
@@ -2429,12 +2744,12 @@
         const s = samples[i];
         const cx = padX + i * cellW;
         sparkCtx.fillStyle = s.healEvents > 0
-          ? '#F43F5E'
+          ? pal.crimson
           : (s.ttftMs || 0) > 220
-            ? '#F59E0B'
+            ? pal.amber
             : (s.ttftMs || 0) > 155
-              ? '#A855F7'
-              : '#22D3EE';
+              ? pal.violet
+              : pal.cyan;
         sparkCtx.fillRect(cx, 1, Math.max(1.5, cellW - 1), s.healEvents > 0 ? 4 : 2.5);
       }
 
@@ -2444,17 +2759,17 @@
         const px = Math.floor(coords[i].x) + 0.5;
         const py = coords[i].y;
         sparkCtx.save();
-        sparkCtx.strokeStyle = 'rgba(244, 63, 94, 0.82)';
+        sparkCtx.strokeStyle = pal.sloLine;
         sparkCtx.lineWidth = 1.2;
         sparkCtx.beginPath();
         sparkCtx.moveTo(px, padY - 2);
         sparkCtx.lineTo(px, h - padY + 2);
         sparkCtx.stroke();
-        sparkCtx.fillStyle = 'rgba(244, 63, 94, 0.34)';
+        sparkCtx.fillStyle = pal.crimsonGlow;
         sparkCtx.beginPath();
         sparkCtx.arc(px, py, 7, 0, Math.PI * 2);
         sparkCtx.fill();
-        sparkCtx.fillStyle = '#F43F5E';
+        sparkCtx.fillStyle = pal.crimson;
         sparkCtx.beginPath();
         sparkCtx.moveTo(px, py - 4.5);
         sparkCtx.lineTo(px + 3.8, py);
@@ -2470,7 +2785,7 @@
       if (state.oscHoverIdx >= 0 && state.oscHoverIdx < coords.length) {
         const pt = coords[state.oscHoverIdx];
         sparkCtx.save();
-        sparkCtx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+        sparkCtx.strokeStyle = pal.crosshair;
         sparkCtx.lineWidth = 1;
         sparkCtx.setLineDash([3, 3]);
         sparkCtx.beginPath();
@@ -2478,7 +2793,7 @@
         sparkCtx.lineTo(pt.x, h);
         sparkCtx.stroke();
         sparkCtx.setLineDash([]);
-        sparkCtx.fillStyle = '#22D3EE';
+        sparkCtx.fillStyle = pal.cyan;
         sparkCtx.beginPath();
         sparkCtx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
         sparkCtx.fill();
@@ -2970,7 +3285,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.2 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v5.3 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -3071,18 +3386,37 @@
       for (const btn of qAll('.lv-scenario-btn')) {
         btn.setAttribute('aria-pressed', String(btn.dataset.lvScenario === scenario.id));
       }
-      // Pre-populate crisp initial workspace ops (0..prefillCount-2) so applyDemoStep appends step prefillCount-1 once with zero duplication
+      // Pre-populate diverse v5.3 ops across all filter pills (HEAL / FALLBACK / COMPACT / HEDGE / TOOL)
       const now = Date.now();
-      const prefillCount = Math.min(4, scenario.steps.length);
+      const seededV53 = [
+        { op: 'VERIFY', detail: 'self_heal_succeeded · strategy 1 reframe -> HTTP 200', diff: 'HEALED +1', meta: '134ms', metaTitle: 'Anti-Refusal Self-Heal', kind: 'healed' },
+        { op: 'VERIFY', detail: 'protocol_fallback /v1/responses -> /v1/chat/completions', diff: 'BRIDGE', meta: '42ms', metaTitle: 'Cross-Protocol Bridge', kind: 'fallback' },
+        { op: 'PATCH', detail: 'context_compacted · stage 2 pair-aware prune (-42% ctx)', diff: 'COMPACT', meta: '24ms', metaTitle: '3-Stage Context Compaction', kind: 'compacted' },
+        { op: 'VERIFY', detail: 'hedge_won · backup beat primary (-180ms TTFT, 0 double-bill)', diff: 'HEDGE', meta: '114ms', metaTitle: 'Speculative Hedging', kind: 'hedged' },
+        { op: 'PATCH', detail: 'tool_json_repaired · apply_patch closed unclosed fence + comma', diff: 'TOOL FIX', meta: '6ms', metaTitle: 'v5.3 Tool-JSON Auto-Repair', kind: 'tool' },
+      ];
+      for (let i = 0; i < seededV53.length; i++) {
+        const item = seededV53[i];
+        state.events.unshift({
+          id: `seed-${i}`,
+          time: formatClock(new Date(now - (seededV53.length + 3 - i) * 1100)),
+          ...item,
+          extra: { model: scenario.model },
+        });
+      }
+      const prefillCount = Math.min(3, scenario.steps.length);
       for (let i = 0; i < Math.max(0, prefillCount - 1); i++) {
         const s = scenario.steps[i];
         state.events.unshift({
+          id: `step-${i}`,
           time: formatClock(new Date(now - (prefillCount - i) * 950)),
           op: s.op || 'EXEC',
           detail: s.detail,
           diff: s.diff || s.phase,
           meta: `${s.ms}ms`,
           metaTitle: `${s.phase} · ${s.ms}ms · ${s.skill}`,
+          kind: inferEventKind(s.op, s.detail, s.diff),
+          extra: { model: scenario.model },
         });
       }
       state.stepIndex = prefillCount - 1;
@@ -3406,6 +3740,12 @@
         ...(Number.isFinite(metrics.modelNormalizations) ? { modelNormalizations: metrics.modelNormalizations } : {}),
         ...(Number.isFinite(metrics.hedgesWon) ? { hedgesWon: metrics.hedgesWon } : {}),
         ...(Number.isFinite(metrics.hedgesCancelled) ? { hedgesCancelled: metrics.hedgesCancelled } : {}),
+        ...(Number.isFinite(metrics.toolJsonRepaired) ? { toolJsonRepaired: metrics.toolJsonRepaired } : {}),
+        ...(Number.isFinite(metrics.totalPromptTokens) ? { totalPromptTokens: metrics.totalPromptTokens } : {}),
+        ...(Number.isFinite(metrics.totalCachedTokens) ? { totalCachedTokens: metrics.totalCachedTokens } : {}),
+        ...(Number.isFinite(metrics.totalCacheWriteTokens) ? { totalCacheWriteTokens: metrics.totalCacheWriteTokens } : {}),
+        ...(Number.isFinite(metrics.estimatedTokensSaved) ? { estimatedTokensSaved: metrics.estimatedTokensSaved } : (Number.isFinite(omni.cacheEconomics?.estimatedTokensSaved) ? { estimatedTokensSaved: omni.cacheEconomics.estimatedTokensSaved } : {})),
+        ...((metrics.cacheByProvider || omni.cacheEconomics?.byProvider) && typeof (metrics.cacheByProvider || omni.cacheEconomics?.byProvider) === 'object' ? { cacheByProvider: metrics.cacheByProvider || omni.cacheEconomics.byProvider } : {}),
       };
       if (Object.keys(shieldPatch).length) renderShieldRadar(shieldPatch);
       if (Array.isArray(snap.circuits?.routes) && snap.circuits.routes.length) {
@@ -3548,7 +3888,7 @@
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -3637,6 +3977,18 @@
           renderShieldRadar({
             hedgesCancelled: Number.isFinite(m.hedgesCancelled) ? m.hedgesCancelled : (st.hedgesCancelled || 0) + 1,
           });
+        } else if (normEvent === 'tool_json_repaired') {
+          const nextTr = Number.isFinite(m.toolJsonRepaired) ? m.toolJsonRepaired : (st.toolJsonRepaired || 0) + 1;
+          const fixList = Array.isArray(event.fixes) ? event.fixes : (Array.isArray(event.repairs) ? event.repairs : ['closed syntax']);
+          renderShieldRadar({
+            toolJsonRepaired: nextTr,
+            shieldState: 'RECOVERED',
+            lastEventText: `Tool-Call JSON Auto-Repaired (#${nextTr}) · ${event.toolName || 'tool_call'} (${fixList.slice(0, 2).join(', ')})`,
+          });
+          setNodeState('core', 'done', 'JSON FIXED', 'v5.3 Zero-Corruption Tool Lexer', `Repaired #${nextTr} · Strict Parse OK`, 'SHIELD OK', 'ok');
+          pushEvent('PATCH', `tool_json_repaired · ${event.toolName || 'tool_call'} (${fixList.join(', ')})`, 'TOOL FIX', `${Math.round(event.latencyMs || 5)}ms`, undefined, 'v5.3 Tool-JSON Auto-Repair', { kind: 'tool', anomalyType: 'MALFORMED_TOOL_JSON', strategy: fixList.join(', '), routeId: event.routeId, model: event.model });
+          pushTelemetrySample({ tps: Number(event.tps || state.sparkline.at(-1) || 160), ttftMs: Number(event.ttftMs || 138), activeStreams: 1, healEvents: 1, kind: 'tool', model: event.model });
+          triggerShieldSurge('recovered');
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
@@ -3718,7 +4070,9 @@
           || (Number(m.protocolFallbacks) || 0) > 0
           || (Number(m.reasoningStarvationsHealed) || 0) > 0
           || (Number(m.contextCompactions) || 0) > 0
-          || (Number(m.hedgesWon) || 0) > 0;
+          || (Number(m.hedgesWon) || 0) > 0
+          || (Number(m.toolJsonRepaired) || 0) > 0
+          || (Number(m.estimatedTokensSaved) || 0) > 0;
         if (state.mode === 'live' || hasLiveShield) {
           const patch = {
             ...(Number.isFinite(m.refusalsDetected) ? { refusalsDetected: m.refusalsDetected } : {}),
@@ -3731,6 +4085,12 @@
             ...(Number.isFinite(m.modelNormalizations) ? { modelNormalizations: m.modelNormalizations } : {}),
             ...(Number.isFinite(m.hedgesWon) ? { hedgesWon: m.hedgesWon } : {}),
             ...(Number.isFinite(m.hedgesCancelled) ? { hedgesCancelled: m.hedgesCancelled } : {}),
+            ...(Number.isFinite(m.toolJsonRepaired) ? { toolJsonRepaired: m.toolJsonRepaired } : {}),
+            ...(Number.isFinite(m.totalPromptTokens) ? { totalPromptTokens: m.totalPromptTokens } : {}),
+            ...(Number.isFinite(m.totalCachedTokens) ? { totalCachedTokens: m.totalCachedTokens } : {}),
+            ...(Number.isFinite(m.totalCacheWriteTokens) ? { totalCacheWriteTokens: m.totalCacheWriteTokens } : {}),
+            ...(Number.isFinite(m.estimatedTokensSaved) ? { estimatedTokensSaved: m.estimatedTokensSaved } : {}),
+            ...(m.cacheByProvider && typeof m.cacheByProvider === 'object' ? { cacheByProvider: m.cacheByProvider } : {}),
           };
           if (Object.keys(patch).length) renderShieldRadar(patch);
         }
@@ -3928,12 +4288,275 @@
       copyPlainText(buildDiagMarkdown(buildSanitizedDiagBundle()), 'DIAG MARKDOWN REPORT');
     });
 
+    // ---- Round 3: Cyber Command Palette (Cmd/Ctrl+K) + Trace Filters + Theme Observer ----
+    let currentCmdMatches = [];
+    function fireKernelDemoScenario(scenarioName, fallbackFn) {
+      try {
+        if (typeof window.coldbrew?.kernel?.injectDemo === 'function') {
+          Promise.resolve(window.coldbrew.kernel.injectDemo({ scenario: scenarioName }))
+            .then(res => { if (!res || res.ok === false) fallbackFn(); })
+            .catch(() => fallbackFn());
+          return;
+        }
+      } catch {}
+      fallbackFn();
+    }
+
+    function buildCommandItems() {
+      return [
+        { id: 'view-scatter', cat: 'VIEW', label: 'Switch Chart to SCATTER Outlier Plot', hint: '散点图 / SLO', kbd: 'SCATTER', run: () => { setVizChartMode('scatter'); showDiagToast('CHART -> SCATTER OUTLIER PLOT'); } },
+        { id: 'view-waveform', cat: 'VIEW', label: 'Switch Chart to WAVEFORM Oscilloscope', hint: '波形示波器', kbd: 'WAVE', run: () => { setVizChartMode('waveform'); showDiagToast('CHART -> LIVE WAVEFORM'); } },
+        { id: 'view-motion', cat: 'VIEW', label: state.reducedMotion ? 'Enable Live Electric Animations' : 'Toggle Reduced Motion Mode', hint: '动效减弱 / 静止', kbd: 'MOTION', run: () => { state.reducedMotion = !state.reducedMotion; stage.classList.toggle('is-reduced-motion', state.reducedMotion); ensureAnimation(); showDiagToast(state.reducedMotion ? 'REDUCED MOTION ON' : 'LIVE ELECTRIC MOTION ON'); } },
+        { id: 'heal-balanced', cat: 'SELF-HEAL', label: 'Self-Heal Mode: BALANCED (Default)', hint: '自愈护盾均衡模式', kbd: 'BALANCED', run: () => { stage.querySelector('[data-heal-mode="balanced"]')?.click(); } },
+        { id: 'heal-aggressive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: AGGRESSIVE (3x Reframe)', hint: '自愈护盾激进模式', kbd: 'AGGR', run: () => { stage.querySelector('[data-heal-mode="aggressive"]')?.click(); } },
+        { id: 'heal-passive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => { stage.querySelector('[data-heal-mode="passive"]')?.click(); } },
+        { id: 'heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈直通', kbd: 'OFF', run: () => { stage.querySelector('[data-heal-mode="off"]')?.click(); } },
+        { id: 'demo-tool-json', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireKernelDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+        { id: 'demo-full-heal', cat: 'DEMO', label: 'Fire Demo: Full Self-Heal Surge Arc', hint: '自愈电弧全周期演练', kbd: 'SURGE', run: () => fireKernelDemoScenario('full-cycle', triggerSelfHealDemo) },
+        { id: 'demo-starvation', cat: 'DEMO', label: 'Fire Demo: Reasoning Starvation Heal', hint: '推理饥饿自愈演练', kbd: 'STARVE', run: () => fireKernelDemoScenario('starvation', () => ingestKernelEvent({ type: 'reasoning_starvation_healed', model: 'GPT-6.3 Astra', boostedMaxTokens: '2.5x', nextEffort: 'medium', latencyMs: 168 })) },
+        { id: 'demo-compaction', cat: 'DEMO', label: 'Fire Demo: 3-Stage Context Compaction', hint: '三阶段上下文压缩演练', kbd: 'COMPACT', run: () => fireKernelDemoScenario('compaction', () => ingestKernelEvent({ type: 'context_compacted', stage: 2, tokensSaved: '44%', model: 'Claude Fable 5.2', latencyMs: 22 })) },
+        { id: 'demo-hedge', cat: 'DEMO', label: 'Fire Demo: Speculative Hedge Race Win', hint: '竞速对冲演练', kbd: 'HEDGE', run: () => fireKernelDemoScenario('hedge', () => ingestKernelEvent({ type: 'hedge_won', winnerRouteId: 'relay-backup-02', savedMs: 194, ttftMs: 108, model: 'GPT-6.3 Astra' })) },
+        { id: 'trace-outliers', cat: 'TRACE', label: 'Inspect SLO Outliers in Replay Drawer', hint: '打开异常回放抽屉', kbd: 'REPLAY', run: () => q('#lv-inspect-outliers')?.click() },
+        { id: 'trace-pause', cat: 'TRACE', label: state.traceStreamPaused ? 'Resume Trace Stream & Flush Buffer' : 'Pause Trace Stream (Buffer Live Events)', hint: '暂停或恢复链路事件流', kbd: 'SPACE', run: () => toggleTraceStreamPause() },
+        { id: 'trace-filter-all', cat: 'TRACE', label: 'Filter Traces: ALL Events', hint: '过滤全部链路', kbd: 'ALL', run: () => setTraceFilter('all') },
+        { id: 'trace-filter-heal', cat: 'TRACE', label: 'Filter Traces: HEAL & Starvation', hint: '过滤自愈链路', kbd: 'HEAL', run: () => setTraceFilter('heal') },
+        { id: 'trace-filter-tool', cat: 'TRACE', label: 'Filter Traces: TOOL & JSON Repair', hint: '过滤工具与修复链路', kbd: 'TOOL', run: () => setTraceFilter('tool') },
+        { id: 'diag-export', cat: 'DIAGNOSTICS', label: 'Export Sanitized Diagnostics Bundle (JSON + MD)', hint: '导出脱敏诊断遥测包', kbd: 'EXPORT', run: () => exportDiagnosticsBundle() },
+        { id: 'theme-toggle', cat: 'THEME', label: isLightThemeActive() ? 'Switch Theme to Neon Obsidian (Dark)' : 'Switch Theme to High-Contrast Light', hint: '切换明暗双主题', kbd: isLightThemeActive() ? 'DARK' : 'LIGHT', run: () => { const next = isLightThemeActive() ? 'v5-obsidian' : 'v5-light'; setTheme(next); showDiagToast(next === 'v5-light' ? 'THEME -> HIGH-CONTRAST LIGHT' : 'THEME -> NEON OBSIDIAN DARK'); } },
+      ];
+    }
+
+    function fuzzyScoreCommand(item, rawQuery) {
+      const qStr = String(rawQuery || '').trim().toLowerCase();
+      if (!qStr) return { score: 1, positions: [] };
+      const labelLow = item.label.toLowerCase();
+      const hay = `${item.cat} ${item.label} ${item.hint || ''} ${item.kbd || ''}`.toLowerCase();
+      const subIdx = labelLow.indexOf(qStr);
+      if (subIdx >= 0) {
+        const positions = [];
+        for (let i = 0; i < qStr.length; i++) positions.push(subIdx + i);
+        return { score: 100 - subIdx, positions };
+      }
+      let qi = 0;
+      const positions = [];
+      for (let i = 0; i < labelLow.length && qi < qStr.length; i++) {
+        if (labelLow[i] === qStr[qi]) { positions.push(i); qi++; }
+      }
+      if (qi === qStr.length) return { score: 60 - (positions.at(-1) - positions[0]), positions };
+      if (hay.includes(qStr)) return { score: 40, positions: [] };
+      let hi = 0;
+      for (let i = 0; i < hay.length && hi < qStr.length; i++) {
+        if (hay[i] === qStr[hi]) hi++;
+      }
+      if (hi === qStr.length) return { score: 20, positions: [] };
+      return null;
+    }
+
+    function appendHighlightedLabel(parent, text, positions) {
+      if (!positions || !positions.length) {
+        parent.append(document.createTextNode(text));
+        return;
+      }
+      const posSet = new Set(positions);
+      let buf = '';
+      let inMark = false;
+      const flush = () => {
+        if (!buf) return;
+        if (inMark) {
+          const mk = document.createElement('mark');
+          mk.textContent = buf;
+          parent.append(mk);
+        } else {
+          parent.append(document.createTextNode(buf));
+        }
+        buf = '';
+      };
+      for (let i = 0; i < text.length; i++) {
+        const hit = posSet.has(i);
+        if (hit !== inMark) { flush(); inMark = hit; }
+        buf += text[i];
+      }
+      flush();
+    }
+
+    function renderCommandPalette() {
+      const list = q('#lv-cmd-list');
+      const input = q('#lv-cmd-input');
+      const countEl = q('#lv-cmd-count');
+      if (!list) return;
+      const allItems = buildCommandItems();
+      const scored = [];
+      for (const item of allItems) {
+        const m = fuzzyScoreCommand(item, state.cmdQuery);
+        if (m) scored.push({ item, score: m.score, positions: m.positions });
+      }
+      if (state.cmdQuery.trim()) scored.sort((a, b) => b.score - a.score);
+      currentCmdMatches = scored;
+      if (state.cmdActiveIdx >= scored.length) state.cmdActiveIdx = Math.max(0, scored.length - 1);
+      if (countEl) countEl.textContent = `${scored.length} / ${allItems.length} COMMANDS`;
+      if (!scored.length) {
+        const empty = document.createElement('li');
+        empty.className = 'lv-cmd-empty';
+        empty.textContent = `未找到匹配 "${state.cmdQuery}" 的指令 · 试试 scatter / heal / tool / light`;
+        list.replaceChildren(empty);
+        if (input) input.removeAttribute('aria-activedescendant');
+        return;
+      }
+      list.replaceChildren(...scored.map((entry, idx) => {
+        const li = document.createElement('li');
+        li.id = `lv-cmd-opt-${idx}`;
+        li.className = 'lv-cmd-item';
+        li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', String(idx === state.cmdActiveIdx));
+        if (idx === state.cmdActiveIdx) li.classList.add('is-active');
+        const cat = document.createElement('span');
+        cat.className = 'lv-cmd-cat';
+        cat.dataset.cat = entry.item.cat;
+        cat.textContent = entry.item.cat;
+        const copy = document.createElement('span');
+        copy.className = 'lv-cmd-copy';
+        const title = document.createElement('span');
+        title.className = 'lv-cmd-title';
+        appendHighlightedLabel(title, entry.item.label, entry.positions);
+        const hint = document.createElement('small');
+        hint.className = 'lv-cmd-hint';
+        hint.textContent = entry.item.hint || '';
+        copy.append(title, hint);
+        const kbd = document.createElement('kbd');
+        kbd.className = 'lv-cmd-kbd';
+        kbd.textContent = entry.item.kbd || 'RUN';
+        li.append(cat, copy, kbd);
+        li.addEventListener('pointerenter', () => {
+          if (state.cmdActiveIdx !== idx) {
+            state.cmdActiveIdx = idx;
+            updateCmdActiveSelection(false);
+          }
+        });
+        li.addEventListener('click', () => executeCommandItem(idx));
+        return li;
+      }));
+      if (input && scored[state.cmdActiveIdx]) {
+        input.setAttribute('aria-activedescendant', `lv-cmd-opt-${state.cmdActiveIdx}`);
+      }
+    }
+
+    function updateCmdActiveSelection(scrollInto = true) {
+      const list = q('#lv-cmd-list');
+      const input = q('#lv-cmd-input');
+      if (!list) return;
+      const items = [...list.querySelectorAll('.lv-cmd-item')];
+      items.forEach((el, idx) => {
+        const active = idx === state.cmdActiveIdx;
+        el.classList.toggle('is-active', active);
+        el.setAttribute('aria-selected', String(active));
+        if (active && scrollInto && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ block: 'nearest' });
+        }
+      });
+      if (input && items[state.cmdActiveIdx]) {
+        input.setAttribute('aria-activedescendant', items[state.cmdActiveIdx].id);
+      }
+    }
+
+    function executeCommandItem(idx = state.cmdActiveIdx) {
+      const target = currentCmdMatches[idx];
+      if (!target) return;
+      closeCommandPalette(false);
+      try { target.item.run(); } catch {}
+    }
+
+    function openCommandPalette() {
+      if (state.cmdOpen) return;
+      state.cmdPrevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      state.cmdOpen = true;
+      state.cmdQuery = '';
+      state.cmdActiveIdx = 0;
+      const input = q('#lv-cmd-input');
+      if (input) input.value = '';
+      q('#lv-cmd-scrim')?.classList.add('open');
+      const palEl = q('#lv-cmd-palette');
+      if (palEl) { palEl.classList.add('open'); palEl.setAttribute('aria-hidden', 'false'); }
+      renderCommandPalette();
+      requestAnimationFrame(() => input?.focus());
+    }
+
+    function closeCommandPalette(restoreFocus = true) {
+      if (!state.cmdOpen) return;
+      state.cmdOpen = false;
+      q('#lv-cmd-scrim')?.classList.remove('open');
+      const palEl = q('#lv-cmd-palette');
+      if (palEl) { palEl.classList.remove('open'); palEl.setAttribute('aria-hidden', 'true'); }
+      if (restoreFocus && state.cmdPrevFocused && typeof state.cmdPrevFocused.focus === 'function') {
+        try { state.cmdPrevFocused.focus(); } catch {}
+      }
+      state.cmdPrevFocused = null;
+    }
+
+    q('#lv-cmd-open')?.addEventListener('click', openCommandPalette);
+    q('#lv-cmd-close')?.addEventListener('click', () => closeCommandPalette(true));
+    q('#lv-cmd-scrim')?.addEventListener('click', () => closeCommandPalette(true));
+    q('#lv-cmd-input')?.addEventListener('input', e => {
+      state.cmdQuery = String(e.target.value || '');
+      state.cmdActiveIdx = 0;
+      renderCommandPalette();
+    });
+    q('#lv-theme-toggle')?.addEventListener('click', () => {
+      const next = isLightThemeActive() ? 'v5-obsidian' : 'v5-light';
+      setTheme(next);
+      showDiagToast(next === 'v5-light' ? 'THEME -> HIGH-CONTRAST LIGHT' : 'THEME -> NEON OBSIDIAN DARK');
+    });
+    for (const btn of qAll('.lv-tfilter-btn')) {
+      btn.addEventListener('click', () => setTraceFilter(btn.dataset.traceFilter));
+    }
+    q('#lv-trace-pause')?.addEventListener('click', () => toggleTraceStreamPause());
+
     const onEscapeDrilldown = e => {
+      const keyLow = String(e.key || '').toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && keyLow === 'k') {
+        e.preventDefault();
+        if (state.cmdOpen) closeCommandPalette(true);
+        else openCommandPalette();
+        return;
+      }
+      if (state.cmdOpen) {
+        if (e.key === 'Escape') { e.preventDefault(); closeCommandPalette(true); return; }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (currentCmdMatches.length) {
+            state.cmdActiveIdx = (state.cmdActiveIdx + 1) % currentCmdMatches.length;
+            updateCmdActiveSelection(true);
+          }
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (currentCmdMatches.length) {
+            state.cmdActiveIdx = (state.cmdActiveIdx - 1 + currentCmdMatches.length) % currentCmdMatches.length;
+            updateCmdActiveSelection(true);
+          }
+          return;
+        }
+        if (e.key === 'Enter') { e.preventDefault(); executeCommandItem(state.cmdActiveIdx); return; }
+        if (e.key === 'Tab') {
+          const palEl = q('#lv-cmd-palette');
+          const focusables = palEl ? [...palEl.querySelectorAll('input, button')] : [];
+          if (focusables.length) {
+            e.preventDefault();
+            const cur = focusables.indexOf(document.activeElement);
+            const next = e.shiftKey ? (cur <= 0 ? focusables.length - 1 : cur - 1) : ((cur + 1) % focusables.length);
+            focusables[next]?.focus();
+          }
+        }
+        return;
+      }
       const tag = String(e.target?.tagName || '').toUpperCase();
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
       if (e.key === 'Escape') {
         if (state.drawerOpen) { closeReplayDrawer(); return; }
         if (state.selectedNodeKey) renderNodeDrilldown(null);
+      } else if (e.key === ' ' && !state.drawerOpen && tag !== 'BUTTON' && tag !== 'A' && e.target?.getAttribute?.('role') !== 'button') {
+        e.preventDefault();
+        toggleTraceStreamPause();
       } else if (state.drawerOpen && e.key === 'j') {
         e.preventDefault();
         stepReplayDrawer(1);
@@ -3943,6 +4566,12 @@
       }
     };
     document.addEventListener('keydown', onEscapeDrilldown);
+
+    const themeObserver = new MutationObserver(() => {
+      const bodyTheme = document.body.dataset.theme === 'v5-light' || document.body.dataset.theme === 'light' ? 'v5-light' : 'v5-obsidian';
+      if (bodyTheme !== state.theme) setTheme(bodyTheme);
+    });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });
 
     // Interactive Dual-Channel Oscilloscope & Scatter Pointer Crosshair + Click Inspect
     const onOscMove = e => {
@@ -4089,6 +4718,7 @@
       if (state.rafId) cancelAnimationFrame(state.rafId);
       resizeObserver.disconnect();
       pageObserver?.disconnect();
+      themeObserver.disconnect();
       window.removeEventListener('coldcoffee:gateway-snapshot', onSnapshotEvent);
       window.removeEventListener('coldcoffee:gateway-event', onGatewayEvent);
       window.removeEventListener('coldcoffee:kernel-event', onKernelWindowEvent);
@@ -4112,6 +4742,7 @@
 
     // Initialize immediately in Interactive Demo (yields automatically when real gateway traffic arrives)
     renderShieldRadar(state.shieldTelemetry);
+    renderCacheEconomics(state.shieldTelemetry.cacheByProvider, state.shieldTelemetry.estimatedTokensSaved);
     renderRelayLinkDeck(state.relayLink);
     setMode('demo', forcedDemo);
     requestAnimationFrame(() => {
@@ -4132,12 +4763,18 @@
       switchRelayLine,
       setMode,
       setVizChartMode,
+      setTraceFilter,
+      toggleTraceStreamPause,
+      setTheme,
+      openCommandPalette,
+      closeCommandPalette,
       openReplayDrawer,
       closeReplayDrawer,
       exportDiagnosticsBundle,
       setScenario: id => { if (SCENARIOS[id]) { state.customSkillCard = null; setMode('demo', true); seedDemoScenario(id); } },
       triggerSkillDemo,
       triggerSelfHealDemo,
+      triggerToolJsonRepairDemo,
       inspectNode: key => renderNodeDrilldown(key || null),
       replay: () => q('#lv-replay').click(),
       destroy,

@@ -228,3 +228,52 @@ test('estimateCompactTokens is invariant to Windows CRLF vs Unix LF line endings
   assert.equal(engine.estimateCompactTokens(crOnly), engine.estimateCompactTokens(lf));
   assert.equal(engine.activationReply().includes('\r'), false, 'activationReply must normalize to LF');
 });
+
+test('buildCacheAlignedPrompt guarantees byte-identical SHA-256 static prefix across multi-turn tasks and CRLF inputs', () => {
+  const shared = {
+    seat: 'codex',
+    contractOptions: { locale: 'en', profile: 'max', format: 'xml' },
+    seatDelta: 'Seat: GPT-6.3 Astra\nFast path enabled.',
+    toolsSummary: '- re-binary-workbench: PE/ELF analysis\n- kernel-driver-diagnostics: WDF/eBPF',
+    cacheBreakpoint: true,
+  };
+
+  const turn1 = engine.buildCacheAlignedPrompt({
+    ...shared,
+    userTask: 'Inspect ELF section table offsets in TARGET.',
+  });
+  const turn2 = engine.buildCacheAlignedPrompt({
+    ...shared,
+    userTask: 'Write a CRC16 verifier for PAYLOAD with rollback script.',
+  });
+  const turn2Crlf = engine.buildCacheAlignedPrompt({
+    ...shared,
+    seatDelta: shared.seatDelta.replace(/\n/g, '\r\n'),
+    toolsSummary: shared.toolsSummary.replace(/\n/g, '\r\n'),
+    userTask: 'Write a CRC16 verifier for PAYLOAD with rollback script.\r\nVerify exit code.',
+  });
+
+  // Multi-turn prefix stability (exact byte-for-byte & SHA-256 match)
+  assert.equal(turn1.staticPrefix, turn2.staticPrefix);
+  assert.equal(turn1.prefixSha256, turn2.prefixSha256);
+  assert.equal(turn1.contractSha256, turn2.contractSha256);
+  assert.equal(turn1.prefixTokens, turn2.prefixTokens);
+  assert.equal(turn1.system, turn2.system);
+  assert.notEqual(turn1.user, turn2.user);
+  assert.ok(turn1.fullText.startsWith(turn1.staticPrefix));
+  assert.ok(turn2.fullText.startsWith(turn2.staticPrefix));
+
+  // Windows CRLF invariance (identical static prefix hash, zero CR bytes anywhere)
+  assert.equal(turn2Crlf.prefixSha256, turn1.prefixSha256);
+  assert.equal(turn2Crlf.staticPrefix, turn1.staticPrefix);
+  assert.equal(turn2Crlf.fullText.includes('\r'), false);
+  assert.equal(turn2Crlf.totalTokens, engine.estimateCompactTokens(turn2Crlf.fullText));
+
+  // Anthropic cache_control breakpoint applies ONLY to immutable static prefix block
+  assert.equal(turn1.blocks.length, 2);
+  assert.deepEqual(turn1.blocks[0].cache_control, { type: 'ephemeral' });
+  assert.equal(turn1.blocks[0].text, turn1.staticPrefix);
+  assert.equal(turn1.blocks[1].cache_control, undefined);
+  assert.equal(turn1.blocks[1].text, turn1.volatileSuffix);
+  assert.equal(EMOJI_RE.test(turn1.fullText), false);
+});

@@ -292,8 +292,15 @@ const telemetryState = {
   starvations: 1,
   compactions: 1,
   hedges: 2,
+  toolJsonRepaired: 2,
+  estimatedTokensSaved: 48200,
   chartMode: 'waveform',
 };
+
+function isRendererLight() {
+  const t = String(document.body.dataset.theme || '').toLowerCase();
+  return t === 'v5-light' || t === 'light';
+}
 
 function drawRendererOscilloscope() {
   const canvas = document.getElementById('stOscCanvas');
@@ -311,7 +318,8 @@ function drawRendererOscilloscope() {
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  ctx.strokeStyle = 'rgba(168, 85, 247, 0.15)';
+  const light = isRendererLight();
+  ctx.strokeStyle = light ? 'rgba(109, 40, 217, 0.16)' : 'rgba(168, 85, 247, 0.15)';
   ctx.lineWidth = 1;
   for (const r of [0.25, 0.5, 0.75]) {
     const y = Math.round(h * r) + 0.5;
@@ -323,15 +331,15 @@ function drawRendererOscilloscope() {
   if (telemetryState.chartMode === 'scatter') {
     const maxTtft = Math.max(360, ...telemetryState.ttftSeries) * 1.15;
     const ySlo = h - pad - (300 / maxTtft) * (h - pad * 2);
-    ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+    ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = light ? 'rgba(190, 18, 60, 0.85)' : 'rgba(244, 63, 94, 0.75)';
     ctx.beginPath(); ctx.moveTo(pad, ySlo); ctx.lineTo(w - pad, ySlo); ctx.stroke(); ctx.restore();
     for (let i = 0; i < telemetryState.ttftSeries.length; i++) {
       const x = pad + i * stepX;
       const y = h - pad - (telemetryState.ttftSeries[i] / maxTtft) * (h - pad * 2);
       const isHeal = telemetryState.healIndices.has(i);
-      ctx.fillStyle = isHeal ? 'rgba(244, 63, 94, 0.32)' : 'rgba(34, 211, 238, 0.25)';
+      ctx.fillStyle = isHeal ? (light ? 'rgba(190, 18, 60, 0.24)' : 'rgba(244, 63, 94, 0.32)') : (light ? 'rgba(14, 116, 144, 0.20)' : 'rgba(34, 211, 238, 0.25)');
       ctx.beginPath(); ctx.arc(x, y, isHeal ? 6.5 : 4.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = isHeal ? '#f43f5e' : '#22d3ee';
+      ctx.fillStyle = isHeal ? (light ? '#be123c' : '#f43f5e') : (light ? '#0e7490' : '#22d3ee');
       if (isHeal) {
         ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y); ctx.closePath(); ctx.fill();
       } else {
@@ -344,14 +352,14 @@ function drawRendererOscilloscope() {
   const maxTtft = Math.max(240, ...telemetryState.ttftSeries) * 1.2;
   for (let i = 0; i < data.length; i++) {
     const bh = Math.max(2, (telemetryState.ttftSeries[i] / maxTtft) * (h - pad * 2) * 0.58);
-    ctx.fillStyle = telemetryState.healIndices.has(i) ? 'rgba(244, 63, 94, 0.42)' : 'rgba(245, 158, 11, 0.18)';
+    ctx.fillStyle = telemetryState.healIndices.has(i) ? (light ? 'rgba(190, 18, 60, 0.48)' : 'rgba(244, 63, 94, 0.42)') : (light ? 'rgba(180, 83, 9, 0.28)' : 'rgba(245, 158, 11, 0.18)');
     ctx.fillRect(pad + i * stepX - 3, h - pad - bh, 6, bh);
   }
   const pts = data.map((v, i) => ({ x: pad + i * stepX, y: h - pad - (v / maxTps) * (h - pad * 2) }));
   const area = ctx.createLinearGradient(0, 0, 0, h);
-  area.addColorStop(0, 'rgba(34, 211, 238, 0.34)');
-  area.addColorStop(0.55, 'rgba(168, 85, 247, 0.16)');
-  area.addColorStop(1, 'rgba(7, 6, 11, 0)');
+  area.addColorStop(0, light ? 'rgba(14, 116, 144, 0.24)' : 'rgba(34, 211, 238, 0.34)');
+  area.addColorStop(0.55, light ? 'rgba(109, 40, 217, 0.14)' : 'rgba(168, 85, 247, 0.16)');
+  area.addColorStop(1, light ? 'rgba(245, 243, 250, 0)' : 'rgba(7, 6, 11, 0)');
   ctx.beginPath();
   ctx.moveTo(pts[0].x, h);
   pts.forEach((p, idx) => { if (!idx) ctx.lineTo(p.x, p.y); else { const prev = pts[idx - 1]; ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2); } });
@@ -359,12 +367,12 @@ function drawRendererOscilloscope() {
   ctx.lineTo(last.x, last.y); ctx.lineTo(last.x, h); ctx.closePath();
   ctx.fillStyle = area; ctx.fill();
   const stroke = ctx.createLinearGradient(0, 0, w, 0);
-  stroke.addColorStop(0, '#a855f7'); stroke.addColorStop(0.5, '#f43f5e'); stroke.addColorStop(1, '#22d3ee');
+  stroke.addColorStop(0, light ? '#6d28d9' : '#a855f7'); stroke.addColorStop(0.5, light ? '#be123c' : '#f43f5e'); stroke.addColorStop(1, light ? '#0e7490' : '#22d3ee');
   ctx.beginPath();
   pts.forEach((p, idx) => { if (!idx) ctx.lineTo(p.x, p.y); else { const prev = pts[idx - 1]; ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2); } });
   ctx.lineTo(last.x, last.y);
   ctx.strokeStyle = stroke; ctx.lineWidth = 2.2; ctx.stroke();
-  ctx.fillStyle = '#f8f7fc'; ctx.beginPath(); ctx.arc(last.x, last.y, 2.8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = light ? '#161126' : '#f8f7fc'; ctx.beginPath(); ctx.arc(last.x, last.y, 2.8, 0, Math.PI * 2); ctx.fill();
 }
 
 document.querySelectorAll('.st-viz-btn').forEach((btn) => {
@@ -375,10 +383,18 @@ document.querySelectorAll('.st-viz-btn').forEach((btn) => {
   });
 });
 
+document.getElementById('stThemeBtn')?.addEventListener('click', (e) => {
+  const next = isRendererLight() ? 'v5-obsidian' : 'v5-light';
+  document.body.dataset.theme = next;
+  e.currentTarget.setAttribute('aria-pressed', String(next === 'v5-light'));
+  e.currentTarget.textContent = next === 'v5-light' ? 'DARK' : 'LIGHT';
+  drawRendererOscilloscope();
+});
+
 document.getElementById('stExportDiag')?.addEventListener('click', async () => {
   const payload = {
     sanitized: true,
-    schema: 'coldcoffee-renderer-v5.2',
+    schema: 'coldcoffee-renderer-v5.3',
     exportedAt: new Date().toISOString(),
     metrics: {
       selfHealsSucceeded: telemetryState.healed,
@@ -386,11 +402,13 @@ document.getElementById('stExportDiag')?.addEventListener('click', async () => {
       reasoningStarvationsHealed: telemetryState.starvations,
       contextCompactions: telemetryState.compactions,
       hedgesWon: telemetryState.hedges,
+      toolJsonRepaired: telemetryState.toolJsonRepaired,
+      estimatedTokensSaved: telemetryState.estimatedTokensSaved,
       p99TtftMs: Math.max(...telemetryState.ttftSeries),
     },
   };
   try { await navigator.clipboard.writeText(JSON.stringify(payload, null, 2)); } catch {}
-  toast('已脱敏 v5.2 诊断遥测 JSON 已复制');
+  toast('已脱敏 v5.3 诊断遥测 JSON 已复制');
 });
 
 document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
@@ -416,7 +434,7 @@ document.getElementById('stSurgeBtn')?.addEventListener('click', () => {
   const healedEl = document.getElementById('stHealed');
   if (healedEl) healedEl.textContent = `${telemetryState.healed} / ${telemetryState.attempted} · STRV ${telemetryState.starvations}`;
   drawRendererOscilloscope();
-  log(`Kernel v5.2 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
+  log(`Kernel v5.3 Self-Heal #${telemetryState.healed} 恢复完成 · ${nextTps} tok/s`, 'ok');
   toast('防拒答自愈电弧已触发');
 });
 

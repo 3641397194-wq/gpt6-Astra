@@ -808,6 +808,116 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .ck-drawer-btn{flex:1 1 auto;padding:8px 11px;border-radius:9px;border:1px solid rgba(168,85,247,.42);background:rgba(18,13,32,.94);color:#f8f7fc;font:700 10.5px/1.2 var(--mono);cursor:pointer;white-space:nowrap}
   .ck-drawer-btn.surge{border-color:rgba(244,63,94,.72);background:linear-gradient(135deg,rgba(168,85,247,.34),rgba(244,63,94,.34));box-shadow:0 0 18px rgba(244,63,94,.24)}
   .ck-drawer-btn:hover{border-color:#22d3ee;color:#a5f3fc}
+  .btn.cmd{border-color:rgba(168,85,247,.58);background:linear-gradient(135deg,rgba(168,85,247,.26),rgba(34,211,238,.18));color:#f3e8ff;font-family:var(--mono);font-weight:700}
+  .btn.cmd:hover{border-color:rgba(34,211,238,.84);box-shadow:0 0 16px rgba(168,85,247,.34)}
+  .btn.theme-btn{border-color:rgba(34,211,238,.42);color:#a5f3fc;font-family:var(--mono);font-weight:700}
+  .ck-v52-pill.tool{border-color:rgba(16,185,129,.48);background:rgba(16,185,129,.12)}
+  .ck-v52-pill.tool b{color:#6ee7b7}
+  .ck-drawer-kind[data-kind="tool"]{border-color:rgba(16,185,129,.56);background:rgba(16,185,129,.18);color:#6ee7b7}
+  .trace-row[data-kind="tool"]{border-left:2px solid #10b981}
+  .ck-trace-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:7px}
+  .ck-trace-filters{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+  .ck-tfilter-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:999px;border:1px solid rgba(168,85,247,.26);background:rgba(10,8,19,.88);color:var(--muted);font:700 9px/1.2 var(--mono);font-variant-numeric:tabular-nums;cursor:pointer}
+  .ck-tfilter-btn b{color:var(--dim);font-weight:700}
+  .ck-tfilter-btn[aria-pressed="true"]{border-color:rgba(34,211,238,.66);background:linear-gradient(135deg,rgba(168,85,247,.28),rgba(34,211,238,.18));color:#f8f7fc}
+  .ck-tfilter-btn[aria-pressed="true"] b{color:#67e8f9}
+  .ck-trace-pause-btn{padding:3px 9px;border-radius:999px;border:1px solid rgba(168,85,247,.36);background:rgba(15,11,26,.92);color:#e9d5ff;font:700 9px/1.2 var(--mono);font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap;flex-shrink:0}
+  .ck-trace-pause-btn.is-paused{border-color:rgba(245,158,11,.74);background:rgba(245,158,11,.18);color:#fde68a}
+  .ck-trace-pause-btn.has-buffered{box-shadow:0 0 14px rgba(245,158,11,.36);animation:ck-amber-pulse 1.5s ease-in-out infinite}
+  @keyframes ck-amber-pulse{0%,100%{box-shadow:0 0 8px rgba(245,158,11,.24)}50%{box-shadow:0 0 18px rgba(245,158,11,.56)}}
+  .ck-cache-econ{margin-bottom:8px;padding:7px 9px;border-radius:9px;border:1px solid rgba(168,85,247,.24);background:rgba(9,7,17,.86)}
+  .ck-cache-econ-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font:700 9px/1.2 var(--mono);letter-spacing:.6px;color:var(--muted)}
+  .ck-cache-saved-badge{padding:2px 7px;border-radius:999px;border:1px solid rgba(16,185,129,.46);background:rgba(16,185,129,.14);color:#6ee7b7;font:700 9px/1.15 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ck-cache-prov-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+  .ck-cache-prov-row{display:grid;grid-template-columns:58px minmax(0,1fr) 32px 38px;align-items:center;gap:7px;min-width:0;font:600 9px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+  .ck-cp-name{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ck-cp-bar{display:block;width:100%;height:6px}
+  .ck-cp-track{fill:rgba(168,85,247,.16)}
+  .ck-cp-fill.openai{fill:#22d3ee}.ck-cp-fill.anthropic{fill:#a855f7}.ck-cp-fill.gemini{fill:#f59e0b}.ck-cp-fill.deepseek{fill:#10b981}
+  .ck-cp-pct{color:var(--text);text-align:right;font-weight:700}
+  .ck-cp-tok{color:var(--dim);text-align:right;font-size:8.5px}
+  .ck-cmd-scrim{position:fixed;inset:0;z-index:960;background:rgba(5,4,10,.68);backdrop-filter:blur(5px);opacity:0;pointer-events:none;transition:opacity .18s ease}
+  .ck-cmd-scrim.open{opacity:1;pointer-events:auto}
+  .ck-cmd-palette{position:fixed;top:74px;left:50%;z-index:970;width:min(640px,calc(100vw - 28px));max-height:min(510px,calc(100vh - 108px));display:flex;flex-direction:column;border-radius:16px;border:1px solid rgba(192,132,252,.48);background:radial-gradient(circle at 12% 0%,rgba(168,85,247,.22),transparent 52%),radial-gradient(circle at 88% 100%,rgba(244,63,94,.16),transparent 50%),rgba(10,8,18,.98);box-shadow:0 28px 80px rgba(0,0,0,.78),0 0 42px rgba(168,85,247,.24);color:#f8f7fc;overflow:hidden;transform:translate3d(-50%,-14px,0) scale(.98);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .2s cubic-bezier(.16,1,.3,1)}
+  .ck-cmd-palette.open{opacity:1;pointer-events:auto;transform:translate3d(-50%,0,0) scale(1)}
+  .ck-cmd-search-row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(168,85,247,.26);background:rgba(15,11,26,.92)}
+  .ck-cmd-badge{padding:3px 8px;border-radius:7px;border:1px solid rgba(192,132,252,.56);background:linear-gradient(135deg,rgba(168,85,247,.32),rgba(244,63,94,.24));color:#f3e8ff;font:700 11px/1.1 var(--mono);flex-shrink:0}
+  .ck-cmd-input{flex:1 1 auto;min-width:0;border:0;background:transparent;padding:4px 2px;color:#f8f7fc;font:500 13.5px/1.35 var(--sans);outline:none}
+  .ck-cmd-input::placeholder{color:#8f88a8}
+  .ck-cmd-esc{padding:4px 8px;border-radius:7px;border:1px solid rgba(168,85,247,.36);background:rgba(18,13,31,.92);color:#c4b5fd;font:700 10px/1.1 var(--mono);cursor:pointer;flex-shrink:0}
+  .ck-cmd-list{list-style:none;margin:0;padding:8px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+  .ck-cmd-item{display:grid;grid-template-columns:78px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;border:1px solid transparent;cursor:pointer}
+  .ck-cmd-item.is-active,.ck-cmd-item:hover{border-color:rgba(192,132,252,.56);background:linear-gradient(90deg,rgba(168,85,247,.22),rgba(34,211,238,.10))}
+  .ck-cmd-cat{display:inline-flex;justify-content:center;padding:2px 6px;border-radius:6px;border:1px solid rgba(168,85,247,.36);background:rgba(168,85,247,.14);color:#d8b4fe;font:700 9px/1.2 var(--mono);white-space:nowrap}
+  .ck-cmd-cat[data-cat="SELF-HEAL"]{border-color:rgba(244,63,94,.5);background:rgba(244,63,94,.16);color:#fda4af}
+  .ck-cmd-cat[data-cat="DEMO"]{border-color:rgba(34,211,238,.48);background:rgba(34,211,238,.14);color:#67e8f9}
+  .ck-cmd-cat[data-cat="TRACE"]{border-color:rgba(245,158,11,.48);background:rgba(245,158,11,.14);color:#fcd34d}
+  .ck-cmd-cat[data-cat="DIAGNOSTICS"]{border-color:rgba(16,185,129,.48);background:rgba(16,185,129,.14);color:#6ee7b7}
+  .ck-cmd-cat[data-cat="THEME"]{border-color:rgba(232,121,249,.5);background:rgba(232,121,249,.14);color:#f5d0fe}
+  .ck-cmd-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .ck-cmd-title{font:600 12.5px/1.25 var(--sans);color:#f8f7fc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ck-cmd-title mark{background:rgba(34,211,238,.28);color:#fff;border-radius:3px;padding:0 2px}
+  .ck-cmd-hint{font:500 10.5px/1.2 var(--sans);color:#a19bb8}
+  .ck-cmd-kbd{padding:2px 7px;border-radius:6px;border:1px solid rgba(168,85,247,.32);background:rgba(8,6,15,.92);color:#c4b5fd;font:700 9.5px/1.2 var(--mono);white-space:nowrap}
+  .ck-cmd-empty{padding:20px 12px;text-align:center;color:#a19bb8;font:500 12px/1.4 var(--mono)}
+  .ck-cmd-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px solid rgba(168,85,247,.22);background:rgba(12,9,22,.96);font:600 10px/1.2 var(--mono);color:#a19bb8}
+  /* High-Contrast Light Theme (WCAG AA/AAA) */
+  html:has(body[data-theme="v5-light"]),html:has(body[data-theme="light"]){background:#f5f3fa}
+  body[data-theme="v5-light"]::before,body[data-theme="light"]::before{background:radial-gradient(880px 460px at 14% -6%,rgba(109,40,217,.08),transparent 64%),radial-gradient(760px 440px at 88% 4%,rgba(190,18,60,.06),transparent 62%),linear-gradient(180deg,#f5f3fa 0%,#ede9fe 55%,#f5f3fa 100%);opacity:1}
+  body[data-theme="v5-light"]::after,body[data-theme="light"]::after{opacity:.14;background-image:linear-gradient(rgba(109,40,217,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(109,40,217,.12) 1px,transparent 1px)}
+  body[data-theme="v5-light"],body[data-theme="light"]{--bg:#f5f3fa;--panel:#ffffff;--panel2:#f8f6fd;--line:#d8cdf8;--line-hi:#8b5cf6;--violet:#6d28d9;--violet2:#5b21b6;--crimson:#be123c;--crimson2:#9f1239;--cyan:#0e7490;--emerald:#047857;--amber:#b45309;--text:#161126;--muted:#4c4563;--dim:#5e5578;background:#f5f3fa;color:#161126}
+  body[data-theme="v5-light"] .topbar,body[data-theme="v5-light"] .live-stage,body[data-theme="v5-light"] .topo-shell,body[data-theme="v5-light"] .ck-shield-radar-deck,body[data-theme="v5-light"] .ck-relay-deck,body[data-theme="v5-light"] .hpanel,body[data-theme="v5-light"] .card,body[data-theme="v5-light"] .hero,body[data-theme="v5-light"] .ck-node-drilldown{background:#ffffff;border-color:#d8cdf8;color:#161126;box-shadow:0 8px 24px rgba(46,26,94,.08)}
+  body[data-theme="v5-light"] .tnode,body[data-theme="v5-light"] .ck-rline,body[data-theme="v5-light"] .ck-sk-card,body[data-theme="v5-light"] .ck-sk-card[data-status],body[data-theme="v5-light"] .ck-mcp-card,body[data-theme="v5-light"] .ck-mcp-card[data-status],body[data-theme="v5-light"] .ck-shield-strip,body[data-theme="v5-light"] .trace-row,body[data-theme="v5-light"] .pod-card,body[data-theme="v5-light"] .ck-sh-kpi,body[data-theme="v5-light"] .ck-hm-wrap,body[data-theme="v5-light"] .ck-cache-econ,body[data-theme="v5-light"] .spark-wrap,body[data-theme="v5-light"] .kpi,body[data-theme="v5-light"] .lane,body[data-theme="v5-light"] .agent,body[data-theme="v5-light"] .ck-drill-cell,body[data-theme="v5-light"] pre,body[data-theme="v5-light"] input,body[data-theme="v5-light"] textarea{background:#f8f6fd;border-color:#d8cdf8;color:#161126;box-shadow:none}
+  body[data-theme="v5-light"] .ck-rline[aria-pressed="true"]{background:#ede9fe;border-color:#6d28d9;box-shadow:0 0 0 1px rgba(109,40,217,.35)}
+  body[data-theme="v5-light"] .ck-rl-title,body[data-theme="v5-light"] .ck-relay-title,body[data-theme="v5-light"] .ck-sk-id,body[data-theme="v5-light"] .ck-mcp-srv,body[data-theme="v5-light"] .ck-mcp-tool{color:#161126}
+  body[data-theme="v5-light"] .ck-rl-sub,body[data-theme="v5-light"] .ck-relay-syn-copy,body[data-theme="v5-light"] .ck-sk-meta,body[data-theme="v5-light"] .ck-mcp-target{color:#4c4563}
+  body[data-theme="v5-light"] .ck-rl-tag{background:#ede9fe;border-color:#a78bfa;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-rline[aria-pressed="true"] .ck-rl-tag{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .ck-relay-badge{background:#ffe4e6;border-color:#be123c;color:#881337;box-shadow:none}
+  body[data-theme="v5-light"] .ck-rchip,body[data-theme="v5-light"] .ck-relay-chip{background:#f3effc;border-color:#c4b5fd;color:#1e1635}
+  body[data-theme="v5-light"] .ck-rchip.cb,body[data-theme="v5-light"] .ck-relay-syn-pill{background:#d1fae5;border-color:#047857;color:#065f46}
+  body[data-theme="v5-light"] .ck-relay-cta-copy{background:#cffafe;border-color:#0e7490;color:#164e63}
+  body[data-theme="v5-light"] .tnode .tnode-badge,body[data-theme="v5-light"] .tnode[data-state] .tnode-badge,body[data-theme="v5-light"] .ck-sk-src,body[data-theme="v5-light"] .ck-sk-card[data-status="LOCKED"] .ck-sk-st{background:#ede9fe;border-color:#a78bfa;color:#4c1d95}
+  body[data-theme="v5-light"] .tnode[data-state="done"] .tnode-badge,body[data-theme="v5-light"] .ck-node-cb,body[data-theme="v5-light"] .ck-sk-st,body[data-theme="v5-light"] .ck-sk-card[data-status="DONE"] .ck-sk-st,body[data-theme="v5-light"] .ck-mcp-st,body[data-theme="v5-light"] .ck-mcp-calls{background:#d1fae5;border-color:#047857;color:#065f46}
+  body[data-theme="v5-light"] .ck-sk-card[data-status="RUNNING"] .ck-sk-st{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .tnode[data-state="tool_call"] .tnode-badge{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .tnode[data-state="streaming"] .tnode-badge{background:#cffafe;border-color:#0e7490;color:#164e63}
+  body[data-theme="v5-light"] .ck-shield-strip .ck-chip{background:#ffffff;border-color:#c4b5fd;color:#161126}
+  body[data-theme="v5-light"] .ck-shield-strip .ck-chip.model{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-shield-strip .ck-chip.effort{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .ck-guard-pill{background:#d1fae5;border-color:#047857;color:#065f46}
+  body[data-theme="v5-light"] .ck-save-pill{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-heal-modes,body[data-theme="v5-light"] .seg{background:#f3effc;border-color:#c4b5fd}
+  body[data-theme="v5-light"] .ck-relay-bar{background:#ede9fe;border-color:#c4b5fd}
+  body[data-theme="v5-light"] h1,body[data-theme="v5-light"] h2,body[data-theme="v5-light"] h3,body[data-theme="v5-light"] h4,body[data-theme="v5-light"] strong,body[data-theme="v5-light"] .tps-val,body[data-theme="v5-light"] .trace-msg,body[data-theme="v5-light"] .hpanel-title,body[data-theme="v5-light"] .ring-txt strong,body[data-theme="v5-light"] .ck-heal-ring-txt strong{color:#161126}
+  body[data-theme="v5-light"] .btn,body[data-theme="v5-light"] .seg button,body[data-theme="v5-light"] .ck-heal-mode-btn,body[data-theme="v5-light"] .ck-viz-btn,body[data-theme="v5-light"] .ck-tfilter-btn,body[data-theme="v5-light"] .ck-trace-pause-btn,body[data-theme="v5-light"] .sk-pill,body[data-theme="v5-light"] .ck-slo-btn,body[data-theme="v5-light"] .ck-comm-chip,body[data-theme="v5-light"] .client-tab{background:#ffffff;border-color:#c4b5fd;color:#2e1065}
+  body[data-theme="v5-light"] .seg button[aria-pressed="true"],body[data-theme="v5-light"] .ck-heal-mode-btn[aria-pressed="true"],body[data-theme="v5-light"] .ck-viz-btn[aria-pressed="true"],body[data-theme="v5-light"] .ck-tfilter-btn[aria-pressed="true"],body[data-theme="v5-light"] .btn.cmd,body[data-theme="v5-light"] .client-tab.active{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-tfilter-btn[aria-pressed="true"] b{color:#0e7490}
+  body[data-theme="v5-light"] .ck-trace-pause-btn.is-paused{background:#fef3c7;border-color:#b45309;color:#78350f}
+  body[data-theme="v5-light"] .pill-status,body[data-theme="v5-light"] .mode-badge,body[data-theme="v5-light"] .ck-chip,body[data-theme="v5-light"] .ck-v52-pill,body[data-theme="v5-light"] .ck-guard-pill,body[data-theme="v5-light"] .ck-save-pill,body[data-theme="v5-light"] .hpanel-tag,body[data-theme="v5-light"] .model-chip,body[data-theme="v5-light"] .ck-slo-strip,body[data-theme="v5-light"] .ck-shield-state-pill,body[data-theme="v5-light"] .ck-diff{background:#f3effc;border-color:#c4b5fd;color:#1e1635}
+  body[data-theme="v5-light"] .ck-v52-pill.starve b{color:#be123c}
+  body[data-theme="v5-light"] .ck-v52-pill.compact b{color:#7e22ce}
+  body[data-theme="v5-light"] .ck-v52-pill.hedge b{color:#0e7490}
+  body[data-theme="v5-light"] .ck-v52-pill.norm b,body[data-theme="v5-light"] .ck-v52-pill.tool b,body[data-theme="v5-light"] .ck-cache-saved-badge{background:#d1fae5;border-color:#047857;color:#065f46}
+  body[data-theme="v5-light"] .ck-cp-fill.openai{fill:#0e7490}body[data-theme="v5-light"] .ck-cp-fill.anthropic{fill:#6d28d9}body[data-theme="v5-light"] .ck-cp-fill.gemini{fill:#b45309}body[data-theme="v5-light"] .ck-cp-fill.deepseek{fill:#047857}
+  body[data-theme="v5-light"] .ck-xray-bar,body[data-theme="v5-light"] .ck-cp-track{background:#ede9fe;border-color:#c4b5fd;fill:rgba(109,40,217,.14)}
+  body[data-theme="v5-light"] .ck-replay-drawer,body[data-theme="v5-light"] .ck-cmd-palette{background:#ffffff;border-color:#c4b5fd;color:#161126;box-shadow:0 24px 64px rgba(46,26,94,.20)}
+  body[data-theme="v5-light"] .ck-drawer-head,body[data-theme="v5-light"] .ck-drawer-foot,body[data-theme="v5-light"] .ck-cmd-search-row,body[data-theme="v5-light"] .ck-cmd-foot{background:#f5f3fa;border-color:#ddd6fe;color:#4c4563}
+  body[data-theme="v5-light"] .ck-drawer-head h3,body[data-theme="v5-light"] .ck-rstep strong,body[data-theme="v5-light"] .ck-drawer-cell strong,body[data-theme="v5-light"] .ck-cmd-input,body[data-theme="v5-light"] .ck-cmd-title{color:#161126}
+  body[data-theme="v5-light"] .ck-rstep,body[data-theme="v5-light"] .ck-drawer-cell,body[data-theme="v5-light"] .ck-drawer-json-wrap{background:#f8f6fd;border-color:#ddd6fe}
+  body[data-theme="v5-light"] .ck-drawer-pre{color:#1e1635}
+  body[data-theme="v5-light"] .ck-drawer-icon,body[data-theme="v5-light"] .ck-drawer-btn,body[data-theme="v5-light"] .ck-cmd-esc,body[data-theme="v5-light"] .ck-cmd-kbd{background:#ffffff;border-color:#c4b5fd;color:#2e1065}
+  body[data-theme="v5-light"] .ck-cmd-item.is-active,body[data-theme="v5-light"] .ck-cmd-item:hover{background:#ede9fe;border-color:#6d28d9}
+  body[data-theme="v5-light"] .ck-cmd-title mark{background:#cffafe;color:#0e7490}
+  body[data-theme="v5-light"] .ck-cmd-badge{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-cmd-cat{background:#ede9fe;border-color:#a78bfa;color:#5b21b6}
+  body[data-theme="v5-light"] .ck-cmd-cat[data-cat="SELF-HEAL"]{background:#ffe4e6;border-color:#fb7185;color:#9f1239}
+  body[data-theme="v5-light"] .ck-cmd-cat[data-cat="DEMO"]{background:#cffafe;border-color:#22d3ee;color:#0e7490}
+  body[data-theme="v5-light"] .ck-cmd-cat[data-cat="TRACE"]{background:#fef3c7;border-color:#f59e0b;color:#92400e}
+  body[data-theme="v5-light"] .ck-cmd-cat[data-cat="DIAGNOSTICS"]{background:#d1fae5;border-color:#10b981;color:#065f46}
+  body[data-theme="v5-light"] .ck-cmd-cat[data-cat="THEME"]{background:#fae8ff;border-color:#d946ef;color:#86198f}
+  body[data-theme="v5-light"] .toast{background:#161126;border-color:#6d28d9;color:#ffffff}
+  @media(max-width:560px){.ck-cache-prov-grid{grid-template-columns:minmax(0,1fr)}.ck-cmd-item{grid-template-columns:64px minmax(0,1fr)}.ck-cmd-kbd{display:none}}
 </style>
 </head>
 <body>
@@ -953,8 +1063,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="brand">
       <img src="assets/avatar.webp" data-fallback="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%230B0816'/%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0%25'%20stop-color='%23A855F7'/%3E%3Cstop%20offset='55%25'%20stop-color='%23F43F5E'/%3E%3Cstop%20offset='100%25'%20stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon%20points='32,8%2052,20%2052,44%2032,56%2012,44%2012,20'%20fill='none'%20stroke='url(%23g)'%20stroke-width='2.6'/%3E%3Cpolygon%20points='32,16%2045,35%2038,48%2026,48%2019,35'%20fill='url(%23g)'%20opacity='.88'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='4.2'%20fill='%2307060B'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='2.2'%20fill='%2322D3EE'/%3E%3C/svg%3E" alt="冷咖啡暗夜紫绯角色头像">
       <div>
-        <div class="brand-eyebrow">COLD COFFEE v5.0 // NOIR CRIMSON STRIKE COCKPIT</div>
-        <h1>WorkBuddy <em>实时战情指挥舱</em> v5.2</h1>
+        <div class="brand-eyebrow">COLD COFFEE v5.3 // NOIR CRIMSON STRIKE COCKPIT</div>
+        <h1>WorkBuddy <em>实时战情指挥舱</em> v5.3</h1>
       </div>
     </div>
     <div class="top-actions">
@@ -989,6 +1099,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           <button type="button" data-mode="live" aria-pressed="false">Local Telemetry</button>
           <button type="button" data-mode="demo" aria-pressed="true">实战演练模式</button>
         </div>
+        <button type="button" class="btn cmd" id="ck-cmd-open" title="打开赛博指令面板 (Cmd/Ctrl+K)">⌘K</button>
+        <button type="button" class="btn theme-btn" id="ck-theme-toggle" aria-pressed="false" title="切换暗夜黑曜石 / 浅色高对比主题">LIGHT</button>
         <button type="button" class="btn surge" id="ck-heal-surge">自愈防线电弧</button>
         <button type="button" class="btn diag" id="ck-export-diag">EXPORT DIAG</button>
         <button type="button" class="btn cyan" id="ck-pulse">发射紫电脉冲</button>
@@ -1015,13 +1127,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         <article class="tnode" data-node="gateway" data-state="active" data-cb="ok" tabindex="0" role="button" aria-expanded="false">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5z"/><path d="M9 12h6m-3-3v6"/></svg></span>
-            <span class="tnode-badge" data-badge="gateway">KERNEL v5.2</span>
+            <span class="tnode-badge" data-badge="gateway">KERNEL v5.3</span>
           </div>
           <div class="tnode-meta-row">
             <span class="tnode-idx">STAGE 02</span>
             <span class="ck-node-cb" data-cb-chip="gateway"><i aria-hidden="true"></i>CB CLOSED</span>
           </div>
-          <h3>Kernel Shield v5.2</h3>
+          <h3>Kernel Shield v5.3</h3>
           <p data-sub="gateway">127.0.0.1 -&gt; coldcoffeeai.com</p>
           <div class="tnode-foot" data-foot="gateway">Circuit Breaker CLOSED</div>
         </article>
@@ -1101,7 +1213,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="ck-relay-meta">
           <span class="ck-rchip" id="ck-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v5.2 · CB CLOSED</span>
+          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v5.3 · CB CLOSED</span>
         </div>
       </div>
 
@@ -1195,14 +1307,15 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             </div>
             <div class="ck-shield-guards">
               <span class="ck-guard-pill" id="ck-sh-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-              <span class="ck-save-pill" id="ck-save-pill">v5.2 -85.8% TOK</span>
+              <span class="ck-save-pill" id="ck-save-pill">v5.3 -85.8% TOK</span>
             </div>
           </div>
-          <div class="ck-v52-strip" id="ck-v52-strip" aria-label="v5.2 推理自愈、压缩与竞速指标">
+          <div class="ck-v52-strip" id="ck-v52-strip" aria-label="v5.3 推理自愈、压缩、竞速与工具修复指标">
             <span class="ck-v52-pill starve">STARVATION HEALED <b id="ck-v52-starve">1</b></span>
             <span class="ck-v52-pill compact">COMPACTIONS <b id="ck-v52-compact">1</b></span>
             <span class="ck-v52-pill hedge">HEDGES WON <b id="ck-v52-hedge">2</b></span>
             <span class="ck-v52-pill norm">NORMALIZED <b id="ck-v52-norm">4</b></span>
+            <span class="ck-v52-pill tool">TOOL JSON REPAIRED <b id="ck-v53-tool-repair">2</b></span>
           </div>
         </div>
         <div class="ck-shield-metrics">
@@ -1256,6 +1369,17 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             <span class="ck-hm-readout" id="ck-hm-readout">CLICK CELL / TRACE TO REPLAY</span>
           </div>
           <canvas class="ck-hm-canvas" id="ck-hm-canvas" aria-label="60 槽位路由健康热力微图"></canvas>
+        </div>
+        <div class="ck-trace-toolbar" id="ck-trace-toolbar">
+          <div class="ck-trace-filters" id="ck-trace-filters" role="group" aria-label="操作链路过滤">
+            <button type="button" class="ck-tfilter-btn" data-ck-filter="all" aria-pressed="true">ALL <b data-ck-fcount="all">0</b></button>
+            <button type="button" class="ck-tfilter-btn" data-ck-filter="heal" aria-pressed="false">HEAL <b data-ck-fcount="heal">0</b></button>
+            <button type="button" class="ck-tfilter-btn" data-ck-filter="fallback" aria-pressed="false">FALLBACK <b data-ck-fcount="fallback">0</b></button>
+            <button type="button" class="ck-tfilter-btn" data-ck-filter="compact" aria-pressed="false">COMPACT <b data-ck-fcount="compact">0</b></button>
+            <button type="button" class="ck-tfilter-btn" data-ck-filter="hedge" aria-pressed="false">HEDGE <b data-ck-fcount="hedge">0</b></button>
+            <button type="button" class="ck-tfilter-btn" data-ck-filter="tool" aria-pressed="false">TOOL <b data-ck-fcount="tool">0</b></button>
+          </div>
+          <button type="button" class="ck-trace-pause-btn" id="ck-trace-pause" aria-pressed="false" title="暂停/恢复链路事件流 (Space)">PAUSE</button>
         </div>
         <ol class="trace-list" id="ck-trace-list"></ol>
       </div>
@@ -1313,6 +1437,18 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             <span><i class="ws"></i>Work <b id="ck-xrl-ws">18.6K</b></span>
             <span><i class="rsn"></i>Reason <b id="ck-xrl-rsn">6.2K</b></span>
             <span><i class="out"></i>Out <b id="ck-xrl-out">4.1K</b></span>
+          </div>
+        </div>
+        <div class="ck-cache-econ" id="ck-cache-econ" aria-label="四供应商提示词缓存经济学">
+          <div class="ck-cache-econ-head">
+            <span>MULTI-PROVIDER CACHE ECONOMICS</span>
+            <span class="ck-cache-saved-badge" id="ck-cache-saved-badge">SAVED 48.2K TOK</span>
+          </div>
+          <div class="ck-cache-prov-grid">
+            <div class="ck-cache-prov-row"><span class="ck-cp-name">OpenAI</span><svg class="ck-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="ck-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="ck-cp-fill openai" id="ck-cp-fill-openai" x="0" y="0" width="77" height="6" rx="3"/></svg><b class="ck-cp-pct" id="ck-cp-pct-openai">77%</b><small class="ck-cp-tok" id="ck-cp-tok-openai">10.9K</small></div>
+            <div class="ck-cache-prov-row"><span class="ck-cp-name">Claude</span><svg class="ck-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="ck-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="ck-cp-fill anthropic" id="ck-cp-fill-anthropic" x="0" y="0" width="88" height="6" rx="3"/></svg><b class="ck-cp-pct" id="ck-cp-pct-anthropic">88%</b><small class="ck-cp-tok" id="ck-cp-tok-anthropic">19.2K</small></div>
+            <div class="ck-cache-prov-row"><span class="ck-cp-name">Gemini</span><svg class="ck-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="ck-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="ck-cp-fill gemini" id="ck-cp-fill-gemini" x="0" y="0" width="72" height="6" rx="3"/></svg><b class="ck-cp-pct" id="ck-cp-pct-gemini">72%</b><small class="ck-cp-tok" id="ck-cp-tok-gemini">9.1K</small></div>
+            <div class="ck-cache-prov-row"><span class="ck-cp-name">DeepSeek</span><svg class="ck-cp-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="ck-cp-track" x="0" y="0" width="100" height="6" rx="3"/><rect class="ck-cp-fill deepseek" id="ck-cp-fill-deepseek" x="0" y="0" width="82" height="6" rx="3"/></svg><b class="ck-cp-pct" id="ck-cp-pct-deepseek">82%</b><small class="ck-cp-tok" id="ck-cp-tok-deepseek">12.5K</small></div>
           </div>
         </div>
         <div class="ck-osc-head">
@@ -1518,6 +1654,19 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <button type="button" class="ck-drawer-btn" id="ck-drawer-copy-md">COPY MD REPORT</button>
   </div>
 </aside>
+<div class="ck-cmd-scrim" id="ck-cmd-scrim" aria-hidden="true"></div>
+<div class="ck-cmd-palette" id="ck-cmd-palette" role="dialog" aria-modal="true" aria-label="赛博指令面板" aria-hidden="true">
+  <div class="ck-cmd-search-row">
+    <span class="ck-cmd-badge">⌘K</span>
+    <input type="text" id="ck-cmd-input" class="ck-cmd-input" role="combobox" aria-expanded="true" aria-controls="ck-cmd-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="输入指令或关键词：scatter / heal / tool / pause / light / export ...">
+    <button type="button" class="ck-cmd-esc" id="ck-cmd-close">ESC</button>
+  </div>
+  <ul class="ck-cmd-list" id="ck-cmd-list" role="listbox" aria-label="可执行赛博指令列表"></ul>
+  <div class="ck-cmd-foot">
+    <span>↑↓ 选择 · ENTER 执行 · ESC 关闭 · SPACE 暂停流</span>
+    <span id="ck-cmd-count">0 COMMANDS</span>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -1773,6 +1922,14 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     drawerOpen: false,
     drawerIdx: -1,
     drawerEntry: null,
+    traceFilter: 'all',
+    traceStreamPaused: false,
+    pausedQueue: [],
+    cmdOpen: false,
+    cmdQuery: '',
+    cmdActiveIdx: 0,
+    cmdPrevFocused: null,
+    theme: (document.body.dataset.theme === 'v5-light' || document.body.dataset.theme === 'light') ? 'v5-light' : 'v5-obsidian',
     routeHealthList: [],
     selectedNodeKey: null,
     shieldTelemetry: {
@@ -1786,8 +1943,19 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       modelNormalizations: 4,
       hedgesWon: 2,
       hedgesCancelled: 2,
+      toolJsonRepaired: 2,
+      totalPromptTokens: 86400,
+      totalCachedTokens: 69120,
+      totalCacheWriteTokens: 5400,
+      estimatedTokensSaved: 48200,
+      cacheByProvider: {
+        openai: { promptTokens: 28400, cachedTokens: 21800, cacheWriteTokens: 0, hitPct: 76.8, estimatedTokensSaved: 10900 },
+        anthropic: { promptTokens: 24200, cachedTokens: 21300, cacheWriteTokens: 2600, hitPct: 88.0, estimatedTokensSaved: 19170 },
+        gemini: { promptTokens: 16800, cachedTokens: 12100, cacheWriteTokens: 1200, hitPct: 72.0, estimatedTokensSaved: 9075 },
+        deepseek: { promptTokens: 17000, cachedTokens: 13920, cacheWriteTokens: 1600, hitPct: 81.9, estimatedTokensSaved: 12528 },
+      },
       shieldState: 'ARMED',
-      lastEventText: 'Pre-Token Buffer 240c · v5.2 Adaptive Shield',
+      lastEventText: 'Pre-Token Buffer 240c · v5.3 Adaptive Shield & Tool-JSON Repair',
       avgTtftMs: 136,
       p50TtftMs: 118,
       p95TtftMs: 282,
@@ -1844,6 +2012,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   }
   function inferCkKind(op, msg, diff) {
     const t = `${op || ''} ${msg || ''} ${diff || ''}`.toLowerCase();
+    if (/tool_json_repaired|tool fix|malformed_tool|ida_decompile|apply_patch|exec_command|mcp/.test(t)) return 'tool';
     if (/starvation/.test(t)) return 'starvation';
     if (/compact/.test(t)) return 'compacted';
     if (/hedge/.test(t)) return 'hedged';
@@ -1853,14 +2022,130 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     return 'normal';
   }
 
+  function isCkLight() {
+    const t = String(document.body.dataset.theme || state.theme || '').toLowerCase();
+    return t === 'v5-light' || t === 'light';
+  }
+
+  function getCkCanvasPalette() {
+    if (isCkLight()) {
+      return {
+        gridMajor: 'rgba(109,40,217,.16)', gridMinor: 'rgba(109,40,217,.09)', pBand: 'rgba(109,40,217,.12)',
+        p50Line: 'rgba(14,116,144,.72)', sloLine: 'rgba(190,18,60,.85)', sloText: '#9f1239',
+        cyan: '#0e7490', cyanGlow: 'rgba(14,116,144,.20)', violet: '#6d28d9', violetGlow: 'rgba(109,40,217,.18)',
+        crimson: '#be123c', crimsonGlow: 'rgba(190,18,60,.24)', fuchsia: '#a21caf', fuchsiaGlow: 'rgba(162,28,175,.24)',
+        amber: '#b45309', emerald: '#047857', hmIdle1: 'rgba(109,40,217,.11)', hmIdle2: 'rgba(109,40,217,.12)', hmIdle3: 'rgba(14,116,144,.10)',
+        hmHover: '#161126', ttftBar: 'rgba(180,83,9,.28)', ttftHealBar: 'rgba(190,18,60,.52)',
+        areaTop: 'rgba(14,116,144,.24)', areaMid: 'rgba(109,40,217,.14)', areaBot: 'rgba(245,243,250,0)',
+        crosshair: 'rgba(14,116,144,.82)', dotHover: '#161126', haloCore: '#161126',
+      };
+    }
+    return {
+      gridMajor: 'rgba(168,85,247,.14)', gridMinor: 'rgba(168,85,247,.08)', pBand: 'rgba(168,85,247,.14)',
+      p50Line: 'rgba(34,211,238,.45)', sloLine: 'rgba(244,63,94,.78)', sloText: 'rgba(254,205,211,.85)',
+      cyan: '#22d3ee', cyanGlow: 'rgba(34,211,238,.24)', violet: '#a855f7', violetGlow: 'rgba(168,85,247,.24)',
+      crimson: '#f43f5e', crimsonGlow: 'rgba(244,63,94,.30)', fuchsia: '#e879f9', fuchsiaGlow: 'rgba(232,121,249,.35)',
+      amber: '#f59e0b', emerald: '#10b981', hmIdle1: 'rgba(168,85,247,.08)', hmIdle2: 'rgba(168,85,247,.10)', hmIdle3: 'rgba(34,211,238,.08)',
+      hmHover: '#ffffff', ttftBar: 'rgba(245,158,11,.18)', ttftHealBar: 'rgba(244,63,94,.42)',
+      areaTop: 'rgba(34,211,238,.36)', areaMid: 'rgba(168,85,247,.18)', areaBot: 'rgba(7,6,11,0)',
+      crosshair: 'rgba(34,211,238,.72)', dotHover: '#ffffff', haloCore: '#f8f7fc',
+    };
+  }
+
+  function setCkTheme(nextTheme) {
+    const norm = (nextTheme === 'v5-light' || nextTheme === 'light') ? 'v5-light' : 'v5-obsidian';
+    state.theme = norm;
+    if (document.body.dataset.theme !== norm) document.body.dataset.theme = norm;
+    const btn = $('ck-theme-toggle');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(norm === 'v5-light'));
+      btn.textContent = norm === 'v5-light' ? 'DARK' : 'LIGHT';
+    }
+    drawSpark();
+    drawHeatmap();
+    drawTopo(performance.now(), true);
+  }
+
+  function matchesCkFilter(t, fk = state.traceFilter) {
+    const key = String(fk || 'all').toLowerCase();
+    if (key === 'all') return true;
+    const k = String(t?.kind || inferCkKind(t?.op, t?.msg, t?.diff)).toLowerCase();
+    if (key === 'heal') return k === 'healed' || k === 'starvation' || k === 'error';
+    if (key === 'fallback') return k === 'fallback';
+    if (key === 'compact') return k === 'compacted';
+    if (key === 'hedge') return k === 'hedged';
+    if (key === 'tool') return k === 'tool';
+    return true;
+  }
+
+  function updateCkFilterCounts() {
+    for (const k of ['all', 'heal', 'fallback', 'compact', 'hedge', 'tool']) {
+      const el = document.querySelector(`[data-ck-fcount="${k}"]`);
+      if (el) el.textContent = String(k === 'all' ? state.traces.length : state.traces.filter(t => matchesCkFilter(t, k)).length);
+    }
+  }
+
+  function updateCkPauseUi() {
+    const btn = $('ck-trace-pause');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(state.traceStreamPaused));
+    btn.classList.toggle('is-paused', state.traceStreamPaused);
+    btn.classList.toggle('has-buffered', state.traceStreamPaused && state.pausedQueue.length > 0);
+    btn.textContent = state.traceStreamPaused
+      ? (state.pausedQueue.length > 0 ? `RESUME +${state.pausedQueue.length} NEW` : 'RESUME')
+      : 'PAUSE';
+  }
+
+  function setCkTraceFilter(nextFilter) {
+    const allowed = ['all', 'heal', 'fallback', 'compact', 'hedge', 'tool'];
+    const norm = allowed.includes(String(nextFilter || '').toLowerCase()) ? String(nextFilter).toLowerCase() : 'all';
+    state.traceFilter = norm;
+    document.querySelectorAll('.ck-tfilter-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ckFilter === norm)));
+    renderTraces();
+    if (state.vizMode === 'live' && (location.protocol === 'http:' || location.protocol === 'https:')) {
+      const qs = norm !== 'all' ? `?type=${encodeURIComponent(norm)}&limit=30` : '?limit=30';
+      fetch(`/api/telemetry/traces${qs}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(body => {
+          const rows = Array.isArray(body?.traces) ? body.traces : (Array.isArray(body?.items) ? body.items : null);
+          if (rows && rows.length && state.vizMode === 'live') {
+            for (const ev of rows.slice(0, 12).reverse()) {
+              const kind = inferCkKind(ev.op || 'VERIFY', ev.type || ev.msg || ev.detail || '', ev.diff || '');
+              pushCockpitTrace({ ts: ev.ts ? clock(new Date(ev.ts)) : clock(), op: ev.op || 'VERIFY', p: 'VERIFIED', diff: String(ev.type || kind).toUpperCase().slice(0, 12), msg: ev.msg || ev.detail || `${ev.type || 'trace'} · ${ev.model || ''}`, meta: ev.latencyMs ? `${Math.round(ev.latencyMs)}ms` : 'LIVE', kind, extra: ev });
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  function toggleCkTracePause(explicit) {
+    const next = typeof explicit === 'boolean' ? explicit : !state.traceStreamPaused;
+    state.traceStreamPaused = next;
+    if (!next && state.pausedQueue.length) {
+      const pending = state.pausedQueue.splice(0, state.pausedQueue.length);
+      for (const row of pending) state.traces.unshift(row);
+      if (state.traces.length > 32) state.traces.length = 32;
+      renderTraces();
+      drawHeatmap();
+    }
+    updateCkPauseUi();
+  }
+
   function pushCockpitTrace(row) {
     if (!row || !row.msg) return;
     const kind = row.kind || inferCkKind(row.op, row.msg, row.diff);
     const enriched = { ...row, kind };
+    if (state.traceStreamPaused) {
+      state.pausedQueue.push(enriched);
+      if (state.pausedQueue.length > 200) state.pausedQueue.shift();
+      updateCkPauseUi();
+      return;
+    }
     const head = state.traces[0];
     if (head && head.op === (enriched.op || 'EXEC') && head.msg === enriched.msg && head.diff === (enriched.diff || enriched.p)) return;
     state.traces.unshift(enriched);
-    if (state.traces.length > 14) state.traces.length = 14;
+    if (state.traces.length > 32) state.traces.length = 32;
     renderTraces();
     drawHeatmap();
   }
@@ -2170,20 +2455,21 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (hmCanvas.width !== w * dpr || hmCanvas.height !== h * dpr) { hmCanvas.width = w * dpr; hmCanvas.height = h * dpr; }
     hmCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     hmCtx.clearRect(0, 0, w, h);
+    const pal = getCkCanvasPalette();
     const slots = 60, src = state.throughputHistory.slice(-slots), pad = 2, gap = 1;
     const colW = Math.max(2, (w - pad * 2 - gap * (slots - 1)) / slots), laneH = Math.max(8, Math.floor((h - 6) / 3));
     const thresh = state.sloThresholdMs || 300;
     for (let i = 0; i < slots; i++) {
       const si = i - (slots - src.length), s = si >= 0 ? src[si] : null, x = pad + i * (colW + gap);
-      hmCtx.fillStyle = !s ? 'rgba(168,85,247,.08)' : s.ttftMs > thresh ? '#f43f5e' : s.ttftMs > 220 ? '#f59e0b' : s.ttftMs > 160 ? '#a855f7' : '#22d3ee';
+      hmCtx.fillStyle = !s ? pal.hmIdle1 : s.ttftMs > thresh ? pal.crimson : s.ttftMs > 220 ? pal.amber : s.ttftMs > 160 ? pal.violet : pal.cyan;
       hmCtx.fillRect(x, 2, colW, laneH);
       const isHeal = s && (s.healEvents > 0 || s.kind === 'healed' || s.kind === 'starvation' || s.kind === 'error');
-      hmCtx.fillStyle = isHeal ? (s.kind === 'error' ? '#fb7185' : '#f43f5e') : 'rgba(168,85,247,.10)';
+      hmCtx.fillStyle = isHeal ? pal.crimson : pal.hmIdle2;
       hmCtx.fillRect(x, 4 + laneH, colW, laneH);
-      const isAux = s && (s.kind === 'fallback' || s.kind === 'compacted' || s.kind === 'hedged');
-      hmCtx.fillStyle = isAux ? (s.kind === 'hedged' ? '#22d3ee' : '#e879f9') : 'rgba(34,211,238,.08)';
+      const isAux = s && (s.kind === 'fallback' || s.kind === 'compacted' || s.kind === 'hedged' || s.kind === 'tool');
+      hmCtx.fillStyle = isAux ? (s.kind === 'hedged' ? pal.cyan : s.kind === 'tool' ? pal.emerald : pal.fuchsia) : pal.hmIdle3;
       hmCtx.fillRect(x, 6 + laneH * 2, colW, laneH);
-      if (state.hmHoverIdx === i) { hmCtx.strokeStyle = '#ffffff'; hmCtx.lineWidth = 1; hmCtx.strokeRect(x - 0.5, 1, colW + 1, h - 2); }
+      if (state.hmHoverIdx === i) { hmCtx.strokeStyle = pal.hmHover; hmCtx.lineWidth = 1; hmCtx.strokeRect(x - 0.5, 1, colW + 1, h - 2); }
     }
     const roEl = $('ck-hm-readout');
     if (roEl) {
@@ -2210,40 +2496,41 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const px = 10, py = 8, innerH = Math.max(12, h - py * 2), minMs = 40, maxMs = Math.max(460, ...samples.map(s => Number(s.ttftMs) || 0)) * 1.15;
     const lMin = Math.log1p(minMs), lMax = Math.log1p(maxMs);
     const yFor = ms => h - py - ((Math.log1p(Math.max(minMs, Math.min(maxMs, Number(ms) || minMs))) - lMin) / Math.max(0.001, lMax - lMin)) * innerH;
-    sparkCtx.strokeStyle = 'rgba(168,85,247,.14)'; sparkCtx.lineWidth = 1;
+    const pal = getCkCanvasPalette();
+    sparkCtx.strokeStyle = pal.gridMajor; sparkCtx.lineWidth = 1;
     for (const ratio of [0.25, 0.5, 0.75]) { const gy = Math.round(h * ratio) + 0.5; sparkCtx.beginPath(); sparkCtx.moveTo(0, gy); sparkCtx.lineTo(w, gy); sparkCtx.stroke(); }
     const p50 = state.shieldTelemetry.p50TtftMs || ckPercentile(samples.map(s => s.ttftMs), 0.5);
     const p95 = state.shieldTelemetry.p95TtftMs || ckPercentile(samples.map(s => s.ttftMs), 0.95);
     const y50 = yFor(p50), y95 = yFor(p95), ySlo = yFor(state.sloThresholdMs || 300);
-    sparkCtx.fillStyle = 'rgba(168,85,247,.14)'; sparkCtx.fillRect(px, Math.min(y50, y95), w - px * 2, Math.max(2, Math.abs(y50 - y95)));
-    sparkCtx.save(); sparkCtx.setLineDash([3, 4]); sparkCtx.strokeStyle = 'rgba(34,211,238,.45)'; sparkCtx.beginPath(); sparkCtx.moveTo(px, y50); sparkCtx.lineTo(w - px, y50); sparkCtx.stroke();
-    sparkCtx.setLineDash([5, 3]); sparkCtx.strokeStyle = 'rgba(244,63,94,.78)'; sparkCtx.beginPath(); sparkCtx.moveTo(px, ySlo); sparkCtx.lineTo(w - px, ySlo); sparkCtx.stroke(); sparkCtx.restore();
-    sparkCtx.fillStyle = 'rgba(254,205,211,.85)'; sparkCtx.font = '700 8.5px monospace'; sparkCtx.fillText(`SLO ${state.sloThresholdMs || 300}ms`, px + 2, Math.max(10, ySlo - 3));
+    sparkCtx.fillStyle = pal.pBand; sparkCtx.fillRect(px, Math.min(y50, y95), w - px * 2, Math.max(2, Math.abs(y50 - y95)));
+    sparkCtx.save(); sparkCtx.setLineDash([3, 4]); sparkCtx.strokeStyle = pal.p50Line; sparkCtx.beginPath(); sparkCtx.moveTo(px, y50); sparkCtx.lineTo(w - px, y50); sparkCtx.stroke();
+    sparkCtx.setLineDash([5, 3]); sparkCtx.strokeStyle = pal.sloLine; sparkCtx.beginPath(); sparkCtx.moveTo(px, ySlo); sparkCtx.lineTo(w - px, ySlo); sparkCtx.stroke(); sparkCtx.restore();
+    sparkCtx.fillStyle = pal.sloText; sparkCtx.font = '700 8.5px monospace'; sparkCtx.fillText(`SLO ${state.sloThresholdMs || 300}ms`, px + 2, Math.max(10, ySlo - 3));
     const sx = (w - px * 2) / Math.max(1, samples.length - 1);
     const pts = samples.map((s, i) => ({ x: px + i * sx, y: yFor(s.ttftMs || 120), s }));
     for (let i = 0; i < pts.length; i++) {
       const { x, y, s } = pts[i], k = s.kind || (s.healEvents > 0 ? 'healed' : 'normal'), hov = i === state.oscHoverIdx;
       sparkCtx.save();
       if (k === 'healed' || k === 'starvation') {
-        sparkCtx.fillStyle = 'rgba(244,63,94,.30)'; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 9 : 6.5, 0, Math.PI * 2); sparkCtx.fill();
-        sparkCtx.fillStyle = '#f43f5e'; const rad = hov ? 5 : 3.8;
+        sparkCtx.fillStyle = pal.crimsonGlow; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 9 : 6.5, 0, Math.PI * 2); sparkCtx.fill();
+        sparkCtx.fillStyle = pal.crimson; const rad = hov ? 5 : 3.8;
         sparkCtx.beginPath(); sparkCtx.moveTo(x, y - rad); sparkCtx.lineTo(x + rad, y); sparkCtx.lineTo(x, y + rad); sparkCtx.lineTo(x - rad, y); sparkCtx.closePath(); sparkCtx.fill();
-      } else if (k === 'fallback' || k === 'compacted' || k === 'hedged') {
-        sparkCtx.strokeStyle = 'rgba(232,121,249,.35)'; sparkCtx.lineWidth = 4; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 6 : 4.5, 0, Math.PI * 2); sparkCtx.stroke();
-        sparkCtx.strokeStyle = '#e879f9'; sparkCtx.lineWidth = 1.8; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 5.2 : 3.8, 0, Math.PI * 2); sparkCtx.stroke();
+      } else if (k === 'fallback' || k === 'compacted' || k === 'hedged' || k === 'tool') {
+        sparkCtx.strokeStyle = k === 'tool' ? pal.cyanGlow : pal.fuchsiaGlow; sparkCtx.lineWidth = 4; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 6 : 4.5, 0, Math.PI * 2); sparkCtx.stroke();
+        sparkCtx.strokeStyle = k === 'tool' ? pal.emerald : pal.fuchsia; sparkCtx.lineWidth = 1.8; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 5.2 : 3.8, 0, Math.PI * 2); sparkCtx.stroke();
       } else if (k === 'error') {
-        sparkCtx.strokeStyle = '#fb7185'; sparkCtx.lineWidth = 2; const rad = hov ? 4.8 : 3.6;
+        sparkCtx.strokeStyle = pal.crimson; sparkCtx.lineWidth = 2; const rad = hov ? 4.8 : 3.6;
         sparkCtx.beginPath(); sparkCtx.moveTo(x - rad, y - rad); sparkCtx.lineTo(x + rad, y + rad); sparkCtx.moveTo(x + rad, y - rad); sparkCtx.lineTo(x - rad, y + rad); sparkCtx.stroke();
       } else {
-        sparkCtx.fillStyle = 'rgba(34,211,238,.24)'; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 7.5 : 5, 0, Math.PI * 2); sparkCtx.fill();
-        sparkCtx.fillStyle = hov ? '#ffffff' : '#22d3ee'; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 3.4 : 2.3, 0, Math.PI * 2); sparkCtx.fill();
+        sparkCtx.fillStyle = pal.cyanGlow; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 7.5 : 5, 0, Math.PI * 2); sparkCtx.fill();
+        sparkCtx.fillStyle = hov ? pal.dotHover : pal.cyan; sparkCtx.beginPath(); sparkCtx.arc(x, y, hov ? 3.4 : 2.3, 0, Math.PI * 2); sparkCtx.fill();
       }
       sparkCtx.restore();
     }
     const roEl = $('ck-osc-readout');
     if (state.oscHoverIdx >= 0 && state.oscHoverIdx < pts.length) {
       const pt = pts[state.oscHoverIdx];
-      sparkCtx.save(); sparkCtx.strokeStyle = 'rgba(34,211,238,.65)'; sparkCtx.setLineDash([3, 3]); sparkCtx.beginPath(); sparkCtx.moveTo(pt.x, 0); sparkCtx.lineTo(pt.x, h); sparkCtx.stroke(); sparkCtx.restore();
+      sparkCtx.save(); sparkCtx.strokeStyle = pal.crosshair; sparkCtx.setLineDash([3, 3]); sparkCtx.beginPath(); sparkCtx.moveTo(pt.x, 0); sparkCtx.lineTo(pt.x, h); sparkCtx.stroke(); sparkCtx.restore();
       if (roEl) roEl.textContent = `${pt.s.ttftMs}ms · ${Number(pt.s.tps).toFixed(0)} t/s · ${String(pt.s.kind || 'normal').toUpperCase()}`;
     } else if (roEl) roEl.textContent = `SCATTER · ${samples.length}pt · CLICK DOT`;
   }
@@ -2263,10 +2550,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (sparkCanvas.width !== w * dpr || sparkCanvas.height !== h * dpr) { sparkCanvas.width = w * dpr; sparkCanvas.height = h * dpr; }
     sparkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     sparkCtx.clearRect(0, 0, w, h);
-    sparkCtx.strokeStyle = 'rgba(168,85,247,.14)';
+    const pal = getCkCanvasPalette();
+    sparkCtx.strokeStyle = pal.gridMajor;
     sparkCtx.lineWidth = 1;
     for (const ratio of [0.25, 0.5, 0.75]) { const y = Math.round(h * ratio) + 0.5; sparkCtx.beginPath(); sparkCtx.moveTo(0, y); sparkCtx.lineTo(w, y); sparkCtx.stroke(); }
-    sparkCtx.strokeStyle = 'rgba(168,85,247,.08)';
+    sparkCtx.strokeStyle = pal.gridMinor;
     for (let i = 1; i < 6; i++) { const x = Math.round((w * i) / 6) + 0.5; sparkCtx.beginPath(); sparkCtx.moveTo(x, 0); sparkCtx.lineTo(x, h); sparkCtx.stroke(); }
     const samples = state.throughputHistory.length >= 2 ? state.throughputHistory : state.spark.map((v, i) => ({ ts: Date.now() - (state.spark.length - i) * 1000, tps: v, ttftMs: 0, activeStreams: 0, healEvents: 0 }));
     if (samples.length < 2) return;
@@ -2280,19 +2568,19 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const ttft = ttftVals[i];
       if (ttft <= 0) continue;
       const bh = Math.max(2, (ttft / maxTtft) * innerH * 0.62);
-      sparkCtx.fillStyle = samples[i].healEvents > 0 ? 'rgba(244,63,94,.42)' : 'rgba(245,158,11,.18)';
+      sparkCtx.fillStyle = samples[i].healEvents > 0 ? pal.ttftHealBar : pal.ttftBar;
       sparkCtx.fillRect(px + i * sx - barW / 2, h - py - bh, barW, bh);
     }
     const p95 = state.shieldTelemetry.p95TtftMs || ckPercentile(ttftVals, 0.95);
     if (p95 > 0) {
       const yP95 = h - py - (p95 / maxTtft) * innerH * 0.62;
-      sparkCtx.save(); sparkCtx.setLineDash([4, 4]); sparkCtx.strokeStyle = 'rgba(244,63,94,.45)'; sparkCtx.lineWidth = 1;
+      sparkCtx.save(); sparkCtx.setLineDash([4, 4]); sparkCtx.strokeStyle = pal.sloLine; sparkCtx.lineWidth = 1;
       sparkCtx.beginPath(); sparkCtx.moveTo(px, yP95); sparkCtx.lineTo(w - px, yP95); sparkCtx.stroke(); sparkCtx.restore();
     }
     const allZero = tpsVals.every(v => v === 0);
     const pts = samples.map((s, i) => ({ x: px + i * sx, y: allZero ? h * 0.62 + Math.sin(i * 0.55) * 4 : h - py - (Math.max(0, s.tps) / maxTps) * innerH, s }));
     const ag = sparkCtx.createLinearGradient(0, 0, 0, h);
-    ag.addColorStop(0, 'rgba(34,211,238,.36)'); ag.addColorStop(0.55, 'rgba(168,85,247,.18)'); ag.addColorStop(1, 'rgba(7,6,11,0)');
+    ag.addColorStop(0, pal.areaTop); ag.addColorStop(0.55, pal.areaMid); ag.addColorStop(1, pal.areaBot);
     sparkCtx.beginPath(); sparkCtx.moveTo(pts[0].x, h);
     pts.forEach((p, i) => { if (!i) sparkCtx.lineTo(p.x, p.y); else { const prev = pts[i - 1]; sparkCtx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2); } });
     const last = pts.at(-1);
@@ -2302,39 +2590,39 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       pts.forEach((p, i) => { if (!i) sparkCtx.moveTo(p.x, p.y); else { const prev = pts[i - 1]; sparkCtx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2); } });
       sparkCtx.lineTo(last.x, last.y);
     };
-    sparkCtx.save(); sparkCtx.strokeStyle = 'rgba(168,85,247,.24)'; sparkCtx.lineWidth = 6; sparkCtx.lineCap = 'round'; sparkCtx.lineJoin = 'round'; traceCurve(); sparkCtx.stroke(); sparkCtx.restore();
+    sparkCtx.save(); sparkCtx.strokeStyle = pal.violetGlow; sparkCtx.lineWidth = 6; sparkCtx.lineCap = 'round'; sparkCtx.lineJoin = 'round'; traceCurve(); sparkCtx.stroke(); sparkCtx.restore();
     const sg = sparkCtx.createLinearGradient(0, 0, w, 0);
-    sg.addColorStop(0, '#a855f7'); sg.addColorStop(0.5, '#f43f5e'); sg.addColorStop(1, '#22d3ee');
+    sg.addColorStop(0, pal.violet); sg.addColorStop(0.5, pal.crimson); sg.addColorStop(1, pal.cyan);
     sparkCtx.save(); sparkCtx.strokeStyle = sg; sparkCtx.lineWidth = 2.2; sparkCtx.lineCap = 'round'; sparkCtx.lineJoin = 'round'; traceCurve(); sparkCtx.stroke(); sparkCtx.restore();
     const cellW = Math.max(2, (w - px * 2) / samples.length);
     for (let i = 0; i < samples.length; i++) {
       const sm = samples[i];
-      sparkCtx.fillStyle = sm.healEvents > 0 ? '#f43f5e' : (sm.ttftMs || 0) > 220 ? '#f59e0b' : (sm.ttftMs || 0) > 155 ? '#a855f7' : '#22d3ee';
+      sparkCtx.fillStyle = sm.healEvents > 0 ? pal.crimson : (sm.ttftMs || 0) > 220 ? pal.amber : (sm.ttftMs || 0) > 155 ? pal.violet : pal.cyan;
       sparkCtx.fillRect(px + i * cellW, 1, Math.max(1.5, cellW - 1), sm.healEvents > 0 ? 4 : 2.5);
     }
     for (let i = 0; i < pts.length; i++) {
       if (!pts[i].s.healEvents) continue;
       const x = Math.floor(pts[i].x) + 0.5, y = pts[i].y;
-      sparkCtx.save(); sparkCtx.strokeStyle = 'rgba(244,63,94,.82)'; sparkCtx.lineWidth = 1.2;
+      sparkCtx.save(); sparkCtx.strokeStyle = pal.sloLine; sparkCtx.lineWidth = 1.2;
       sparkCtx.beginPath(); sparkCtx.moveTo(x, py - 2); sparkCtx.lineTo(x, h - py + 2); sparkCtx.stroke();
-      sparkCtx.fillStyle = 'rgba(244,63,94,.34)'; sparkCtx.beginPath(); sparkCtx.arc(x, y, 7, 0, Math.PI * 2); sparkCtx.fill();
-      sparkCtx.fillStyle = '#f43f5e';
+      sparkCtx.fillStyle = pal.crimsonGlow; sparkCtx.beginPath(); sparkCtx.arc(x, y, 7, 0, Math.PI * 2); sparkCtx.fill();
+      sparkCtx.fillStyle = pal.crimson;
       sparkCtx.beginPath(); sparkCtx.moveTo(x, y - 4.5); sparkCtx.lineTo(x + 3.8, y); sparkCtx.lineTo(x, y + 4.5); sparkCtx.lineTo(x - 3.8, y); sparkCtx.closePath(); sparkCtx.fill(); sparkCtx.restore();
     }
     const roEl = $('ck-osc-readout');
     if (state.oscHoverIdx >= 0 && state.oscHoverIdx < pts.length) {
       const pt = pts[state.oscHoverIdx];
-      sparkCtx.save(); sparkCtx.strokeStyle = 'rgba(34,211,238,.72)'; sparkCtx.lineWidth = 1; sparkCtx.setLineDash([3, 3]);
+      sparkCtx.save(); sparkCtx.strokeStyle = pal.crosshair; sparkCtx.lineWidth = 1; sparkCtx.setLineDash([3, 3]);
       sparkCtx.beginPath(); sparkCtx.moveTo(pt.x, 0); sparkCtx.lineTo(pt.x, h); sparkCtx.stroke();
-      sparkCtx.setLineDash([]); sparkCtx.fillStyle = '#22d3ee'; sparkCtx.beginPath(); sparkCtx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); sparkCtx.fill(); sparkCtx.restore();
+      sparkCtx.setLineDash([]); sparkCtx.fillStyle = pal.cyan; sparkCtx.beginPath(); sparkCtx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); sparkCtx.fill(); sparkCtx.restore();
       if (roEl) roEl.textContent = `${Number(pt.s.tps).toFixed(1)} t/s · ${pt.s.ttftMs || 0}ms${pt.s.healEvents ? ` · H${pt.s.healEvents}` : ''}`;
     } else if (roEl) {
       roEl.textContent = allZero ? 'IDLE CARRIER · STANDBY' : `LIVE WAVE · ${samples.length}pt`;
     }
     const halo = sparkCtx.createRadialGradient(last.x, last.y, 0, last.x, last.y, 10);
-    halo.addColorStop(0, 'rgba(34,211,238,.95)'); halo.addColorStop(1, 'rgba(34,211,238,0)');
+    halo.addColorStop(0, pal.cyan); halo.addColorStop(1, 'rgba(34,211,238,0)');
     sparkCtx.fillStyle = halo; sparkCtx.beginPath(); sparkCtx.arc(last.x, last.y, 10, 0, Math.PI * 2); sparkCtx.fill();
-    sparkCtx.fillStyle = '#f8f7fc'; sparkCtx.beginPath(); sparkCtx.arc(last.x, last.y, 2.8, 0, Math.PI * 2); sparkCtx.fill();
+    sparkCtx.fillStyle = pal.haloCore; sparkCtx.beginPath(); sparkCtx.arc(last.x, last.y, 2.8, 0, Math.PI * 2); sparkCtx.fill();
   }
 
   function measureTopo() {
@@ -2508,6 +2796,47 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if ($('ck-v52-compact')) $('ck-v52-compact').textContent = String(Math.max(0, Math.round(Number(st.contextCompactions) || 0)));
     if ($('ck-v52-hedge')) $('ck-v52-hedge').textContent = String(Math.max(0, Math.round(Number(st.hedgesWon) || 0)));
     if ($('ck-v52-norm')) $('ck-v52-norm').textContent = String(Math.max(0, Math.round(Number(st.modelNormalizations) || 0)));
+    if ($('ck-v53-tool-repair')) $('ck-v53-tool-repair').textContent = String(Math.max(0, Math.round(Number(st.toolJsonRepaired) || 0)));
+    if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
+      renderCkCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
+    }
+  }
+
+  function renderCkCacheEconomics(rawProviders = null, explicitSaved = null) {
+    const st = state.shieldTelemetry;
+    const src = rawProviders && typeof rawProviders === 'object' ? rawProviders : (st.cacheByProvider || {});
+    const weights = { openai: 0.5, anthropic: 0.9, gemini: 0.75, deepseek: 0.9 };
+    let totalSaved = 0;
+    for (const prov of ['openai', 'anthropic', 'gemini', 'deepseek']) {
+      const entry = src[prov] ?? (prov === 'anthropic' ? src.claude : null) ?? st.cacheByProvider?.[prov] ?? {};
+      const promptTok = Math.max(0, Number(entry.promptTokens ?? entry.totalPromptTokens ?? entry.prompt ?? 0) || 0);
+      const cachedTok = Math.max(0, Number(entry.cachedTokens ?? entry.cacheReadTokens ?? entry.cached ?? 0) || 0);
+      const effPrompt = Math.max(promptTok, cachedTok);
+      const rawRate = entry.hitPct ?? entry.hitRate ?? entry.cacheHitRate;
+      const pct = Number.isFinite(Number(rawRate))
+        ? Math.max(0, Math.min(100, Number(rawRate) <= 1 && Number(rawRate) > 0 && entry.hitPct === undefined ? Number(rawRate) * 100 : Number(rawRate)))
+        : (effPrompt > 0 ? Math.min(100, (cachedTok / effPrompt) * 100) : 0);
+      const savedTok = Math.max(0, Math.round(Number(entry.estimatedTokensSaved ?? entry.tokensSaved ?? (cachedTok * weights[prov])) || 0));
+      totalSaved += savedTok;
+      const fill = $(`ck-cp-fill-${prov}`); if (fill) fill.setAttribute('width', Math.max(2, Math.min(100, pct)).toFixed(1));
+      const pctEl = $(`ck-cp-pct-${prov}`); if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+      const tokEl = $(`ck-cp-tok-${prov}`); if (tokEl) tokEl.textContent = fmtTok(savedTok);
+    }
+    const badgeVal = Number.isFinite(Number(explicitSaved)) && Number(explicitSaved) > 0 ? Number(explicitSaved) : (totalSaved || st.estimatedTokensSaved || 0);
+    st.estimatedTokensSaved = badgeVal;
+    const badge = $('ck-cache-saved-badge');
+    if (badge) badge.textContent = `SAVED ${fmtTok(badgeVal)} TOK`;
+  }
+
+  function triggerToolJsonRepairDemo() {
+    const st = state.shieldTelemetry;
+    st.toolJsonRepaired = (Number(st.toolJsonRepaired) || 0) + 1;
+    renderShieldRadar({ toolJsonRepaired: st.toolJsonRepaired, shieldState: 'RECOVERED', lastEventText: `Tool-Call JSON Auto-Repaired (#${st.toolJsonRepaired}) · Trailing Comma & Unclosed Brace Fixed` });
+    setTNode('core', 'done', 'JSON FIXED', 'v5.3 Zero-Corruption Tool Lexer', `Repaired #${st.toolJsonRepaired} · Strict JSON.parse OK`, 'SHIELD OK', 'ok');
+    pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: 'TOOL FIX', msg: 'tool_json_repaired · apply_patch closed fence + trailing comma', meta: '6ms', kind: 'tool', extra: { toolName: 'apply_patch', fixes: ['strip_fence', 'remove_trailing_comma', 'close_brace'] } });
+    pushCockpitSample({ tps: Math.max(162, Number(state.spark.at(-1) || 168)), ttftMs: 132, activeStreams: 3, healEvents: 1, kind: 'tool', model: state.relayLink.activeModel || 'GPT-6.3 Astra' });
+    triggerShieldSurge('recovered');
+    toast('已触发 v5.3 Tool-JSON 自动修复演练');
   }
 
   function triggerShieldSurge(kind = 'recovered', reason = '') {
@@ -2730,12 +3059,24 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const l = $(lbls[idx]); if (l) l.textContent = fmtTok(vals[idx]);
     });
     $('ck-xr-total').textContent = total > 0 ? `${fmtTok(total)} TOK` : 'STANDBY';
-    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.2 -${fmtSaved(xr.savedPct)}% TOK`;
+    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.3 -${fmtSaved(xr.savedPct)}% TOK`;
+    if (xr.cacheByProvider || xr.estimatedTokensSaved !== undefined) renderCkCacheEconomics(xr.cacheByProvider, xr.estimatedTokensSaved);
   }
 
   function renderTraces() {
+    updateCkFilterCounts();
+    updateCkPauseUi();
     const host = $('ck-trace-list');
-    host.replaceChildren(...state.traces.slice(0, 6).map((t, idx) => {
+    const filtered = state.traces.filter(t => matchesCkFilter(t, state.traceFilter));
+    if (!filtered.length) {
+      const empty = document.createElement('li');
+      empty.className = 'trace-row';
+      empty.textContent = `当前过滤 [${state.traceFilter.toUpperCase()}] 暂无匹配链路 · 点击 ALL 查看全部`;
+      host.replaceChildren(empty);
+      return;
+    }
+    host.replaceChildren(...filtered.slice(0, 6).map(t => {
+      const globalIdx = state.traces.indexOf(t);
       const li = document.createElement('li'); li.className = 'trace-row';
       li.dataset.kind = t.kind || inferCkKind(t.op, t.msg, t.diff);
       li.setAttribute('tabindex', '0'); li.setAttribute('role', 'button');
@@ -2745,8 +3086,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const df = document.createElement('span'); df.className = 'ck-diff'; df.textContent = t.diff || t.p || 'OK';
       const ms = document.createElement('span'); ms.className = 'trace-ms'; ms.textContent = t.meta;
       li.append(op, msg, df, ms);
-      li.addEventListener('click', () => openCkDrawer(idx));
-      li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCkDrawer(idx); } });
+      li.addEventListener('click', () => openCkDrawer(globalIdx >= 0 ? globalIdx : t));
+      li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCkDrawer(globalIdx >= 0 ? globalIdx : t); } });
       return li;
     }));
   }
@@ -2756,10 +3097,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
     const payload = {
       ...base,
-      schema: 'coldcoffee-telemetry-v5.2',
+      schema: 'coldcoffee-telemetry-v5.3',
       exportedAt: new Date().toISOString(),
       mode: state.vizMode,
-      kernelVersion: state.status?.kernel?.version || '5.2.0',
+      theme: state.theme,
+      kernelVersion: state.status?.kernel?.version || '5.3.0',
       metrics: {
         ...(base.metrics || {}),
         refusalsDetected: st.refusalsDetected || 0,
@@ -2772,6 +3114,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         modelNormalizations: st.modelNormalizations || 0,
         hedgesWon: st.hedgesWon || 0,
         hedgesCancelled: st.hedgesCancelled || 0,
+        toolJsonRepaired: st.toolJsonRepaired || 0,
+        estimatedTokensSaved: st.estimatedTokensSaved || 0,
+        cacheByProvider: st.cacheByProvider || {},
         avgTtftMs: st.avgTtftMs || 0,
         p50TtftMs: st.p50TtftMs || 0,
         p95TtftMs: st.p95TtftMs || 0,
@@ -2835,6 +3180,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       compacted: ['COMPACTED', 'Context Overflow', '3-Stage Pair Prune', 'Window Recovered'],
       fallback: ['PROTO FALLBACK', 'Endpoint Mismatch', '/responses -> /chat', 'Lossless Bridge'],
       hedged: ['HEDGE WON', 'TTFT > 1.35x P95', '10% Budget Race', 'Winner Committed'],
+      tool: ['TOOL JSON REPAIR', 'Malformed Tool Args', 'Zero-Corruption Lexer', 'Valid JSON Emitted'],
       error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
       normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
     };
@@ -2861,7 +3207,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const st = document.createElement('strong'); st.textContent = ckScrubStr(v);
       box.append(sp, st); return box;
     }));
-    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v5.2', ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
+    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v5.3', ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
     $('ck-drawer-pre').textContent = JSON.stringify(scrubbed, null, 2);
     $('ck-drawer-scrim').classList.add('open');
     $('ck-replay-drawer').classList.add('open');
@@ -2954,7 +3300,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const pinned = Boolean(state.relayLink.userPinned);
     const activeSpec = pinned ? resolveRelayLineSpec(state.relayLink.activeLineId) : null;
     const activeModel = pinned ? (state.relayLink.activeModel || activeSpec.model) : sc.model;
-    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v5.2 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
+    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v5.3 Self-Heal Shield · Zero-Trigger', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
     const foots = ['WorkBuddy Session Active', step.p === 'RETRY' ? 'Failover OK' : (pinned ? `Line: ${activeSpec.title}` : 'Circuit Breaker CLOSED'), 'Anti-Refusal Armed', step.sk, `${step.tps} tok/s · HTTP 200`];
     keys.forEach((k, i) => setTNode(k, step.ns[i], bm[step.ns[i]] || 'ACTIVE', subs[i], foots[i]));
     highlightSkillPills([step.sk, ...sc.pods.map(p => p.skill)]);
@@ -2983,12 +3329,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     renderMcpDeck(sc.mcp || []);
     const xr = sc.xray || {};
     renderXray({ sys: xr.sys, skl: xr.skl, ws: (xr.ws || 18000) + state.stepIdx * 600, rsn: (xr.rsn || 6000) + state.stepIdx * 400, out: (xr.out || 4000) + state.stepIdx * 450, savedPct: xr.savedPct ?? 85.8 });
-    const headTrace = state.traces[0];
-    if (!(headTrace && headTrace.op === (step.op || 'EXEC') && headTrace.msg === step.msg && headTrace.diff === (step.diff || step.p))) {
-      state.traces.unshift({ ts: clock(), op: step.op || 'EXEC', p: step.p, diff: step.diff || step.p, msg: step.msg, meta: `${step.ms}ms` });
-      if (state.traces.length > 12) state.traces.length = 12;
-    }
-    renderTraces();
+    pushCockpitTrace({ ts: clock(), op: step.op || 'EXEC', p: step.p, diff: step.diff || step.p, msg: step.msg, meta: `${step.ms}ms` });
     renderPodDeck(sc.pods);
     if (step.b) spawnPacket(step.b[0], step.b[1], step.b[2], step.b[3]);
   }
@@ -3000,11 +3341,19 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     state.traces = [];
     document.querySelectorAll('#ck-scenarios button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sc === id)));
     const now = Date.now();
-    for (let i = 0; i < Math.max(0, Math.min(4, sc.steps.length) - 1); i++) {
+    const v53Seeds = [
+      { op: 'VERIFY', p: 'VERIFIED', diff: 'HEALED +1', msg: 'self_heal_succeeded · strategy 1 reframe -> HTTP 200', meta: '134ms', kind: 'healed' },
+      { op: 'VERIFY', p: 'VERIFIED', diff: 'BRIDGE', msg: 'protocol_fallback /v1/responses -> /v1/chat/completions', meta: '42ms', kind: 'fallback' },
+      { op: 'PATCH', p: 'VERIFIED', diff: 'COMPACT', msg: 'context_compacted · stage 2 pair-aware prune (-42% ctx)', meta: '24ms', kind: 'compacted' },
+      { op: 'VERIFY', p: 'VERIFIED', diff: 'HEDGE', msg: 'hedge_won · backup beat primary (-180ms TTFT, 0 double-bill)', meta: '114ms', kind: 'hedged' },
+      { op: 'PATCH', p: 'VERIFIED', diff: 'TOOL FIX', msg: 'tool_json_repaired · apply_patch closed fence + comma', meta: '6ms', kind: 'tool' },
+    ];
+    v53Seeds.forEach((s, idx) => state.traces.unshift({ ts: clock(new Date(now - (v53Seeds.length + 3 - idx) * 1000)), ...s }));
+    for (let i = 0; i < Math.max(0, Math.min(3, sc.steps.length) - 1); i++) {
       const s = sc.steps[i];
-      state.traces.unshift({ ts: clock(new Date(now - (4 - i) * 900)), op: s.op || 'EXEC', p: s.p, diff: s.diff || s.p, msg: s.msg, meta: `${s.ms}ms` });
+      state.traces.unshift({ ts: clock(new Date(now - (4 - i) * 900)), op: s.op || 'EXEC', p: s.p, diff: s.diff || s.p, msg: s.msg, meta: `${s.ms}ms`, kind: inferCkKind(s.op, s.msg, s.diff) });
     }
-    state.stepIdx = Math.min(3, sc.steps.length - 1);
+    state.stepIdx = Math.min(2, sc.steps.length - 1);
     applyDemoStep(sc, sc.steps[state.stepIdx]);
   }
 
@@ -3506,7 +3855,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         || (Number(km.protocolFallbacks) || 0) > 0
         || (Number(km.reasoningStarvationsHealed) || 0) > 0
         || (Number(km.contextCompactions) || 0) > 0
-        || (Number(km.hedgesWon) || 0) > 0;
+        || (Number(km.hedgesWon) || 0) > 0
+        || (Number(km.toolJsonRepaired) || 0) > 0
+        || (Number(km.estimatedTokensSaved) || 0) > 0;
+      const cacheEcon = data?.telemetry?.omni?.cacheEconomics || data?.omni?.cacheEconomics || null;
+      const provMap = km.cacheByProvider || cacheEcon?.byProvider || null;
       if (state.vizMode === 'live' || hasLiveShieldActivity) {
         const shPatch = {
           ...(Number.isFinite(km.refusalsDetected) ? { refusalsDetected: km.refusalsDetected } : {}),
@@ -3519,6 +3872,12 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           ...(Number.isFinite(km.modelNormalizations) ? { modelNormalizations: km.modelNormalizations } : {}),
           ...(Number.isFinite(km.hedgesWon) ? { hedgesWon: km.hedgesWon } : {}),
           ...(Number.isFinite(km.hedgesCancelled) ? { hedgesCancelled: km.hedgesCancelled } : {}),
+          ...(Number.isFinite(km.toolJsonRepaired) ? { toolJsonRepaired: km.toolJsonRepaired } : {}),
+          ...(Number.isFinite(km.totalPromptTokens) ? { totalPromptTokens: km.totalPromptTokens } : {}),
+          ...(Number.isFinite(km.totalCachedTokens) ? { totalCachedTokens: km.totalCachedTokens } : {}),
+          ...(Number.isFinite(km.totalCacheWriteTokens) ? { totalCacheWriteTokens: km.totalCacheWriteTokens } : {}),
+          ...(Number.isFinite(km.estimatedTokensSaved) ? { estimatedTokensSaved: km.estimatedTokensSaved } : (Number.isFinite(cacheEcon?.estimatedTokensSaved) ? { estimatedTokensSaved: cacheEcon.estimatedTokensSaved } : {})),
+          ...(provMap && typeof provMap === 'object' ? { cacheByProvider: provMap } : {}),
         };
         if (Object.keys(shPatch).length) renderShieldRadar(shPatch);
       }
@@ -3595,6 +3954,14 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       triggerShieldSurge('recovered');
     } else if (norm === 'hedge_cancelled') {
       renderShieldRadar({ hedgesCancelled: (st.hedgesCancelled || 0) + 1 });
+    } else if (norm === 'tool_json_repaired') {
+      const nextTr = (st.toolJsonRepaired || 0) + 1;
+      const fixList = Array.isArray(event.fixes) ? event.fixes : (Array.isArray(event.repairs) ? event.repairs : ['closed syntax']);
+      renderShieldRadar({ toolJsonRepaired: nextTr, shieldState: 'RECOVERED', lastEventText: `Tool-Call JSON Auto-Repaired (#${nextTr}) · ${event.toolName || 'tool_call'} (${fixList.slice(0, 2).join(', ')})` });
+      setTNode('core', 'done', 'JSON FIXED', 'v5.3 Zero-Corruption Tool Lexer', `Repaired #${nextTr} · Strict Parse OK`, 'SHIELD OK', 'ok');
+      pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: 'TOOL FIX', msg: `tool_json_repaired · ${event.toolName || 'tool_call'} (${fixList.join(', ')})`, meta: `${Math.round(event.latencyMs || 5)}ms`, kind: 'tool', extra: event });
+      pushCockpitSample({ tps: Number(event.tps || state.spark.at(-1) || 168), ttftMs: Number(event.ttftMs || 134), activeStreams: 1, healEvents: 1, kind: 'tool', model: event.model });
+      triggerShieldSurge('recovered');
     } else if (norm === 'self_heal_exhausted') {
       renderShieldRadar({ shieldState: 'ALERT', lastEventText: `Self-Heal Exhausted (${event.reason || 'max attempts'}) -> Check Route` });
       setTNode('core', 'retry', 'EXHAUSTED', 'Self-Heal Retries Exhausted', 'Escalated to Fallback', 'ALERT', 'open');
@@ -3762,18 +4129,213 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   $('ck-drawer-copy-json')?.addEventListener('click', () => copyText($('ck-drawer-pre')?.textContent || '{}', '已脱敏单条 Trace JSON'));
   $('ck-drawer-copy-md')?.addEventListener('click', () => copyText(buildCkDiagMd(buildCkDiagBundle()), '诊断 Markdown 报告'));
 
+  async function fireCockpitDemoScenario(scenarioName, fallbackFn) {
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      try {
+        const res = await fetch('/api/demo/inject', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario: scenarioName }),
+        });
+        if (res.ok) {
+          if (telemetryEs && telemetryEs.readyState === 1) return;
+          const body = await res.json().catch(() => null);
+          if (body?.telemetry) {
+            applyStatus({ ...(state.status || {}), ok: true, telemetry: body.telemetry, kernel: body.telemetry.kernel || state.status?.kernel, relayLink: body.telemetry.relayLink || state.status?.relayLink });
+            triggerShieldSurge('recovered', `Demo ${scenarioName} verified via /api/demo/inject`);
+            return;
+          }
+        }
+      } catch {}
+    }
+    fallbackFn();
+  }
+
+  let ckCmdMatches = [];
+  function buildCkCmdItems() {
+    return [
+      { id: 'ck-view-scatter', cat: 'VIEW', label: 'Switch Chart to SCATTER Outlier Plot', hint: '散点图 / SLO 异常分布', kbd: 'SCATTER', run: () => { setCkChartMode('scatter'); toast('已切换至 SCATTER 异常散点图'); } },
+      { id: 'ck-view-wave', cat: 'VIEW', label: 'Switch Chart to WAVEFORM Oscilloscope', hint: '实时波形示波器', kbd: 'WAVE', run: () => { setCkChartMode('waveform'); toast('已切换至 WAVEFORM 实时示波器'); } },
+      { id: 'ck-view-motion', cat: 'VIEW', label: state.reducedMotion ? 'Enable Live Electric Animations' : 'Toggle Reduced Motion Mode', hint: '减弱或恢复动效', kbd: 'MOTION', run: () => $('btn-motion')?.click() },
+      { id: 'ck-heal-bal', cat: 'SELF-HEAL', label: 'Self-Heal Mode: BALANCED (Default)', hint: '自愈护盾均衡模式', kbd: 'BALANCED', run: () => document.querySelector('[data-ck-heal-mode="balanced"]')?.click() },
+      { id: 'ck-heal-aggr', cat: 'SELF-HEAL', label: 'Self-Heal Mode: AGGRESSIVE (3x Reframe)', hint: '自愈护盾激进模式', kbd: 'AGGR', run: () => document.querySelector('[data-ck-heal-mode="aggressive"]')?.click() },
+      { id: 'ck-heal-pass', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => document.querySelector('[data-ck-heal-mode="passive"]')?.click() },
+      { id: 'ck-heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈护盾直通', kbd: 'OFF', run: () => document.querySelector('[data-ck-heal-mode="off"]')?.click() },
+      { id: 'ck-demo-tool', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireCockpitDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+      { id: 'ck-demo-heal', cat: 'DEMO', label: 'Fire Demo: Full Self-Heal Surge Arc', hint: '自愈电弧全周期演练', kbd: 'SURGE', run: () => fireCockpitDemoScenario('full-cycle', triggerSelfHealDemo) },
+      { id: 'ck-demo-starve', cat: 'DEMO', label: 'Fire Demo: Reasoning Starvation Heal', hint: '推理饥饿自愈演练', kbd: 'STARVE', run: () => fireCockpitDemoScenario('starvation', () => ingestKernelEvent({ type: 'reasoning_starvation_healed', model: 'GPT-6.3 Astra', changes: ['budget 2.5x', 'effort medium'], latencyMs: 164 })) },
+      { id: 'ck-demo-compact', cat: 'DEMO', label: 'Fire Demo: 3-Stage Context Compaction', hint: '三阶段上下文压缩演练', kbd: 'COMPACT', run: () => fireCockpitDemoScenario('compaction', () => ingestKernelEvent({ type: 'context_compacted', savedTokens: '44%', prunedGroups: 2, stagesApplied: [1, 2], latencyMs: 22 })) },
+      { id: 'ck-demo-hedge', cat: 'DEMO', label: 'Fire Demo: Speculative Hedge Race Win', hint: '竞速对冲演练', kbd: 'HEDGE', run: () => fireCockpitDemoScenario('hedge', () => ingestKernelEvent({ type: 'hedge_won', winnerRouteId: 'relay-backup-02', savedMs: 194, hedgeDelayMs: 108, model: 'GPT-6.3 Astra' })) },
+      { id: 'ck-trace-out', cat: 'TRACE', label: 'Inspect SLO Outliers in Replay Drawer', hint: '打开异常回放抽屉', kbd: 'REPLAY', run: () => $('ck-inspect-outliers')?.click() },
+      { id: 'ck-trace-pause', cat: 'TRACE', label: state.traceStreamPaused ? 'Resume Trace Stream & Flush Buffer' : 'Pause Trace Stream (Buffer Live Events)', hint: '暂停或恢复链路流', kbd: 'SPACE', run: () => toggleCkTracePause() },
+      { id: 'ck-trace-all', cat: 'TRACE', label: 'Filter Traces: ALL Events', hint: '过滤全部链路', kbd: 'ALL', run: () => setCkTraceFilter('all') },
+      { id: 'ck-trace-heal', cat: 'TRACE', label: 'Filter Traces: HEAL & Starvation', hint: '过滤自愈链路', kbd: 'HEAL', run: () => setCkTraceFilter('heal') },
+      { id: 'ck-trace-tool', cat: 'TRACE', label: 'Filter Traces: TOOL & JSON Repair', hint: '过滤工具与修复链路', kbd: 'TOOL', run: () => setCkTraceFilter('tool') },
+      { id: 'ck-diag', cat: 'DIAGNOSTICS', label: 'Export Sanitized Diagnostics Bundle (JSON + MD)', hint: '导出脱敏诊断包', kbd: 'EXPORT', run: () => exportCkDiagnostics() },
+      { id: 'ck-theme', cat: 'THEME', label: isCkLight() ? 'Switch Theme to Neon Obsidian (Dark)' : 'Switch Theme to High-Contrast Light', hint: '切换明暗双主题', kbd: isCkLight() ? 'DARK' : 'LIGHT', run: () => { const n = isCkLight() ? 'v5-obsidian' : 'v5-light'; setCkTheme(n); toast(n === 'v5-light' ? '已切换至高对比浅色主题' : '已切换至 Neon Obsidian 暗夜主题'); } },
+    ];
+  }
+
+  function ckFuzzyScore(item, rawQ) {
+    const q = String(rawQ || '').trim().toLowerCase();
+    if (!q) return { score: 1, positions: [] };
+    const low = item.label.toLowerCase();
+    const hay = `${item.cat} ${item.label} ${item.hint || ''} ${item.kbd || ''}`.toLowerCase();
+    const idx = low.indexOf(q);
+    if (idx >= 0) { const pos = []; for (let i = 0; i < q.length; i++) pos.push(idx + i); return { score: 100 - idx, positions: pos }; }
+    let qi = 0; const pos = [];
+    for (let i = 0; i < low.length && qi < q.length; i++) { if (low[i] === q[qi]) { pos.push(i); qi++; } }
+    if (qi === q.length) return { score: 60 - (pos.at(-1) - pos[0]), positions: pos };
+    if (hay.includes(q)) return { score: 40, positions: [] };
+    let hi = 0;
+    for (let i = 0; i < hay.length && hi < q.length; i++) { if (hay[i] === q[hi]) hi++; }
+    return hi === q.length ? { score: 20, positions: [] } : null;
+  }
+
+  function appendCkHl(parent, text, positions) {
+    if (!positions || !positions.length) { parent.append(document.createTextNode(text)); return; }
+    const set = new Set(positions); let buf = '', inM = false;
+    const flush = () => {
+      if (!buf) return;
+      if (inM) { const m = document.createElement('mark'); m.textContent = buf; parent.append(m); }
+      else parent.append(document.createTextNode(buf));
+      buf = '';
+    };
+    for (let i = 0; i < text.length; i++) { const hit = set.has(i); if (hit !== inM) { flush(); inM = hit; } buf += text[i]; }
+    flush();
+  }
+
+  function renderCkCmdPalette() {
+    const list = $('ck-cmd-list'), input = $('ck-cmd-input'), cnt = $('ck-cmd-count');
+    if (!list) return;
+    const all = buildCkCmdItems();
+    const scored = [];
+    for (const item of all) { const m = ckFuzzyScore(item, state.cmdQuery); if (m) scored.push({ item, score: m.score, positions: m.positions }); }
+    if (state.cmdQuery.trim()) scored.sort((a, b) => b.score - a.score);
+    ckCmdMatches = scored;
+    if (state.cmdActiveIdx >= scored.length) state.cmdActiveIdx = Math.max(0, scored.length - 1);
+    if (cnt) cnt.textContent = `${scored.length} / ${all.length} COMMANDS`;
+    if (!scored.length) {
+      const empty = document.createElement('li'); empty.className = 'ck-cmd-empty';
+      empty.textContent = `未找到匹配 "${state.cmdQuery}" 的指令 · 试试 scatter / heal / tool / light`;
+      list.replaceChildren(empty);
+      input?.removeAttribute('aria-activedescendant');
+      return;
+    }
+    list.replaceChildren(...scored.map((entry, idx) => {
+      const li = document.createElement('li');
+      li.id = `ck-cmd-opt-${idx}`; li.className = 'ck-cmd-item' + (idx === state.cmdActiveIdx ? ' is-active' : '');
+      li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(idx === state.cmdActiveIdx));
+      const cat = document.createElement('span'); cat.className = 'ck-cmd-cat'; cat.dataset.cat = entry.item.cat; cat.textContent = entry.item.cat;
+      const copy = document.createElement('span'); copy.className = 'ck-cmd-copy';
+      const title = document.createElement('span'); title.className = 'ck-cmd-title'; appendCkHl(title, entry.item.label, entry.positions);
+      const hint = document.createElement('small'); hint.className = 'ck-cmd-hint'; hint.textContent = entry.item.hint || '';
+      copy.append(title, hint);
+      const kbd = document.createElement('kbd'); kbd.className = 'ck-cmd-kbd'; kbd.textContent = entry.item.kbd || 'RUN';
+      li.append(cat, copy, kbd);
+      li.addEventListener('pointerenter', () => { if (state.cmdActiveIdx !== idx) { state.cmdActiveIdx = idx; updateCkCmdActive(false); } });
+      li.addEventListener('click', () => execCkCmd(idx));
+      return li;
+    }));
+    if (input && scored[state.cmdActiveIdx]) input.setAttribute('aria-activedescendant', `ck-cmd-opt-${state.cmdActiveIdx}`);
+  }
+
+  function updateCkCmdActive(scrollInto = true) {
+    const items = [...document.querySelectorAll('#ck-cmd-list .ck-cmd-item')];
+    items.forEach((el, idx) => {
+      const active = idx === state.cmdActiveIdx;
+      el.classList.toggle('is-active', active);
+      el.setAttribute('aria-selected', String(active));
+      if (active && scrollInto && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+    });
+    if ($('ck-cmd-input') && items[state.cmdActiveIdx]) $('ck-cmd-input').setAttribute('aria-activedescendant', items[state.cmdActiveIdx].id);
+  }
+
+  function execCkCmd(idx = state.cmdActiveIdx) {
+    const target = ckCmdMatches[idx];
+    if (!target) return;
+    closeCkCmdPalette(false);
+    try { target.item.run(); } catch {}
+  }
+
+  function openCkCmdPalette() {
+    if (state.cmdOpen) return;
+    state.cmdPrevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    state.cmdOpen = true; state.cmdQuery = ''; state.cmdActiveIdx = 0;
+    const input = $('ck-cmd-input'); if (input) input.value = '';
+    $('ck-cmd-scrim')?.classList.add('open');
+    const palEl = $('ck-cmd-palette');
+    if (palEl) { palEl.classList.add('open'); palEl.setAttribute('aria-hidden', 'false'); }
+    renderCkCmdPalette();
+    requestAnimationFrame(() => input?.focus());
+  }
+
+  function closeCkCmdPalette(restoreFocus = true) {
+    if (!state.cmdOpen) return;
+    state.cmdOpen = false;
+    $('ck-cmd-scrim')?.classList.remove('open');
+    const palEl = $('ck-cmd-palette');
+    if (palEl) { palEl.classList.remove('open'); palEl.setAttribute('aria-hidden', 'true'); }
+    if (restoreFocus && state.cmdPrevFocused && typeof state.cmdPrevFocused.focus === 'function') {
+      try { state.cmdPrevFocused.focus(); } catch {}
+    }
+    state.cmdPrevFocused = null;
+  }
+
+  $('ck-cmd-open')?.addEventListener('click', openCkCmdPalette);
+  $('ck-cmd-close')?.addEventListener('click', () => closeCkCmdPalette(true));
+  $('ck-cmd-scrim')?.addEventListener('click', () => closeCkCmdPalette(true));
+  $('ck-cmd-input')?.addEventListener('input', e => { state.cmdQuery = String(e.target.value || ''); state.cmdActiveIdx = 0; renderCkCmdPalette(); });
+  $('ck-theme-toggle')?.addEventListener('click', () => {
+    const n = isCkLight() ? 'v5-obsidian' : 'v5-light';
+    setCkTheme(n);
+    toast(n === 'v5-light' ? '已切换至高对比浅色主题' : '已切换至 Neon Obsidian 暗夜主题');
+  });
+  document.querySelectorAll('.ck-tfilter-btn').forEach(btn => btn.addEventListener('click', () => setCkTraceFilter(btn.dataset.ckFilter)));
+  $('ck-trace-pause')?.addEventListener('click', () => toggleCkTracePause());
+
   document.addEventListener('keydown', e => {
+    const kLow = String(e.key || '').toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && kLow === 'k') {
+      e.preventDefault();
+      if (state.cmdOpen) closeCkCmdPalette(true);
+      else openCkCmdPalette();
+      return;
+    }
+    if (state.cmdOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeCkCmdPalette(true); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (ckCmdMatches.length) { state.cmdActiveIdx = (state.cmdActiveIdx + 1) % ckCmdMatches.length; updateCkCmdActive(true); } return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); if (ckCmdMatches.length) { state.cmdActiveIdx = (state.cmdActiveIdx - 1 + ckCmdMatches.length) % ckCmdMatches.length; updateCkCmdActive(true); } return; }
+      if (e.key === 'Enter') { e.preventDefault(); execCkCmd(state.cmdActiveIdx); return; }
+      if (e.key === 'Tab') {
+        const palEl = $('ck-cmd-palette');
+        const focusables = palEl ? [...palEl.querySelectorAll('input, button')] : [];
+        if (focusables.length) {
+          e.preventDefault();
+          const cur = focusables.indexOf(document.activeElement);
+          focusables[e.shiftKey ? (cur <= 0 ? focusables.length - 1 : cur - 1) : ((cur + 1) % focusables.length)]?.focus();
+        }
+      }
+      return;
+    }
     const tag = String(e.target?.tagName || '').toUpperCase();
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
     if (e.key === 'Escape') {
       if (state.drawerOpen) { closeCkDrawer(); return; }
       if (state.selectedNodeKey) renderNodeDrilldown(null);
+    } else if (e.key === ' ' && !state.drawerOpen && tag !== 'BUTTON' && tag !== 'A' && e.target?.getAttribute?.('role') !== 'button') {
+      e.preventDefault(); toggleCkTracePause();
     } else if (state.drawerOpen && e.key === 'j') {
       e.preventDefault(); stepCkDrawer(1);
     } else if (state.drawerOpen && e.key === 'k') {
       e.preventDefault(); stepCkDrawer(-1);
     }
   });
+  const ckThemeObs = new MutationObserver(() => {
+    const bt = (document.body.dataset.theme === 'v5-light' || document.body.dataset.theme === 'light') ? 'v5-light' : 'v5-obsidian';
+    if (bt !== state.theme) setCkTheme(bt);
+  });
+  ckThemeObs.observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });
   sparkCanvas.addEventListener('pointermove', e => {
     const rect = sparkCanvas.getBoundingClientRect();
     if (!rect.width) return;
@@ -3882,13 +4444,15 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (telemetryEs) try { telemetryEs.close(); } catch {}
     if (state.rafId) cancelAnimationFrame(state.rafId);
     ro.disconnect();
+    ckThemeObs.disconnect();
   });
 
   window.__applyCockpitSnapshot = applyStatus;
   window.__onCockpitKernelEvent = ingestKernelEvent;
-  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
+  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
 
   renderShieldRadar(state.shieldTelemetry);
+  renderCkCacheEconomics(state.shieldTelemetry.cacheByProvider, state.shieldTelemetry.estimatedTokensSaved);
   updateTtftSpectrum();
   renderCockpitRelayLink(state.relayLink);
   renderClients();

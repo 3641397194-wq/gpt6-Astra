@@ -17,6 +17,7 @@ const {
   scrubValue,
   redactUrl,
   ANOMALY_TYPES,
+  repairToolCallJson,
   inspectRequest,
   createStreamTap,
   inspectJsonResponse,
@@ -34,7 +35,7 @@ const {
 } = require('./model-capabilities');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.2.0';
+const KERNEL_VERSION = '5.3.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -50,6 +51,8 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enableContextCompaction: true,
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
+  enableToolJsonRepair: true,
+  autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
 
@@ -210,6 +213,8 @@ function normalizeSelfHealOptions(raw) {
     enableContextCompaction: raw.enableContextCompaction !== false,
     enableReasoningStarvationHeal: raw.enableReasoningStarvationHeal !== false,
     enableEncryptedReasoningFailSoft: raw.enableEncryptedReasoningFailSoft !== false,
+    enableToolJsonRepair: raw.enableToolJsonRepair !== false,
+    autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
 }
@@ -1645,6 +1650,305 @@ function readBoundedResponse(stream, maxBytes = 65536) {
   });
 }
 
+function isSupportedProxyPath(pathname) {
+  if (SUPPORTED_PROXY_PATHS.has(pathname)) return true;
+  return /^\/v1beta\/models\/[^/]+:(?:stream)?generateContent$/i.test(String(pathname || ''));
+}
+
+function repairJsonResponseToolCalls(json, protocol) {
+  const repairs = [];
+  if (!json || typeof json !== 'object') {
+    return { repairedCount: 0, repairs };
+  }
+
+  // OpenAI Chat Completions: choices[].message.tool_calls[].function.arguments
+  if (Array.isArray(json.choices)) {
+    for (const choice of json.choices) {
+      const tcs = choice?.message?.tool_calls;
+      if (!Array.isArray(tcs)) continue;
+      for (const tc of tcs) {
+        if (!tc || typeof tc !== 'object' || !tc.function || typeof tc.function.arguments !== 'string') continue;
+        const orig = tc.function.arguments;
+        const res = repairToolCallJson(orig);
+        if (res.repaired && res.valid) {
+          tc.function.arguments = res.text;
+          repairs.push({
+            toolName: tc.function.name || '',
+            callId: tc.id || '',
+            fixes: res.fixes,
+            originalLength: orig.length,
+            repairedLength: res.text.length,
+          });
+        }
+      }
+    }
+  }
+
+  // OpenAI Responses API: output[] items with type function_call / custom_tool_call / mcp_call
+  if (Array.isArray(json.output)) {
+    for (const item of json.output) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.type !== 'function_call' && item.type !== 'custom_tool_call' && item.type !== 'mcp_call') continue;
+      if (typeof item.arguments !== 'string') continue;
+      const orig = item.arguments;
+      const res = repairToolCallJson(orig);
+      if (res.repaired && res.valid) {
+        item.arguments = res.text;
+        repairs.push({
+          toolName: item.name || '',
+          callId: item.call_id || item.id || '',
+          fixes: res.fixes,
+          originalLength: orig.length,
+          repairedLength: res.text.length,
+        });
+      }
+    }
+  }
+
+  // Anthropic Messages API: content[] tool_use blocks with broken string input
+  if (Array.isArray(json.content)) {
+    for (const block of json.content) {
+      if (!block || typeof block !== 'object' || block.type !== 'tool_use') continue;
+      if (typeof block.input !== 'string') continue;
+      const orig = block.input;
+      const res = repairToolCallJson(orig);
+      if (res.repaired && res.valid && res.parsed && typeof res.parsed === 'object' && !Array.isArray(res.parsed)) {
+        block.input = res.parsed;
+        repairs.push({
+          toolName: block.name || '',
+          callId: block.id || '',
+          fixes: res.fixes,
+          originalLength: orig.length,
+          repairedLength: res.text.length,
+        });
+      }
+    }
+  }
+
+  // Google Gemini: candidates[].content.parts[].functionCall.args when string
+  if (protocol === 'google-gemini' && Array.isArray(json.candidates)) {
+    for (const cand of json.candidates) {
+      const parts = cand?.content?.parts;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        const fc = part?.functionCall;
+        if (!fc || typeof fc.args !== 'string') continue;
+        const orig = fc.args;
+        const res = repairToolCallJson(orig);
+        if (res.repaired && res.valid && res.parsed && typeof res.parsed === 'object' && !Array.isArray(res.parsed)) {
+          fc.args = res.parsed;
+          repairs.push({
+            toolName: fc.name || '',
+            callId: '',
+            fixes: res.fixes,
+            originalLength: orig.length,
+            repairedLength: res.text.length,
+          });
+        }
+      }
+    }
+  }
+
+  return { repairedCount: repairs.length, repairs };
+}
+
+function rewriteBufferedSseToolCalls(chunks, protocol, repairEntries) {
+  if (!Array.isArray(chunks) || chunks.length === 0 || !Array.isArray(repairEntries) || repairEntries.length === 0) {
+    return chunks;
+  }
+  const rawSse = Buffer.concat(chunks).toString('utf8');
+  const frames = rawSse.split(/\r?\n\r?\n/);
+
+  const lookupEntry = (keys) => {
+    for (const k of keys) {
+      if (k === undefined || k === null || k === '') continue;
+      const ks = String(k);
+      const found = repairEntries.find((e) => e.matchKeys.has(ks));
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const outFrames = [];
+  for (const frame of frames) {
+    if (!frame.trim()) continue;
+    const lines = frame.split(/\r?\n/);
+    let eventName = '';
+    const dataLines = [];
+    const otherLines = [];
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        const val = line.slice(5);
+        dataLines.push(val.startsWith(' ') ? val.slice(1) : val);
+      } else {
+        otherLines.push(line);
+      }
+    }
+
+    if (dataLines.length === 0) {
+      outFrames.push(frame);
+      continue;
+    }
+
+    const payloadStr = dataLines.join('\n').trim();
+    if (payloadStr === '[DONE]') {
+      outFrames.push(frame);
+      continue;
+    }
+
+    let obj;
+    try {
+      obj = JSON.parse(payloadStr);
+    } catch {
+      outFrames.push(frame);
+      continue;
+    }
+    if (!obj || typeof obj !== 'object') {
+      outFrames.push(frame);
+      continue;
+    }
+
+    const evType = String(obj.type || eventName || '');
+    let mutated = false;
+    let dropFrame = false;
+
+    if (protocol === 'openai-responses' || evType.startsWith('response.')) {
+      if (evType === 'response.output_item.added' && obj.item) {
+        const entry = lookupEntry([obj.item.id, obj.item.call_id, obj.output_index !== undefined ? `idx:${obj.output_index}` : null]);
+        if (entry && typeof obj.item.arguments === 'string' && obj.item.arguments.length > 0) {
+          obj.item.arguments = '';
+          mutated = true;
+        }
+      } else if (evType === 'response.function_call_arguments.delta') {
+        const entry = lookupEntry([obj.item_id, obj.call_id, obj.output_index !== undefined ? `idx:${obj.output_index}` : null]);
+        if (entry) {
+          if (!entry.emittedDelta) {
+            entry.emittedDelta = true;
+            obj.delta = entry.text;
+            mutated = true;
+          } else {
+            dropFrame = true;
+          }
+        }
+      } else if (evType === 'response.function_call_arguments.done') {
+        const entry = lookupEntry([obj.item_id, obj.call_id, obj.output_index !== undefined ? `idx:${obj.output_index}` : null]);
+        if (entry) {
+          obj.arguments = entry.text;
+          mutated = true;
+        }
+      } else if (evType === 'response.output_item.done' && obj.item) {
+        const entry = lookupEntry([obj.item.id, obj.item.call_id, obj.output_index !== undefined ? `idx:${obj.output_index}` : null]);
+        if (entry) {
+          obj.item.arguments = entry.text;
+          mutated = true;
+        }
+      } else if ((evType === 'response.completed' || evType === 'response.done') && Array.isArray(obj.response?.output)) {
+        obj.response.output.forEach((item, idx) => {
+          if (!item || typeof item !== 'object') return;
+          const entry = lookupEntry([item.id, item.call_id, `idx:${idx}`]);
+          if (entry && typeof item.arguments === 'string') {
+            item.arguments = entry.text;
+            mutated = true;
+          }
+        });
+      }
+    } else if (protocol === 'anthropic-messages' || evType.startsWith('content_block_')) {
+      if (evType === 'content_block_start' && obj.content_block?.type === 'tool_use') {
+        const entry = lookupEntry([String(obj.index ?? ''), obj.content_block.id]);
+        if (entry && typeof obj.content_block.input === 'string') {
+          obj.content_block.input = {};
+          mutated = true;
+        }
+      } else if (evType === 'content_block_delta' && obj.delta?.type === 'input_json_delta') {
+        const entry = lookupEntry([String(obj.index ?? '0')]);
+        if (entry) {
+          if (!entry.emittedDelta) {
+            entry.emittedDelta = true;
+            obj.delta.partial_json = entry.text;
+            mutated = true;
+          } else {
+            dropFrame = true;
+          }
+        }
+      }
+    } else if (Array.isArray(obj.choices)) {
+      for (const choice of obj.choices) {
+        const tcs = choice?.delta?.tool_calls;
+        if (!Array.isArray(tcs)) continue;
+        for (const tc of tcs) {
+          const entry = lookupEntry([String(tc.index ?? ''), tc.id]);
+          if (!entry || !tc.function) continue;
+          if (typeof tc.function.arguments === 'string' && tc.function.arguments.length > 0) {
+            if (!entry.emittedDelta) {
+              entry.emittedDelta = true;
+              tc.function.arguments = entry.text;
+              mutated = true;
+            } else {
+              tc.function.arguments = '';
+              mutated = true;
+            }
+          }
+        }
+      }
+    }
+
+    if (dropFrame) continue;
+    if (!mutated) {
+      outFrames.push(frame);
+    } else {
+      const rebuiltLines = [...otherLines];
+      if (eventName) rebuiltLines.push(`event: ${eventName}`);
+      rebuiltLines.push(`data: ${JSON.stringify(obj)}`);
+      outFrames.push(rebuiltLines.join('\n'));
+    }
+  }
+
+  return [Buffer.from(`${outFrames.join('\n\n')}\n\n`, 'utf8')];
+}
+
+function buildPostFlushToolRepairFrames(protocol, call, appendOnlySuffix) {
+  if (!appendOnlySuffix) return [];
+  if (protocol === 'openai-responses') {
+    const frame = {
+      type: 'response.function_call_arguments.delta',
+      item_id: call.id || call.key,
+      call_id: call.callId || call.id || call.key,
+      output_index: call.outputIndex ?? 0,
+      delta: appendOnlySuffix,
+    };
+    return [Buffer.from(`event: response.function_call_arguments.delta\ndata: ${JSON.stringify(frame)}\n\n`, 'utf8')];
+  }
+  if (protocol === 'anthropic-messages') {
+    const idx = call.blockIndex ?? (Number.isFinite(Number(call.key)) ? Number(call.key) : 0);
+    const frame = {
+      type: 'content_block_delta',
+      index: idx,
+      delta: {
+        type: 'input_json_delta',
+        partial_json: appendOnlySuffix,
+      },
+    };
+    return [Buffer.from(`event: content_block_delta\ndata: ${JSON.stringify(frame)}\n\n`, 'utf8')];
+  }
+  const idx = call.outputIndex ?? (Number.isFinite(Number(call.key)) ? Number(call.key) : 0);
+  const frame = {
+    object: 'chat.completion.chunk',
+    choices: [{
+      index: 0,
+      delta: {
+        tool_calls: [{
+          index: idx,
+          function: { arguments: appendOnlySuffix },
+        }],
+      },
+      finish_reason: null,
+    }],
+  };
+  return [Buffer.from(`data: ${JSON.stringify(frame)}\n\n`, 'utf8')];
+}
+
 class ProtocolRouter {
   constructor({
     circuitBreaker,
@@ -2197,7 +2501,7 @@ class ProtocolRouter {
       return;
     }
 
-    if (method === 'POST' && SUPPORTED_PROXY_PATHS.has(pathname)) {
+    if (method === 'POST' && isSupportedProxyPath(pathname)) {
       await this._handleProxyRequest(req, res, pathname);
       return;
     }
@@ -2567,6 +2871,7 @@ class ProtocolRouter {
     fromProtocol,
     toProtocol,
     contentLength = null,
+    toolJsonRepairedCount = 0,
   }) {
     const outHeaders = {};
     for (const [k, v] of Object.entries(upstreamRes.headers || {})) {
@@ -2592,6 +2897,9 @@ class ProtocolRouter {
     }
     if (protocolSwitched) {
       outHeaders['x-coldcoffee-protocol-fallback'] = `${fromProtocol}->${toProtocol}`;
+    }
+    if (toolJsonRepairedCount > 0) {
+      outHeaders['x-coldcoffee-tool-json-repaired'] = String(toolJsonRepairedCount);
     }
     if (isEventStream) {
       outHeaders['cache-control'] = 'no-cache, no-transform';
@@ -3122,19 +3430,33 @@ class ProtocolRouter {
           clearBranchTimers();
 
           if (!isEventStream) {
-            const rawBuf = Buffer.concat(bufferedChunks, bufferedBytes);
+            let outBuf = Buffer.concat(bufferedChunks, bufferedBytes);
             let parsed = null;
-            try { parsed = JSON.parse(rawBuf.toString('utf8')); } catch { parsed = null; }
+            try { parsed = JSON.parse(outBuf.toString('utf8')); } catch { parsed = null; }
+            if (parsed && this.selfHeal.enableToolJsonRepair) {
+              const repairRes = repairJsonResponseToolCalls(parsed, inspection.protocol);
+              if (repairRes.repairedCount > 0) {
+                outBuf = Buffer.from(JSON.stringify(parsed), 'utf8');
+                for (const rep of repairRes.repairs) {
+                  this.scheduler.recordToolJsonRepaired(session.sessionId, {
+                    routeId: branchRoute.id,
+                    protocol: inspection.protocol,
+                    ...rep,
+                    mode: 'json',
+                  });
+                }
+              }
+            }
             const metrics = inspectJsonResponse({
               protocol: inspection.protocol,
               json: parsed,
-              bytes: rawBuf.length,
+              bytes: outBuf.length,
               startTimeMs: branchStartMs,
               initialContext: inspection,
               now: this.now,
             });
             if (!metrics.anomaly?.detected) {
-              claimAndCommit(rawBuf, metrics);
+              claimAndCommit(outBuf, metrics);
             } else {
               handoffToLoop = true;
               releaseOnce();
@@ -3143,7 +3465,48 @@ class ProtocolRouter {
             return;
           }
 
-          const finalMetrics = tap.finalize();
+          let finalMetrics = tap.finalize();
+          if (!branchCommitted && this.selfHeal.enableToolJsonRepair && tap.hasBrokenToolCalls()) {
+            const broken = tap.getBrokenToolCalls();
+            const entries = [];
+            for (const call of broken) {
+              const rep = repairToolCallJson(call.argumentsText);
+              if (rep.repaired && rep.valid) {
+                const matchKeys = new Set([
+                  call.key,
+                  call.id,
+                  call.callId,
+                  call.outputIndex !== null ? `idx:${call.outputIndex}` : '',
+                  call.outputIndex !== null ? String(call.outputIndex) : '',
+                  call.blockIndex !== null ? String(call.blockIndex) : '',
+                ].filter(Boolean));
+                entries.push({ call, rep, text: rep.text, matchKeys, emittedDelta: false });
+              }
+            }
+            if (entries.length > 0 && entries.length === broken.length) {
+              const rewritten = rewriteBufferedSseToolCalls(bufferedChunks, inspection.protocol, entries);
+              bufferedChunks.length = 0;
+              bufferedBytes = 0;
+              for (const b of rewritten) {
+                bufferedChunks.push(b);
+                bufferedBytes += b.length;
+              }
+              for (const e of entries) {
+                tap.markToolCallRepaired(e.call.key, e.text, e.rep.parsed);
+                this.scheduler.recordToolJsonRepaired(session.sessionId, {
+                  routeId: branchRoute.id,
+                  protocol: inspection.protocol,
+                  toolName: e.call.name,
+                  callId: e.call.callId || e.call.id,
+                  fixes: e.rep.fixes,
+                  originalLength: e.call.argumentsText.length,
+                  repairedLength: e.text.length,
+                  mode: 'sse_buffered',
+                });
+              }
+              finalMetrics = tap.getMetrics();
+            }
+          }
           if (!branchCommitted) {
             const anom = tap.checkAnomaly(true);
             if (anom.detected || !claimAndCommit()) {
@@ -3152,6 +3515,28 @@ class ProtocolRouter {
               maybeFallbackIfAllFailed();
               return;
             }
+          } else if (this.selfHeal.enableToolJsonRepair && !tap.sawDoneFrame() && tap.hasBrokenToolCalls()) {
+            for (const call of tap.getBrokenToolCalls()) {
+              const rep = repairToolCallJson(call.argumentsText);
+              if (rep.repaired && rep.valid && rep.appendOnlySuffix) {
+                const patchFrames = buildPostFlushToolRepairFrames(inspection.protocol, call, rep.appendOnlySuffix);
+                for (const pf of patchFrames) {
+                  if (!res.writableEnded && !res.destroyed) res.write(pf);
+                }
+                tap.markToolCallRepaired(call.key, rep.text, rep.parsed);
+                this.scheduler.recordToolJsonRepaired(session.sessionId, {
+                  routeId: branchRoute.id,
+                  protocol: inspection.protocol,
+                  toolName: call.name,
+                  callId: call.callId || call.id,
+                  fixes: rep.fixes,
+                  originalLength: call.argumentsText.length,
+                  repairedLength: rep.text.length,
+                  mode: 'sse_post_flush_append',
+                });
+              }
+            }
+            finalMetrics = tap.getMetrics();
           }
           if (!res.writableEnded && !res.destroyed) res.end();
           inFlightReleased = true;
@@ -3314,6 +3699,7 @@ class ProtocolRouter {
       const norm = normalizeRequestForModel(parsedBody, {
         protocol: inspection.protocol,
         model: inspection.model,
+        autoCacheBreakpoints: Boolean(this.selfHeal.autoCacheBreakpoints),
       });
       if (norm.normalized) {
         activeBaseBody = norm.payload;
@@ -4493,6 +4879,55 @@ class ProtocolRouter {
       this._activeTimers.add(firstContentTimer);
 
       let finalDetectedAnomaly = null;
+      let toolJsonRepairedCount = 0;
+
+      const tryRepairBufferedSse = () => {
+        if (!this.selfHeal.enableToolJsonRepair || committed || !tap.hasBrokenToolCalls()) {
+          return 0;
+        }
+        const broken = tap.getBrokenToolCalls();
+        if (broken.length === 0) return 0;
+        const entries = [];
+        for (const call of broken) {
+          const rep = repairToolCallJson(call.argumentsText);
+          if (rep.repaired && rep.valid) {
+            const matchKeys = new Set([
+              call.key,
+              call.id,
+              call.callId,
+              call.outputIndex !== null ? `idx:${call.outputIndex}` : '',
+              call.outputIndex !== null ? String(call.outputIndex) : '',
+              call.blockIndex !== null ? String(call.blockIndex) : '',
+            ].filter(Boolean));
+            entries.push({ call, rep, text: rep.text, matchKeys, emittedDelta: false });
+          }
+        }
+        if (entries.length === 0 || entries.length !== broken.length) {
+          return 0;
+        }
+        const rewritten = rewriteBufferedSseToolCalls(bufferedChunks, inspection.protocol, entries);
+        bufferedChunks.length = 0;
+        bufferedBytes = 0;
+        for (const b of rewritten) {
+          bufferedChunks.push(b);
+          bufferedBytes += b.length;
+        }
+        for (const e of entries) {
+          tap.markToolCallRepaired(e.call.key, e.text, e.rep.parsed);
+          this.scheduler.recordToolJsonRepaired(session.sessionId, {
+            routeId: route.id,
+            protocol: inspection.protocol,
+            toolName: e.call.name,
+            callId: e.call.callId || e.call.id,
+            fixes: e.rep.fixes,
+            originalLength: e.call.argumentsText.length,
+            repairedLength: e.text.length,
+            mode: 'sse_buffered',
+          });
+        }
+        toolJsonRepairedCount += entries.length;
+        return entries.length;
+      };
 
       const buildHeaders = (exhausted = false) => this._buildClientResponseHeaders(req, upstreamRes, {
         route,
@@ -4505,6 +4940,7 @@ class ProtocolRouter {
         protocolSwitched: currentAttempt.protocolSwitched,
         fromProtocol: inspection.protocol,
         toProtocol: currentAttempt.protocol,
+        toolJsonRepairedCount,
       });
 
       const commitAndFlush = (exhausted = false) => {
@@ -4559,6 +4995,9 @@ class ProtocolRouter {
 
       const evaluateBufferWindow = () => {
         if (committed || settled) return;
+        if (tap.hasBrokenToolCalls()) {
+          tryRepairBufferedSse();
+        }
         const anomaly = tap.checkAnomaly(false);
         if (anomaly.detected) {
           if (canRetryMore) {
@@ -4625,6 +5064,10 @@ class ProtocolRouter {
           }
           if (tap.hasVerifiedToolCall()) {
             commitAndFlush();
+          } else if (tap.hasToolCalls() && !tap.hasVerifiedToolCall() && bufferedBytes < this.selfHeal.maxBufferBytes) {
+            // Hold in-progress tool-call args in pre-flush buffer up to bufferMaxMs / maxBufferBytes
+            // so malformed tool-call JSON (fences, trailing commas, truncation) can be repaired before commit
+            armBufferTimerIfNeeded();
           } else {
             if (tap.getOutputLength() > 0) {
               armBufferTimerIfNeeded();
@@ -4660,9 +5103,12 @@ class ProtocolRouter {
           }
         }
 
-        const finalMetrics = tap.finalize();
+        let finalMetrics = tap.finalize();
 
         if (!committed) {
+          if (tap.hasBrokenToolCalls() && tryRepairBufferedSse() > 0) {
+            finalMetrics = tap.getMetrics();
+          }
           const anomaly = tap.checkAnomaly(true);
           if (anomaly.detected) {
             if (canRetryMore) {
@@ -4681,6 +5127,32 @@ class ProtocolRouter {
             finalDetectedAnomaly = anomaly;
           }
           commitAndFlush(Boolean(finalDetectedAnomaly));
+        } else if (this.selfHeal.enableToolJsonRepair && !tap.sawDoneFrame() && tap.hasBrokenToolCalls()) {
+          // Post-flush append-only recovery for truncated SSE tool-call arguments
+          for (const call of tap.getBrokenToolCalls()) {
+            const rep = repairToolCallJson(call.argumentsText);
+            if (rep.repaired && rep.valid && rep.appendOnlySuffix) {
+              const patchFrames = buildPostFlushToolRepairFrames(inspection.protocol, call, rep.appendOnlySuffix);
+              for (const pf of patchFrames) {
+                if (!clientRes.writableEnded && !clientRes.destroyed) {
+                  clientRes.write(pf);
+                }
+              }
+              tap.markToolCallRepaired(call.key, rep.text, rep.parsed);
+              this.scheduler.recordToolJsonRepaired(session.sessionId, {
+                routeId: route.id,
+                protocol: inspection.protocol,
+                toolName: call.name,
+                callId: call.callId || call.id,
+                fixes: rep.fixes,
+                originalLength: call.argumentsText.length,
+                repairedLength: rep.text.length,
+                mode: 'sse_post_flush_append',
+              });
+              toolJsonRepairedCount += 1;
+            }
+          }
+          finalMetrics = tap.getMetrics();
         }
 
         if (!clientRes.writableEnded && !clientRes.destroyed) {
@@ -4955,6 +5427,23 @@ class ProtocolRouter {
           outBuf = Buffer.from(JSON.stringify(clientObj), 'utf8');
         }
 
+        let toolJsonRepairedCount = 0;
+        if (clientObj && this.selfHeal.enableToolJsonRepair) {
+          const repairRes = repairJsonResponseToolCalls(clientObj, inspection.protocol);
+          if (repairRes.repairedCount > 0) {
+            toolJsonRepairedCount = repairRes.repairedCount;
+            outBuf = Buffer.from(JSON.stringify(clientObj), 'utf8');
+            for (const rep of repairRes.repairs) {
+              this.scheduler.recordToolJsonRepaired(session.sessionId, {
+                routeId: route.id,
+                protocol: inspection.protocol,
+                ...rep,
+                mode: 'json',
+              });
+            }
+          }
+        }
+
         const metrics = inspectJsonResponse({
           protocol: inspection.protocol,
           json: clientObj,
@@ -4977,6 +5466,7 @@ class ProtocolRouter {
           fromProtocol: inspection.protocol,
           toProtocol: currentAttempt.protocol,
           contentLength: outBuf.length,
+          toolJsonRepairedCount,
         });
 
         if (anomaly.detected && canRetryMore) {
@@ -5381,5 +5871,6 @@ module.exports = {
   translateJsonResponsePayload,
   createSseProtocolTranslator,
   applyEngineeringReframe,
+  repairJsonResponseToolCalls,
   ProtocolRouter,
 };

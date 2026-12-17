@@ -55,9 +55,17 @@ const KERNEL_DEMO_SCENARIOS = new Set([
   "reasoning-starvation",
   "context-compact",
   "hedge-race",
+  "tool-json-repair",
   "full-cycle",
   "reset",
 ]);
+const KERNEL_TRACE_FILTER_GROUPS = Object.freeze({
+  heal: new Set(["refusal_detected", "self_heal_started", "self_heal_succeeded", "self_heal_exhausted", "reasoning_starvation_healed"]),
+  fallback: new Set(["protocol_fallback", "route_failover", "circuit_open", "circuit_half_open", "circuit_closed", "model_normalized"]),
+  compact: new Set(["context_compacted"]),
+  hedge: new Set(["hedge_won", "hedge_cancelled"]),
+  tool: new Set(["tool_json_repaired", "tool_call", "mcp_tool"]),
+});
 const DIAGNOSTICS_SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const kernelDemoTimers = new Set();
 let kernelSelfHealState = {
@@ -74,6 +82,8 @@ let kernelSelfHealState = {
   enableContextCompaction: true,
   enableReasoningStarvationHeal: true,
   enableEncryptedReasoningFailSoft: true,
+  enableToolJsonRepair: true,
+  autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 };
 function inferKernelSelfHealMode(cfg) {
@@ -114,6 +124,12 @@ function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
   const enableEncryptedReasoningFailSoft = typeof src.enableEncryptedReasoningFailSoft === "boolean"
     ? src.enableEncryptedReasoningFailSoft
     : base.enableEncryptedReasoningFailSoft !== false;
+  const enableToolJsonRepair = typeof src.enableToolJsonRepair === "boolean"
+    ? src.enableToolJsonRepair
+    : base.enableToolJsonRepair !== false;
+  const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === "boolean"
+    ? src.autoCacheBreakpoints
+    : Boolean(base.autoCacheBreakpoints);
   const contextBudgetTokens = clamp(src.contextBudgetTokens ?? base.contextBudgetTokens, 1024, 2000000, 24000);
 
   if (explicitMode === "off") {
@@ -154,6 +170,8 @@ function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
     enableContextCompaction,
     enableReasoningStarvationHeal,
     enableEncryptedReasoningFailSoft,
+    enableToolJsonRepair,
+    autoCacheBreakpoints,
     contextBudgetTokens,
   };
 }
@@ -240,12 +258,12 @@ function buildKernelDiagnosticsBundle(options = {}) {
   const m = snap.metrics || {};
   const routes = Array.isArray(snap.circuits?.routes) ? snap.circuits.routes : [];
   const summaryMarkdown = [
-    "# ColdCoffee Desktop Diagnostics (v5.2.0)",
+    "# ColdCoffee Desktop Diagnostics (v5.3.0)",
     `- Exported: ${exportedAt}`,
-    `- Kernel: ${snap.kernel?.running ? "RUNNING" : "IDLE"} v${snap.kernel?.version || "5.2.0"} (port ${snap.kernel?.port || 0})`,
+    `- Kernel: ${snap.kernel?.running ? "RUNNING" : "IDLE"} v${snap.kernel?.version || "5.3.0"} (port ${snap.kernel?.port || 0})`,
     `- Self-Heal: ${selfHeal.enabled ? "ON" : "OFF"} (mode=${selfHeal.mode})`,
-    `- Counters: req=${m.totalRequests || 0} refusals=${m.refusalsDetected || 0} heals=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} fallbacks=${m.protocolFallbacks || 0} starvation=${m.reasoningStarvationsHealed || 0} compactions=${m.contextCompactions || 0} normalizations=${m.modelNormalizations || 0} hedgesWon=${m.hedgesWon || 0}`,
-    `- Latency: avg=${m.avgTtftMs ?? "-"}ms p95=${m.p95TtftMs ?? "-"}ms p99=${m.p99TtftMs ?? "-"}ms | TPS=${m.currentTps || 0} (peak ${m.peakTps || 0})`,
+    `- Counters: req=${m.totalRequests || 0} refusals=${m.refusalsDetected || 0} heals=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} fallbacks=${m.protocolFallbacks || 0} starvation=${m.reasoningStarvationsHealed || 0} compactions=${m.contextCompactions || 0} normalizations=${m.modelNormalizations || 0} hedgesWon=${m.hedgesWon || 0} toolJsonRepaired=${m.toolJsonRepaired || 0}`,
+    `- Latency/Cache: avg=${m.avgTtftMs ?? "-"}ms p95=${m.p95TtftMs ?? "-"}ms p99=${m.p99TtftMs ?? "-"}ms | TPS=${m.currentTps || 0} (peak ${m.peakTps || 0}) | savedTokens=${m.estimatedTokensSaved || 0}`,
     `- Routes: ${routes.length} (closed=${snap.circuits?.summary?.closed || 0}, halfOpen=${snap.circuits?.summary?.halfOpen || 0}, open=${snap.circuits?.summary?.open || 0})`,
   ].join("\n");
   let gatewayDiag = null;
@@ -255,7 +273,7 @@ function buildKernelDiagnosticsBundle(options = {}) {
   const rawBundle = {
     ok: true,
     sanitized: true,
-    schemaVersion: "5.2.0",
+    schemaVersion: "5.3.0",
     exportedAt,
     source: snap.kernel?.running ? "kernel" : "desktop-idle",
     environment: {
@@ -282,9 +300,66 @@ function buildKernelDiagnosticsBundle(options = {}) {
   )));
   pass2.sanitized = true;
   if (String(options?.format || "").trim().toLowerCase() === "markdown") {
-    return { ok: true, sanitized: true, schemaVersion: "5.2.0", exportedAt, format: "markdown", markdown: pass2.summaryMarkdown };
+    return { ok: true, sanitized: true, schemaVersion: "5.3.0", exportedAt, format: "markdown", markdown: pass2.summaryMarkdown };
   }
   return pass2;
+}
+function queryKernelTraces(options = {}) {
+  const kernel = getColdCoffeeKernel();
+  const snap = kernel.snapshot();
+  const all = Array.isArray(snap.events) ? snap.events.filter((ev) => ev && typeof ev === "object") : [];
+  const matchesToken = (ev, tok) => {
+    if (!tok || tok === "all") return true;
+    const t = String(ev?.type || "").trim().toLowerCase();
+    if (t === tok) return true;
+    const grp = KERNEL_TRACE_FILTER_GROUPS[tok];
+    if (grp && grp.has(t)) return true;
+    if (tok === "tool" && typeof ev?.toolName === "string" && ev.toolName.trim()) return true;
+    return false;
+  };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0 };
+  for (const ev of all) {
+    for (const grp of Object.keys(KERNEL_TRACE_FILTER_GROUPS)) {
+      if (matchesToken(ev, grp)) countsByGroup[grp] += 1;
+    }
+  }
+  const typeTokens = String(options?.type || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const routeFilter = String(options?.route || "").trim().toLowerCase();
+  const qFilter = String(options?.q || "").trim().toLowerCase().slice(0, 64);
+  const nLimit = Number(options?.limit);
+  const limit = Number.isFinite(nLimit) ? Math.max(1, Math.min(200, Math.round(nLimit))) : 50;
+  const order = String(options?.order || "asc").trim().toLowerCase() === "desc" ? "desc" : "asc";
+  const matched = all.filter((ev) => {
+    if (typeTokens.length > 0 && !typeTokens.includes("all")) {
+      if (!typeTokens.some((tok) => matchesToken(ev, tok))) return false;
+    }
+    if (routeFilter) {
+      const fields = [ev.routeId, ev.winnerRouteId, ev.primaryRouteId, ev.secondaryRouteId, ev.loserRouteId, ev.routeName]
+        .filter(Boolean).map((v) => String(v).toLowerCase());
+      if (!fields.some((v) => v.includes(routeFilter))) return false;
+    }
+    if (qFilter) {
+      const hay = [ev.type, ev.model, ev.routeId, ev.strategy, ev.trigger, ev.reason, ev.toolName, ev.protocol]
+        .filter(Boolean).map((v) => String(v).toLowerCase()).join(" ");
+      if (!hay.includes(qFilter)) return false;
+    }
+    return true;
+  });
+  const traces = order === "desc" ? matched.slice(-limit).reverse() : matched.slice(-limit);
+  const extraPaths = [__dirname, path.join(__dirname, "..")];
+  try { extraPaths.push(app.getPath("userData")); } catch {}
+  try { extraPaths.push(app.getPath("home")); } catch {}
+  return scrubDiagnosticsValue({
+    ok: true,
+    ts: new Date().toISOString(),
+    total: all.length,
+    matched: matched.length,
+    limit,
+    order,
+    filters: { type: typeTokens.length ? typeTokens.join(",") : "all", route: routeFilter, q: qFilter },
+    countsByGroup,
+    traces,
+  }, extraPaths);
 }
 function broadcastKernelEventToWindows(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -543,7 +618,7 @@ handleTrusted("coldbrew:kernel-stop", async () => {
       running: false,
       kernel: {
         name: "ColdCoffee Native Kernel",
-        version: "5.2.0",
+        version: "5.3.0",
         running: false,
         host: "127.0.0.1",
         port: 0,
@@ -645,6 +720,7 @@ handleTrusted("coldbrew:kernel-self-heal", (_event, payload) => {
 });
 
 handleTrusted("coldbrew:kernel-diagnostics-export", (_event, options = {}) => buildKernelDiagnosticsBundle(options));
+handleTrusted("coldbrew:kernel-traces", (_event, options = {}) => queryKernelTraces(options));
 
 handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
   const scenario = typeof payload?.scenario === "string" && payload.scenario.trim()
@@ -703,6 +779,10 @@ handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
     { type: "hedge_won", winnerRouteId: "coldcoffee-backup", loserRouteId: "coldcoffee-primary", routeId: "coldcoffee-backup", winnerTtftMs: 96, hedgeDelayMs: 1200, model, ttftMs: 96, tps: 198.6 },
     { type: "hedge_cancelled", routeId: "coldcoffee-primary", winnerRouteId: "coldcoffee-backup", reason: "winner_first_content_byte", socketDrained: true, model, ttftMs: 96, tps: 198.6 },
   ];
+  const toolJsonSteps = [
+    { type: "tool_json_repaired", routeId: "coldcoffee-primary", model, protocol: "openai-chat", toolName: "apply_patch", callId: "call_demo_patch_1", fixes: ["strip_code_fence", "remove_trailing_comma", "close_unterminated_brace"], repairs: ["strip_code_fence", "remove_trailing_comma", "close_unterminated_brace"], originalLength: 184, repairedLength: 171, mode: "sse_buffered", ttftMs: 118, tps: 166.2 },
+    { type: "self_heal_succeeded", trigger: "malformed_tool_json", strategy: "tool_json_repair", attempts: 1, routeId: "coldcoffee-primary", model, protocol: "openai-chat", toolName: "apply_patch", latencyMs: 196, ttftMs: 108, tps: 188.4 },
+  ];
   const steps = scenario === "protocol-fallback"
     ? fallbackSteps
     : scenario === "reasoning-starvation"
@@ -711,15 +791,17 @@ handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
         ? compactSteps
         : scenario === "hedge-race"
           ? hedgeSteps
-          : scenario === "full-cycle"
-            ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps]
-            : scenario === "latency-spike"
-              ? [
-                  { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
-                  { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
-                  { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
-                ]
-              : refusalSteps;
+          : scenario === "tool-json-repair"
+            ? toolJsonSteps
+            : scenario === "full-cycle"
+              ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps]
+              : scenario === "latency-spike"
+                ? [
+                    { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
+                    { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
+                    { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
+                  ]
+                : refusalSteps;
   const intervalMs = payload?.instant === true || payload?.intervalMs === 0
     ? 0
     : Math.max(0, Math.min(2000, Math.round(Number(payload?.intervalMs) || 140)));
