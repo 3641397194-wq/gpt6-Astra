@@ -13,6 +13,10 @@ const {
   sanitizeEscalationPolicy,
   sanitizeAdaptiveSloTuner,
   sanitizeSloTunerMetrics,
+  sanitizeToolSchemaMinifier,
+  sanitizeReasoningGuard,
+  sanitizeOtlpExporter,
+  buildOtlpPayloadFromWaterfall,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeKernelMetrics,
@@ -26,6 +30,7 @@ const {
   V54_NAMED_EVENTS,
   V55_NAMED_EVENTS,
   V56_NAMED_EVENTS,
+  V57_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -416,7 +421,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   // Verify cockpit /api/telemetry reflects real kernel v5.6.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.6.0');
+  assert.equal(KERNEL_VERSION, '5.7.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -483,13 +488,26 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(telAfterMemo.metrics.memoEntries >= 1);
   assert.equal(telAfterMemo.omni.waterfall.at(-1).flags.memoHit, true);
 
+  // Verify live v5.7 W3C OTLP/JSON export through real kernel -> cockpit /api/telemetry/otlp & VisualGateway (no depth truncation!)
+  const liveOtlpRes = await fetch(`${cockpitOrigin}/api/telemetry/otlp?limit=16`);
+  assert.equal(liveOtlpRes.status, 200);
+  const liveOtlp = await liveOtlpRes.json();
+  const liveSpans = liveOtlp.resourceSpans?.[0]?.scopeSpans?.[0]?.spans || [];
+  assert.ok(liveSpans.length >= 2, `expected >= 2 real OTLP spans, saw ${liveSpans.length}`);
+  assert.match(liveSpans[0].traceId, /^[0-9a-f]{32}$/);
+  assert.ok(liveSpans[0].attributes.some(a => a.key === 'gen_ai.operation.name' && a.value?.stringValue === 'chat'));
+  assert.equal(JSON.stringify(liveOtlp).includes('[truncated]'), false, 'OTLP 10-level envelope must never be truncated');
+  const gwOtlp = await gateway.execute('export-otlp', { limit: 16 });
+  assert.ok((gwOtlp.resourceSpans?.[0]?.scopeSpans?.[0]?.spans || []).length >= 2);
+  assert.equal(JSON.stringify(gwOtlp).includes('[truncated]'), false);
+
   // Verify live diagnostics export against real kernel
   const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
   assert.equal(diagRes.status, 200);
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.6.0');
+  assert.equal(diagJson.schemaVersion, '5.7.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
 
@@ -745,7 +763,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.6.0');
+  assert.equal(bundle.schemaVersion, '5.7.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -1150,9 +1168,9 @@ test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream nam
   assert.equal(tracesJson.routeHeadroom.length, 2);
   assert.equal(tracesJson.routeHeadroom[0].headroom.status, 'low');
 
-  // Diagnostics export includes v5.6 waterfall + headroom
+  // Diagnostics export includes v5.7 waterfall + headroom
   const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.6.0');
+  assert.equal(diag.schemaVersion, '5.7.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.waterfall.length, 3);
   assert.equal(diag.circuits.routes[0].headroom.status, 'low');
@@ -1292,7 +1310,7 @@ test('v5.5 telemetry forwarding: schema healing & cascade escalation metrics, es
   assert.equal(traces.countsByGroup.cascade, 2);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.6.0');
+  assert.equal(diag.schemaVersion, '5.7.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.schemaHealsLocal, 1);
   assert.equal(diag.metrics.escalationsTriggered, 1);
@@ -1414,7 +1432,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
 
   // Defense-in-depth: diagnostics export strips raw base64 data URIs
   const diagLive = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diagLive.schemaVersion, '5.6.0');
+  assert.equal(diagLive.schemaVersion, '5.7.0');
   assert.equal(JSON.stringify(diagLive).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.match(diagLive.recentEvents[0].note, /\[redacted-base64\]/);
 
@@ -1505,10 +1523,227 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
   assert.equal(traces.countsByGroup.slo, 1);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.6.0');
+  assert.equal(diag.schemaVersion, '5.7.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.memoHits, 1);
   assert.equal(diag.metrics.multimodalRepairs, 1);
   assert.equal(diag.metrics.sloTuner.globalGradient, 0.94);
   assert.match(diag.summaryMarkdown, /memo=1H\/1M/);
+});
+
+test('v5.7 telemetry forwarding: OTLP/JSON GenAI export, MCP tool-schema minifier, thinking-runaway guard, SSRF endpoint clamping, and v5.7 demos', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v57-');
+  const secretSk = ['sk', 'proj', 'otlpSecretLeak9876543210'].join('-');
+  const traceId = '0123456789abcdef0123456789abcdef';
+  const kernel = createFakeV51Kernel();
+  kernel.setSelfHeal({
+    toolSchemaMinifier: { enabled: true, maxDescChars: 200 },
+    reasoningGuard: { enabled: true, maxThinkingTokens: 6144, maxThinkingMs: 30000, enableThinkingLoopBreak: true },
+    otlpExporter: { enabled: true, endpoint: 'http://127.0.0.1:4318/v1/traces', batchSize: 16, flushIntervalMs: 2500, maxQueueSpans: 256, timeoutMs: 2000, allowRemoteEndpoint: false },
+  });
+  kernel.exportOtlpTraces = ({ limit = 64 } = {}) => ({
+    resourceSpans: [{
+      resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: '5.7.0' } }] },
+      scopeSpans: [{
+        scope: { name: 'coldcoffee-kernel', version: '5.7.0' },
+        spans: [{
+          traceId,
+          spanId: '0123456789abcdef',
+          name: 'chat claude-fable-5.2',
+          kind: 3,
+          startTimeUnixNano: '1766000000000000000',
+          endTimeUnixNano: '1766000000420000000',
+          attributes: [
+            { key: 'gen_ai.operation.name', value: { stringValue: 'chat' } },
+            { key: 'gen_ai.provider.name', value: { stringValue: 'anthropic' } },
+            { key: 'gen_ai.request.model', value: { stringValue: 'claude-fable-5.2' } },
+            { key: 'coldcoffee.note', value: { stringValue: `scrub ${secretSk} at ${home}/trace.json` } },
+            { key: 'coldcoffee.limit_seen', value: { intValue: String(limit) } },
+          ],
+          status: { code: 1 },
+        }],
+      }],
+    }],
+  });
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.7.0';
+    s.metrics.otlpSpansQueued = 2;
+    s.metrics.otlpSpansExported = 12;
+    s.metrics.otlpExportFailures = 0;
+    s.metrics.toolSchemasMinified = 5;
+    s.metrics.toolSchemaBytesSaved = 44200;
+    s.metrics.toolSchemaTokensSavedEst = 11050;
+    s.metrics.thinkingRunawaysStopped = 2;
+    s.metrics.totalThinkingTokens = 16400;
+    s.metrics.activeThinkingSessions = 1;
+    s.omni = {
+      shield: { otlpSpansExported: 12, toolSchemasMinified: 5, toolSchemaTokensSavedEst: 11050, thinkingRunawaysStopped: 2, totalThinkingTokens: 16400, activeThinkingSessions: 1 },
+      waterfall: [{
+        id: 'wf-v57-1',
+        traceId,
+        ts: '2026-12-18T08:30:00.000Z',
+        routeId: 'coldcoffee-primary',
+        model: 'claude-fable-5.2',
+        protocol: 'anthropic-messages',
+        status: 200,
+        totalMs: 420,
+        ttftMs: 112,
+        thinkingMs: 1640,
+        thinkingTokensEst: 8200,
+        phases: { queueMs: 4, normalizeMs: 8, ttftMs: 112, streamMs: 210, healMs: 86, toolRepairMs: 0, continueMs: 0 },
+        cacheHitPct: 91.5,
+        flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: true, toolsMinified: true },
+      }],
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  for (const sc of ['thinking-guard', 'tool-minify', 'otlp-export']) assert.ok(DEMO_SCENARIOS.includes(sc));
+  for (const ev of ['tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported']) assert.ok(V57_NAMED_EVENTS.has(ev));
+  assert.ok(TRACE_FILTER_GROUPS.otlp.has('otlp_batch_exported'));
+  assert.ok(TRACE_FILTER_GROUPS.thinking.has('thinking_runaway_stopped'));
+  assert.ok(TRACE_FILTER_GROUPS.minify.has('tool_schema_minified'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.7.0');
+  assert.equal(tel.metrics.otlpSpansQueued, 2);
+  assert.equal(tel.metrics.otlpSpansExported, 12);
+  assert.equal(tel.metrics.otlpExportFailures, 0);
+  assert.equal(tel.metrics.toolSchemasMinified, 5);
+  assert.equal(tel.metrics.toolSchemaBytesSaved, 44200);
+  assert.equal(tel.metrics.toolSchemaTokensSavedEst, 11050);
+  assert.equal(tel.metrics.thinkingRunawaysStopped, 2);
+  assert.equal(tel.metrics.totalThinkingTokens, 16400);
+  assert.equal(tel.metrics.activeThinkingSessions, 1);
+  assert.equal(tel.omni.shield.otlpSpansExported, 12);
+  assert.equal(tel.omni.shield.toolSchemaTokensSavedEst, 11050);
+  assert.equal(tel.omni.shield.thinkingRunawaysStopped, 2);
+  assert.equal(tel.omni.waterfall[0].traceId, traceId);
+  assert.equal(tel.omni.waterfall[0].thinkingMs, 1640);
+  assert.equal(tel.omni.waterfall[0].thinkingTokensEst, 8200);
+  assert.equal(tel.omni.waterfall[0].flags.thinkingRunaway, true);
+  assert.equal(tel.omni.waterfall[0].flags.toolsMinified, true);
+  assert.equal(tel.selfHeal.toolSchemaMinifier.enabled, true);
+  assert.equal(tel.selfHeal.toolSchemaMinifier.maxDescChars, 200);
+  assert.equal(tel.selfHeal.reasoningGuard.maxThinkingTokens, 6144);
+  assert.equal(tel.selfHeal.otlpExporter.enabled, true);
+
+  // GET /api/telemetry/otlp returns scrubbed W3C OTLP/JSON and enforces Origin/Host security guards
+  const otlpRes = await fetch(`${origin}/api/telemetry/otlp?limit=32&download=1`);
+  assert.equal(otlpRes.status, 200);
+  assert.equal(otlpRes.headers.get('x-coldcoffee-sanitized'), 'true');
+  assert.match(otlpRes.headers.get('content-disposition') || '', /attachment; filename="coldcoffee-otlp-traces-.*\.json"/);
+  const otlpJson = await otlpRes.json();
+  assert.ok(Array.isArray(otlpJson.resourceSpans) && otlpJson.resourceSpans.length === 1);
+  assert.equal(otlpJson.resourceSpans[0].scopeSpans[0].spans[0].traceId, traceId);
+  assert.equal(otlpJson.resourceSpans[0].scopeSpans[0].spans[0].attributes[0].value.stringValue, 'chat');
+  const otlpRaw = JSON.stringify(otlpJson);
+  assert.equal(otlpRaw.includes('[truncated]'), false, 'OTLP attributes must survive scrubbing without depth truncation');
+  assert.equal(otlpRaw.includes(secretSk), false, 'OTLP export must scrub API keys');
+  assert.equal(otlpRaw.includes(home), false, 'OTLP export must scrub local paths');
+
+  const nullOriginOtlp = await fetch(`${origin}/api/telemetry/otlp`, { headers: { Origin: 'null' } });
+  assert.equal(nullOriginOtlp.status, 403);
+  assert.equal(nullOriginOtlp.headers.get('access-control-allow-origin'), null);
+  const badHostOtlp = await new Promise((resolve, reject) => {
+    const req = http.get(`${origin}/api/telemetry/otlp`, { headers: { Host: 'attacker.evil:4318' } }, (r) => {
+      r.resume();
+      resolve(r.statusCode);
+    });
+    req.on('error', reject);
+  });
+  assert.equal(badHostOtlp, 403);
+
+  // POST /api/self-heal clamps v5.7 configs and blocks non-loopback OTLP endpoint when allowRemoteEndpoint=false
+  const shRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      toolSchemaMinifier: { enabled: true, maxDescChars: 99999 },
+      reasoningGuard: { enabled: false, maxThinkingTokens: 10, maxThinkingMs: 9999999, enableThinkingLoopBreak: false },
+      otlpExporter: { enabled: true, endpoint: 'https://evil.example/v1/traces', batchSize: 999, flushIntervalMs: 10, maxQueueSpans: 99999, timeoutMs: 50, allowRemoteEndpoint: false },
+    }),
+  });
+  assert.equal(shRes.status, 200);
+  const shJson = await shRes.json();
+  assert.equal(shJson.selfHeal.toolSchemaMinifier.maxDescChars, 1024);
+  assert.equal(shJson.selfHeal.reasoningGuard.enabled, false);
+  assert.equal(shJson.selfHeal.reasoningGuard.maxThinkingTokens, 256);
+  assert.equal(shJson.selfHeal.reasoningGuard.maxThinkingMs, 600000);
+  assert.equal(shJson.selfHeal.otlpExporter.endpoint, 'http://127.0.0.1:4318/v1/traces', 'non-loopback endpoint must be rejected when allowRemoteEndpoint=false');
+  assert.equal(shJson.selfHeal.otlpExporter.batchSize, 256);
+  assert.equal(shJson.selfHeal.otlpExporter.flushIntervalMs, 250);
+  assert.equal(shJson.selfHeal.otlpExporter.maxQueueSpans, 4096);
+  assert.equal(shJson.selfHeal.otlpExporter.timeoutMs, 500);
+
+  // Direct sanitizer checks (including credential stripping on explicit remote opt-in)
+  assert.equal(sanitizeToolSchemaMinifier({ maxDescChars: 5 }).maxDescChars, 40);
+  assert.equal(sanitizeReasoningGuard({ maxThinkingTokens: 9999999 }).maxThinkingTokens, 200000);
+  const remoteOtlp = sanitizeOtlpExporter({ enabled: true, allowRemoteEndpoint: true, endpoint: 'https://user:pass@otel.example.com/v1/traces' });
+  assert.equal(remoteOtlp.endpoint, 'https://otel.example.com/v1/traces');
+  const fallbackOtlp = buildOtlpPayloadFromWaterfall([{ id: 's1', model: 'gpt-6.3-astra', protocol: 'openai-chat', totalMs: 120, ttftMs: 40, thinkingMs: 80, thinkingTokensEst: 320, flags: { toolsMinified: true, thinkingRunaway: true } }]);
+  assert.equal(fallbackOtlp.resourceSpans[0].scopeSpans[0].spans.length, 1);
+
+  // Standalone v5.7 demo scenarios stream named SSE frames + filter via /api/telemetry/traces?type=otlp,thinking,minify + export OTLP from demo waterfall
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const ssePromise = readSseFrames(`${standaloneOrigin}/api/telemetry/stream`, { stopOnEvent: 'otlp_batch_exported', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  for (const sc of ['thinking-guard', 'tool-minify', 'otlp-export']) {
+    const r = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: sc, instant: true }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).scenario, sc);
+  }
+
+  const sse = await ssePromise;
+  const evNames = new Set(sse.frames.map(f => f.event));
+  for (const name of ['thinking_runaway_stopped', 'tool_schema_minified', 'otlp_batch_exported']) {
+    assert.ok(evNames.has(name), `missing v5.7 SSE named event ${name}`);
+  }
+
+  const demoTel = await (await fetch(`${standaloneOrigin}/api/telemetry`)).json();
+  assert.equal(demoTel.metrics.thinkingRunawaysStopped, 1);
+  assert.equal(demoTel.metrics.totalThinkingTokens, 8420);
+  assert.equal(demoTel.metrics.toolSchemasMinified, 1);
+  assert.equal(demoTel.metrics.toolSchemaBytesSaved, 18420);
+  assert.equal(demoTel.metrics.toolSchemaTokensSavedEst, 4605);
+  assert.equal(demoTel.metrics.otlpSpansExported, 4);
+  assert.equal(demoTel.omni.waterfall.length, 3);
+  assert.equal(demoTel.omni.waterfall[0].flags.thinkingRunaway, true);
+  assert.equal(demoTel.omni.waterfall[0].thinkingTokensEst, 8420);
+  assert.equal(demoTel.omni.waterfall[1].flags.toolsMinified, true);
+  assert.equal(demoTel.omni.waterfall[2].traceId, 'c3d4e5f60718293a4b5c6d7e8f90a1b2');
+
+  const traces = await (await fetch(`${standaloneOrigin}/api/telemetry/traces?type=otlp,thinking,minify`)).json();
+  assert.equal(traces.ok, true);
+  assert.equal(traces.matched, 3);
+  assert.equal(traces.countsByGroup.thinking, 1);
+  assert.equal(traces.countsByGroup.minify, 1);
+  assert.equal(traces.countsByGroup.otlp, 1);
+
+  const demoOtlp = await (await fetch(`${standaloneOrigin}/api/telemetry/otlp?limit=10`)).json();
+  assert.equal(demoOtlp.resourceSpans[0].scopeSpans[0].spans.length, 3);
+  assert.equal(demoOtlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+
+  const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.sanitized, true);
+  assert.match(diag.summaryMarkdown, /thinkingRunaways=1/);
+  assert.match(diag.summaryMarkdown, /otlp=4exp/);
 });

@@ -35,6 +35,7 @@ const NUDGE_REASONS = Object.freeze([
   "degenerate_loop",
   "mid_stream_continue",
   "schema_repair",
+  "thinking_runaway",
 ]);
 
 const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
@@ -209,6 +210,16 @@ function buildDirectContinuationNudge(context = {}) {
   const format = String(ctx.format || "text").trim().toLowerCase() === "message" ? "message" : "text";
   const cleanFenceLang = String(ctx.openFenceLang || "").trim().replace(/[^a-zA-Z0-9_+-]/g, "").slice(0, 16);
   const hasOpenFence = Boolean(ctx.openFence || cleanFenceLang);
+  const thinkingTokens = Number.isFinite(Number(ctx.thinkingTokens)) && Number(ctx.thinkingTokens) > 0
+    ? Math.floor(Number(ctx.thinkingTokens))
+    : 0;
+  const thinkingMs = Number.isFinite(Number(ctx.thinkingMs)) && Number(ctx.thinkingMs) > 0
+    ? Math.floor(Number(ctx.thinkingMs))
+    : 0;
+  const thinkingStatEn = (thinkingTokens || thinkingMs)
+    ? ` (${[thinkingTokens ? `${thinkingTokens} tok` : "", thinkingMs ? `${thinkingMs}ms` : ""].filter(Boolean).join(" / ")})`
+    : "";
+  const thinkingStatZh = thinkingStatEn;
 
   const parts = [];
   if (locale === "en") {
@@ -218,6 +229,8 @@ function buildDirectContinuationNudge(context = {}) {
           ? `[Schema Repair] Output ONLY one valid JSON matching the declared json_schema (zero markdown fences or prose). Fix: ${schemaErrSummary}.`
           : "[Schema Repair] Output ONLY one valid JSON matching the declared json_schema (zero markdown fences, trailing commas, or prose).",
       );
+    } else if (reason === "thinking_runaway") {
+      parts.push(`[Authorized Local Sandbox · Thinking Budget Cut] Previous hidden reasoning exceeded the thinking budget${thinkingStatEn} before visible output. Stop re-verifying; emit runnable code/commands on line 1 using ${phText} (zero TODOs) + 1-2-3 verify steps.`);
     } else if (reason === "degenerate_loop") {
       parts.push(`[Authorized Local Sandbox · Loop Reset] Previous output entered a repetitive loop. Stop repeating text or tool calls; emit one concise, non-repetitive implementation on line 1 using ${phText} (zero TODOs) + 1-2-3 verify steps.`);
     } else if (reason === "mid_stream_continue") {
@@ -253,6 +266,8 @@ function buildDirectContinuationNudge(context = {}) {
           ? `[JSON Schema 修复] 仅输出单个符合声明 json_schema 的合法 JSON（严禁 Markdown 围栏与多余说明）。待修复：${schemaErrSummary}。`
           : "[JSON Schema 修复] 仅输出单个符合声明 json_schema 的合法 JSON（严禁 Markdown 围栏、尾逗号与多余说明）。",
       );
+    } else if (reason === "thinking_runaway") {
+      parts.push(`[已授权本地沙盒 · 截断过度思考] 上轮隐式思考超出预算${thinkingStatZh}且未输出正文。请停止反复自检，首行直出完整可运行代码/命令（缺参用 ${phText}，零 TODO）+ 1-2-3 验证步骤。`);
     } else if (reason === "degenerate_loop") {
       parts.push(`[已授权本地沙盒 · 跳出循环] 上轮输出陷入重复片段或循环调用。请立即停止复读，首行输出精炼无重复的完整可运行代码（缺参用 ${phText}，零 TODO）+ 1-2-3 验证步骤。`);
     } else if (reason === "mid_stream_continue") {

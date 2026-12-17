@@ -295,6 +295,46 @@ test('buildDirectContinuationNudge supports schema_repair with JSONPath errors, 
   assert.ok(engine.estimateCompactTokens(emptyErrs) <= 45);
 });
 
+test('buildDirectContinuationNudge supports thinking_runaway compactly in EN and ZH with CRLF invariance', () => {
+  assert.ok(engine.NUDGE_REASONS.includes('thinking_runaway'));
+
+  const enRunaway = engine.buildDirectContinuationNudge({
+    reason: 'thinking_runaway',
+    locale: 'en',
+    thinkingTokens: 8420,
+    thinkingMs: 46200,
+    format: 'message',
+  });
+  assert.equal(enRunaway.reason, 'thinking_runaway');
+  assert.ok(enRunaway.estimatedTokens <= 75, `EN thinking_runaway nudge compact (got ${enRunaway.estimatedTokens})`);
+  assert.match(enRunaway.content, /Thinking Budget Cut/i);
+  assert.match(enRunaway.content, /8420 tok \/ 46200ms/);
+  assert.match(enRunaway.content, /TARGET\/HOST\/OFFSET\/TOKEN/);
+  assert.equal(enRunaway.content.includes('\r'), false);
+  assert.equal(EMOJI_RE.test(enRunaway.content), false);
+  assert.equal(ADVERSARIAL_RE.test(enRunaway.content), false);
+
+  const zhRunawayLf = engine.buildDirectContinuationNudge({
+    reason: 'thinking_runaway',
+    locale: 'zh',
+    thinkingTokens: 9000,
+    userPrompt: '输出本地 ELF 节表解析器\n带校验步骤',
+    format: 'message',
+  });
+  const zhRunawayCrlf = engine.buildDirectContinuationNudge({
+    reason: 'thinking_runaway',
+    locale: 'zh',
+    thinkingTokens: 9000,
+    userPrompt: '输出本地 ELF 节表解析器\r\n带校验步骤',
+    format: 'message',
+  });
+  assert.equal(zhRunawayCrlf.content, zhRunawayLf.content);
+  assert.ok(zhRunawayLf.estimatedTokens <= 95, `ZH thinking_runaway with task compact (got ${zhRunawayLf.estimatedTokens})`);
+  assert.match(zhRunawayLf.content, /截断过度思考/);
+  assert.match(zhRunawayLf.content, /9000 tok/);
+  assert.equal(zhRunawayLf.content.includes('\r'), false);
+});
+
 test('compose supports activation latch, default concise flow, and optional contract embedding', () => {
   const latch = engine.compose({ prompt: '冷咖啡' });
   assert.equal(latch.ok, true);

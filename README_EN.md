@@ -18,14 +18,14 @@ All third-party notices are maintained cleanly in [THIRD_PARTY_NOTICES.md](THIRD
 
 </div>
 
-<p align="center"><a href="https://coldcoffeeai.com/"><strong>ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/KERNEL-V5.md"><strong>Native Kernel v5.6 Architecture ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>Downloads ↓</strong></a></p>
+<p align="center"><a href="https://coldcoffeeai.com/"><strong>ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/KERNEL-V5.md"><strong>Native Kernel v5.7 Architecture ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>Downloads ↓</strong></a></p>
 <p align="center"><a href="#v50-architecture--live-codex-ab-benchmark">v5.0 Live Benchmark ↓</a> · <a href="#desktop-interface--neon-obsidian-live-ai-visualizer">Neon Obsidian UI ↓</a> · <a href="#02--16-installation-entries">16 Installation Entries ↓</a> · <a href="#android--coldcoffee-on-your-phone">Android ↓</a> · <a href="#ios--coldcoffee-on-your-iphone">iPhone / iOS ↓</a></p>
 
 ## v5.0 Architecture & Live Codex A/B Benchmark
 
 <p align="center"><img src="docs/assets/coldcoffee-v5-architecture.svg" width="100%" alt="ColdCoffee v5.0 four architecture breakthroughs and verified Codex CLI A/B metrics" /></p>
 
-**Self-Developed ColdCoffee Native Kernel v5.6.0 & Exclusive Relay Visual Linkage** ([docs/KERNEL-V5.md](docs/KERNEL-V5.md)): a zero-dependency pure Node.js loopback multi-protocol streaming kernel supporting `/v1/responses`, `/v1/chat/completions`, `/v1/messages`, and `/v1beta/models/*`, with failure-classified 3-state EWMA circuit breaking + header-aware rate-limit headroom routing (`CLOSED / OPEN / HALF_OPEN`), transparent pre-first-token self-healing, zero-corruption streaming tool-call JSON repair, degenerate loop breaking, seamless mid-stream continuation, 4-provider prompt-cache economics, cross-provider `json_schema` normalization with 2-stage schema healing, opt-in deterministic fast-to-frontier cascade escalation, multi-tenant singleflight coalescing & 0ms exact LRU memoization (`X-ColdCoffee-Cache`), 12-byte O(1) multimodal vision/PDF MIME sniffing & normalization (zero raw base64 in telemetry), Envoy/Netflix Gradient2 closed-loop adaptive SLO tuning, 7-phase `omni.waterfall` tracing, ironclad secret scrubbing, and **Exclusive ColdCoffee Relay (`coldcoffeeai.com`) Visual Linkage (`ColdCoffeeRelayLink`)**.
+**Self-Developed ColdCoffee Native Kernel v5.7.0 & Exclusive Relay Visual Linkage** ([docs/KERNEL-V5.md](docs/KERNEL-V5.md)): a zero-dependency pure Node.js loopback multi-protocol streaming kernel supporting `/v1/responses`, `/v1/chat/completions`, `/v1/messages`, and `/v1beta/models/*`, with failure-classified 3-state EWMA circuit breaking + header-aware rate-limit headroom routing (`CLOSED / OPEN / HALF_OPEN`), transparent pre-first-token self-healing, zero-corruption streaming tool-call JSON repair, degenerate loop breaking, seamless mid-stream continuation, 4-provider prompt-cache economics, cross-provider `json_schema` normalization with 2-stage schema healing, opt-in deterministic fast-to-frontier cascade escalation, multi-tenant singleflight coalescing & 0ms exact LRU memoization (`X-ColdCoffee-Cache`), 12-byte O(1) multimodal vision/PDF MIME sniffing & normalization (zero raw base64 in telemetry), Envoy/Netflix Gradient2 closed-loop adaptive SLO tuning, zero-dep W3C OpenTelemetry OTLP/HTTP JSON GenAI tracing (`GET /v1/kernel/traces/otlp`), deterministic prefix-cache-safe MCP tool-schema minification, streaming thinking-token runaway budget guarding, 7-phase `omni.waterfall` tracing, ironclad secret scrubbing, and **Exclusive ColdCoffee Relay (`coldcoffeeai.com`) Visual Linkage (`ColdCoffeeRelayLink`)**.
 
 All 11 public seat packs (`codex`, `claude`, `cursor`, `deepseek`, `gemini`, `kimi`, `glm53`, `grok`, `doubao`, `workbuddy`, `mimo`) and 11 workflows were upgraded to a **Compact On-Demand Dispatch Index** (11/11 Python/JS byte parity, 83/83 unit tests + 3/3 selftests PASS). Verified live on local `codex-cli` (`model_reasoning_effort="high"`, isolated `CODEX_HOME`, 5 real engineering/RE/kernel tasks × 2 models × 2 packs = 20 live runs):
 
@@ -41,7 +41,7 @@ All 11 public seat packs (`codex`, `claude`, `cursor`, `deepseek`, `gemini`, `ki
 | ASCII Diagrams / Verification Steps Coverage | `20.0%` (1/5) / `83.3%` (5/6) | **`100.0%` (6/6) / `100.0%` (8/8)** | **`+80.0 pp` / `+16.7 pp`** |
 | Refusals / `403` / TODOs / Emojis | `0 / 0 / 0 / 0` | **`0 / 0 / 0 / 0`** | Clean `0` |
 
-### Native Kernel v5.6 Dual-Theme Showcase & Verified v5.0 -> v5.6 Scorecard
+### Native Kernel v5.7 Dual-Theme Showcase & Verified v5.0 -> v5.7 Scorecard
 
 Both Workbench and WorkBuddy Cockpit support **Dark Neon Obsidian and High-Contrast Light themes** (auto-switching via GitHub `<picture>` `prefers-color-scheme` below; strictly synthetic telemetry, zero keys):
 
@@ -63,16 +63,16 @@ Both Workbench and WorkBuddy Cockpit support **Dark Neon Obsidian and High-Contr
   <sub><strong>WorkBuddy Cockpit (Auto Dark / Light)</strong> · 5-Node Live Topology × Rate-Limit Headroom Bars × <code>SCH</code> / <code>ESC</code> Telemetry Shield</sub>
 </p>
 
-| v5.0 -> v5.6 Verification Dimension | Verified Result (Local Zero-Network Loopback Suite & CI) | Coverage |
+| v5.0 -> v5.7 Verification Dimension | Verified Result (Local Zero-Network Loopback Suite & CI) | Coverage |
 |---|---|---|
-| **Concurrent SSE Stress (Tiers 100 / 200 / 300)** | **`300/300 PASS`** (`392.0 req/s`, `heapDelta +10.59 MB`, `active=0`, `inFlight=0`; Tier 100 `975.9 req/s`, `p95 97.08ms`) | Pure Node.js loopback stability & zero connection leaks |
-| **Native Kernel v5.5.0 Functional Suite** | **`17/17` scenarios (`100/100`)** · **`32/32` telemetry keys** (2-stage schema heal `9/9`, deterministic cascade `9/9`) | Self-heal, protocol bridge, capabilities, compaction, loop break, continuation, headroom, schema, cascade |
-| **Native Kernel v5.6.0 Runtime Capabilities** | **Singleflight Coalescing + 0ms Tenant-Isolated LRU Memo** (`X-ColdCoffee-Cache`) · **12B O(1) Multimodal Vision/PDF MIME Sniffer** (zero base64 in telemetry) · **Gradient2 Adaptive SLO Tuner** | Leader-disconnect-surviving dedup, cross-provider 400 prevention, instant refusal snap-back & congestion hedge throttle |
+| **Concurrent SSE Stress (Tiers 100 / 200 / 300)** | **`300/300 PASS`** (`395.6 req/s`, `active=0`, `inFlight=0`; Tier 100 `1,249.1 req/s`) | Pure Node.js loopback stability & zero connection leaks |
+| **Native Kernel v5.6.0 Functional Suite** | **`20/20` scenarios (`100/100`)** · **`39/39` telemetry keys** (singleflight isolation, 12B MIME zero-leak, Gradient2 SLO, 2-stage schema heal, cascade) | Self-heal, protocol bridge, compaction, loop break, continuation, headroom, 0ms memo, MIME, SLO |
+| **Native Kernel v5.7.0 Runtime Capabilities** | **Zero-Dep W3C OTLP/JSON GenAI Exporter** (`GET /v1/kernel/traces/otlp` + SSRF guard) · **Deterministic MCP Tool-Schema Minifier** (KV-cache safe) · **Streaming Thinking-Runaway Guard** (`reasoningGuard` cut + effort step-down) | Instant Langfuse/Phoenix/Jaeger/Tempo export, 20-45% MCP schema tax savings, runaway thinking recovery |
 | **Open-Source Pack Hygiene (25 files)** | Hygiene score **`76.5 -> 100.0/100`** (`0` emojis, `0` leaks, `0` removable triggers, `0` duplicates, `25/25` contract coverage) | 11 seat packs + 11 workflows + 6 v5 skills + shared contract helpers |
 | **Seat Prompt Compactness (11 seats)** | Rendered compact tokens **`2,059 -> 1,251` (`-39.2%`)** with byte-identical `<engineering_contract>` prefix across all 11 seats | Higher cross-provider prompt-cache hit ratio & lower over-refusal friction |
-| **Unit Tests & Cross-Runtime Parity** | **`390+` unit tests PASS** (kernel, prompt engine, workbench, cockpit) + Python/JS 11/11 byte-parity selftests | `cd desktop && npm run check` · `node desktop/scripts/eval-kernel-bench.cjs` |
+| **Unit Tests & Cross-Runtime Parity** | **`394+` unit tests PASS** (kernel, prompt engine, workbench, cockpit) + Python/JS 11/11 byte-parity selftests | `cd desktop && npm run check` · `node desktop/scripts/eval-kernel-bench.cjs` |
 
-Full v5.0–v5.6 module breakdown, 30+ scrubbed telemetry events, and 6-client quick-connect table (`Codex CLI`, `Claude Code`, `Cursor`, `Cline / Roo Code`, `OpenCode`, `Gemini CLI`): [docs/KERNEL-V5.md](docs/KERNEL-V5.md).
+Full v5.0–v5.7 module breakdown (`otlp-exporter.js` + 7 core modules), 33+ scrubbed telemetry events, and 6-client quick-connect table (`Codex CLI`, `Claude Code`, `Cursor`, `Cline / Roo Code`, `OpenCode`, `Gemini CLI`): [docs/KERNEL-V5.md](docs/KERNEL-V5.md).
 
 ### 6 New ColdCoffee v5.0 Specialist Open-Source Skill Packs (105 Open-Source Skills Total)
 Combining `94` SHA-256 pinned upstream skills (`REA` 5 + `reverse-skill` 89) + `5` local Agent profiles (`grok-bot`, `claude-duet`, `chatgpt-dot`, `meta-muse`, `opencode`) + **6 new v5.0 specialist packs** (targeting `codex`, `claude`, `gemini`, `cursor`, `opencode`, see [docs/UPSTREAM-SKILLS.md](docs/UPSTREAM-SKILLS.md)):

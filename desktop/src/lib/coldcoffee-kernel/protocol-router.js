@@ -40,21 +40,33 @@ const {
 } = require('./wire-inspector');
 const {
   MODEL_FAMILIES,
+  DEFAULT_TOOL_SCHEMA_MINIFIER,
+  DEFAULT_REASONING_GUARD,
+  normalizeToolSchemaMinifier,
+  normalizeReasoningGuard,
   resolveModelCapabilities,
   extractStructuredOutputSchema,
   normalizeStructuredOutputSchema,
+  minifyToolDefinitions,
   normalizeMultimodalPayload,
   stripCacheControlRecursive,
   stripEncryptedReasoning,
   normalizeGeminiContentlessCandidate,
   normalizeRequestForModel,
   applyReasoningStarvationRecovery,
+  applyThinkingRunawayRecovery,
   coalesceSameRoleMessages,
   compactContextPayload,
 } = require('./model-capabilities');
+const {
+  DEFAULT_OTLP_EXPORTER_OPTIONS,
+  normalizeOtlpExporterOptions,
+  resolveTraceContext,
+  OtlpTraceExporter,
+} = require('./otlp-exporter');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.6.0';
+const KERNEL_VERSION = '5.7.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -84,6 +96,9 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   memoMaxBytes: 8388608,
   enableMultimodalNormalize: true,
   adaptiveSloTuner: DEFAULT_ADAPTIVE_SLO_TUNER,
+  toolSchemaMinifier: DEFAULT_TOOL_SCHEMA_MINIFIER,
+  reasoningGuard: DEFAULT_REASONING_GUARD,
+  otlpExporter: DEFAULT_OTLP_EXPORTER_OPTIONS,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -113,6 +128,7 @@ const SELF_HEAL_STRATEGIES = Object.freeze({
   LOOP_BREAK_REFRAME: 'loop_break_reframe',
   SCHEMA_FEEDBACK_RETRY: 'schema_feedback_retry',
   CASCADE_ESCALATION: 'cascade_escalation',
+  THINKING_RUNAWAY_STEPDOWN: 'thinking_runaway_stepdown',
 });
 
 const SELF_HEAL_ENGINEERING_CONTRACT =
@@ -236,6 +252,9 @@ function normalizeSelfHealOptions(raw) {
       enableCoalescing: false,
       escalationPolicy: normalizeEscalationPolicy(null),
       adaptiveSloTuner: normalizeAdaptiveSloTuner(null),
+      toolSchemaMinifier: normalizeToolSchemaMinifier(null),
+      reasoningGuard: normalizeReasoningGuard({ enabled: false }),
+      otlpExporter: normalizeOtlpExporterOptions(null),
     };
   }
   if (!raw || typeof raw !== 'object') {
@@ -243,6 +262,9 @@ function normalizeSelfHealOptions(raw) {
       ...DEFAULT_SELF_HEAL_OPTIONS,
       escalationPolicy: normalizeEscalationPolicy(null),
       adaptiveSloTuner: normalizeAdaptiveSloTuner(null),
+      toolSchemaMinifier: normalizeToolSchemaMinifier(null),
+      reasoningGuard: normalizeReasoningGuard(null),
+      otlpExporter: normalizeOtlpExporterOptions(null),
     };
   }
   const memoTtlRaw = Number(raw.memoTtlMs);
@@ -289,6 +311,9 @@ function normalizeSelfHealOptions(raw) {
     memoMaxBytes,
     enableMultimodalNormalize: raw.enableMultimodalNormalize !== false,
     adaptiveSloTuner: normalizeAdaptiveSloTuner(raw.adaptiveSloTuner),
+    toolSchemaMinifier: normalizeToolSchemaMinifier(raw.toolSchemaMinifier),
+    reasoningGuard: normalizeReasoningGuard(raw.reasoningGuard),
+    otlpExporter: normalizeOtlpExporterOptions(raw.otlpExporter),
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
@@ -2602,8 +2627,26 @@ class ProtocolRouter {
       ttlMs: this.selfHeal.memoTtlMs,
       now: this.now,
     });
+    this.otlpExporter = new OtlpTraceExporter({
+      config: this.selfHeal.otlpExporter,
+      now: this.now,
+      onBatchExported: (info) => {
+        if (typeof this.scheduler.recordOtlpBatchExported === 'function') {
+          this.scheduler.recordOtlpBatchExported(info);
+        }
+      },
+    });
     if (typeof this.scheduler.setMemoStatsProvider === 'function') {
       this.scheduler.setMemoStatsProvider(() => this.memoCache.stats());
+    }
+    if (typeof this.scheduler.setOtlpStatsProvider === 'function') {
+      this.scheduler.setOtlpStatsProvider(() => this.otlpExporter.stats());
+    }
+    if (typeof this.scheduler.setSpanFinishedListener === 'function') {
+      this.scheduler.setSpanFinishedListener(
+        (sess) => this.otlpExporter.recordSessionSpan(sess),
+        (sess) => this.otlpExporter.updateRecentSpan(sess)
+      );
     }
     this._syncSloTunerConfig();
 
@@ -2755,7 +2798,24 @@ class ProtocolRouter {
       adaptiveSloTuner: {
         ...(this.selfHeal.adaptiveSloTuner || DEFAULT_ADAPTIVE_SLO_TUNER),
       },
+      toolSchemaMinifier: {
+        ...(this.selfHeal.toolSchemaMinifier || DEFAULT_TOOL_SCHEMA_MINIFIER),
+      },
+      reasoningGuard: {
+        ...(this.selfHeal.reasoningGuard || DEFAULT_REASONING_GUARD),
+      },
+      otlpExporter: {
+        ...(this.selfHeal.otlpExporter || DEFAULT_OTLP_EXPORTER_OPTIONS),
+      },
     };
+  }
+
+  exportOtlp({ limit = 64 } = {}) {
+    return this.otlpExporter.exportRecent({ limit });
+  }
+
+  async flushOtlp() {
+    return this.otlpExporter.flush();
   }
 
   setSelfHeal(patch = {}) {
@@ -2777,6 +2837,24 @@ class ProtocolRouter {
           ...patch.adaptiveSloTuner,
         };
       }
+      if (patch.toolSchemaMinifier && typeof patch.toolSchemaMinifier === 'object') {
+        merged.toolSchemaMinifier = {
+          ...(this.selfHeal.toolSchemaMinifier || DEFAULT_TOOL_SCHEMA_MINIFIER),
+          ...patch.toolSchemaMinifier,
+        };
+      }
+      if (patch.reasoningGuard && typeof patch.reasoningGuard === 'object') {
+        merged.reasoningGuard = {
+          ...(this.selfHeal.reasoningGuard || DEFAULT_REASONING_GUARD),
+          ...patch.reasoningGuard,
+        };
+      }
+      if (patch.otlpExporter && typeof patch.otlpExporter === 'object') {
+        merged.otlpExporter = {
+          ...(this.selfHeal.otlpExporter || DEFAULT_OTLP_EXPORTER_OPTIONS),
+          ...patch.otlpExporter,
+        };
+      }
       this.selfHeal = normalizeSelfHealOptions(merged);
     }
     if (this.memoCache) {
@@ -2785,6 +2863,9 @@ class ProtocolRouter {
         maxBytes: this.selfHeal.memoMaxBytes,
         ttlMs: this.selfHeal.memoTtlMs,
       });
+    }
+    if (this.otlpExporter) {
+      this.otlpExporter.configure(this.selfHeal.otlpExporter);
     }
     this._syncSloTunerConfig();
     const cfg = this.getSelfHeal();
@@ -2951,6 +3032,10 @@ class ProtocolRouter {
     }
     this._telemetryClients.clear();
 
+    if (this.otlpExporter) {
+      await this.otlpExporter.stop({ flushPending: false });
+    }
+
     for (const flight of [...this._activeFlights.values()]) {
       try {
         flight.dispose();
@@ -3026,7 +3111,7 @@ class ProtocolRouter {
       headers['Access-Control-Allow-Origin'] = origin;
       headers['Vary'] = 'Origin';
       headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
-      headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-API-Key, Anthropic-Version, X-ColdCoffee-Client, X-ColdCoffee-Cache, Cache-Control';
+      headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-API-Key, Anthropic-Version, X-ColdCoffee-Client, X-ColdCoffee-Cache, Cache-Control, traceparent';
     }
   }
 
@@ -3219,6 +3304,13 @@ class ProtocolRouter {
       return;
     }
 
+    if (method === 'GET' && pathname === '/v1/kernel/traces/otlp') {
+      const limitRaw = parsedUrl.searchParams.get('limit');
+      const limit = limitRaw !== null && limitRaw !== '' ? Number(limitRaw) : 64;
+      this._sendJson(res, 200, this.exportOtlp({ limit }), req);
+      return;
+    }
+
     if (method === 'GET' && pathname === '/v1/models') {
       this._handleModels(req, res);
       return;
@@ -3237,7 +3329,7 @@ class ProtocolRouter {
     }, req);
   }
 
-  _buildUpstreamHeaders(reqHeaders, route, protocol, bodyBuffer) {
+  _buildUpstreamHeaders(reqHeaders, route, protocol, bodyBuffer, traceCtx = null) {
     const out = {};
     for (const [key, val] of Object.entries(reqHeaders || {})) {
       const lower = key.toLowerCase();
@@ -3253,6 +3345,9 @@ class ProtocolRouter {
     out['accept-encoding'] = 'identity';
     out['content-type'] = out['content-type'] || 'application/json';
     out['content-length'] = String(bodyBuffer.length);
+    if (traceCtx && traceCtx.traceparent) {
+      out['traceparent'] = traceCtx.traceparent;
+    }
 
     if (protocol === 'anthropic-messages' && !out['anthropic-version']) {
       out['anthropic-version'] = '2023-06-01';
@@ -3612,6 +3707,9 @@ class ProtocolRouter {
     outHeaders['x-coldcoffee-kernel'] = KERNEL_VERSION;
     outHeaders['x-coldcoffee-route'] = route.id;
     outHeaders['x-coldcoffee-session'] = session.sessionId;
+    if (session?.traceId) {
+      outHeaders['x-coldcoffee-trace-id'] = session.traceId;
+    }
     if (healTriggered) {
       outHeaders['x-coldcoffee-self-heal'] = healExhausted
         ? `exhausted;attempts=${healAttempts}`
@@ -3743,7 +3841,8 @@ class ProtocolRouter {
           req.headers,
           branchRoute,
           currentAttempt.protocol,
-          currentAttempt.bodyBuffer
+          currentAttempt.bodyBuffer,
+          { traceparent: `00-${session.traceId}-${session.spanId}-01` }
         );
 
         let pair;
@@ -4371,6 +4470,9 @@ class ProtocolRouter {
     outHeaders['x-coldcoffee-kernel'] = KERNEL_VERSION;
     outHeaders['x-coldcoffee-route'] = entry.routeId || 'memo-cache';
     outHeaders['x-coldcoffee-session'] = session.sessionId;
+    if (session?.traceId) {
+      outHeaders['x-coldcoffee-trace-id'] = session.traceId;
+    }
     outHeaders['x-coldcoffee-cache'] = 'HIT';
     if (!entry.isEventStream) {
       outHeaders['content-length'] = String(entry.bytes);
@@ -4446,6 +4548,9 @@ class ProtocolRouter {
         out[lower] = v;
       }
       out['x-coldcoffee-session'] = waiter.session.sessionId;
+      if (waiter.session?.traceId) {
+        out['x-coldcoffee-trace-id'] = waiter.session.traceId;
+      }
       out['x-coldcoffee-cache'] = waiter.isLeader ? 'MISS' : 'COALESCED';
       this._applyLoopbackCors(waiter.req, out);
       return out;
@@ -4741,6 +4846,7 @@ class ProtocolRouter {
       headers: req.headers,
       body: parsedBody,
     });
+    const traceCtx = resolveTraceContext(req.headers);
 
     const session = this.scheduler.createSession({
       client: inspection.client,
@@ -4751,6 +4857,9 @@ class ProtocolRouter {
       activeSkills: inspection.activeSkills,
       declaredTools: inspection.declaredTools,
       contextEstimate: inspection.contextEstimate,
+      traceId: traceCtx.traceId,
+      spanId: traceCtx.spanId,
+      parentSpanId: traceCtx.parentSpanId,
     });
 
     const startTimeMs = this.now();
@@ -4909,6 +5018,25 @@ class ProtocolRouter {
           model: inspection.model,
           family: norm.capabilities.family,
           changes: norm.changes,
+        });
+      }
+    }
+
+    // Deterministic Prefix-Cache-Safe MCP Tool-Schema Minifier (opt-in)
+    if (selfHealActive && this.selfHeal.toolSchemaMinifier?.enabled && !noNormalize) {
+      const minRes = minifyToolDefinitions(activeBaseBody, this.selfHeal.toolSchemaMinifier);
+      if (minRes.minified) {
+        activeBaseBody = minRes.payload;
+        activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
+        this.scheduler.recordToolSchemaMinified(session.sessionId, {
+          routeId: initialRoute.id,
+          protocol: inspection.protocol,
+          model: inspection.model,
+          toolCount: minRes.toolCount,
+          beforeBytes: minRes.beforeBytes,
+          afterBytes: minRes.afterBytes,
+          bytesSaved: minRes.bytesSaved,
+          tokensSavedEst: minRes.tokensSavedEst,
         });
       }
     }
@@ -5308,7 +5436,8 @@ class ProtocolRouter {
           req.headers,
           route,
           currentAttempt.protocol,
-          currentAttempt.bodyBuffer
+          currentAttempt.bodyBuffer,
+          traceCtx
         );
 
         let upstreamPair;
@@ -5914,6 +6043,73 @@ class ProtocolRouter {
           return;
         }
 
+        if (relayResult.outcome === 'thinking_runaway') {
+          const { runawayInfo, fallbackResponse } = relayResult;
+          lastAnomalyFallback = fallbackResponse;
+          if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+            this.circuitBreaker.releaseInFlight(route.id);
+          }
+          this.scheduler.recordThinkingRunawayStopped(session.sessionId, {
+            routeId: route.id,
+            protocol: currentAttempt.protocol,
+            trigger: runawayInfo?.trigger || 'max_thinking_tokens',
+            thinkingTokensEst: runawayInfo?.thinkingTokensEst || 0,
+            thinkingDurationMs: runawayInfo?.thinkingDurationMs || 0,
+            strategy: SELF_HEAL_STRATEGIES.THINKING_RUNAWAY_STEPDOWN,
+            snippet: runawayInfo?.snippet || '',
+          });
+
+          if (canRetryMore && !usedStrategies.has(SELF_HEAL_STRATEGIES.THINKING_RUNAWAY_STEPDOWN)) {
+            usedStrategies.add(SELF_HEAL_STRATEGIES.THINKING_RUNAWAY_STEPDOWN);
+            healTriggered = true;
+            healTriggerType = healTriggerType || 'thinking_runaway';
+            healAttempts += 1;
+            const rec = applyThinkingRunawayRecovery(currentAttempt.bodyObj, currentAttempt.protocol);
+            const normObj = this.selfHeal.enableModelNormalization
+              ? normalizeRequestForModel(rec.payload, { protocol: currentAttempt.protocol, model: inspection.model }).payload
+              : rec.payload;
+            this.scheduler.recordAttemptFailure(session.sessionId, {
+              routeId: route.id,
+              status: statusCode,
+              latencyMs: this.now() - attemptStartMs,
+              reason: `thinking_runaway:${runawayInfo?.trigger || 'budget'}`,
+              willRetry: true,
+            });
+            this.scheduler.recordSelfHealStarted(session.sessionId, {
+              routeId: route.id,
+              protocol: currentAttempt.protocol,
+              trigger: 'thinking_runaway',
+              strategy: SELF_HEAL_STRATEGIES.THINKING_RUNAWAY_STEPDOWN,
+              attempt: healAttempts,
+              maxAttempts: this.selfHeal.maxHealAttempts,
+              reason: `Stopped pre-flush thinking runaway (${runawayInfo?.trigger || 'budget'}, ${runawayInfo?.thinkingTokensEst || 0} tok)`,
+            });
+            currentAttempt = {
+              ...currentAttempt,
+              bodyObj: normObj,
+              bodyBuffer: Buffer.from(JSON.stringify(normObj), 'utf8'),
+              strategy: SELF_HEAL_STRATEGIES.THINKING_RUNAWAY_STEPDOWN,
+            };
+            attemptIndex += 1;
+            continue;
+          }
+
+          if (fallbackResponse && !res.headersSent && !res.destroyed) {
+            res.writeHead(fallbackResponse.statusCode, fallbackResponse.headers);
+            for (const c of fallbackResponse.chunks) {
+              if (c && c.length > 0) res.write(c);
+            }
+            res.end();
+          }
+          this.scheduler.completeSession(session.sessionId, {
+            statusCode: fallbackResponse?.statusCode || 200,
+            metrics: fallbackResponse?.metrics || null,
+            latencyMs: this.now() - startTimeMs,
+            routeId: route.id,
+          });
+          return;
+        }
+
         if (relayResult.outcome === 'loop_detected') {
           const { loopInfo, fallbackResponse } = relayResult;
           lastAnomalyFallback = fallbackResponse;
@@ -6242,7 +6438,8 @@ class ProtocolRouter {
         req.headers,
         route,
         currentAttempt.protocol,
-        contBuffer
+        contBuffer,
+        session?.traceId ? { traceparent: `00-${session.traceId}-${session.spanId || '0000000000000001'}-01` } : null
       );
 
       let pair;
@@ -6550,6 +6747,7 @@ class ProtocolRouter {
       let schemaHealedMode = '';
       let bufferTimer = null;
       let firstContentTimer = null;
+      let thinkingMaxTimer = null;
       let interChunkTimer = null;
       const bufferedChunks = [];
       let bufferedBytes = 0;
@@ -6766,6 +6964,11 @@ class ProtocolRouter {
           this._activeTimers.delete(firstContentTimer);
           firstContentTimer = null;
         }
+        if (thinkingMaxTimer) {
+          clearTimeout(thinkingMaxTimer);
+          this._activeTimers.delete(thinkingMaxTimer);
+          thinkingMaxTimer = null;
+        }
         if (interChunkTimer) {
           clearTimeout(interChunkTimer);
           this._activeTimers.delete(interChunkTimer);
@@ -6779,6 +6982,55 @@ class ProtocolRouter {
           this._activeTimers.delete(firstContentTimer);
           firstContentTimer = null;
         }
+      };
+
+      const clearThinkingMaxTimer = () => {
+        if (thinkingMaxTimer) {
+          clearTimeout(thinkingMaxTimer);
+          this._activeTimers.delete(thinkingMaxTimer);
+          thinkingMaxTimer = null;
+        }
+      };
+
+      const triggerThinkingRunaway = (trigger, thinkStats = null) => {
+        if (committed || settled) return;
+        clearAllTimers();
+        const stats = thinkStats || tap.getThinkingStats();
+        const finalMetrics = tap.finalize();
+        const fallbackResponse = {
+          statusCode,
+          headers: buildHeaders(true),
+          chunks: [...bufferedChunks],
+          metrics: finalMetrics,
+        };
+        try { upstreamRes.resume(); } catch { /* ignore */ }
+        if (!upstreamRes.destroyed) upstreamRes.destroy();
+        if (!upstreamReq.destroyed) upstreamReq.destroy();
+        finish({
+          outcome: 'thinking_runaway',
+          runawayInfo: {
+            trigger,
+            thinkingTokensEst: stats.tokensEst || 0,
+            thinkingDurationMs: stats.durationMs || 0,
+            snippet: stats.loopState?.snippet || '',
+          },
+          fallbackResponse,
+        });
+      };
+
+      const armThinkingMaxTimerIfNeeded = () => {
+        const rg = this.selfHeal.reasoningGuard;
+        if (!this.selfHeal.enabled || !rg?.enabled || thinkingMaxTimer || committed || settled) return;
+        clearFirstContentTimer();
+        thinkingMaxTimer = setTimeout(() => {
+          this._activeTimers.delete(thinkingMaxTimer);
+          thinkingMaxTimer = null;
+          if (!committed && !settled && tap.getVisibleOutputLength() === 0 && !tap.hasToolCalls()) {
+            triggerThinkingRunaway('max_thinking_ms', tap.getThinkingStats());
+          }
+        }, rg.maxThinkingMs);
+        if (typeof thinkingMaxTimer.unref === 'function') thinkingMaxTimer.unref();
+        this._activeTimers.add(thinkingMaxTimer);
       };
 
       const resetInterChunkTimer = () => {
@@ -7028,8 +7280,34 @@ class ProtocolRouter {
         }
 
         if (!committed) {
+          const thinkStats = tap.getThinkingStats();
+          if (typeof this.scheduler.updateThinkingProgress === 'function' && (thinkStats.chars > 0 || thinkStats.active)) {
+            this.scheduler.updateThinkingProgress(session.sessionId, thinkStats);
+          }
+
+          // Pre-flush Streaming Thinking-Token Telemetry & Runaway Reasoning-Budget Guard
+          const rg = this.selfHeal.reasoningGuard;
+          if (
+            this.selfHeal.enabled &&
+            rg?.enabled &&
+            thinkStats.chars > 0 &&
+            tap.getVisibleOutputLength() === 0 &&
+            !tap.hasToolCalls()
+          ) {
+            armThinkingMaxTimerIfNeeded();
+            if (thinkStats.tokensEst >= rg.maxThinkingTokens) {
+              triggerThinkingRunaway('max_thinking_tokens', thinkStats);
+              return;
+            }
+            if (rg.enableThinkingLoopBreak && thinkStats.loopState?.detected) {
+              triggerThinkingRunaway('thinking_loop', thinkStats);
+              return;
+            }
+          }
+
           if (tap.getOutputLength() > 0 || tap.hasToolCalls()) {
             clearFirstContentTimer();
+            clearThinkingMaxTimer();
           }
           if (tap.hasVerifiedToolCall()) {
             commitAndFlush();

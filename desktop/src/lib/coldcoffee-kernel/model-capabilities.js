@@ -868,6 +868,166 @@ const EFFORT_STEPDOWN = Object.freeze({
 const STARVATION_CONCISE_NUDGE =
   '[Output Budget Directive] Emit the working code, command, or concrete answer immediately in visible output. Keep internal reasoning brief so output tokens are reserved for the deliverable.';
 
+const THINKING_RUNAWAY_NUDGE =
+  '[Reasoning Budget Guard] Internal reasoning exceeded its pre-output budget. Stop deliberating and emit the direct working code, command, or final answer immediately.';
+
+const RUNAWAY_EFFORT_STEPDOWN = Object.freeze({
+  max: 'medium',
+  xhigh: 'medium',
+  high: 'low',
+  medium: 'low',
+  low: 'low',
+});
+
+const DEFAULT_TOOL_SCHEMA_MINIFIER = Object.freeze({
+  enabled: false,
+  maxDescChars: 240,
+});
+
+const DEFAULT_REASONING_GUARD = Object.freeze({
+  enabled: true,
+  maxThinkingTokens: 8192,
+  maxThinkingMs: 45000,
+  enableThinkingLoopBreak: true,
+});
+
+function normalizeToolSchemaMinifier(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_TOOL_SCHEMA_MINIFIER };
+  }
+  const descRaw = Number(raw.maxDescChars);
+  const maxDescChars = Number.isFinite(descRaw)
+    ? Math.max(40, Math.min(1024, Math.floor(descRaw)))
+    : DEFAULT_TOOL_SCHEMA_MINIFIER.maxDescChars;
+  return {
+    enabled: Boolean(raw.enabled),
+    maxDescChars,
+  };
+}
+
+function normalizeReasoningGuard(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_REASONING_GUARD };
+  }
+  const tokRaw = Number(raw.maxThinkingTokens);
+  const maxThinkingTokens = Number.isFinite(tokRaw)
+    ? Math.max(32, Math.min(65536, Math.floor(tokRaw)))
+    : DEFAULT_REASONING_GUARD.maxThinkingTokens;
+  const msRaw = Number(raw.maxThinkingMs);
+  const maxThinkingMs = Number.isFinite(msRaw)
+    ? Math.max(50, Math.min(300000, Math.floor(msRaw)))
+    : DEFAULT_REASONING_GUARD.maxThinkingMs;
+  return {
+    enabled: raw.enabled !== false,
+    maxThinkingTokens,
+    maxThinkingMs,
+    enableThinkingLoopBreak: raw.enableThinkingLoopBreak !== false,
+  };
+}
+
+function applyThinkingRunawayRecovery(body, protocol) {
+  const clone = deepClone(body) || {};
+  const changes = [];
+
+  if (protocol === 'openai-responses') {
+    const cur = String(clone.reasoning?.effort || '').toLowerCase();
+    const next = cur && RUNAWAY_EFFORT_STEPDOWN[cur] ? RUNAWAY_EFFORT_STEPDOWN[cur] : 'low';
+    clone.reasoning = { ...(clone.reasoning || {}), effort: next };
+    changes.push(`stepdown_thinking_effort:${cur || 'unset'}->${next}`);
+
+    const existing = typeof clone.instructions === 'string' ? clone.instructions : '';
+    if (!existing.includes('[Reasoning Budget Guard]')) {
+      clone.instructions = existing.trim()
+        ? `${existing.trim()}\n\n${THINKING_RUNAWAY_NUDGE}`
+        : THINKING_RUNAWAY_NUDGE;
+      changes.push('inject_thinking_runaway_nudge');
+    }
+    return { payload: clone, changes };
+  }
+
+  if (protocol === 'anthropic-messages') {
+    if (clone.output_config?.effort) {
+      const cur = String(clone.output_config.effort).toLowerCase();
+      const next = RUNAWAY_EFFORT_STEPDOWN[cur] || 'low';
+      clone.output_config = { ...clone.output_config, effort: next };
+      changes.push(`stepdown_thinking_effort:${cur}->${next}`);
+    } else if (clone.thinking && typeof clone.thinking === 'object' && Number.isFinite(Number(clone.thinking.budget_tokens))) {
+      const reduced = Math.max(1024, Math.floor(Number(clone.thinking.budget_tokens) * 0.5));
+      clone.thinking = { ...clone.thinking, budget_tokens: reduced };
+      changes.push(`reduce_thinking_budget:${reduced}`);
+    } else if (clone.thinking && typeof clone.thinking === 'object') {
+      clone.output_config = { ...(clone.output_config || {}), effort: 'low' };
+      changes.push('set_thinking_effort:low');
+    }
+
+    if (typeof clone.system === 'string') {
+      if (!clone.system.includes('[Reasoning Budget Guard]')) {
+        clone.system = clone.system.trim()
+          ? `${clone.system.trim()}\n\n${THINKING_RUNAWAY_NUDGE}`
+          : THINKING_RUNAWAY_NUDGE;
+        changes.push('inject_thinking_runaway_nudge');
+      }
+    } else if (Array.isArray(clone.system)) {
+      if (!clone.system.some((b) => typeof b?.text === 'string' && b.text.includes('[Reasoning Budget Guard]'))) {
+        clone.system = [...clone.system, { type: 'text', text: THINKING_RUNAWAY_NUDGE }];
+        changes.push('inject_thinking_runaway_nudge');
+      }
+    } else {
+      clone.system = THINKING_RUNAWAY_NUDGE;
+      changes.push('inject_thinking_runaway_nudge');
+    }
+    return { payload: clone, changes };
+  }
+
+  if (protocol === 'google-gemini') {
+    const tc = clone.generationConfig?.thinkingConfig || clone.thinkingConfig;
+    if (tc && typeof tc === 'object') {
+      if (tc.thinkingLevel) {
+        const cur = String(tc.thinkingLevel).toLowerCase();
+        const next = RUNAWAY_EFFORT_STEPDOWN[cur] || 'low';
+        tc.thinkingLevel = next;
+        changes.push(`stepdown_thinking_level:${cur}->${next}`);
+      } else if (Number.isFinite(Number(tc.thinkingBudget))) {
+        tc.thinkingBudget = Math.max(256, Math.floor(Number(tc.thinkingBudget) * 0.5));
+        changes.push(`reduce_thinking_budget:${tc.thinkingBudget}`);
+      }
+    }
+    const parts = Array.isArray(clone.systemInstruction?.parts) ? [...clone.systemInstruction.parts] : [];
+    if (!parts.some((p) => typeof p?.text === 'string' && p.text.includes('[Reasoning Budget Guard]'))) {
+      parts.push({ text: THINKING_RUNAWAY_NUDGE });
+      clone.systemInstruction = { ...(clone.systemInstruction || {}), parts };
+      changes.push('inject_thinking_runaway_nudge');
+    }
+    return { payload: clone, changes };
+  }
+
+  // Default: openai-chat
+  const cur = String(clone.reasoning_effort || clone.reasoning?.effort || '').toLowerCase();
+  const next = cur && RUNAWAY_EFFORT_STEPDOWN[cur] ? RUNAWAY_EFFORT_STEPDOWN[cur] : 'low';
+  clone.reasoning_effort = next;
+  if (clone.reasoning && typeof clone.reasoning === 'object' && clone.reasoning.effort) {
+    clone.reasoning = { ...clone.reasoning, effort: next };
+  }
+  changes.push(`stepdown_thinking_effort:${cur || 'unset'}->${next}`);
+
+  const msgs = Array.isArray(clone.messages) ? [...clone.messages] : [];
+  const sysIdx = msgs.findIndex((m) => m && (m.role === 'system' || m.role === 'developer'));
+  if (sysIdx !== -1 && typeof msgs[sysIdx].content === 'string') {
+    if (!msgs[sysIdx].content.includes('[Reasoning Budget Guard]')) {
+      msgs[sysIdx] = {
+        ...msgs[sysIdx],
+        content: `${msgs[sysIdx].content.trim()}\n\n${THINKING_RUNAWAY_NUDGE}`,
+      };
+      changes.push('inject_thinking_runaway_nudge');
+    }
+  } else {
+    msgs.unshift({ role: 'system', content: THINKING_RUNAWAY_NUDGE });
+    changes.push('inject_thinking_runaway_nudge');
+  }
+  clone.messages = msgs;
+  return { payload: clone, changes };
+}
+
 function applyReasoningStarvationRecovery(body, protocol) {
   const clone = deepClone(body) || {};
   const changes = [];
@@ -2236,15 +2396,208 @@ function normalizeMultimodalPayload(payload, targetProtocol = 'openai-chat') {
   };
 }
 
+// --- Deterministic Prefix-Cache-Safe MCP / Function Tool-Schema Minifier ---
+
+const MINIFY_STRIP_KEYS = new Set([
+  '$schema',
+  '$id',
+  '$comment',
+  'readOnly',
+  'writeOnly',
+  'title',
+  'examples',
+  'example',
+]);
+
+function compactDescriptionText(raw, maxDescChars) {
+  if (typeof raw !== 'string') return null;
+  const collapsed = raw.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return null;
+  if (collapsed.length <= maxDescChars) return collapsed;
+  const cap = Math.max(16, maxDescChars - 3);
+  return `${collapsed.slice(0, cap).trimEnd()}...`;
+}
+
+function minifyJsonSchemaNode(node, maxDescChars, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 24) return node;
+  if (Array.isArray(node)) {
+    return node.map((item) => minifyJsonSchemaNode(item, maxDescChars, depth + 1));
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (MINIFY_STRIP_KEYS.has(k)) continue;
+    if (k === 'additionalProperties' && v === true) continue;
+    if (k === 'description') {
+      const compact = compactDescriptionText(v, maxDescChars);
+      if (compact !== null) out.description = compact;
+      continue;
+    }
+    // Inside `properties`, every key is a parameter NAME (even if named "title" or "readOnly");
+    // strictly preserve every key in exact insertion order and minify each property's schema value.
+    if (k === 'properties' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const nextProps = {};
+      for (const [propName, propSchema] of Object.entries(v)) {
+        nextProps[propName] = minifyJsonSchemaNode(propSchema, maxDescChars, depth + 1);
+      }
+      out.properties = nextProps;
+      continue;
+    }
+    if (k === 'patternProperties' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const nextPat = {};
+      for (const [pat, patSchema] of Object.entries(v)) {
+        nextPat[pat] = minifyJsonSchemaNode(patSchema, maxDescChars, depth + 1);
+      }
+      out.patternProperties = nextPat;
+      continue;
+    }
+    if ((k === '$defs' || k === 'definitions') && v && typeof v === 'object' && !Array.isArray(v)) {
+      const nextDefs = {};
+      for (const [defName, defSchema] of Object.entries(v)) {
+        nextDefs[defName] = minifyJsonSchemaNode(defSchema, maxDescChars, depth + 1);
+      }
+      out[k] = nextDefs;
+      continue;
+    }
+    if (
+      (k === 'items' || k === 'additionalProperties' || k === 'not') &&
+      v &&
+      typeof v === 'object'
+    ) {
+      out[k] = minifyJsonSchemaNode(v, maxDescChars, depth + 1);
+      continue;
+    }
+    if ((k === 'anyOf' || k === 'oneOf' || k === 'allOf' || k === 'prefixItems') && Array.isArray(v)) {
+      out[k] = v.map((sub) => minifyJsonSchemaNode(sub, maxDescChars, depth + 1));
+      continue;
+    }
+    // Preserve all behavioral constraints verbatim (name, type, required, enum, const, format, default, cache_control, etc.)
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Deterministic Prefix-Cache-Safe MCP Tool-Schema Minifier:
+ * Pure function that never reorders tools, required[], enum[], or property keys so
+ * prefix KV-cache hits remain byte-for-byte stable across multi-turn sessions.
+ * Supports OpenAI Chat (tools[].function.parameters), Responses (tools[].parameters),
+ * Anthropic (tools[].input_schema + cache_control), and Gemini (tools[].functionDeclarations[]).
+ */
+function minifyToolDefinitions(payload, options = {}) {
+  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.tools) || payload.tools.length === 0) {
+    return {
+      payload,
+      minified: false,
+      toolCount: 0,
+      beforeBytes: 0,
+      afterBytes: 0,
+      bytesSaved: 0,
+      tokensSavedEst: 0,
+    };
+  }
+
+  const maxDescChars = normalizeToolSchemaMinifier(options).maxDescChars;
+  let beforeBytes = 0;
+  try {
+    beforeBytes = Buffer.byteLength(JSON.stringify(payload.tools), 'utf8');
+  } catch {
+    return {
+      payload,
+      minified: false,
+      toolCount: payload.tools.length,
+      beforeBytes: 0,
+      afterBytes: 0,
+      bytesSaved: 0,
+      tokensSavedEst: 0,
+    };
+  }
+
+  const clone = deepClone(payload);
+  let toolCount = 0;
+
+  clone.tools = clone.tools.map((tool) => {
+    if (!tool || typeof tool !== 'object') return tool;
+
+    // Gemini functionDeclarations[]
+    if (Array.isArray(tool.functionDeclarations)) {
+      const nextDecls = tool.functionDeclarations.map((decl) => {
+        if (!decl || typeof decl !== 'object') return decl;
+        toolCount += 1;
+        const copy = { ...decl };
+        if (typeof copy.description === 'string') {
+          const compact = compactDescriptionText(copy.description, maxDescChars);
+          if (compact !== null) copy.description = compact;
+          else delete copy.description;
+        }
+        if (copy.parameters && typeof copy.parameters === 'object') {
+          copy.parameters = minifyJsonSchemaNode(copy.parameters, maxDescChars, 0);
+        }
+        return copy;
+      });
+      return { ...tool, functionDeclarations: nextDecls };
+    }
+
+    toolCount += 1;
+    const copy = { ...tool };
+
+    // OpenAI Chat: tools[].function.{description, parameters}
+    if (copy.function && typeof copy.function === 'object') {
+      const fn = { ...copy.function };
+      if (typeof fn.description === 'string') {
+        const compact = compactDescriptionText(fn.description, maxDescChars);
+        if (compact !== null) fn.description = compact;
+        else delete fn.description;
+      }
+      if (fn.parameters && typeof fn.parameters === 'object') {
+        fn.parameters = minifyJsonSchemaNode(fn.parameters, maxDescChars, 0);
+      }
+      copy.function = fn;
+      return copy;
+    }
+
+    // OpenAI Responses (parameters) & Anthropic (input_schema + cache_control preserved)
+    if (typeof copy.description === 'string') {
+      const compact = compactDescriptionText(copy.description, maxDescChars);
+      if (compact !== null) copy.description = compact;
+      else delete copy.description;
+    }
+    if (copy.parameters && typeof copy.parameters === 'object') {
+      copy.parameters = minifyJsonSchemaNode(copy.parameters, maxDescChars, 0);
+    }
+    if (copy.input_schema && typeof copy.input_schema === 'object') {
+      copy.input_schema = minifyJsonSchemaNode(copy.input_schema, maxDescChars, 0);
+    }
+    return copy;
+  });
+
+  const afterBytes = Buffer.byteLength(JSON.stringify(clone.tools), 'utf8');
+  const bytesSaved = Math.max(0, beforeBytes - afterBytes);
+  return {
+    payload: bytesSaved > 0 ? clone : payload,
+    minified: bytesSaved > 0,
+    toolCount,
+    beforeBytes,
+    afterBytes,
+    bytesSaved,
+    tokensSavedEst: bytesSaved > 0 ? Math.max(1, Math.round(bytesSaved / 4)) : 0,
+  };
+}
+
 module.exports = {
   MODEL_FAMILIES,
   STARVATION_CONCISE_NUDGE,
+  THINKING_RUNAWAY_NUDGE,
+  DEFAULT_TOOL_SCHEMA_MINIFIER,
+  DEFAULT_REASONING_GUARD,
+  normalizeToolSchemaMinifier,
+  normalizeReasoningGuard,
   resolveModelCapabilities,
   clampAnthropicCacheControl,
   applyAnthropicAutoCacheBreakpoints,
   extractStructuredOutputSchema,
   computeSchemaDepth,
   normalizeStructuredOutputSchema,
+  minifyToolDefinitions,
   detectMediaTypeFromBase64,
   normalizeMultimodalPayload,
   stripCacheControlRecursive,
@@ -2253,6 +2606,7 @@ module.exports = {
   normalizeGeminiContentlessCandidate,
   normalizeRequestForModel,
   applyReasoningStarvationRecovery,
+  applyThinkingRunawayRecovery,
   coalesceSameRoleMessages,
   sanitizeToolPairing,
   compactContextPayload,

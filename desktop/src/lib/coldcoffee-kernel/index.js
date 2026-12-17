@@ -93,12 +93,18 @@ const {
 const {
   MODEL_FAMILIES,
   STARVATION_CONCISE_NUDGE,
+  THINKING_RUNAWAY_NUDGE,
+  DEFAULT_TOOL_SCHEMA_MINIFIER,
+  DEFAULT_REASONING_GUARD,
+  normalizeToolSchemaMinifier,
+  normalizeReasoningGuard,
   resolveModelCapabilities,
   clampAnthropicCacheControl,
   applyAnthropicAutoCacheBreakpoints,
   extractStructuredOutputSchema,
   computeSchemaDepth,
   normalizeStructuredOutputSchema,
+  minifyToolDefinitions,
   detectMediaTypeFromBase64,
   normalizeMultimodalPayload,
   stripCacheControlRecursive,
@@ -107,9 +113,26 @@ const {
   normalizeGeminiContentlessCandidate,
   normalizeRequestForModel,
   applyReasoningStarvationRecovery,
+  applyThinkingRunawayRecovery,
   sanitizeToolPairing,
   compactContextPayload,
 } = require('./model-capabilities');
+const {
+  OTLP_SERVICE_NAME,
+  OTLP_SCHEMA_VERSION,
+  MAX_PULL_SPANS,
+  DEFAULT_OTLP_EXPORTER_OPTIONS,
+  generateTraceId,
+  generateSpanId,
+  parseTraceparent,
+  resolveTraceContext,
+  isStrictLoopbackHost,
+  isOtlpEndpointAllowed,
+  normalizeOtlpExporterOptions,
+  buildOtlpSpan,
+  buildOtlpExportPayload,
+  OtlpTraceExporter,
+} = require('./otlp-exporter');
 const {
   OFFICIAL_RELAY_DOMAIN,
   DEFAULT_LOCAL_SKILLS_COUNT,
@@ -228,6 +251,14 @@ class ColdCoffeeKernel extends EventEmitter {
 
   setSelfHeal(patch) {
     return this.router.setSelfHeal(patch);
+  }
+
+  exportOtlp(options = {}) {
+    return this.router.exportOtlp(options);
+  }
+
+  async flushOtlp() {
+    return this.router.flushOtlp();
   }
 
   relayStatus() {
@@ -363,6 +394,13 @@ module.exports = {
   SELF_HEAL_ENGINEERING_CONTRACT,
   MODEL_FAMILIES,
   STARVATION_CONCISE_NUDGE,
+  THINKING_RUNAWAY_NUDGE,
+  DEFAULT_TOOL_SCHEMA_MINIFIER,
+  DEFAULT_REASONING_GUARD,
+  OTLP_SERVICE_NAME,
+  OTLP_SCHEMA_VERSION,
+  MAX_PULL_SPANS,
+  DEFAULT_OTLP_EXPORTER_OPTIONS,
   STATES,
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
@@ -384,6 +422,7 @@ module.exports = {
   CircuitBreaker,
   SessionScheduler,
   ResponseMemoCache,
+  OtlpTraceExporter,
   ProtocolRouter,
   ColdCoffeeRelayLink,
   OFFICIAL_RELAY_DOMAIN,
@@ -421,11 +460,14 @@ module.exports = {
   supportsSamplingParams,
   repairJsonResponseToolCalls,
   resolveModelCapabilities,
+  normalizeToolSchemaMinifier,
+  normalizeReasoningGuard,
   clampAnthropicCacheControl,
   applyAnthropicAutoCacheBreakpoints,
   extractStructuredOutputSchema,
   computeSchemaDepth,
   normalizeStructuredOutputSchema,
+  minifyToolDefinitions,
   detectMediaTypeFromBase64,
   normalizeMultimodalPayload,
   stripCacheControlRecursive,
@@ -434,8 +476,18 @@ module.exports = {
   normalizeGeminiContentlessCandidate,
   normalizeRequestForModel,
   applyReasoningStarvationRecovery,
+  applyThinkingRunawayRecovery,
   sanitizeToolPairing,
   compactContextPayload,
+  generateTraceId,
+  generateSpanId,
+  parseTraceparent,
+  resolveTraceContext,
+  isStrictLoopbackHost,
+  isOtlpEndpointAllowed,
+  normalizeOtlpExporterOptions,
+  buildOtlpSpan,
+  buildOtlpExportPayload,
   scrubText,
   scrubValue,
   scrubHeaders,

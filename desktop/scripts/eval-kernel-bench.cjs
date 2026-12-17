@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V56_TELEMETRY_FIELDS = [
+const V57_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -58,6 +58,15 @@ const V56_TELEMETRY_FIELDS = [
   'memoBytes',
   'multimodalRepairs',
   'sloTuner',
+  'otlpSpansQueued',
+  'otlpSpansExported',
+  'otlpExportFailures',
+  'toolSchemasMinified',
+  'toolSchemaBytesSaved',
+  'toolSchemaTokensSavedEst',
+  'thinkingRunawaysStopped',
+  'totalThinkingTokens',
+  'activeThinkingSessions',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -396,10 +405,11 @@ async function runAnomalySuite() {
   const hasV54Loops = typeof kernelMod.createStreamLoopDetector === 'function';
   const hasV55Schema = typeof kernelMod.validateJsonSchema === 'function' && typeof kernelMod.evaluateCascadeComplexity === 'function';
   const hasV56Memo = typeof kernelMod.computeTenantMemoKey === 'function' && typeof kernelMod.detectMediaTypeFromBase64 === 'function';
+  const hasV57Otlp = typeof kernelMod.minifyToolDefinitions === 'function' && typeof kernelMod.isOtlpEndpointAllowed === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
-  // 1. 5xx Failover (5 pts)
+  // 1. 5xx Failover (4 pts)
   {
     let primaryHits = 0;
     let backupHits = 0;
@@ -431,13 +441,13 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V56_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V57_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} failovers=${metrics.totalFailovers ?? 'n/a'}`,
       });
     } finally {
@@ -477,8 +487,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'empty_stream_recovery',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 5,
-        score: recovered ? 5 : 0,
+        weight: 4,
+        score: recovered ? 4 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -535,8 +545,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'refusal_self_heal',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 5,
-        score: recovered ? 5 : 0,
+        weight: 4,
+        score: recovered ? 4 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -573,8 +583,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'false_positive_guard',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} upstreamHits=${fpHits} refusalsDetected=${fpRefusals}`,
       });
     } finally {
@@ -616,8 +626,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'cross_protocol_fallback',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 5,
-        score: recovered ? 5 : 0,
+        weight: 4,
+        score: recovered ? 4 : 0,
         detail: `http=${res.statusCode} responsesHits=${respHits} chatHits=${chatHits} recovered=${recovered}`,
       });
     } finally {
@@ -684,8 +694,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'reasoning_starvation_heal',
         status: recovered ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 5,
-        score: recovered ? 5 : 0,
+        weight: 4,
+        score: recovered ? 4 : 0,
         detail: `http=${res.statusCode} hits=${hits} boostedLimit=${secondLimit} effort=${secondEffort || 'none'} healed=${healedCount}`,
       });
     } finally {
@@ -775,8 +785,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'claude5_capability_normalization',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} hits=${hits} tempStripped=${!seenTemp} thinking=${seenThinkingType} cacheBlocks=${seenCacheCount} latestKept=${keptLatestCache} norms=${normCount}`,
       });
     } finally {
@@ -874,8 +884,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'pair_aware_context_compaction',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} hits=${hits} maxToolLen=${compactedToolLen} orphans=${orphanToolCount} toolChoice=${secondToolChoice} compactions=${compactions}`,
       });
     } finally {
@@ -930,8 +940,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'speculative_hedging_race',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} totalMs=${Math.round(res.totalMs)} slowHits=${slowHits} fastHits=${fastHits} hedgesWon=${hedgesWon} inFlight=${inFlightLeft} sparkbar=${hasSparkbar}`,
       });
     } finally {
@@ -1000,8 +1010,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'tool_json_auto_repair',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} zeroTouch=${zeroTouchOk} parsedOk=${Boolean(parsedArgs)} repaired=${repairedCount} event=${sawRepairEvent}`,
       });
     } finally {
@@ -1080,8 +1090,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'multi_provider_cache_economics',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `prompt=${m.totalPromptTokens} cached=${m.totalCachedTokens} write=${m.totalCacheWriteTokens} saved=${m.estimatedTokensSaved} anthropicPrompt=${byP.anthropic?.promptTokens ?? 'n/a'} providersOk=${providersOk}`,
       });
     } finally {
@@ -1138,8 +1148,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'auto_cache_breakpoints',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} systemMarked=${systemMarked} toolMarked=${toolMarked} cacheBlocks=${seenCacheCount} norms=${norms} event=${sawNormEvent}`,
       });
     } finally {
@@ -1232,8 +1242,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'degenerate_loop_auto_break',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} fpGuards=${fpGuardsOk} sent=${chunksSent}/${totalScheduledChunks} detected=${m.loopsDetected || 0} broken=${m.loopsBroken || 0} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -1290,8 +1300,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'seamless_mid_stream_continuation',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} attempts=${attempts} overlapMatches=${matchCount} conts=${m.streamContinuations || 0} trimmed=${m.continuationOverlapTrimmedChars || 0} event=${sawContEvent}`,
       });
     } finally {
@@ -1397,8 +1407,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'header_aware_headroom_routing',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `parser=${parserOk} shifted=${shiftedPre429} primaryStatus=${primaryRoute?.headroom?.status ?? 'n/a'}(${primaryRoute?.headroom?.pct ?? 'n/a'}%) lowEv=${m.headroomLowEvents || 0} wf=${wf.length}`,
       });
     } finally {
@@ -1752,8 +1762,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'singleflight_memo_isolation',
         status: pass ? 'PASS' : (hasV56Memo ? 'FAIL' : 'PENDING_V56'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `iso=${tenantIsolationOk} hit=${memoHitOk} survive=${leaderSurviveOk} hits=${upstreamHits} memo=${m.memoHits || 0} coal=${m.coalescedRequests || 0} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -1826,8 +1836,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'multimodal_mime_normalization',
         status: pass ? 'PASS' : (hasV56Memo ? 'FAIL' : 'PENDING_V56'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `mime=${fixedMime} stripPrefix=${strippedDataPrefix} unwrapText=${unwrappedTextDoc} repairs=${m.multimodalRepairs || 0} zeroB64Leak=${zeroBase64Leak}`,
       });
     } finally {
@@ -1912,9 +1922,311 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'gradient2_adaptive_slo_tuner',
         status: pass ? 'PASS' : (hasV56Memo ? 'FAIL' : 'PENDING_V56'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `tight=${tightenedOk}(${afterClean.effectiveBufferMs}ms) snap=${snapBackOk}(${afterRefusal.effectiveBufferMs}ms) throttle=${throttleOk}(G=${afterSlow.globalGradient},refill=${afterSlow.effectiveHedgeRefillRate})`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 21. v5.7 Zero-dep OTLP/JSON GenAI trace exporter (W3C traceparent + GenAI 2026 attrs + SSRF block + loopback push) (6 pts)
+  {
+    let ssrfGuardOk = false;
+    if (typeof kernelMod.isOtlpEndpointAllowed === 'function') {
+      const remoteBlocked = kernelMod.isOtlpEndpointAllowed('http://198.51.100.10:4318/v1/traces', { allowRemoteEndpoint: false });
+      const credsBlocked = kernelMod.isOtlpEndpointAllowed('http://user:pass@127.0.0.1:4318/v1/traces', { allowRemoteEndpoint: false });
+      const loopbackAllowed = kernelMod.isOtlpEndpointAllowed('http://127.0.0.1:4318/v1/traces', { allowRemoteEndpoint: false });
+      const remoteOptIn = kernelMod.isOtlpEndpointAllowed('https://198.51.100.10:4318/v1/traces', { allowRemoteEndpoint: true });
+      ssrfGuardOk = remoteBlocked?.allowed === false &&
+        credsBlocked?.allowed === false &&
+        loopbackAllowed?.allowed === true &&
+        remoteOptIn?.allowed === true;
+    }
+
+    const incomingTraceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const incomingTp = `00-${incomingTraceId}-00f067aa0ba902b7-01`;
+    let upstreamTraceparent = '';
+    const pushedBatches = [];
+
+    const collector = await startMockServer((_req, res, body) => {
+      if (body && Array.isArray(body.resourceSpans)) pushedBatches.push(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ partialSuccess: {} }));
+    });
+    const upstream = await startMockServer((req, res, body) => {
+      upstreamTraceparent = String(req.headers.traceparent || '');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'otlp-1',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Traced OTLP GenAI response.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 120, prompt_tokens_details: { cached_tokens: 60 }, completion_tokens: 16, total_tokens: 136 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        otlpExporter: {
+          enabled: true,
+          endpoint: `${collector.url}/v1/traces`,
+          batchSize: 1,
+          flushIntervalMs: 40,
+          allowRemoteEndpoint: false,
+        },
+      },
+      routes: [{ id: 'otlp-primary', name: 'OTLP Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const r1 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        headers: { traceparent: incomingTp },
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Trace OTLP GenAI span.' }] },
+      });
+      if (typeof kernel.flushOtlp === 'function') {
+        await kernel.flushOtlp();
+      }
+      await delay(60);
+
+      const pullRes = await sendHttp(`${kernel.url}/v1/kernel/traces/otlp?limit=10`, { method: 'GET' });
+      const pullSpans = pullRes.json?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans || [];
+      const targetSpan = pullSpans.find((sp) => sp.traceId === incomingTraceId) || pullSpans[0] || null;
+      const attrKeys = new Set((targetSpan?.attributes || []).map((a) => a.key));
+      const genAiAttrsOk = Boolean(targetSpan) &&
+        attrKeys.has('gen_ai.operation.name') &&
+        attrKeys.has('gen_ai.provider.name') &&
+        attrKeys.has('gen_ai.request.model') &&
+        attrKeys.has('gen_ai.usage.input_tokens') &&
+        attrKeys.has('coldcoffee.ttft_ms');
+
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const tpOk = upstreamTraceparent.includes(incomingTraceId) && r1.headers['x-coldcoffee-trace-id'] === incomingTraceId;
+      const pushOk = pushedBatches.length >= 1 && (m.otlpSpansExported || 0) >= 1 && events.some((e) => e.type === 'otlp_batch_exported');
+      const pass = r1.statusCode === 200 && pullRes.statusCode === 200 && ssrfGuardOk && tpOk && genAiAttrsOk && pushOk;
+      scenarios.push({
+        id: 'otlp_genai_trace_export',
+        status: pass ? 'PASS' : (hasV57Otlp ? 'FAIL' : 'PENDING_V57'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `ssrf=${ssrfGuardOk} tp=${tpOk} attrs=${genAiAttrsOk} pull=${pullSpans.length} pushed=${pushedBatches.length} exported=${m.otlpSpansExported || 0}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+      await collector.close();
+    }
+  }
+
+  // 22. v5.7 Deterministic prefix-cache-safe MCP tool-schema minifier (6 pts)
+  {
+    const longDesc = 'Detailed diagnostic description with redundant formatting and repeated operational explanation. '.repeat(8);
+    const sampleTools = [
+      {
+        name: 'inspect_binary',
+        description: `   ${longDesc}   `,
+        input_schema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          $id: 'urn:tool:inspect',
+          $comment: 'internal comment to strip',
+          title: 'InspectBinaryInput',
+          type: 'object',
+          additionalProperties: true,
+          properties: {
+            path: {
+              type: 'string',
+              title: 'Path',
+              description: longDesc,
+              examples: ['/tmp/a.elf', '/tmp/b.elf'],
+              readOnly: true,
+            },
+          },
+          required: ['path'],
+        },
+      },
+      {
+        name: 'patch_file',
+        description: longDesc,
+        cache_control: { type: 'ephemeral' },
+        input_schema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            path: { type: 'string', description: longDesc },
+            mode: { type: 'string', enum: ['read', 'stat'], description: '' },
+          },
+          required: ['path', 'mode'],
+        },
+      },
+    ];
+
+    let deterministicOk = false;
+    if (typeof kernelMod.minifyToolDefinitions === 'function') {
+      const a = kernelMod.minifyToolDefinitions({ tools: sampleTools }, { maxDescChars: 120 });
+      const b = kernelMod.minifyToolDefinitions({ tools: sampleTools }, { maxDescChars: 120 });
+      deterministicOk = JSON.stringify(a.payload) === JSON.stringify(b.payload);
+    }
+
+    const origToolsBytes = Buffer.byteLength(JSON.stringify(sampleTools), 'utf8');
+    let seenTools = null;
+    const upstream = await startMockServer((_req, res, body) => {
+      seenTools = body?.tools || null;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'msg_min_1',
+        type: 'message',
+        role: 'assistant',
+        model: body?.model || 'claude-fable-5-2',
+        content: [{ type: 'text', text: 'Minified MCP tool definitions accepted.' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 240, output_tokens: 14 },
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: { enabled: true, toolSchemaMinifier: { enabled: true, maxDescChars: 120 } },
+      routes: [{ id: 'min-primary', name: 'Min Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const res = await sendHttp(`${kernel.url}/v1/messages`, {
+        body: {
+          model: 'claude-fable-5-2',
+          max_tokens: 128,
+          tools: sampleTools,
+          messages: [{ role: 'user', content: 'Inspect TARGET.' }],
+        },
+      });
+      const minBytes = seenTools ? Buffer.byteLength(JSON.stringify(seenTools), 'utf8') : origToolsBytes;
+      const savingsPct = Math.round(((origToolsBytes - minBytes) / Math.max(1, origToolsBytes)) * 100);
+      const orderPreserved = Array.isArray(seenTools) && seenTools.length === 2 && seenTools[0].name === 'inspect_binary' && seenTools[1].name === 'patch_file';
+      const behavioralPreserved = orderPreserved &&
+        seenTools[1].input_schema?.additionalProperties === false &&
+        Array.isArray(seenTools[1].input_schema?.properties?.mode?.enum) &&
+        seenTools[1].input_schema.properties.mode.enum.join(',') === 'read,stat' &&
+        seenTools[1].cache_control?.type === 'ephemeral' &&
+        !Object.prototype.hasOwnProperty.call(seenTools[0].input_schema || {}, '$schema') &&
+        !Object.prototype.hasOwnProperty.call(seenTools[0].input_schema || {}, '$comment');
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const wfMinFlag = wf.some((r) => r?.flags?.toolsMinified === true);
+      const sawMinEv = events.some((e) => e.type === 'tool_schema_minified');
+      const pass = res.statusCode === 200 &&
+        deterministicOk &&
+        savingsPct >= 20 &&
+        behavioralPreserved &&
+        (m.toolSchemasMinified || 0) >= 1 &&
+        (m.toolSchemaBytesSaved || 0) > 0 &&
+        (m.toolSchemaTokensSavedEst || 0) > 0 &&
+        sawMinEv &&
+        wfMinFlag;
+      scenarios.push({
+        id: 'mcp_tool_schema_minifier',
+        status: pass ? 'PASS' : (hasV57Otlp ? 'FAIL' : 'PENDING_V57'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `det=${deterministicOk} saved=${savingsPct}%(${origToolsBytes}->${minBytes}B) preserved=${behavioralPreserved} tokSaved=${m.toolSchemaTokensSavedEst || 0} wfFlag=${wfMinFlag}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 23. v5.7 Streaming thinking-token telemetry & runaway reasoning-budget guard (6 pts)
+  {
+    let attempts = 0;
+    let secondEffort = '';
+    const upstream = await startMockServer((_req, res, body) => {
+      attempts += 1;
+      const model = body?.model || 'deepseek-v4.1-flash-1214';
+      if (attempts === 1) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+        // Stream excessive hidden reasoning_content (>64 tokens) with 0 visible text -> triggers pre-flush runaway guard
+        let idx = 0;
+        const emitThink = () => {
+          if (res.writableEnded || res.destroyed || idx >= 16) {
+            if (!res.writableEnded && !res.destroyed) {
+              res.write('data: [DONE]\n\n');
+              res.end();
+            }
+            return;
+          }
+          res.write(`data: ${JSON.stringify({
+            id: `thk-${idx}`,
+            model,
+            choices: [{ index: 0, delta: { reasoning_content: `Step ${idx}: re-checking every branch of the hypothesis carefully before answering... ` }, finish_reason: null }],
+          })}\n\n`);
+          idx += 1;
+          const t = setTimeout(emitThink, 6);
+          t.unref();
+        };
+        emitThink();
+        return;
+      }
+      secondEffort = String(body?.reasoning_effort || body?.reasoning?.effort || '');
+      writeSseChunks(
+        res,
+        model,
+        ['```python\nprint("thinking runaway guard recovered")\n```'],
+        { prompt_tokens: 90, completion_tokens: 24, total_tokens: 114 }
+      );
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        reasoningGuard: {
+          enabled: true,
+          maxThinkingTokens: 64,
+          maxThinkingMs: 5000,
+          enableThinkingLoopBreak: true,
+        },
+      },
+      routes: [{ id: 'thk-primary', name: 'THK Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const res = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'deepseek-v4.1-flash-1214',
+          stream: true,
+          reasoning_effort: 'high',
+          messages: [{ role: 'user', content: 'Emit concise Python verifier for TARGET.' }],
+        },
+      });
+      await delay(30);
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const wfThkFlag = wf.some((r) => r?.flags?.thinkingRunaway === true);
+      const inFlightLeft = (snap.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const sawThkEv = events.some((e) => e.type === 'thinking_runaway_stopped');
+      const effortStepped = secondEffort === 'low' || secondEffort === 'medium';
+      const pass = res.statusCode === 200 &&
+        res.text.includes('thinking runaway guard recovered') &&
+        attempts === 2 &&
+        effortStepped &&
+        (m.thinkingRunawaysStopped || 0) >= 1 &&
+        (m.totalThinkingTokens || 0) > 0 &&
+        (m.activeThinkingSessions || 0) === 0 &&
+        sawThkEv &&
+        wfThkFlag &&
+        inFlightLeft === 0;
+      scenarios.push({
+        id: 'thinking_runaway_budget_guard',
+        status: pass ? 'PASS' : (hasV57Otlp ? 'FAIL' : 'PENDING_V57'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `http=${res.statusCode} attempts=${attempts} effort=${secondEffort || 'none'} stopped=${m.thinkingRunawaysStopped || 0} thinkTok=${m.totalThinkingTokens || 0} wfFlag=${wfThkFlag} inFlight=${inFlightLeft}`,
       });
     } finally {
       await kernel.stop();
@@ -1934,8 +2246,9 @@ async function runAnomalySuite() {
     hasV54Loops,
     hasV55Schema,
     hasV56Memo,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V56_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V56_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV57Otlp,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V57_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V57_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -2134,7 +2447,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel v5.6 Resilience, Coalescing, MIME & Gradient2 Score: ${a.score}/${a.maxScore} (v5.1=${a.hasV51Detector}, v5.2=${a.hasV52Capabilities}, v5.3=${a.hasV53Repair}, v5.4=${a.hasV54Loops}, v5.5=${a.hasV55Schema}, v5.6=${a.hasV56Memo}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel v5.7 Resilience, OTLP, MCP-Minify & Thinking-Guard Score: ${a.score}/${a.maxScore} (v5.1..v5.7=${a.hasV57Otlp}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

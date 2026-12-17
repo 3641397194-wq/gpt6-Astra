@@ -50,6 +50,9 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   REQUEST_COALESCED: 'request_coalesced',
   MULTIMODAL_REPAIRED: 'multimodal_repaired',
   SLO_TUNER_ADJUSTED: 'slo_tuner_adjusted',
+  TOOL_SCHEMA_MINIFIED: 'tool_schema_minified',
+  THINKING_RUNAWAY_STOPPED: 'thinking_runaway_stopped',
+  OTLP_BATCH_EXPORTED: 'otlp_batch_exported',
 });
 
 const MEMO_MAX_ENTRY_BYTES = 128 * 1024;
@@ -297,6 +300,11 @@ class SessionScheduler extends EventEmitter {
       memoMisses: 0,
       coalescedRequests: 0,
       multimodalRepairs: 0,
+      toolSchemasMinified: 0,
+      toolSchemaBytesSaved: 0,
+      toolSchemaTokensSavedEst: 0,
+      thinkingRunawaysStopped: 0,
+      totalThinkingTokens: 0,
       totalInputTokens: 0,
       totalPromptTokens: 0,
       totalCachedTokens: 0,
@@ -319,6 +327,9 @@ class SessionScheduler extends EventEmitter {
     };
 
     this._memoStatsProvider = null;
+    this._otlpStatsProvider = null;
+    this._onSpanFinished = null;
+    this._onSpanUpdated = null;
     this._sloTuner = {
       enabled: false,
       minBufferMs: 250,
@@ -339,6 +350,31 @@ class SessionScheduler extends EventEmitter {
 
   setMemoStatsProvider(fn) {
     this._memoStatsProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setOtlpStatsProvider(fn) {
+    this._otlpStatsProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setSpanFinishedListener(onFinished, onUpdated = null) {
+    this._onSpanFinished = typeof onFinished === 'function' ? onFinished : null;
+    this._onSpanUpdated = typeof onUpdated === 'function' ? onUpdated : null;
+  }
+
+  getOtlpStats() {
+    if (!this._otlpStatsProvider) {
+      return { otlpSpansQueued: 0, otlpSpansExported: 0, otlpExportFailures: 0 };
+    }
+    try {
+      const st = this._otlpStatsProvider();
+      return {
+        otlpSpansQueued: Math.max(0, Math.floor(Number(st?.otlpSpansQueued) || 0)),
+        otlpSpansExported: Math.max(0, Math.floor(Number(st?.otlpSpansExported) || 0)),
+        otlpExportFailures: Math.max(0, Math.floor(Number(st?.otlpExportFailures) || 0)),
+      };
+    } catch {
+      return { otlpSpansQueued: 0, otlpSpansExported: 0, otlpExportFailures: 0 };
+    }
   }
 
   getMemoStats() {
@@ -457,21 +493,24 @@ class SessionScheduler extends EventEmitter {
     s.effectiveHedgeRefillRate = nextRefill;
 
     if (bufferChanged || hedgeChanged || refillChanged) {
-      let adjReason = reason;
-      if (refillChanged && nextRefill < prevRefill) adjReason = 'congestion_throttle';
-      else if (refillChanged && nextRefill > prevRefill) adjReason = 'congestion_recovered';
-      else if (bufferChanged && nextBuffer < prevBuffer) adjReason = 'clean_streak_tighten';
-      this._pushEvent(TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED, {
-        reason: scrubText(adjReason).slice(0, 48),
-        previousBufferMs: prevBuffer,
-        effectiveBufferMs: s.effectiveBufferMs,
-        effectiveHedgeMs: s.effectiveHedgeMs,
-        effectiveHedgeRefillRate: s.effectiveHedgeRefillRate,
-        cleanStreak: s.cleanStreak,
-        globalGradient: s.globalGradient,
-        p50TtftMs: p50,
-        p95TtftMs: p95,
-      });
+      const reasons = [];
+      if (bufferChanged && nextBuffer < prevBuffer) reasons.push('clean_streak_tighten');
+      if (refillChanged && nextRefill < prevRefill) reasons.push('congestion_throttle');
+      else if (refillChanged && nextRefill > prevRefill) reasons.push('congestion_recovered');
+      if (reasons.length === 0) reasons.push(reason);
+      for (const adjReason of reasons) {
+        this._pushEvent(TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED, {
+          reason: scrubText(adjReason).slice(0, 48),
+          previousBufferMs: prevBuffer,
+          effectiveBufferMs: s.effectiveBufferMs,
+          effectiveHedgeMs: s.effectiveHedgeMs,
+          effectiveHedgeRefillRate: s.effectiveHedgeRefillRate,
+          cleanStreak: s.cleanStreak,
+          globalGradient: s.globalGradient,
+          p50TtftMs: p50,
+          p95TtftMs: p95,
+        });
+      }
     }
 
     return this.getSloTunerState();
@@ -586,6 +625,13 @@ class SessionScheduler extends EventEmitter {
       memoHit: session.memoHit,
       coalesced: session.coalesced,
       mediaRepaired: session.mediaRepaired,
+      traceId: session.traceId,
+      spanId: session.spanId,
+      thinkingMs: session.thinkingMs,
+      thinkingTokensEst: session.thinkingTokensEst,
+      thinkingActive: session.thinkingActive,
+      thinkingRunaway: session.thinkingRunaway,
+      toolsMinified: session.toolsMinified,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -605,6 +651,9 @@ class SessionScheduler extends EventEmitter {
     activeSkills = [],
     declaredTools = [],
     contextEstimate = null,
+    traceId = '',
+    spanId = '',
+    parentSpanId = '',
   } = {}) {
     this._sessionSeq += 1;
     this._totals.totalRequests += 1;
@@ -670,6 +719,16 @@ class SessionScheduler extends EventEmitter {
       memoHit: false,
       coalesced: false,
       mediaRepaired: false,
+      traceId: scrubText(traceId).slice(0, 64),
+      spanId: scrubText(spanId).slice(0, 32),
+      parentSpanId: scrubText(parentSpanId).slice(0, 32),
+      finishReason: '',
+      thinkingMs: 0,
+      thinkingTokensEst: 0,
+      thinkingActive: false,
+      thinkingRunaway: false,
+      toolsMinified: false,
+      _countedThinkingTokens: 0,
       _cascadeRecorded: false,
       _phases: {
         queueMs: 0,
@@ -832,6 +891,16 @@ class SessionScheduler extends EventEmitter {
     }
     if (metrics.phase && !session.done) {
       session.phase = metrics.phase;
+    }
+    if (metrics.finishReason) {
+      session.finishReason = scrubText(metrics.finishReason).slice(0, 40);
+    }
+    if (metrics.thinking && typeof metrics.thinking === 'object') {
+      const tMs = Math.max(0, Math.round(Number(metrics.thinking.durationMs) || 0));
+      const tTok = Math.max(0, Math.round(Number(metrics.thinking.tokensEst) || 0));
+      if (tMs > session.thinkingMs) session.thinkingMs = tMs;
+      if (tTok > session.thinkingTokensEst) session.thinkingTokensEst = tTok;
+      session.thinkingActive = Boolean(metrics.thinking.active && !session.done);
     }
     if (!session.done) {
       if (session.phase === PHASES.THINKING) session.progressPct = Math.max(session.progressPct, 30);
@@ -1051,6 +1120,9 @@ class SessionScheduler extends EventEmitter {
         );
         break;
       }
+    }
+    if (session && this._onSpanUpdated) {
+      try { this._onSpanUpdated(session); } catch { /* ignore */ }
     }
     this._pendingHealEvents += 1;
     this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
@@ -1505,6 +1577,9 @@ class SessionScheduler extends EventEmitter {
         break;
       }
     }
+    if (session && this._onSpanUpdated) {
+      try { this._onSpanUpdated(session); } catch { /* ignore */ }
+    }
     this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
     return this._pushEvent(TELEMETRY_EVENT_TYPES.SCHEMA_HEALED, {
       sessionId: sessionId || '',
@@ -1587,6 +1662,9 @@ class SessionScheduler extends EventEmitter {
         if (routeId) wf.routeId = scrubText(routeId).slice(0, 64);
         break;
       }
+    }
+    if (session && this._onSpanUpdated) {
+      try { this._onSpanUpdated(session); } catch { /* ignore */ }
     }
     return { escalationsSucceeded: this._totals.escalationsSucceeded, latencyMs };
   }
@@ -1714,6 +1792,120 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  updateThinkingProgress(sessionId, thinkingStats = null) {
+    const session = this._sessions.get(sessionId);
+    if (!session || session.done || !thinkingStats || typeof thinkingStats !== 'object') return;
+    const tMs = Math.max(0, Math.round(Number(thinkingStats.durationMs) || 0));
+    const tTok = Math.max(0, Math.round(Number(thinkingStats.tokensEst) || 0));
+    if (tMs > session.thinkingMs) session.thinkingMs = tMs;
+    if (tTok > session.thinkingTokensEst) session.thinkingTokensEst = tTok;
+    session.thinkingActive = Boolean(thinkingStats.active);
+    session.updatedAtMs = this.now();
+    session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+  }
+
+  recordToolSchemaMinified(sessionId, {
+    routeId = '',
+    protocol = '',
+    model = '',
+    toolCount = 0,
+    beforeBytes = 0,
+    afterBytes = 0,
+    bytesSaved = 0,
+    tokensSavedEst = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const savedB = Math.max(0, Math.round(Number(bytesSaved) || 0));
+    const savedT = Math.max(0, Math.round(Number(tokensSavedEst) || 0));
+    this._totals.toolSchemasMinified += 1;
+    this._totals.toolSchemaBytesSaved += savedB;
+    this._totals.toolSchemaTokensSavedEst += savedT;
+    if (session) {
+      session.toolsMinified = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.toolsMinified = true;
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.TOOL_SCHEMA_MINIFIED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      toolCount: Math.max(0, Math.round(Number(toolCount) || 0)),
+      beforeBytes: Math.max(0, Math.round(Number(beforeBytes) || 0)),
+      afterBytes: Math.max(0, Math.round(Number(afterBytes) || 0)),
+      bytesSaved: savedB,
+      tokensSavedEst: savedT,
+    });
+  }
+
+  recordThinkingRunawayStopped(sessionId, {
+    routeId = '',
+    protocol = '',
+    trigger = 'max_thinking_tokens',
+    thinkingTokensEst = 0,
+    thinkingDurationMs = 0,
+    strategy = 'thinking_runaway_stepdown',
+    snippet = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const tokEst = Math.max(0, Math.round(Number(thinkingTokensEst) || 0));
+    const durMs = Math.max(0, Math.round(Number(thinkingDurationMs) || 0));
+    this._totals.thinkingRunawaysStopped += 1;
+    this._totals.totalThinkingTokens += tokEst;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.thinkingRunaway = true;
+      session.thinkingActive = false;
+      session.thinkingMs = Math.max(session.thinkingMs || 0, durMs);
+      session.thinkingTokensEst = Math.max(session.thinkingTokensEst || 0, tokEst);
+      session._countedThinkingTokens = (session._countedThinkingTokens || 0) + tokEst;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.thinkingRunaway = true;
+        this._waterfall[i].thinkingMs = Math.max(this._waterfall[i].thinkingMs || 0, durMs);
+        this._waterfall[i].thinkingTokensEst = Math.max(this._waterfall[i].thinkingTokensEst || 0, tokEst);
+        break;
+      }
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.THINKING_RUNAWAY_STOPPED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      trigger: scrubText(trigger).slice(0, 40),
+      thinkingTokensEst: tokEst,
+      thinkingDurationMs: durMs,
+      strategy: scrubText(strategy).slice(0, 40),
+      snippet: scrubText(snippet).slice(0, 120),
+    });
+  }
+
+  recordOtlpBatchExported({
+    count = 0,
+    endpoint = '',
+    statusCode = 200,
+    latencyMs = 0,
+  } = {}) {
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.OTLP_BATCH_EXPORTED, {
+      count: Math.max(0, Math.round(Number(count) || 0)),
+      endpoint: scrubText(endpoint).slice(0, 160),
+      statusCode: Number(statusCode) || 200,
+      latencyMs: Math.max(0, Math.round(Number(latencyMs) || 0)),
+    });
+  }
+
   _pushWaterfallEntry(session) {
     if (!session) return;
     const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
@@ -1733,6 +1925,7 @@ class SessionScheduler extends EventEmitter {
 
     const entry = {
       id: session.sessionId,
+      traceId: session.traceId || '',
       ts: session.completedAtIso || new Date(this.now()).toISOString(),
       routeId: session.routeId || '',
       model: session.actualModel || session.model || '',
@@ -1740,6 +1933,8 @@ class SessionScheduler extends EventEmitter {
       status: session.statusCode || 200,
       totalMs,
       ttftMs: session.ttftMs,
+      thinkingMs: Math.max(0, Math.round(session.thinkingMs || 0)),
+      thinkingTokensEst: Math.max(0, Math.round(session.thinkingTokensEst || 0)),
       phases: {
         queueMs,
         normalizeMs,
@@ -1762,6 +1957,8 @@ class SessionScheduler extends EventEmitter {
         memoHit: Boolean(session.memoHit),
         coalesced: Boolean(session.coalesced),
         mediaRepaired: Boolean(session.mediaRepaired),
+        thinkingRunaway: Boolean(session.thinkingRunaway),
+        toolsMinified: Boolean(session.toolsMinified),
       },
     };
     this._waterfall.push(entry);
@@ -1810,6 +2007,7 @@ class SessionScheduler extends EventEmitter {
     this._applyTapMetrics(session, metrics);
 
     session.done = true;
+    session.thinkingActive = false;
     session.phase = PHASES.DONE;
     session.statusCode = Number(statusCode) || 200;
     session.progressPct = 100;
@@ -1848,6 +2046,11 @@ class SessionScheduler extends EventEmitter {
     });
     this._totals.totalReasoningTokens += session.usage.reasoningTokens || 0;
     this._totals.totalOutputTokens += session.usage.outputTokens || 0;
+    const finalThinkTok = Math.max(session.usage.reasoningTokens || 0, session.thinkingTokensEst || 0);
+    if (!session.memoHit && finalThinkTok > (session._countedThinkingTokens || 0)) {
+      this._totals.totalThinkingTokens += finalThinkTok - (session._countedThinkingTokens || 0);
+      session._countedThinkingTokens = finalThinkTok;
+    }
     if (session.ttftMs !== null && !session.memoHit) {
       this._totals.ttftSumMs += session.ttftMs;
       this._totals.ttftCount += 1;
@@ -1863,6 +2066,9 @@ class SessionScheduler extends EventEmitter {
     }
     this._pushWaterfallEntry(session);
     this._recordThroughputSample({ ttftMs: session.ttftMs, force: true });
+    if (this._onSpanFinished) {
+      try { this._onSpanFinished(session); } catch { /* ignore */ }
+    }
 
     const projected = this._projectSession(session);
     this._pushEvent('session:done', {
@@ -1898,6 +2104,7 @@ class SessionScheduler extends EventEmitter {
     this._applyTapMetrics(session, metrics);
 
     session.done = true;
+    session.thinkingActive = false;
     session.phase = PHASES.ERROR;
     session.statusCode = Number(statusCode) || 502;
     session.error = scrubText(error).slice(0, 240);
@@ -1921,6 +2128,9 @@ class SessionScheduler extends EventEmitter {
     this._totals.latencyCount += 1;
     this._pushWaterfallEntry(session);
     this._recordThroughputSample({ ttftMs: session.ttftMs, force: true });
+    if (this._onSpanFinished) {
+      try { this._onSpanFinished(session); } catch { /* ignore */ }
+    }
 
     const projected = this._projectSession(session);
     this._pushEvent('session:error', {
@@ -2029,6 +2239,12 @@ class SessionScheduler extends EventEmitter {
       ? Math.min(1, round4(this._totals.selfHealsSucceeded / this._totals.selfHealsAttempted))
       : null;
 
+    const otlpStats = this.getOtlpStats();
+    let activeThinkingSessions = 0;
+    for (const s of active) {
+      if (s.thinkingActive) activeThinkingSessions += 1;
+    }
+
     const shield = {
       client: focus?.client || 'Codex CLI',
       route: focus?.routeName || focus?.routeId || 'ColdCoffee Native Kernel',
@@ -2061,6 +2277,12 @@ class SessionScheduler extends EventEmitter {
       multimodalRepairs: this._totals.multimodalRepairs,
       effectiveBufferMs: this._sloTuner.effectiveBufferMs,
       globalGradient: this._sloTuner.globalGradient,
+      otlpSpansExported: otlpStats.otlpSpansExported,
+      toolSchemasMinified: this._totals.toolSchemasMinified,
+      toolSchemaTokensSavedEst: this._totals.toolSchemaTokensSavedEst,
+      thinkingRunawaysStopped: this._totals.thinkingRunawaysStopped,
+      totalThinkingTokens: this._totals.totalThinkingTokens,
+      activeThinkingSessions,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -2149,12 +2371,14 @@ class SessionScheduler extends EventEmitter {
     }));
 
     const memoStats = this.getMemoStats();
+    const otlpStats = this.getOtlpStats();
     const sloTuner = this.getSloTunerState();
+    const activeThinkingSessions = activeSessions.filter((s) => s.thinkingActive).length;
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.6.0',
+        version: kernelMeta.version || '5.7.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -2198,6 +2422,15 @@ class SessionScheduler extends EventEmitter {
         memoBytes: memoStats.bytes,
         multimodalRepairs: this._totals.multimodalRepairs,
         sloTuner,
+        otlpSpansQueued: otlpStats.otlpSpansQueued,
+        otlpSpansExported: otlpStats.otlpSpansExported,
+        otlpExportFailures: otlpStats.otlpExportFailures,
+        toolSchemasMinified: this._totals.toolSchemasMinified,
+        toolSchemaBytesSaved: this._totals.toolSchemaBytesSaved,
+        toolSchemaTokensSavedEst: this._totals.toolSchemaTokensSavedEst,
+        thinkingRunawaysStopped: this._totals.thinkingRunawaysStopped,
+        totalThinkingTokens: this._totals.totalThinkingTokens,
+        activeThinkingSessions,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

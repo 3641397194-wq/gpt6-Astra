@@ -695,8 +695,9 @@ class CircuitBreaker {
         }
       }
       const routeP50 = computeMedian(rec.recentTtftSamples);
-      const baseMin = Math.max(1, rec.minTtftMs);
-      const curP50 = Math.max(1, routeP50 ?? val);
+      // Sub-25ms noise floor absorbs Windows 15.6ms OS timer quantization & fast loopback jitter
+      const baseMin = Math.max(25, rec.minTtftMs);
+      const curP50 = Math.max(25, routeP50 ?? val);
       rec.latencyGradient = round4(Math.max(0.5, Math.min(1.0, baseMin / curP50)));
     }
 

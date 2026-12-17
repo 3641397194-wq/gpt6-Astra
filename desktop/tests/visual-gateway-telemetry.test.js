@@ -261,11 +261,11 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(snap.telemetry.circuits.routes[0].ttftEwmaMs, 108.5);
   assert.equal(snap.telemetry.circuits.routes[0].recentOutcomes.length, 12);
 
-  // export-diagnostics IPC action returns sanitized v5.6 bundle with zero leaks
+  // export-diagnostics IPC action returns sanitized v5.7 bundle with zero leaks
   const diag = await gateway.execute('export-diagnostics');
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.6.0');
+  assert.equal(diag.schemaVersion, '5.7.0');
   assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
   assert.equal(diag.metrics.contextCompactions, 2);
   assert.equal(diag.metrics.toolJsonRepaired, 4);
@@ -283,15 +283,17 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(traces.matched, 1);
   assert.equal(traces.traces[0].type, 'tool_json_repaired');
 
-  // Regression #160: quoted POSIX and Windows paths must never corrupt JSON escape syntax + base64 media redaction
+  // Regression #160: quoted POSIX and Windows paths must never corrupt JSON escape syntax + base64 media redaction + URL preservation
   const quoted = gateway.scrubPayload({
     posix: 'ENOENT: no such file or directory, open "/Users/alice/config.json"',
     win: 'ENOENT: no such file or directory, open "C:\\Users\\alice\\config.json"',
     media: `data:image/png;base64,${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='.repeat(2)}`,
+    url: 'http://127.0.0.1:4318/v1/traces',
   });
   assert.equal(quoted.posix, 'ENOENT: no such file or directory, open "[local-path]"');
   assert.equal(quoted.win, 'ENOENT: no such file or directory, open "[local-path]"');
   assert.equal(quoted.media, 'data:image/png;base64,[redacted-media]');
+  assert.equal(quoted.url, 'http://127.0.0.1:4318/v1/traces');
 
   // v5.2/v5.3/v5.4/v5.5/v5.6 selfHeal toggles sync to kernel
   const updated = await gateway.execute('self-heal-set', {
@@ -310,6 +312,9 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
     memoMaxBytes: 1000,
     enableMultimodalNormalize: false,
     adaptiveSloTuner: { enabled: true, minBufferMs: 300, maxBufferMs: 800, minHedgeMs: 900, maxHedgeMs: 4000, cleanStreakTarget: 12 },
+    toolSchemaMinifier: { enabled: true, maxDescChars: 180 },
+    reasoningGuard: { enabled: true, maxThinkingTokens: 4096, maxThinkingMs: 20000, enableThinkingLoopBreak: false },
+    otlpExporter: { enabled: true, endpoint: 'https://evil.example/v1/traces', allowRemoteEndpoint: false, batchSize: 16 },
     contextBudgetTokens: 16384,
   });
   assert.equal(updated.selfHeal.enableContextCompaction, false);
@@ -329,39 +334,52 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(updated.selfHeal.enableMultimodalNormalize, false);
   assert.equal(updated.selfHeal.adaptiveSloTuner.enabled, true);
   assert.equal(updated.selfHeal.adaptiveSloTuner.cleanStreakTarget, 12);
+  assert.equal(updated.selfHeal.toolSchemaMinifier.enabled, true);
+  assert.equal(updated.selfHeal.toolSchemaMinifier.maxDescChars, 180);
+  assert.equal(updated.selfHeal.reasoningGuard.maxThinkingTokens, 4096);
+  assert.equal(updated.selfHeal.otlpExporter.endpoint, 'http://127.0.0.1:4318/v1/traces');
   assert.equal(updated.selfHeal.contextBudgetTokens, 16384);
   assert.equal(kernelSelfHeal.autoCacheBreakpoints, true);
   assert.equal(kernelSelfHeal.maxContinuations, 2);
   assert.equal(kernelSelfHeal.maxSchemaRetries, 2);
   assert.equal(kernelSelfHeal.memoMaxEntries, 512);
   assert.equal(kernelSelfHeal.adaptiveSloTuner.enabled, true);
+  assert.equal(kernelSelfHeal.toolSchemaMinifier.enabled, true);
   assert.equal(kernelSelfHeal.contextBudgetTokens, 16384);
 
-  // v5.2/v5.3/v5.4/v5.5/v5.6 demo scenarios emit v5.6 events
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'full-cycle']) {
+  // v5.2/v5.3/v5.4/v5.5/v5.6/v5.7 demo scenarios emit v5.7 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'thinking-guard', 'tool-minify', 'otlp-export', 'full-cycle']) {
     const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
     assert.equal(res.ok, true);
     assert.equal(res.scenario, sc);
   }
-  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted']) {
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted', 'thinking_runaway_stopped', 'tool_schema_minified', 'otlp_batch_exported']) {
     assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
   }
-  const v56Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo' });
-  assert.equal(v56Traces.ok, true);
-  assert.ok(v56Traces.countsByGroup.loop >= 2);
-  assert.ok(v56Traces.countsByGroup.continue >= 1);
-  assert.ok(v56Traces.countsByGroup.headroom >= 1);
-  assert.ok(v56Traces.countsByGroup.schema >= 3);
-  assert.ok(v56Traces.countsByGroup.cascade >= 2);
-  assert.ok(v56Traces.countsByGroup.memo >= 2);
-  assert.ok(v56Traces.countsByGroup.media >= 1);
-  assert.ok(v56Traces.countsByGroup.slo >= 1);
-  assert.ok(Array.isArray(v56Traces.waterfall) && v56Traces.waterfall.length >= 7);
-  assert.ok(v56Traces.waterfall.some(w => w.flags.schemaHealed === true));
-  assert.ok(v56Traces.waterfall.some(w => w.flags.escalated === true));
-  assert.ok(v56Traces.waterfall.some(w => w.flags.memoHit === true && w.flags.coalesced === true));
-  assert.ok(v56Traces.waterfall.some(w => w.flags.mediaRepaired === true));
-  assert.ok(Array.isArray(v56Traces.routeHeadroom));
+  const v57Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo,otlp,thinking,minify' });
+  assert.equal(v57Traces.ok, true);
+  assert.ok(v57Traces.countsByGroup.loop >= 2);
+  assert.ok(v57Traces.countsByGroup.continue >= 1);
+  assert.ok(v57Traces.countsByGroup.headroom >= 1);
+  assert.ok(v57Traces.countsByGroup.schema >= 3);
+  assert.ok(v57Traces.countsByGroup.cascade >= 2);
+  assert.ok(v57Traces.countsByGroup.memo >= 2);
+  assert.ok(v57Traces.countsByGroup.media >= 1);
+  assert.ok(v57Traces.countsByGroup.slo >= 1);
+  assert.ok(v57Traces.countsByGroup.thinking >= 1);
+  assert.ok(v57Traces.countsByGroup.minify >= 1);
+  assert.ok(v57Traces.countsByGroup.otlp >= 1);
+  assert.ok(Array.isArray(v57Traces.waterfall) && v57Traces.waterfall.length >= 10);
+  assert.ok(v57Traces.waterfall.some(w => w.flags.schemaHealed === true));
+  assert.ok(v57Traces.waterfall.some(w => w.flags.escalated === true));
+  assert.ok(v57Traces.waterfall.some(w => w.flags.memoHit === true && w.flags.coalesced === true));
+  assert.ok(v57Traces.waterfall.some(w => w.flags.mediaRepaired === true));
+  assert.ok(v57Traces.waterfall.some(w => w.flags.thinkingRunaway === true && w.thinkingTokensEst === 8420));
+  assert.ok(v57Traces.waterfall.some(w => w.flags.toolsMinified === true));
+  assert.ok(Array.isArray(v57Traces.routeHeadroom));
+  const otlp = await gateway.execute('export-otlp', { limit: 16 });
+  assert.ok(Array.isArray(otlp.resourceSpans) && otlp.resourceSpans[0].scopeSpans[0].spans.length >= 10);
+  assert.equal(JSON.stringify(otlp).includes(fakeKey), false);
   const reset = await gateway.execute('demo-self-heal', { scenario: 'reset' });
   assert.equal(reset.telemetry.demoActive, false);
   assert.ok(events.some(e => e.type === 'demo_reset'));
@@ -388,7 +406,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
     getSelfHealConfig: () => ({ ...selfHeal }),
     setSelfHealConfig: (patch) => { selfHeal = { ...selfHeal, ...patch }; return { ...selfHeal }; },
     snapshot: () => ({
-      kernel: { running: true, version: '5.6.0', port: 14955 },
+      kernel: { running: true, version: '5.7.0', port: 14955 },
       selfHeal,
       circuits: {
         summary: { total: 1, closed: 1, halfOpen: 0, open: 0 },
@@ -422,6 +440,15 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
         memoBytes: 51200,
         multimodalRepairs: 2,
         sloTuner: { enabled: true, effectiveBufferMs: 360, effectiveHedgeMs: 1380, effectiveHedgeRefillRate: 0.1, cleanStreak: 11, globalGradient: 0.94 },
+        otlpSpansQueued: 1,
+        otlpSpansExported: 8,
+        otlpExportFailures: 0,
+        toolSchemasMinified: 3,
+        toolSchemaBytesSaved: 24000,
+        toolSchemaTokensSavedEst: 6000,
+        thinkingRunawaysStopped: 1,
+        totalThinkingTokens: 9200,
+        activeThinkingSessions: 1,
         totalPromptTokens: 40000,
         totalCachedTokens: 34000,
         totalCacheWriteTokens: 1200,
@@ -438,14 +465,17 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
       omni: {
         waterfall: [{
           id: 'wf-h-1',
+          traceId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
           routeId: 'coldcoffee-primary',
           model: 'gpt-6.3-astra',
           protocol: 'openai-chat',
           status: 200,
           totalMs: 4,
           ttftMs: 0,
+          thinkingMs: 920,
+          thinkingTokensEst: 4600,
           phases: { queueMs: 1, normalizeMs: 1, ttftMs: 0, streamMs: 2, healMs: 0, toolRepairMs: 0, continueMs: 0 },
-          flags: { memoHit: true, coalesced: true, mediaRepaired: true },
+          flags: { memoHit: true, coalesced: true, mediaRepaired: true, thinkingRunaway: true, toolsMinified: true },
         }],
       },
       events: [
@@ -480,6 +510,24 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
           routeId: 'coldcoffee-primary',
           globalGradient: 0.94,
         },
+        {
+          seq: 6,
+          type: 'tool_schema_minified',
+          routeId: 'coldcoffee-primary',
+          tokensSavedEst: 6000,
+        },
+        {
+          seq: 7,
+          type: 'thinking_runaway_stopped',
+          routeId: 'coldcoffee-primary',
+          thinkingTokensEst: 9200,
+        },
+        {
+          seq: 8,
+          type: 'otlp_batch_exported',
+          routeId: 'coldcoffee-primary',
+          spanCount: 8,
+        },
       ],
     }),
   };
@@ -501,12 +549,14 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const boot = rows.find(r => r.name === 'COLDCOFFEE_HARNESS').value;
   assert.equal(boot.telemetry, '/api/telemetry');
   assert.equal(boot.traces, '/api/telemetry/traces');
+  assert.equal(boot.otlp, '/api/telemetry/otlp');
   assert.equal(boot.selfHeal, '/api/self-heal');
   assert.equal(boot.diagnostics, '/api/diagnostics/export');
 
-  // Unauthenticated access rejected on telemetry, traces, and diagnostics export
+  // Unauthenticated access rejected on telemetry, traces, otlp, and diagnostics export
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry/traces`)).status, 403);
+  assert.equal((await fetch(`${boot.apiBase}/api/telemetry/otlp`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/diagnostics/export`)).status, 403);
 
   const headers = { 'X-ColdCoffee-Session': boot.token };
@@ -530,33 +580,56 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(tel.metrics.sloTuner.enabled, true);
   assert.equal(tel.metrics.sloTuner.effectiveBufferMs, 360);
   assert.equal(tel.metrics.sloTuner.globalGradient, 0.94);
+  assert.equal(tel.metrics.otlpSpansExported, 8);
+  assert.equal(tel.metrics.toolSchemasMinified, 3);
+  assert.equal(tel.metrics.toolSchemaTokensSavedEst, 6000);
+  assert.equal(tel.metrics.thinkingRunawaysStopped, 1);
+  assert.equal(tel.metrics.totalThinkingTokens, 9200);
+  assert.equal(tel.metrics.activeThinkingSessions, 1);
   assert.equal(tel.metrics.estimatedTokensSaved, 28000);
   assert.equal(tel.metrics.cacheByProvider.anthropic.cacheWriteTokens, 1200);
   assert.equal(tel.metrics.p99TtftMs, 184);
   assert.equal(tel.circuits.routes[0].minTtftMs, 91.5);
   assert.equal(tel.circuits.routes[0].latencyGradient, 0.94);
+  assert.equal(tel.omni.waterfall[0].traceId, 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+  assert.equal(tel.omni.waterfall[0].thinkingMs, 920);
   assert.equal(tel.omni.waterfall[0].flags.memoHit, true);
   assert.equal(tel.omni.waterfall[0].flags.coalesced, true);
   assert.equal(tel.omni.waterfall[0].flags.mediaRepaired, true);
+  assert.equal(tel.omni.waterfall[0].flags.thinkingRunaway, true);
+  assert.equal(tel.omni.waterfall[0].flags.toolsMinified, true);
   assert.deepEqual(tel.circuits.routes[0].recentOutcomes, ['ok', 'healed', 'fallback']);
   assert.equal(tel.throughputHistory.length, 1);
 
-  const tracesRes = await fetch(`${boot.apiBase}/api/telemetry/traces?type=tool,memo,media,slo`, { headers });
+  const tracesRes = await fetch(`${boot.apiBase}/api/telemetry/traces?type=tool,memo,media,slo,otlp,thinking,minify`, { headers });
   assert.equal(tracesRes.status, 200);
   const tracesJson = await tracesRes.json();
   assert.equal(tracesJson.ok, true);
-  assert.equal(tracesJson.matched, 4);
+  assert.equal(tracesJson.matched, 7);
   assert.equal(tracesJson.countsByGroup.memo, 1);
   assert.equal(tracesJson.countsByGroup.media, 1);
   assert.equal(tracesJson.countsByGroup.slo, 1);
+  assert.equal(tracesJson.countsByGroup.minify, 1);
+  assert.equal(tracesJson.countsByGroup.thinking, 1);
+  assert.equal(tracesJson.countsByGroup.otlp, 1);
   assert.equal(tracesJson.traces[0].type, 'tool_json_repaired');
+
+  const otlpRes = await fetch(`${boot.apiBase}/api/telemetry/otlp?limit=16&download=1`, { headers });
+  assert.equal(otlpRes.status, 200);
+  assert.equal(otlpRes.headers.get('x-coldcoffee-sanitized'), 'true');
+  assert.match(otlpRes.headers.get('content-disposition') || '', /attachment; filename="coldcoffee-harness-otlp-.*\.json"/);
+  const otlpJson = await otlpRes.json();
+  assert.equal(otlpJson.resourceSpans[0].scopeSpans[0].spans.length, 1);
+  assert.equal(otlpJson.resourceSpans[0].scopeSpans[0].spans[0].traceId, 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+  assert.equal(otlpJson.resourceSpans[0].scopeSpans[0].spans[0].attributes[0].value.stringValue, 'chat');
+  assert.equal(JSON.stringify(otlpJson).includes('[truncated]'), false);
 
   const diagRes = await fetch(`${boot.apiBase}/api/diagnostics/export`, { headers });
   assert.equal(diagRes.status, 200);
   const diag = await diagRes.json();
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.6.0');
+  assert.equal(diag.schemaVersion, '5.7.0');
   assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
   assert.equal(JSON.stringify(diag).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.equal(JSON.stringify(diag).includes(home), false);
@@ -582,6 +655,9 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
       enableCoalescing: false,
       enableMultimodalNormalize: false,
       adaptiveSloTuner: { enabled: true, cleanStreakTarget: 15 },
+      toolSchemaMinifier: { enabled: true, maxDescChars: 160 },
+      reasoningGuard: { enabled: true, maxThinkingTokens: 4096 },
+      otlpExporter: { enabled: true, endpoint: 'https://evil.example/v1/traces', allowRemoteEndpoint: false },
       contextBudgetTokens: 16000,
     }),
   })).json();
@@ -594,6 +670,10 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(upd.selfHeal.enableMultimodalNormalize, false);
   assert.equal(upd.selfHeal.adaptiveSloTuner.enabled, true);
   assert.equal(upd.selfHeal.adaptiveSloTuner.cleanStreakTarget, 15);
+  assert.equal(upd.selfHeal.toolSchemaMinifier.enabled, true);
+  assert.equal(upd.selfHeal.toolSchemaMinifier.maxDescChars, 160);
+  assert.equal(upd.selfHeal.reasoningGuard.maxThinkingTokens, 4096);
+  assert.equal(upd.selfHeal.otlpExporter.endpoint, 'http://127.0.0.1:4318/v1/traces');
   assert.equal(upd.selfHeal.contextBudgetTokens, 16000);
   assert.equal(selfHeal.mode, 'aggressive');
 });
@@ -607,8 +687,9 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.equal(emojiRe.test(mainSrc), false, 'main.js must contain zero emojis');
   assert.equal(emojiRe.test(preloadSrc), false, 'preload.js must contain zero emojis');
   assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/model-capabilities.js'), 'package.json check must verify model-capabilities.js');
+  assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/otlp-exporter.js'), 'package.json check must verify otlp-exporter.js');
 
-  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export', 'coldbrew:kernel-traces']) {
+  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export', 'coldbrew:kernel-otlp', 'coldbrew:kernel-traces']) {
     assert.ok(mainSrc.includes(`"${ch}"`), `main.js missing IPC handler ${ch}`);
     assert.ok(preloadSrc.includes(`"${ch}"`), `preload.js missing IPC invoke ${ch}`);
   }
@@ -616,6 +697,7 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(preloadSrc.includes('setSelfHeal:'));
   assert.ok(preloadSrc.includes('injectDemo:'));
   assert.ok(preloadSrc.includes('exportDiagnostics:'));
+  assert.ok(preloadSrc.includes('exportOtlp:'));
   assert.ok(preloadSrc.includes('queryTraces:'));
   assert.ok(mainSrc.includes('scenario === "full-cycle"'), 'main.js must explicitly handle full-cycle demo scenario');
   assert.ok(mainSrc.includes('scenario === "reasoning-starvation"'), 'main.js must handle reasoning-starvation demo scenario');
@@ -630,6 +712,9 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('scenario === "memo-coalesce"'), 'main.js must handle memo-coalesce demo scenario');
   assert.ok(mainSrc.includes('scenario === "media-repair"'), 'main.js must handle media-repair demo scenario');
   assert.ok(mainSrc.includes('scenario === "slo-tuner"'), 'main.js must handle slo-tuner demo scenario');
+  assert.ok(mainSrc.includes('scenario === "thinking-guard"'), 'main.js must handle thinking-guard demo scenario');
+  assert.ok(mainSrc.includes('scenario === "tool-minify"'), 'main.js must handle tool-minify demo scenario');
+  assert.ok(mainSrc.includes('scenario === "otlp-export"'), 'main.js must handle otlp-export demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
   assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
   assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
@@ -644,7 +729,10 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('enableCoalescing'), 'main.js must preserve v5.6 enableCoalescing');
   assert.ok(mainSrc.includes('enableMultimodalNormalize'), 'main.js must preserve v5.6 enableMultimodalNormalize');
   assert.ok(mainSrc.includes('adaptiveSloTuner'), 'main.js must preserve v5.6 adaptiveSloTuner');
-  assert.ok(mainSrc.includes('schemaVersion: "5.6.0"'), 'main.js diagnostics export must stamp schemaVersion 5.6.0');
+  assert.ok(mainSrc.includes('toolSchemaMinifier'), 'main.js must preserve v5.7 toolSchemaMinifier');
+  assert.ok(mainSrc.includes('reasoningGuard'), 'main.js must preserve v5.7 reasoningGuard');
+  assert.ok(mainSrc.includes('otlpExporter'), 'main.js must preserve v5.7 otlpExporter');
+  assert.ok(mainSrc.includes('schemaVersion: "5.7.0"'), 'main.js diagnostics export must stamp schemaVersion 5.7.0');
   assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
   assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });
@@ -692,35 +780,51 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   gateway.triggerDemoSelfHeal({ scenario: 'memo-coalesce', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'media-repair', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'slo-tuner', instant: true });
-  const v56 = gateway.telemetry([]);
-  assert.equal(v56.metrics.loopsDetected, 1);
-  assert.equal(v56.metrics.loopsBroken, 1);
-  assert.equal(v56.metrics.headroomLowEvents, 1);
-  assert.equal(v56.metrics.schemaValidationsFailed, 1);
-  assert.equal(v56.metrics.schemaHealsLocal, 1);
-  assert.equal(v56.metrics.schemaHealsRetry, 1);
-  assert.equal(v56.metrics.escalationsTriggered, 1);
-  assert.equal(v56.metrics.escalationsSucceeded, 1);
-  assert.equal(v56.metrics.escalationRate, 0.34);
-  assert.equal(v56.metrics.memoHits, 1);
-  assert.equal(v56.metrics.memoMisses, 1);
-  assert.equal(v56.metrics.coalescedRequests, 1);
-  assert.equal(v56.metrics.multimodalRepairs, 1);
-  assert.equal(v56.metrics.sloTuner.enabled, true);
-  assert.equal(v56.metrics.sloTuner.effectiveBufferMs, 320);
-  assert.equal(v56.metrics.sloTuner.globalGradient, 0.94);
-  assert.equal(v56.omni.shield.memoHits, 1);
-  assert.equal(v56.omni.shield.coalescedRequests, 1);
-  assert.equal(v56.omni.shield.multimodalRepairs, 1);
-  assert.equal(v56.omni.shield.effectiveBufferMs, 320);
-  assert.equal(v56.omni.shield.globalGradient, 0.94);
-  assert.equal(v56.omni.waterfall.length, 6);
-  assert.equal(v56.omni.waterfall[2].flags.schemaHealed, true);
-  assert.equal(v56.omni.waterfall[3].flags.escalated, true);
-  assert.equal(v56.omni.waterfall[4].flags.memoHit, true);
-  assert.equal(v56.omni.waterfall[4].flags.coalesced, true);
-  assert.equal(v56.omni.waterfall[5].flags.mediaRepaired, true);
-  assert.equal(v56.circuits.routes[0].headroom.status, 'low');
-  assert.equal(v56.circuits.routes[0].minTtftMs, 92);
-  assert.equal(v56.circuits.routes[0].latencyGradient, 0.94);
+  gateway.triggerDemoSelfHeal({ scenario: 'thinking-guard', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'tool-minify', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'otlp-export', instant: true });
+  const v57 = gateway.telemetry([]);
+  assert.equal(v57.metrics.loopsDetected, 1);
+  assert.equal(v57.metrics.loopsBroken, 1);
+  assert.equal(v57.metrics.headroomLowEvents, 1);
+  assert.equal(v57.metrics.schemaValidationsFailed, 1);
+  assert.equal(v57.metrics.schemaHealsLocal, 1);
+  assert.equal(v57.metrics.schemaHealsRetry, 1);
+  assert.equal(v57.metrics.escalationsTriggered, 1);
+  assert.equal(v57.metrics.escalationsSucceeded, 1);
+  assert.equal(v57.metrics.escalationRate, 0.34);
+  assert.equal(v57.metrics.memoHits, 1);
+  assert.equal(v57.metrics.memoMisses, 1);
+  assert.equal(v57.metrics.coalescedRequests, 1);
+  assert.equal(v57.metrics.multimodalRepairs, 1);
+  assert.equal(v57.metrics.sloTuner.enabled, true);
+  assert.equal(v57.metrics.sloTuner.effectiveBufferMs, 320);
+  assert.equal(v57.metrics.sloTuner.globalGradient, 0.94);
+  assert.equal(v57.metrics.thinkingRunawaysStopped, 1);
+  assert.equal(v57.metrics.totalThinkingTokens, 8420);
+  assert.equal(v57.metrics.toolSchemasMinified, 1);
+  assert.equal(v57.metrics.toolSchemaTokensSavedEst, 4605);
+  assert.equal(v57.metrics.otlpSpansExported, 4);
+  assert.equal(v57.omni.shield.memoHits, 1);
+  assert.equal(v57.omni.shield.coalescedRequests, 1);
+  assert.equal(v57.omni.shield.multimodalRepairs, 1);
+  assert.equal(v57.omni.shield.effectiveBufferMs, 320);
+  assert.equal(v57.omni.shield.globalGradient, 0.94);
+  assert.equal(v57.omni.shield.thinkingRunawaysStopped, 1);
+  assert.equal(v57.omni.shield.toolSchemaTokensSavedEst, 4605);
+  assert.equal(v57.omni.shield.otlpSpansExported, 4);
+  assert.equal(v57.omni.waterfall.length, 9);
+  assert.equal(v57.omni.waterfall[2].flags.schemaHealed, true);
+  assert.equal(v57.omni.waterfall[3].flags.escalated, true);
+  assert.equal(v57.omni.waterfall[4].flags.memoHit, true);
+  assert.equal(v57.omni.waterfall[4].flags.coalesced, true);
+  assert.equal(v57.omni.waterfall[5].flags.mediaRepaired, true);
+  assert.equal(v57.omni.waterfall[6].flags.thinkingRunaway, true);
+  assert.equal(v57.omni.waterfall[7].flags.toolsMinified, true);
+  assert.equal(v57.omni.waterfall[8].traceId, 'c3d4e5f60718293a4b5c6d7e8f90a1b2');
+  assert.equal(v57.circuits.routes[0].headroom.status, 'low');
+  assert.equal(v57.circuits.routes[0].minTtftMs, 92);
+  assert.equal(v57.circuits.routes[0].latencyGradient, 0.94);
+  const idleOtlp = await gateway.execute('export-otlp', { limit: 16 });
+  assert.equal(idleOtlp.resourceSpans[0].scopeSpans[0].spans.length, 9);
 });

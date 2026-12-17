@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
 const MIME = {
@@ -39,6 +40,25 @@ const DEFAULT_ADAPTIVE_SLO_TUNER = Object.freeze({
   maxHedgeMs: 5000,
   cleanStreakTarget: 10,
 });
+const DEFAULT_TOOL_SCHEMA_MINIFIER = Object.freeze({
+  enabled: false,
+  maxDescChars: 240,
+});
+const DEFAULT_REASONING_GUARD = Object.freeze({
+  enabled: true,
+  maxThinkingTokens: 8192,
+  maxThinkingMs: 45000,
+  enableThinkingLoopBreak: true,
+});
+const DEFAULT_OTLP_EXPORTER = Object.freeze({
+  enabled: false,
+  endpoint: 'http://127.0.0.1:4318/v1/traces',
+  batchSize: 32,
+  flushIntervalMs: 5000,
+  maxQueueSpans: 512,
+  timeoutMs: 3000,
+  allowRemoteEndpoint: false,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -67,6 +87,9 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   memoMaxBytes: 8388608,
   enableMultimodalNormalize: true,
   adaptiveSloTuner: DEFAULT_ADAPTIVE_SLO_TUNER,
+  toolSchemaMinifier: DEFAULT_TOOL_SCHEMA_MINIFIER,
+  reasoningGuard: DEFAULT_REASONING_GUARD,
+  otlpExporter: DEFAULT_OTLP_EXPORTER,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -95,6 +118,9 @@ const V52_NAMED_EVENTS = new Set([
   'request_coalesced',
   'multimodal_repaired',
   'slo_tuner_adjusted',
+  'tool_schema_minified',
+  'thinking_runaway_stopped',
+  'otlp_batch_exported',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
@@ -103,6 +129,7 @@ const V53_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V54_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V55_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V56_NAMED_EVENTS = V52_NAMED_EVENTS;
+const V57_NAMED_EVENTS = V52_NAMED_EVENTS;
 
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -120,6 +147,9 @@ const DEMO_SCENARIOS = Object.freeze([
   'memo-coalesce',
   'media-repair',
   'slo-tuner',
+  'thinking-guard',
+  'tool-minify',
+  'otlp-export',
   'full-cycle',
   'reset',
 ]);
@@ -141,6 +171,9 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   memo: new Set(['cache_memo_hit', 'request_coalesced']),
   media: new Set(['multimodal_repaired']),
   slo: new Set(['slo_tuner_adjusted']),
+  otlp: new Set(['otlp_batch_exported']),
+  thinking: new Set(['thinking_runaway_stopped']),
+  minify: new Set(['tool_schema_minified']),
 });
 
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
@@ -254,18 +287,18 @@ function scrubText(input, extraPaths = []) {
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
     .replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]{40,}/gi, '[redacted-base64]')
     .replace(/([?&](?:key|token|api_key|secret|password)=)[^\s&#"<>]+/gi, '$1[redacted]')
-    .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
+    .replace(/(?:(?<![A-Za-z0-9_.+-])[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
 }
 
 function scrubValue(value, extraPaths = [], depth = 0, seen = new WeakSet()) {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return scrubText(value, extraPaths);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (depth >= 8) return '[truncated]';
+  if (depth >= 14) return '[truncated]';
   if (Array.isArray(value)) {
     if (seen.has(value)) return '[circular]';
     seen.add(value);
-    const arr = value.slice(0, 100).map(item => scrubValue(item, extraPaths, depth + 1, seen));
+    const arr = value.slice(0, 256).map(item => scrubValue(item, extraPaths, depth + 1, seen));
     seen.delete(value);
     return arr;
   }
@@ -347,6 +380,57 @@ function sanitizeSloTunerMetrics(raw) {
     effectiveHedgeRefillRate,
     cleanStreak: Math.max(0, Math.round(Number(s.cleanStreak) || 0)),
     globalGradient,
+  };
+}
+
+function sanitizeToolSchemaMinifier(raw, fallback = DEFAULT_TOOL_SCHEMA_MINIFIER) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_TOOL_SCHEMA_MINIFIER, ...fallback } : { ...DEFAULT_TOOL_SCHEMA_MINIFIER };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    maxDescChars: clampInt(src.maxDescChars ?? base.maxDescChars, 40, 1024, DEFAULT_TOOL_SCHEMA_MINIFIER.maxDescChars),
+  };
+}
+
+function sanitizeReasoningGuard(raw, fallback = DEFAULT_REASONING_GUARD) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_REASONING_GUARD, ...fallback } : { ...DEFAULT_REASONING_GUARD };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : base.enabled !== false,
+    maxThinkingTokens: clampInt(src.maxThinkingTokens ?? base.maxThinkingTokens, 256, 200000, DEFAULT_REASONING_GUARD.maxThinkingTokens),
+    maxThinkingMs: clampInt(src.maxThinkingMs ?? base.maxThinkingMs, 1000, 600000, DEFAULT_REASONING_GUARD.maxThinkingMs),
+    enableThinkingLoopBreak: typeof src.enableThinkingLoopBreak === 'boolean' ? src.enableThinkingLoopBreak : base.enableThinkingLoopBreak !== false,
+  };
+}
+
+function sanitizeOtlpEndpoint(rawEndpoint, allowRemoteEndpoint = false, fallbackEndpoint = DEFAULT_OTLP_EXPORTER.endpoint) {
+  const candidate = typeof rawEndpoint === 'string' && rawEndpoint.trim() ? rawEndpoint.trim() : fallbackEndpoint;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return DEFAULT_OTLP_EXPORTER.endpoint;
+    parsed.username = '';
+    parsed.password = '';
+    if (!allowRemoteEndpoint && !isLoopbackHost(parsed.hostname)) {
+      return DEFAULT_OTLP_EXPORTER.endpoint;
+    }
+    return parsed.toString().slice(0, 256);
+  } catch {
+    return DEFAULT_OTLP_EXPORTER.endpoint;
+  }
+}
+
+function sanitizeOtlpExporter(raw, fallback = DEFAULT_OTLP_EXPORTER) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_OTLP_EXPORTER, ...fallback } : { ...DEFAULT_OTLP_EXPORTER };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const allowRemoteEndpoint = typeof src.allowRemoteEndpoint === 'boolean' ? src.allowRemoteEndpoint : Boolean(base.allowRemoteEndpoint);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    endpoint: sanitizeOtlpEndpoint(src.endpoint ?? base.endpoint, allowRemoteEndpoint, base.endpoint),
+    batchSize: clampInt(src.batchSize ?? base.batchSize, 1, 256, DEFAULT_OTLP_EXPORTER.batchSize),
+    flushIntervalMs: clampInt(src.flushIntervalMs ?? base.flushIntervalMs, 250, 60000, DEFAULT_OTLP_EXPORTER.flushIntervalMs),
+    maxQueueSpans: clampInt(src.maxQueueSpans ?? base.maxQueueSpans, 16, 4096, DEFAULT_OTLP_EXPORTER.maxQueueSpans),
+    timeoutMs: clampInt(src.timeoutMs ?? base.timeoutMs, 500, 30000, DEFAULT_OTLP_EXPORTER.timeoutMs),
+    allowRemoteEndpoint,
   };
 }
 
@@ -432,6 +516,9 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     ? src.enableMultimodalNormalize
     : base.enableMultimodalNormalize !== false;
   const adaptiveSloTuner = sanitizeAdaptiveSloTuner(src.adaptiveSloTuner, base.adaptiveSloTuner);
+  const toolSchemaMinifier = sanitizeToolSchemaMinifier(src.toolSchemaMinifier, base.toolSchemaMinifier);
+  const reasoningGuard = sanitizeReasoningGuard(src.reasoningGuard, base.reasoningGuard);
+  const otlpExporter = sanitizeOtlpExporter(src.otlpExporter, base.otlpExporter);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -500,6 +587,9 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     memoMaxBytes,
     enableMultimodalNormalize,
     adaptiveSloTuner,
+    toolSchemaMinifier,
+    reasoningGuard,
+    otlpExporter,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -606,8 +696,11 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
   const ttftMs = raw.ttftMs !== null && raw.ttftMs !== undefined && Number.isFinite(Number(raw.ttftMs))
     ? round1(Math.max(0, Number(raw.ttftMs)))
     : numMs(p.ttftMs);
+  const rawTraceId = typeof raw.traceId === 'string' ? raw.traceId.trim().toLowerCase() : '';
+  const traceId = /^[0-9a-f]{32}$/.test(rawTraceId) ? rawTraceId : '';
   return {
     id: scrubText(raw.id || '', extraPaths).slice(0, 64),
+    traceId,
     ts: typeof raw.ts === 'string' && raw.ts.trim() ? scrubText(raw.ts.trim(), extraPaths).slice(0, 40) : new Date().toISOString(),
     routeId: scrubText(raw.routeId || '', extraPaths).slice(0, 64),
     model: scrubText(raw.model || '', extraPaths).slice(0, 64),
@@ -615,6 +708,8 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
     status: Number.isFinite(Number(raw.status)) ? Math.max(0, Math.round(Number(raw.status))) : 200,
     totalMs: numMs(raw.totalMs),
     ttftMs,
+    thinkingMs: numMs(raw.thinkingMs ?? raw.thinkingDurationMs),
+    thinkingTokensEst: Math.max(0, Math.round(Number(raw.thinkingTokensEst) || 0)),
     phases: {
       queueMs: numMs(p.queueMs),
       normalizeMs: numMs(p.normalizeMs),
@@ -637,6 +732,8 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
       memoHit: Boolean(f.memoHit),
       coalesced: Boolean(f.coalesced),
       mediaRepaired: Boolean(f.mediaRepaired),
+      thinkingRunaway: Boolean(f.thinkingRunaway),
+      toolsMinified: Boolean(f.toolsMinified),
     },
   };
 }
@@ -802,7 +899,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -902,6 +999,15 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const memoBytes = Math.max(0, Math.round(Number(m.memoBytes) || 0));
   const multimodalRepairs = Math.max(0, Math.round(Number(m.multimodalRepairs) || 0));
   const sloTuner = sanitizeSloTunerMetrics(m.sloTuner);
+  const otlpSpansQueued = Math.max(0, Math.round(Number(m.otlpSpansQueued) || 0));
+  const otlpSpansExported = Math.max(0, Math.round(Number(m.otlpSpansExported) || 0));
+  const otlpExportFailures = Math.max(0, Math.round(Number(m.otlpExportFailures) || 0));
+  const toolSchemasMinified = Math.max(0, Math.round(Number(m.toolSchemasMinified) || 0));
+  const toolSchemaBytesSaved = Math.max(0, Math.round(Number(m.toolSchemaBytesSaved) || 0));
+  const toolSchemaTokensSavedEst = Math.max(0, Math.round(Number(m.toolSchemaTokensSavedEst) || 0));
+  const thinkingRunawaysStopped = Math.max(0, Math.round(Number(m.thinkingRunawaysStopped) || 0));
+  const totalThinkingTokens = Math.max(0, Math.round(Number(m.totalThinkingTokens) || 0));
+  const activeThinkingSessions = Math.max(0, Math.round(Number(m.activeThinkingSessions) || 0));
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -990,6 +1096,15 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     memoBytes,
     multimodalRepairs,
     sloTuner,
+    otlpSpansQueued,
+    otlpSpansExported,
+    otlpExportFailures,
+    toolSchemasMinified,
+    toolSchemaBytesSaved,
+    toolSchemaTokensSavedEst,
+    thinkingRunawaysStopped,
+    totalThinkingTokens,
+    activeThinkingSessions,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
@@ -1005,7 +1120,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.6.0',
+      version: '5.7.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
@@ -1025,7 +1140,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.6.0', extraPaths),
+    version: scrubText(meta.version || '5.7.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
@@ -1097,6 +1212,102 @@ function sanitizeRelayLink(raw, extraPaths = []) {
       antiRefusalDirect: Boolean(synergySrc.antiRefusalDirect ?? (isOfficial && linked)),
     },
   };
+}
+
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.7.0', limit = 64, extraPaths = [] } = {}) {
+  const safeLimit = clampInt(limit, 1, 200, 64);
+  const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
+  const inferProvider = (protocol, model) => {
+    const p = String(protocol || '').toLowerCase();
+    const m = String(model || '').toLowerCase();
+    if (p.includes('anthropic') || m.includes('claude')) return 'anthropic';
+    if (p.includes('gemini') || m.includes('gemini')) return 'google_gemini';
+    if (m.includes('deepseek')) return 'deepseek';
+    return 'openai';
+  };
+  const spans = rows.map((w, idx) => {
+    const seed = `${w.id || idx}:${w.ts || ''}:${w.routeId || ''}:${w.model || ''}`;
+    const hash = crypto.createHash('sha256').update(seed).digest('hex');
+    const traceId = /^[0-9a-f]{32}$/.test(String(w.traceId || '')) ? String(w.traceId) : hash.slice(0, 32);
+    const spanId = hash.slice(32, 48);
+    const endMs = Number.isFinite(Date.parse(w.ts)) ? Date.parse(w.ts) : Date.now();
+    const totalMs = Math.max(0, Math.round(Number(w.totalMs) || 0));
+    const startMs = Math.max(0, endMs - totalMs);
+    const model = scrubText(w.model || 'unknown', extraPaths);
+    const provider = inferProvider(w.protocol, model);
+    const flags = w.flags && typeof w.flags === 'object' ? w.flags : {};
+    const status = Number.isFinite(Number(w.status)) ? Math.round(Number(w.status)) : 200;
+    const attributes = [
+      { key: 'gen_ai.operation.name', value: { stringValue: 'chat' } },
+      { key: 'gen_ai.provider.name', value: { stringValue: provider } },
+      { key: 'gen_ai.request.model', value: { stringValue: model } },
+      { key: 'gen_ai.response.model', value: { stringValue: model } },
+      { key: 'http.response.status_code', value: { intValue: String(status) } },
+      { key: 'coldcoffee.route_id', value: { stringValue: scrubText(w.routeId || 'primary', extraPaths) } },
+      { key: 'coldcoffee.protocol', value: { stringValue: scrubText(w.protocol || 'openai-chat', extraPaths) } },
+      { key: 'coldcoffee.ttft_ms', value: { doubleValue: round1(w.ttftMs || 0) } },
+      { key: 'coldcoffee.total_ms', value: { doubleValue: round1(w.totalMs || 0) } },
+      { key: 'coldcoffee.thinking_ms', value: { doubleValue: round1(w.thinkingMs || 0) } },
+      { key: 'coldcoffee.self_heal.healed', value: { boolValue: Boolean(flags.healed) } },
+      { key: 'coldcoffee.loop_broken', value: { boolValue: Boolean(flags.loopBroken) } },
+      { key: 'coldcoffee.schema_healed', value: { boolValue: Boolean(flags.schemaHealed) } },
+      { key: 'coldcoffee.escalated', value: { boolValue: Boolean(flags.escalated) } },
+      { key: 'coldcoffee.tools_minified', value: { boolValue: Boolean(flags.toolsMinified) } },
+      { key: 'coldcoffee.thinking_runaway', value: { boolValue: Boolean(flags.thinkingRunaway) } },
+      { key: 'coldcoffee.cache.status', value: { stringValue: flags.memoHit ? 'HIT' : (flags.coalesced ? 'COALESCED' : (flags.cacheHit ? 'PREFIX_HIT' : 'MISS')) } },
+    ];
+    if (Number(w.thinkingTokensEst) > 0) {
+      attributes.push({ key: 'gen_ai.usage.reasoning_tokens', value: { intValue: String(Math.round(Number(w.thinkingTokensEst))) } });
+    }
+    return {
+      traceId,
+      spanId,
+      name: `chat ${model}`,
+      kind: 3,
+      startTimeUnixNano: (BigInt(startMs) * 1000000n).toString(),
+      endTimeUnixNano: (BigInt(endMs) * 1000000n).toString(),
+      attributes,
+      status: { code: status >= 400 ? 2 : 1 },
+    };
+  });
+  const version = scrubText(String(kernelVersion || '5.7.0'), extraPaths);
+  const rawPayload = {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } },
+            { key: 'service.version', value: { stringValue: version } },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: { name: 'coldcoffee-kernel', version },
+            spans,
+          },
+        ],
+      },
+    ],
+  };
+  const scrubbed = scrubValue(rawPayload, extraPaths);
+  return JSON.parse(JSON.stringify(scrubbed, (k, v) => (
+    k && SENSITIVE_KEY_RE.test(k) ? '[redacted]' : (typeof v === 'string' ? scrubText(v, extraPaths) : v)
+  )));
+}
+
+function readOtlpFromKernel(kernel, limit = 64) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.exportOtlpTraces === 'function') return kernel.exportOtlpTraces({ limit });
+    if (typeof kernel.getOtlpTraces === 'function') return kernel.getOtlpTraces({ limit });
+    if (typeof kernel.exportOtlp === 'function') return kernel.exportOtlp({ limit });
+    if (typeof kernel.otlpExporter?.exportPayload === 'function') return kernel.otlpExporter.exportPayload({ limit });
+    if (typeof kernel.otlpExporter?.buildPayload === 'function') return kernel.otlpExporter.buildPayload({ limit });
+    if (typeof kernel.otlpExporter?.buildOtlpPayload === 'function') return kernel.otlpExporter.buildOtlpPayload({ limit });
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 function readSelfHealFromKernel(kernel) {
@@ -1347,6 +1558,15 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     memoBytes: 0,
     multimodalRepairs: 0,
     sloTuner: null,
+    otlpSpansQueued: 0,
+    otlpSpansExported: 0,
+    otlpExportFailures: 0,
+    toolSchemasMinified: 0,
+    toolSchemaBytesSaved: 0,
+    toolSchemaTokensSavedEst: 0,
+    thinkingRunawaysStopped: 0,
+    totalThinkingTokens: 0,
+    activeThinkingSessions: 0,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
@@ -1400,6 +1620,15 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       memoBytes: 0,
       multimodalRepairs: 0,
       sloTuner: null,
+      otlpSpansQueued: 0,
+      otlpSpansExported: 0,
+      otlpExportFailures: 0,
+      toolSchemasMinified: 0,
+      toolSchemaBytesSaved: 0,
+      toolSchemaTokensSavedEst: 0,
+      thinkingRunawaysStopped: 0,
+      totalThinkingTokens: 0,
+      activeThinkingSessions: 0,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
@@ -1578,6 +1807,15 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const sloTuner = hasLiveTraffic && baseMetrics.sloTuner?.enabled
       ? baseMetrics.sloTuner
       : (demoOverlay.sloTuner ? sanitizeSloTunerMetrics(demoOverlay.sloTuner) : baseMetrics.sloTuner);
+    const otlpSpansQueued = baseMetrics.otlpSpansQueued + demoOverlay.otlpSpansQueued;
+    const otlpSpansExported = baseMetrics.otlpSpansExported + demoOverlay.otlpSpansExported;
+    const otlpExportFailures = baseMetrics.otlpExportFailures + demoOverlay.otlpExportFailures;
+    const toolSchemasMinified = baseMetrics.toolSchemasMinified + demoOverlay.toolSchemasMinified;
+    const toolSchemaBytesSaved = baseMetrics.toolSchemaBytesSaved + demoOverlay.toolSchemaBytesSaved;
+    const toolSchemaTokensSavedEst = baseMetrics.toolSchemaTokensSavedEst + demoOverlay.toolSchemaTokensSavedEst;
+    const thinkingRunawaysStopped = baseMetrics.thinkingRunawaysStopped + demoOverlay.thinkingRunawaysStopped;
+    const totalThinkingTokens = baseMetrics.totalThinkingTokens + demoOverlay.totalThinkingTokens;
+    const activeThinkingSessions = Math.max(baseMetrics.activeThinkingSessions, demoOverlay.activeThinkingSessions);
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -1645,6 +1883,15 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       memoBytes,
       multimodalRepairs,
       sloTuner,
+      otlpSpansQueued,
+      otlpSpansExported,
+      otlpExportFailures,
+      toolSchemasMinified,
+      toolSchemaBytesSaved,
+      toolSchemaTokensSavedEst,
+      thinkingRunawaysStopped,
+      totalThinkingTokens,
+      activeThinkingSessions,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
       p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
@@ -1769,6 +2016,12 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       multimodalRepairs: Math.max(Number(baseShield.multimodalRepairs) || 0, mergedMetrics.multimodalRepairs),
       effectiveBufferMs: mergedMetrics.sloTuner?.effectiveBufferMs ?? (Number(baseShield.effectiveBufferMs) || DEFAULT_SELF_HEAL.bufferMaxMs),
       globalGradient: mergedMetrics.sloTuner?.globalGradient ?? (Number.isFinite(Number(baseShield.globalGradient)) ? Number(baseShield.globalGradient) : 1),
+      otlpSpansExported: Math.max(Number(baseShield.otlpSpansExported) || 0, mergedMetrics.otlpSpansExported),
+      toolSchemasMinified: Math.max(Number(baseShield.toolSchemasMinified) || 0, mergedMetrics.toolSchemasMinified),
+      toolSchemaTokensSavedEst: Math.max(Number(baseShield.toolSchemaTokensSavedEst) || 0, mergedMetrics.toolSchemaTokensSavedEst),
+      thinkingRunawaysStopped: Math.max(Number(baseShield.thinkingRunawaysStopped) || 0, mergedMetrics.thinkingRunawaysStopped),
+      totalThinkingTokens: Math.max(Number(baseShield.totalThinkingTokens) || 0, mergedMetrics.totalThinkingTokens),
+      activeThinkingSessions: Math.max(Number(baseShield.activeThinkingSessions) || 0, mergedMetrics.activeThinkingSessions),
     };
     if (!baseOmni && !demoOverlay.active && waterfall.length === 0) return null;
     return { ...base, shield, waterfall };
@@ -1860,6 +2113,17 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       demoOverlay.memoMisses += step.counters.memoMisses || 0;
       demoOverlay.coalescedRequests += step.counters.coalescedRequests || 0;
       demoOverlay.multimodalRepairs += step.counters.multimodalRepairs || 0;
+      demoOverlay.otlpSpansQueued += step.counters.otlpSpansQueued || 0;
+      demoOverlay.otlpSpansExported += step.counters.otlpSpansExported || 0;
+      demoOverlay.otlpExportFailures += step.counters.otlpExportFailures || 0;
+      demoOverlay.toolSchemasMinified += step.counters.toolSchemasMinified || 0;
+      demoOverlay.toolSchemaBytesSaved += step.counters.toolSchemaBytesSaved || 0;
+      demoOverlay.toolSchemaTokensSavedEst += step.counters.toolSchemaTokensSavedEst || 0;
+      demoOverlay.thinkingRunawaysStopped += step.counters.thinkingRunawaysStopped || 0;
+      demoOverlay.totalThinkingTokens += step.counters.totalThinkingTokens || 0;
+      if (step.counters.activeThinkingSessions !== undefined) {
+        demoOverlay.activeThinkingSessions = Math.max(0, Math.round(Number(step.counters.activeThinkingSessions) || 0));
+      }
       if (step.counters.memoEntries) demoOverlay.memoEntries = Math.max(demoOverlay.memoEntries, step.counters.memoEntries);
       if (step.counters.memoBytes) demoOverlay.memoBytes = Math.max(demoOverlay.memoBytes, step.counters.memoBytes);
     }
@@ -2414,6 +2678,137 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         },
       ];
     }
+    if (scenario === 'thinking-guard') {
+      const traceId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      return [
+        {
+          event: {
+            type: 'thinking_runaway_stopped',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'anthropic-messages',
+            traceId,
+            trigger: 'thinking_runaway',
+            reason: 'max_thinking_tokens_exceeded',
+            thinkingTokensEst: 8420,
+            thinkingMs: 1840,
+            effortBefore: 'high',
+            effortAfter: 'low',
+          },
+          counters: { thinkingRunawaysStopped: 1, totalThinkingTokens: 8420, selfHealsAttempted: 1, activeThinkingSessions: 0 },
+          ttftMs: 144, tps: 132.0, cacheHitRate: 88.2,
+          sample: { tps: 132.0, ttftMs: 144, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'self_heal_succeeded',
+            trigger: 'thinking_runaway',
+            strategy: 'reasoning_effort_stepdown',
+            attempts: 1,
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'anthropic-messages',
+            traceId,
+            thinkingTokensEst: 8420,
+            thinkingMs: 1840,
+            latencyMs: 318,
+            ttftMs: 112,
+            tps: 188.4,
+          },
+          counters: { selfHealsSucceeded: 1, activeThinkingSessions: 0 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            traceId,
+            model: safeModel,
+            protocol: 'anthropic-messages',
+            status: 200,
+            totalMs: 428,
+            ttftMs: 112,
+            thinkingMs: 1840,
+            thinkingTokensEst: 8420,
+            phases: { queueMs: 4, normalizeMs: 6, ttftMs: 112, streamMs: 214, healMs: 92, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 88.4,
+            flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: true, toolsMinified: false },
+          },
+          ttftMs: 112, tps: 188.4, cacheHitRate: 88.4,
+          sample: { tps: 188.4, ttftMs: 112, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'tool-minify') {
+      const traceId = 'b2c3d4e5f60718293a4b5c6d7e8f90a1';
+      return [
+        {
+          event: {
+            type: 'tool_schema_minified',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+            toolCount: 14,
+            originalBytes: 51200,
+            minifiedBytes: 32780,
+            bytesSaved: 18420,
+            tokensSavedEst: 4605,
+            reductionPct: 36.0,
+          },
+          counters: { toolSchemasMinified: 1, toolSchemaBytesSaved: 18420, toolSchemaTokensSavedEst: 4605 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            traceId,
+            model: safeModel,
+            protocol: 'openai-chat',
+            status: 200,
+            totalMs: 264,
+            ttftMs: 94,
+            thinkingMs: 0,
+            thinkingTokensEst: 0,
+            phases: { queueMs: 3, normalizeMs: 9, ttftMs: 94, streamMs: 158, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 91.2,
+            flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: true },
+          },
+          ttftMs: 94, tps: 204.6, cacheHitRate: 91.2,
+          sample: { tps: 204.6, ttftMs: 94, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'otlp-export') {
+      const traceId = 'c3d4e5f60718293a4b5c6d7e8f90a1b2';
+      return [
+        {
+          event: {
+            type: 'otlp_batch_exported',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-responses',
+            traceId,
+            endpoint: 'http://127.0.0.1:4318/v1/traces',
+            spanCount: 4,
+            latencyMs: 14,
+          },
+          counters: { otlpSpansExported: 4 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            traceId,
+            model: safeModel,
+            protocol: 'openai-responses',
+            status: 200,
+            totalMs: 248,
+            ttftMs: 92,
+            thinkingMs: 0,
+            thinkingTokensEst: 0,
+            phases: { queueMs: 3, normalizeMs: 5, ttftMs: 92, streamMs: 148, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 90.0,
+            flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false },
+          },
+          ttftMs: 92, tps: 208.0, cacheHitRate: 90.0,
+          sample: { tps: 208.0, ttftMs: 92, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
     if (scenario === 'latency-spike') {
       const wave = [
         { tps: 142.4, ttftMs: 112, activeStreams: 2, healEvents: 0 },
@@ -2448,6 +2843,9 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         ...buildDemoSteps('memo-coalesce', safeModel),
         ...buildDemoSteps('media-repair', safeModel),
         ...buildDemoSteps('slo-tuner', safeModel),
+        ...buildDemoSteps('thinking-guard', safeModel),
+        ...buildDemoSteps('tool-minify', safeModel),
+        ...buildDemoSteps('otlp-export', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -2486,7 +2884,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
       `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
       `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
-      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'})`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err`,
       `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}, estimatedTokensSaved=${m.estimatedTokensSaved}`,
       `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}, waterfallSpans=${(telemetry.waterfall || []).length}`,
     ].join('\n');
@@ -2494,7 +2892,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.6.0',
+      schemaVersion: '5.7.0',
       exportedAt,
       source,
       demoActive: telemetry.demoActive,
@@ -2649,6 +3047,54 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         sendJson(req, res, 200, filterTraces(telemetry.events, query));
       }).catch(() => {
         sendJson(req, res, 200, filterTraces([], {}));
+      });
+      return;
+    }
+
+    if (method === 'GET' && url.pathname === '/api/telemetry/otlp') {
+      const limit = clampInt(url.searchParams.get('limit') || '64', 1, 200, 64);
+      const wantsDownload = url.searchParams.get('download') === '1' || url.searchParams.get('download') === 'true';
+      (async () => {
+        let liveOtlp = null;
+        if (kernel) {
+          liveOtlp = readOtlpFromKernel(kernel, limit);
+        } else if (isLoopbackUrl(probeUrl)) {
+          liveOtlp = await loopbackHttpJson(probeUrl, `/v1/kernel/traces/otlp?limit=${limit}`, { timeoutMs: 450 });
+        }
+        const liveSpanCount = Array.isArray(liveOtlp?.resourceSpans)
+          ? liveOtlp.resourceSpans.reduce((acc, rs) => acc + (Array.isArray(rs?.scopeSpans) ? rs.scopeSpans.reduce((s, ss) => s + (Array.isArray(ss?.spans) ? ss.spans.length : 0), 0) : 0), 0)
+          : 0;
+        let payload;
+        if (liveOtlp && Array.isArray(liveOtlp.resourceSpans) && (liveSpanCount > 0 || !demoOverlay.active)) {
+          const scrubbed = scrubValue(liveOtlp, extraPaths);
+          payload = JSON.parse(JSON.stringify(scrubbed, (k, v) => (
+            k && SENSITIVE_KEY_RE.test(k) ? '[redacted]' : (typeof v === 'string' ? scrubText(v, extraPaths) : v)
+          )));
+        } else {
+          const bundle = await resolveLiveBundle();
+          const telemetry = buildTelemetryFromBundle(bundle);
+          payload = buildOtlpPayloadFromWaterfall(telemetry.waterfall || [], {
+            kernelVersion: telemetry.kernel?.version || '5.7.0',
+            limit,
+            extraPaths,
+          });
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const headers = {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-ColdCoffee-Sanitized': 'true',
+          'X-ColdCoffee-Schema-Version': '5.7.0',
+        };
+        if (wantsDownload) {
+          headers['Content-Disposition'] = `attachment; filename="coldcoffee-otlp-traces-${stamp}.json"`;
+        }
+        applyCorsHeaders(req, headers);
+        res.writeHead(200, headers);
+        res.end(JSON.stringify(payload, null, wantsDownload ? 2 : 0));
+      })().catch(() => {
+        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '5.7.0', limit, extraPaths }));
       });
       return;
     }
@@ -2880,16 +3326,23 @@ module.exports = {
   sanitizeEscalationPolicy,
   sanitizeAdaptiveSloTuner,
   sanitizeSloTunerMetrics,
+  sanitizeToolSchemaMinifier,
+  sanitizeReasoningGuard,
+  sanitizeOtlpExporter,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeCircuits,
   sanitizeCacheByProvider,
   sanitizeKernelMetrics,
   sanitizeKernelStatus,
+  buildOtlpPayloadFromWaterfall,
   filterTraces,
   DEFAULT_SELF_HEAL,
   DEFAULT_ESCALATION_POLICY,
   DEFAULT_ADAPTIVE_SLO_TUNER,
+  DEFAULT_TOOL_SCHEMA_MINIFIER,
+  DEFAULT_REASONING_GUARD,
+  DEFAULT_OTLP_EXPORTER,
   SELF_HEAL_MODES,
   DEMO_SCENARIOS,
   TRACE_FILTER_GROUPS,
@@ -2898,4 +3351,5 @@ module.exports = {
   V54_NAMED_EVENTS,
   V55_NAMED_EVENTS,
   V56_NAMED_EVENTS,
+  V57_NAMED_EVENTS,
 };

@@ -51,8 +51,19 @@ const {
   extractStructuredOutputSchema,
   computeSchemaDepth,
   normalizeStructuredOutputSchema,
+  minifyToolDefinitions,
   detectMediaTypeFromBase64,
   normalizeMultimodalPayload,
+  normalizeToolSchemaMinifier,
+  normalizeReasoningGuard,
+  applyThinkingRunawayRecovery,
+  parseTraceparent,
+  resolveTraceContext,
+  isOtlpEndpointAllowed,
+  normalizeOtlpExporterOptions,
+  buildOtlpSpan,
+  buildOtlpExportPayload,
+  OtlpTraceExporter,
   normalizeRequestForModel,
   normalizeGeminiContentlessCandidate,
   compactContextPayload,
@@ -1977,7 +1988,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.6.0');
+  assert.equal(KERNEL_VERSION, '5.7.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3609,7 +3620,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '5.6.0');
+  assert.equal(midSnap.kernel.version, '5.7.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -4467,6 +4478,12 @@ test('v5.6 Envoy/Netflix Gradient2 Closed-Loop Adaptive SLO Hedge & Buffer Tuner
   cb.recordSuccess('r-zero', { ttftMs: 0, latencyMs: 1 });
   assert.equal(cb.getState('r-zero').latencyGradient, 1.0, '0ms loopback TTFT must not collapse gradient to 0.5');
 
+  // Windows 15.6ms OS timer quantization jitter ([1, 16, 16, 31]ms) must NOT trigger false <0.70 congestion
+  for (const sample of [1, 16, 16, 31]) {
+    cb.recordSuccess('r-win-jitter', { ttftMs: sample, latencyMs: sample + 2 });
+  }
+  assert.ok(cb.getState('r-win-jitter').latencyGradient >= 0.70, `Windows 15.6ms jitter must not false-throttle, got ${cb.getState('r-win-jitter').latencyGradient}`);
+
   for (let i = 0; i < 10; i += 1) {
     cb.recordSuccess('r-grad', { ttftMs: 40, latencyMs: 60 });
   }
@@ -4502,12 +4519,12 @@ test('v5.6 Envoy/Netflix Gradient2 Closed-Loop Adaptive SLO Hedge & Buffer Tuner
   assert.equal(clampedTuner.cleanStreakTarget, 100);
 
   // 2. Live Loopback E2E: Clean-streak buffer tightening -> Instant refusal snap-back -> Congestion hedge refill throttle
-  let upstreamDelayMs = 15;
+  let upstreamDelayMs = 0;
   let forceRefusal = false;
   let refusalCount = 0;
 
   const upstream = await startMockServer(async (_req, res, body) => {
-    await delay(upstreamDelayMs);
+    if (upstreamDelayMs > 0) await delay(upstreamDelayMs);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (forceRefusal && refusalCount === 0) {
       refusalCount += 1;
@@ -4578,9 +4595,9 @@ test('v5.6 Envoy/Netflix Gradient2 Closed-Loop Adaptive SLO Hedge & Buffer Tuner
   assert.equal(snapSnapBack.omni.shield.effectiveBufferMs, 900);
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED && e.reason === 'refusal_snap_back'));
 
-  // Simulate severe congestion (TTFT spikes from ~15ms -> ~90ms so gradient drops < 0.70) -> hedge refill throttles 0.10 -> 0.02!
+  // Simulate severe congestion (TTFT spikes from ~0ms -> ~100ms so gradient drops < 0.70) -> hedge refill throttles 0.10 -> 0.02!
   forceRefusal = false;
-  upstreamDelayMs = 90;
+  upstreamDelayMs = 100;
   for (let i = 0; i < 6; i += 1) {
     const r = await httpRequest(`${kernel.url}/v1/chat/completions`, {
       method: 'POST',
@@ -4608,6 +4625,478 @@ test('v5.6 Envoy/Netflix Gradient2 Closed-Loop Adaptive SLO Hedge & Buffer Tuner
   assert.equal(cfgRes.json.selfHeal.memoMaxEntries, 512);
   assert.equal(cfgRes.json.selfHeal.adaptiveSloTuner.enabled, false);
   assert.equal(kernel.circuitBreaker.getHedgeBudget().refillPerRequest, 0.1);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.7 Zero-Dep OTLP/HTTP JSON GenAI Trace Exporter, W3C traceparent Propagation & SSRF Guard', async (t) => {
+  // 1. Unit: W3C traceparent parser & resolver
+  const validTp = '00-11112222333344445555666677778888-aaaabbbbccccdddd-01';
+  const parsedTp = parseTraceparent(validTp);
+  assert.deepEqual(parsedTp, {
+    version: '00',
+    traceId: '11112222333344445555666677778888',
+    parentSpanId: 'aaaabbbbccccdddd',
+    traceFlags: '01',
+  });
+  assert.equal(parseTraceparent('00-00000000000000000000000000000000-aaaabbbbccccdddd-01'), null, 'all-zero traceId invalid');
+  assert.equal(parseTraceparent('00-11112222333344445555666677778888-0000000000000000-01'), null, 'all-zero spanId invalid');
+  assert.equal(parseTraceparent('ff-11112222333344445555666677778888-aaaabbbbccccdddd-01'), null, 'version ff invalid');
+  assert.equal(parseTraceparent('not-a-traceparent'), null);
+
+  const resolvedFromIncoming = resolveTraceContext({ traceparent: validTp });
+  assert.equal(resolvedFromIncoming.traceId, '11112222333344445555666677778888');
+  assert.equal(resolvedFromIncoming.parentSpanId, 'aaaabbbbccccdddd');
+  assert.match(resolvedFromIncoming.spanId, /^[0-9a-f]{16}$/);
+  assert.notEqual(resolvedFromIncoming.spanId, 'aaaabbbbccccdddd');
+
+  const resolvedFresh = resolveTraceContext({});
+  assert.match(resolvedFresh.traceId, /^[0-9a-f]{32}$/);
+  assert.match(resolvedFresh.spanId, /^[0-9a-f]{16}$/);
+  assert.equal(resolvedFresh.parentSpanId, '');
+
+  // 2. Unit: SSRF endpoint guard (loopback-only unless allowRemoteEndpoint === true)
+  assert.equal(isOtlpEndpointAllowed('http://127.0.0.1:4318/v1/traces').allowed, true);
+  assert.equal(isOtlpEndpointAllowed('http://localhost:4318/v1/traces').allowed, true);
+  assert.equal(isOtlpEndpointAllowed('http://[::1]:4318/v1/traces').allowed, true);
+  assert.equal(isOtlpEndpointAllowed('http://169.254.169.254/latest/meta-data').allowed, false);
+  assert.equal(isOtlpEndpointAllowed('https://collector.example.com/v1/traces').allowed, false);
+  assert.equal(isOtlpEndpointAllowed('http://127.0.0.1.evil.test/v1/traces').allowed, false);
+  assert.equal(isOtlpEndpointAllowed('http://user:pass@127.0.0.1:4318/v1/traces').allowed, false);
+  assert.equal(isOtlpEndpointAllowed('file:///etc/passwd').allowed, false);
+  assert.equal(isOtlpEndpointAllowed('https://collector.example.com/v1/traces', { allowRemoteEndpoint: true }).allowed, true);
+
+  // 3. Live Loopback E2E: W3C traceparent upstream propagation + GET /v1/kernel/traces/otlp + loopback batch push + SSRF block
+  let upstreamSawTraceparent = '';
+  const llmUpstream = await startMockServer((req, res, body) => {
+    upstreamSawTraceparent = String(req.headers['traceparent'] || '');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_otlp_1',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'OTLP span traced.' }, finish_reason: 'stop' }],
+      usage: {
+        prompt_tokens: 500,
+        completion_tokens: 40,
+        prompt_tokens_details: { cached_tokens: 300 },
+        completion_tokens_details: { reasoning_tokens: 15 },
+      },
+    }));
+  });
+
+  const receivedOtlpPayloads = [];
+  const otlpCollector = await startMockServer((_req, res, body) => {
+    receivedOtlpPayloads.push(body);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ partialSuccess: {} }));
+  });
+  t.after(() => Promise.all([llmUpstream.close(), otlpCollector.close()]));
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      otlpExporter: {
+        enabled: true,
+        endpoint: `${otlpCollector.url}/v1/traces`,
+        batchSize: 1,
+        flushIntervalMs: 200,
+        allowRemoteEndpoint: false,
+      },
+    },
+    routes: [{ id: 'otlp-r1', baseUrl: llmUpstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const chatRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { traceparent: validTp },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'trace me' }] },
+  });
+  assert.equal(chatRes.statusCode, 200);
+  assert.equal(chatRes.headers['x-coldcoffee-trace-id'], '11112222333344445555666677778888');
+  assert.ok(upstreamSawTraceparent.startsWith('00-11112222333344445555666677778888-'), `expected propagated traceparent, got ${upstreamSawTraceparent}`);
+
+  // Wait for batchSize=1 push flush (poll cleanly for slow CI runners)
+  for (let i = 0; i < 25 && receivedOtlpPayloads.length === 0; i += 1) {
+    await delay(15);
+  }
+  assert.equal(receivedOtlpPayloads.length, 1, 'loopback OTLP collector must receive pushed batch');
+  const pushedSpan = receivedOtlpPayloads[0].resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(pushedSpan.traceId, '11112222333344445555666677778888');
+  assert.equal(pushedSpan.parentSpanId, 'aaaabbbbccccdddd');
+  const attrMap = Object.fromEntries(pushedSpan.attributes.map((a) => [a.key, a.value]));
+  assert.equal(attrMap['gen_ai.operation.name'].stringValue, 'chat');
+  assert.equal(attrMap['gen_ai.provider.name'].stringValue, 'openai');
+  assert.equal(attrMap['gen_ai.request.model'].stringValue, 'gpt-6.3-astra');
+  assert.equal(attrMap['gen_ai.usage.input_tokens'].intValue, '500');
+  assert.equal(attrMap['gen_ai.usage.output_tokens'].intValue, '40');
+  assert.equal(attrMap['gen_ai.usage.cache_read.input_tokens'].intValue, '300');
+  assert.equal(attrMap['gen_ai.usage.reasoning_tokens'].intValue, '15');
+  assert.equal(attrMap['http.response.status_code'].intValue, '200');
+  assert.equal(attrMap['coldcoffee.cache.status'].stringValue, 'MISS');
+
+  // Pull endpoint GET /v1/kernel/traces/otlp?limit=10 (must preserve full attribute values & scrub any secrets)
+  const pullRes = await httpRequest(`${kernel.url}/v1/kernel/traces/otlp?limit=10`);
+  assert.equal(pullRes.statusCode, 200);
+  assert.equal(pullRes.json.resourceSpans[0].scopeSpans[0].spans.length, 1);
+  const pulledSpan = pullRes.json.resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(pulledSpan.traceId, '11112222333344445555666677778888');
+  const pulledAttrMap = Object.fromEntries(pulledSpan.attributes.map((a) => [a.key, a.value]));
+  assert.equal(pulledAttrMap['gen_ai.operation.name'].stringValue, 'chat');
+
+  // Verify buildOtlpSpan scrubs raw secrets in status/attributes
+  const secretSpan = buildOtlpSpan({
+    sessionId: 'sess-sec',
+    model: 'gpt-6.3-astra',
+    statusCode: 500,
+    error: 'Upstream rejected Authorization: Bearer sk-test-secret-1234567890abcdef',
+  });
+  const secretPayloadStr = JSON.stringify(buildOtlpExportPayload([secretSpan]));
+  assert.ok(!secretPayloadStr.includes('sk-test-secret-1234567890abcdef'), 'OTLP payload must scrub secrets');
+
+  // SSRF block check: switch to non-loopback endpoint with allowRemoteEndpoint=false -> blocked without socket call!
+  kernel.setSelfHeal({
+    otlpExporter: {
+      enabled: true,
+      endpoint: 'http://169.254.169.254/v1/traces',
+      batchSize: 10,
+      flushIntervalMs: 60000,
+      allowRemoteEndpoint: false,
+    },
+  });
+  await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'ssrf guard' }] },
+  });
+  const blockedFlush = await kernel.flushOtlp();
+  assert.equal(blockedFlush.ok, false);
+  assert.equal(blockedFlush.blocked, true);
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.otlpSpansExported, 1);
+  assert.equal(snap.metrics.otlpExportFailures, 1);
+  assert.equal(snap.omni.shield.otlpSpansExported, 1);
+  assert.equal(snap.omni.waterfall[0].traceId, '11112222333344445555666677778888');
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.OTLP_BATCH_EXPORTED && e.count === 1));
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.7 Deterministic Prefix-Cache-Safe MCP Tool-Schema Minifier', async (t) => {
+  const bloatedToolsPayload = {
+    model: 'claude-fable-5.2',
+    max_tokens: 256,
+    tools: [
+      {
+        name: 'create_issue',
+        description: 'Creates   a   new   tracking   issue.\n\n   ' + 'Detailed verbose documentation explaining edge cases. '.repeat(12),
+        cache_control: { type: 'ephemeral' },
+        input_schema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          $id: 'https://example.com/schemas/create_issue.json',
+          $comment: 'Generated by MCP inspector v9',
+          title: 'CreateIssueInput',
+          type: 'object',
+          additionalProperties: true,
+          required: ['title', 'priority'],
+          properties: {
+            // Parameter literally named "title" and "readOnly" MUST be preserved as property names!
+            title: {
+              type: 'string',
+              title: 'Issue Title Metadata',
+              description: '   Short   issue   title   ',
+              examples: ['Fix memory leak', 'Add OTLP exporter'],
+              minLength: 1,
+            },
+            readOnly: {
+              type: 'boolean',
+              readOnly: true,
+              writeOnly: false,
+              description: '   ',
+              default: false,
+            },
+            priority: {
+              type: 'string',
+              enum: ['P0', 'P1', 'P2'],
+              example: 'P1',
+            },
+            meta: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                owner: { type: 'string', format: 'email' },
+              },
+              required: ['owner'],
+            },
+          },
+        },
+      },
+    ],
+    messages: [{ role: 'user', content: 'open P1 issue' }],
+  };
+
+  // 1. Unit: Determinism, >=25% reduction, zero mutation, behavioral constraint preservation
+  const min1 = minifyToolDefinitions(bloatedToolsPayload, { maxDescChars: 120 });
+  const min2 = minifyToolDefinitions(bloatedToolsPayload, { maxDescChars: 120 });
+  assert.equal(min1.minified, true);
+  assert.strictEqual(JSON.stringify(min1.payload), JSON.stringify(min2.payload), 'must be byte-for-byte deterministic across turns');
+  assert.ok(min1.bytesSaved / min1.beforeBytes >= 0.25, `expected >=25% reduction, got ${Math.round((min1.bytesSaved / min1.beforeBytes) * 100)}%`);
+  // Zero mutation of caller input
+  assert.equal(bloatedToolsPayload.tools[0].input_schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
+
+  const mt = min1.payload.tools[0];
+  assert.deepEqual(mt.cache_control, { type: 'ephemeral' }, 'Anthropic cache_control MUST be preserved');
+  assert.ok(mt.description.length <= 120);
+  assert.equal(mt.input_schema.$schema, undefined);
+  assert.equal(mt.input_schema.$id, undefined);
+  assert.equal(mt.input_schema.$comment, undefined);
+  assert.equal(mt.input_schema.title, undefined);
+  assert.equal(mt.input_schema.additionalProperties, undefined, 'additionalProperties: true stripped');
+  assert.deepEqual(mt.input_schema.required, ['title', 'priority']);
+  assert.ok(mt.input_schema.properties.title, 'property literally named "title" MUST be preserved');
+  assert.equal(mt.input_schema.properties.title.title, undefined, 'redundant schema title inside property stripped');
+  assert.equal(mt.input_schema.properties.title.examples, undefined);
+  assert.equal(mt.input_schema.properties.title.description, 'Short issue title');
+  assert.ok(mt.input_schema.properties.readOnly, 'property literally named "readOnly" MUST be preserved');
+  assert.equal(mt.input_schema.properties.readOnly.readOnly, undefined);
+  assert.equal(mt.input_schema.properties.readOnly.description, undefined, 'empty description stripped');
+  assert.deepEqual(mt.input_schema.properties.priority.enum, ['P0', 'P1', 'P2']);
+  assert.equal(mt.input_schema.properties.meta.additionalProperties, false, 'additionalProperties: false MUST be preserved');
+  assert.equal(mt.input_schema.properties.meta.properties.owner.format, 'email');
+
+  // 2. Live Loopback E2E on Anthropic /v1/messages
+  let receivedTools = null;
+  const upstream = await startMockServer((_req, res, body) => {
+    receivedTools = body.tools;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'msg_min_1',
+      type: 'message',
+      role: 'assistant',
+      model: body.model,
+      content: [{ type: 'text', text: 'Minified MCP schema accepted.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 180, output_tokens: 12 },
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: { toolSchemaMinifier: { enabled: true, maxDescChars: 120 } },
+    routes: [{ id: 'min-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const res = await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST',
+    body: bloatedToolsPayload,
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(receivedTools[0].input_schema.$schema, undefined);
+  assert.equal(receivedTools[0].input_schema.properties.meta.additionalProperties, false);
+  assert.deepEqual(receivedTools[0].cache_control, { type: 'ephemeral' });
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.toolSchemasMinified, 1);
+  assert.ok(snap.metrics.toolSchemaBytesSaved > 200);
+  assert.ok(snap.metrics.toolSchemaTokensSavedEst > 50);
+  assert.equal(snap.omni.shield.toolSchemasMinified, 1);
+  assert.equal(snap.omni.waterfall.at(-1).flags.toolsMinified, true);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.TOOL_SCHEMA_MINIFIED && e.bytesSaved > 200));
+
+  const otlpSpan = kernel.exportOtlp({ limit: 5 }).resourceSpans[0].scopeSpans[0].spans[0];
+  const otlpAttr = Object.fromEntries(otlpSpan.attributes.map((a) => [a.key, a.value]));
+  assert.equal(otlpAttr['coldcoffee.tools_minified'].boolValue, true);
+});
+
+test('v5.7 Streaming Thinking-Token Telemetry & Pre-Flush Runaway Reasoning-Budget Guard', async (t) => {
+  // 1. Unit: Clamping & step-down transformer
+  const clampedRg = normalizeReasoningGuard({ enabled: true, maxThinkingTokens: 5, maxThinkingMs: 10 });
+  assert.equal(clampedRg.maxThinkingTokens, 32);
+  assert.equal(clampedRg.maxThinkingMs, 50);
+  assert.equal(normalizeToolSchemaMinifier({ enabled: true, maxDescChars: 5 }).maxDescChars, 40);
+  assert.equal(normalizeOtlpExporterOptions({ batchSize: 999, timeoutMs: 10 }).batchSize, 128);
+
+  const recResp = applyThinkingRunawayRecovery({ model: 'gpt-6.3-astra', reasoning: { effort: 'max' }, input: 'solve' }, 'openai-responses');
+  assert.equal(recResp.payload.reasoning.effort, 'medium');
+  assert.match(recResp.payload.instructions, /\[Reasoning Budget Guard\]/);
+
+  // 2. Live Loopback E2E A: Token-budget runaway cut + effort step-down retry (Anthropic thinking_delta)
+  //    E2E B: Thinking-chanting loop break (OpenAI Chat reasoning_content)
+  //    E2E C: Time-budget maxThinkingMs cut + live activeThinkingSessions === 1 observation
+  let tokHits = 0;
+  let tokAttempt2Effort = '';
+  let tokAttempt2HasNudge = false;
+  let loopHits = 0;
+  let loopAttempt2Effort = '';
+  let timeHits = 0;
+  let observedActiveThinkingMidFlight = 0;
+
+  const upstream = await startMockServer(async (req, res, body) => {
+    const mode = req.headers['x-think-mode'];
+
+    if (mode === 'token_runaway') {
+      tokHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      if (tokHits === 1) {
+        res.write(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_thk_1', model: body.model, usage: { input_tokens: 100 } } })}\n\n`);
+        res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })}\n\n`);
+        // Emit >240 chars (~60+ tok > 48 cap) of thinking with ZERO visible text
+        for (let i = 0; i < 6; i += 1) {
+          if (res.destroyed) return;
+          res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: `Analyzing branch ${i} with unique reasoning notes and extra deliberation detail. ` } })}\n\n`);
+          await delay(5);
+        }
+        return;
+      }
+      tokAttempt2Effort = body.output_config?.effort || '';
+      tokAttempt2HasNudge = JSON.stringify(body.system || '').includes('[Reasoning Budget Guard]');
+      res.write(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_thk_2', model: body.model, usage: { input_tokens: 120 } } })}\n\n`);
+      res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}\n\n`);
+      res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Direct recovered answer after thinking token guard.' } })}\n\n`);
+      res.write(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 18 } })}\n\n`);
+      res.write(`event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`);
+      res.end();
+      return;
+    }
+
+    if (mode === 'thinking_loop') {
+      loopHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      if (loopHits === 1) {
+        for (let i = 0; i < 6; i += 1) {
+          if (res.destroyed) return;
+          res.write(`data: ${JSON.stringify({
+            object: 'chat.completion.chunk',
+            model: body.model,
+            choices: [{ index: 0, delta: { reasoning_content: 'Wait, let me re-verify that assumption carefully. ' }, finish_reason: null }],
+          })}\n\n`);
+        }
+        return;
+      }
+      loopAttempt2Effort = body.reasoning_effort || '';
+      res.write(`data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        model: body.model,
+        choices: [{ index: 0, delta: { content: 'Clean answer after thinking loop guard.' }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+
+    if (mode === 'time_runaway') {
+      timeHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      if (timeHits === 1) {
+        res.write(`data: ${JSON.stringify({
+          object: 'chat.completion.chunk',
+          model: body.model,
+          choices: [{ index: 0, delta: { reasoning_content: 'Deep initial thought before stalling...' }, finish_reason: null }],
+        })}\n\n`);
+        // Hold stream open past maxThinkingMs=180ms so guard fires cleanly even on slower CI runners
+        await delay(400);
+        if (!res.destroyed && !res.writableEnded) res.end();
+        return;
+      }
+      res.write(`data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        model: body.model,
+        choices: [{ index: 0, delta: { content: 'Clean answer after thinking time guard.' }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      reasoningGuard: {
+        enabled: true,
+        maxThinkingTokens: 48,
+        maxThinkingMs: 90,
+        enableThinkingLoopBreak: true,
+      },
+    },
+    routes: [{ id: 'think-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // E2E A: Token budget runaway
+  const rTok = await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST',
+    headers: { 'x-think-mode': 'token_runaway' },
+    body: {
+      model: 'claude-fable-5.2',
+      max_tokens: 512,
+      stream: true,
+      output_config: { effort: 'high' },
+      messages: [{ role: 'user', content: 'write minimal parser' }],
+    },
+  });
+  assert.equal(rTok.statusCode, 200);
+  assert.equal(tokHits, 2);
+  assert.equal(tokAttempt2Effort, 'low', 'effort must step down high -> low');
+  assert.equal(tokAttempt2HasNudge, true);
+  assert.match(rTok.text, /Direct recovered answer after thinking token guard/);
+  assert.ok(!rTok.text.includes('Analyzing branch'), 'pre-flush aborted runaway thinking must not leak to client');
+
+  // E2E B: Thinking loop break (raise token cap so loop detector triggers specifically)
+  kernel.setSelfHeal({ reasoningGuard: { maxThinkingTokens: 8192, maxThinkingMs: 5000 } });
+  const rLoop = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-think-mode': 'thinking_loop' },
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      reasoning_effort: 'high',
+      messages: [{ role: 'user', content: 'solve concisely' }],
+    },
+  });
+  assert.equal(rLoop.statusCode, 200);
+  assert.equal(loopHits, 2);
+  assert.equal(loopAttempt2Effort, 'low');
+  assert.match(rLoop.text, /Clean answer after thinking loop guard/);
+
+  // E2E C: Time budget cut + live activeThinkingSessions === 1 observation mid-flight
+  kernel.setSelfHeal({ reasoningGuard: { maxThinkingTokens: 8192, maxThinkingMs: 180 } });
+  const timeReqPromise = httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-think-mode': 'time_runaway' },
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      reasoning_effort: 'max',
+      messages: [{ role: 'user', content: 'respond fast' }],
+    },
+  });
+  for (let i = 0; i < 15 && observedActiveThinkingMidFlight === 0; i += 1) {
+    await delay(10);
+    observedActiveThinkingMidFlight = kernel.snapshot().metrics.activeThinkingSessions;
+  }
+  const rTime = await timeReqPromise;
+  assert.equal(rTime.statusCode, 200);
+  assert.equal(timeHits, 2);
+  assert.equal(observedActiveThinkingMidFlight, 1, 'activeThinkingSessions must report live 1 while thinking pre-flush');
+  assert.match(rTime.text, /Clean answer after thinking time guard/);
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.thinkingRunawaysStopped, 3);
+  assert.ok(snap.metrics.totalThinkingTokens >= 48);
+  assert.equal(snap.metrics.activeThinkingSessions, 0, 'activeThinkingSessions must return to 0 after completion');
+  assert.equal(snap.omni.shield.thinkingRunawaysStopped, 3);
+  assert.equal(snap.omni.waterfall.filter((w) => w.flags.thinkingRunaway).length, 3);
+  const stopEvents = events.filter((e) => e.type === TELEMETRY_EVENT_TYPES.THINKING_RUNAWAY_STOPPED);
+  assert.deepEqual(stopEvents.map((e) => e.trigger), ['max_thinking_tokens', 'thinking_loop', 'max_thinking_ms']);
+  assert.equal(kernel.circuitBreaker.getState('think-r1').inFlight, 0);
   assert.equal(kernel.router._activeTimers.size, 0);
 });
 

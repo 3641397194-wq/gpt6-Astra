@@ -578,7 +578,7 @@ function scrubHeaders(headers) {
   return out;
 }
 
-function scrubValue(value, { maxDepth = 8, _depth = 0, _seen = new WeakSet() } = {}) {
+function scrubValue(value, { maxDepth = 14, _depth = 0, _seen = new WeakSet() } = {}) {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return scrubText(value);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
@@ -2273,14 +2273,35 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
   let tailTextBuffer = '';
   const maxTailTextBuffer = 4096;
   let visibleOutputChars = 0;
+  let thinkingChars = 0;
+  let thinkingStartedAt = null;
+  let thinkingEndedAt = null;
+  const thinkingLoopDetector = createStreamLoopDetector({ tailMinLen: 12, tailRepeats: 4 });
   let brokenToolCalls = 0;
   let finishReason = '';
   let sawDoneFrame = false;
   let malformedTrailingFrame = false;
 
+  function recordThinkingDelta(text, { feedLoop = true } = {}) {
+    if (!text) return;
+    const str = String(text);
+    const ts = now();
+    if (thinkingStartedAt === null) {
+      thinkingStartedAt = ts;
+    }
+    thinkingChars += str.length;
+    estimatedReasoningChars += str.length;
+    if (feedLoop && !thinkingLoopDetector.getState().detected) {
+      thinkingLoopDetector.push(str);
+    }
+  }
+
   function appendOutputText(delta) {
     if (!delta) return;
     const str = String(delta);
+    if (thinkingStartedAt !== null && thinkingEndedAt === null) {
+      thinkingEndedAt = now();
+    }
     visibleOutputChars += str.length;
     if (outputTextBuffer.length < maxOutputTextBuffer) {
       outputTextBuffer += str.slice(0, maxOutputTextBuffer - outputTextBuffer.length);
@@ -2378,15 +2399,40 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
       usage: mergedUsage,
     });
 
+    const thinkingTokensEst = usage.reasoningTokens > 0
+      ? usage.reasoningTokens
+      : (thinkingChars > 0 ? Math.max(1, Math.ceil(thinkingChars / 4)) : 0);
+    const thinkingDurationMs = thinkingStartedAt !== null
+      ? Math.max(0, Math.round((thinkingEndedAt ?? nowMs) - thinkingStartedAt))
+      : 0;
+    const thinkingTps = thinkingTokensEst > 0 && thinkingDurationMs > 0
+      ? Math.round((thinkingTokensEst / (Math.max(5, thinkingDurationMs) / 1000)) * 10) / 10
+      : 0;
+    const thinkingActive = Boolean(
+      currentPhase === 'THINKING' &&
+      thinkingChars > 0 &&
+      visibleOutputChars === 0 &&
+      toolCounts.size === 0 &&
+      pendingCalls.size === 0
+    );
+
     return {
       ttftMs,
       tps,
       bytes: bytesReceived,
       actualModel,
       phase: currentPhase,
+      finishReason,
       usage: mergedUsage,
       contextXray,
       cacheHitPct: contextXray.cacheHitPct,
+      thinking: {
+        chars: thinkingChars,
+        tokensEst: thinkingTokensEst,
+        durationMs: thinkingDurationMs,
+        tps: thinkingTps,
+        active: thinkingActive,
+      },
       tools: [...toolCounts.keys()],
       mcpTools: [...mcpMap.values()],
       fileOps: [...fileOps],
@@ -2451,6 +2497,9 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     }
     if (argumentsText && call.argumentsText.length < 16384) {
       call.argumentsText += argumentsText.slice(0, 16384 - call.argumentsText.length);
+    }
+    if (thinkingStartedAt !== null && thinkingEndedAt === null) {
+      thinkingEndedAt = now();
     }
     currentPhase = 'TOOL_EXEC';
     markFirstToken();
@@ -2814,7 +2863,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
       if (evType === 'response.reasoning_summary_text.delta' || evType === 'response.reasoning.delta') {
         const delta = String(obj.delta || '');
         if (delta) {
-          estimatedReasoningChars += delta.length;
+          recordThinkingDelta(delta, { feedLoop: true });
           currentPhase = 'THINKING';
           markFirstToken();
           emit('chunk', { phase: 'THINKING', metrics: computeMetrics() });
@@ -2902,13 +2951,15 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         } else if (block.type === 'thinking') {
           currentPhase = 'THINKING';
           if (typeof block.thinking === 'string' && block.thinking) {
-            estimatedReasoningChars += block.thinking.length;
+            recordThinkingDelta(block.thinking, { feedLoop: true });
             markFirstToken();
+          } else if (thinkingStartedAt === null) {
+            thinkingStartedAt = now();
           }
           emit('phase', { phase: 'THINKING', metrics: computeMetrics() });
         } else if (block.type === 'redacted_thinking') {
           if (typeof block.data === 'string' && block.data.length > 0) {
-            estimatedReasoningChars += block.data.length;
+            recordThinkingDelta(block.data, { feedLoop: false });
             currentPhase = 'THINKING';
             markFirstToken();
             emit('phase', { phase: 'THINKING', metrics: computeMetrics() });
@@ -2934,7 +2985,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
           markFirstToken();
           emit('chunk', { phase: 'STREAMING', metrics: computeMetrics() });
         } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
-          estimatedReasoningChars += delta.thinking.length;
+          recordThinkingDelta(delta.thinking, { feedLoop: true });
           currentPhase = 'THINKING';
           markFirstToken();
           emit('chunk', { phase: 'THINKING', metrics: computeMetrics() });
@@ -2981,7 +3032,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
           for (const part of parts) {
             if (!part || typeof part !== 'object') continue;
             if (part.thought && typeof part.text === 'string' && part.text) {
-              estimatedReasoningChars += part.text.length;
+              recordThinkingDelta(part.text, { feedLoop: true });
               currentPhase = 'THINKING';
               markFirstToken();
               emit('chunk', { phase: 'THINKING', metrics: computeMetrics() });
@@ -3020,7 +3071,7 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
         const delta = choice?.delta;
         if (!delta || typeof delta !== 'object') continue;
         if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
-          estimatedReasoningChars += delta.reasoning_content.length;
+          recordThinkingDelta(delta.reasoning_content, { feedLoop: true });
           currentPhase = 'THINKING';
           markFirstToken();
           emit('chunk', { phase: 'THINKING', metrics: computeMetrics() });
@@ -3159,6 +3210,33 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     });
   }
 
+  function getThinkingStats() {
+    const nowMs = now();
+    const tokensEst = usage.reasoningTokens > 0
+      ? usage.reasoningTokens
+      : (thinkingChars > 0 ? Math.max(1, Math.ceil(thinkingChars / 4)) : 0);
+    const durationMs = thinkingStartedAt !== null
+      ? Math.max(0, Math.round((thinkingEndedAt ?? nowMs) - thinkingStartedAt))
+      : 0;
+    const tps = tokensEst > 0 && durationMs > 0
+      ? Math.round((tokensEst / (Math.max(5, durationMs) / 1000)) * 10) / 10
+      : 0;
+    return {
+      chars: thinkingChars,
+      tokensEst,
+      durationMs,
+      tps,
+      active: Boolean(
+        currentPhase === 'THINKING' &&
+        thinkingChars > 0 &&
+        visibleOutputChars === 0 &&
+        toolCounts.size === 0 &&
+        pendingCalls.size === 0
+      ),
+      loopState: thinkingLoopDetector.getState(),
+    };
+  }
+
   return {
     push,
     finalize,
@@ -3168,6 +3246,8 @@ function createStreamTap({ protocol = 'openai-responses', startTimeMs = Date.now
     getVisibleOutputLength: () => visibleOutputChars,
     getOutputLength: () => estimatedOutputChars,
     getFinishReason: () => finishReason,
+    getThinkingStats,
+    checkThinkingLoop: () => thinkingLoopDetector.getState(),
     hasToolCalls: () => toolCounts.size > 0 || pendingCalls.size > 0,
     hasVerifiedToolCall: () => finalizedCallKeys.size > 0 && brokenToolCalls === 0,
     hasBrokenToolCalls: () => brokenToolCalls > 0 || getBrokenToolCalls().length > 0,

@@ -302,7 +302,7 @@ function projector({ scrub = s => s, salt = 'trace-view', secrets = [] } = {}) {
     return text.replace(/\b(?:sk|ghp|github_pat|xoxb)[-_][A-Za-z0-9_-]{8,}/g, '[凭据已隐藏]')
       .replace(/([?&](?:key|token|api_key|secret)=)[^\s&#"<>]+/gi, '$1[已隐藏]')
       .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[账号已隐藏]')
-      .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home)\/)[^\s"<>]+/g, '[本机路径已隐藏]')
+      .replace(/(?:(?<![A-Za-z0-9_.+-])[A-Za-z]:[\\/]|\/(?:Users|home)\/)[^\s"<>]+/g, '[本机路径已隐藏]')
       .slice(0, 4000);
   };
   const alias = id => id ? 'seat-' + crypto.createHmac('sha256', salt).update(String(id)).digest('hex').slice(0, 20) : '';
@@ -447,18 +447,18 @@ function scrubDiagString(input) {
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
     .replace(/([?&](?:key|token|api_key|secret|password)=)[^\s&#"<>]+/gi, '$1[redacted]')
-    .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
+    .replace(/(?:(?<![A-Za-z0-9_.+-])[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
 }
 
 function scrubDiagValue(value, depth = 0, seen = new WeakSet()) {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return scrubDiagString(value);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (depth >= 8) return '[truncated]';
+  if (depth >= 14) return '[truncated]';
   if (Array.isArray(value)) {
     if (seen.has(value)) return '[circular]';
     seen.add(value);
-    const out = value.slice(0, 120).map(item => scrubDiagValue(item, depth + 1, seen));
+    const out = value.slice(0, 256).map(item => scrubDiagValue(item, depth + 1, seen));
     seen.delete(value);
     return out;
   }
@@ -479,7 +479,7 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v5.6',
+    schema: 'coldcoffee-telemetry-v5.7',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
@@ -586,6 +586,7 @@ function waterfallView(rawWaterfall, routes = []) {
       const ttftMs = Math.round(count(row?.ttftMs ?? p.ttftMs));
       return {
         id: scrubDiagString(row?.id || `wf-${idx + 1}`).slice(0, 40),
+        traceId: /^[0-9a-f]{32}$/i.test(String(row?.traceId || '')) ? String(row.traceId).toLowerCase() : '',
         ts: Number.isFinite(Number(row?.ts)) ? Number(row.ts) : Date.now(),
         routeId: scrubDiagString(row?.routeId || 'relay-primary').slice(0, 48),
         model: scrubDiagString(row?.model || 'gpt-6.3-astra').slice(0, 64),
@@ -593,6 +594,8 @@ function waterfallView(rawWaterfall, routes = []) {
         status: Math.round(count(row?.status || 200)),
         totalMs,
         ttftMs,
+        thinkingMs: Math.round(count(row?.thinkingMs)),
+        thinkingTokensEst: Math.round(count(row?.thinkingTokensEst)),
         phases: {
           queueMs: Math.round(count(p.queueMs)),
           normalizeMs: Math.round(count(p.normalizeMs)),
@@ -615,6 +618,8 @@ function waterfallView(rawWaterfall, routes = []) {
           memoHit: Boolean(f.memoHit),
           coalesced: Boolean(f.coalesced),
           mediaRepaired: Boolean(f.mediaRepaired),
+          thinkingRunaway: Boolean(f.thinkingRunaway),
+          toolsMinified: Boolean(f.toolsMinified),
         },
       };
     });
@@ -627,6 +632,7 @@ function waterfallView(rawWaterfall, routes = []) {
     const cachePct = typeof r?.live?.cacheRatio === 'number' ? Math.round(r.live.cacheRatio * 100) : null;
     return {
       id: scrubDiagString(r?.id || `rt-${idx + 1}`).slice(0, 40),
+      traceId: '',
       ts: Date.now(),
       routeId: scrubDiagString(r?.actualProvider || r?.provider || 'relay').slice(0, 48),
       model: scrubDiagString(r?.actualModel || r?.model || 'gpt-6.3-astra').slice(0, 64),
@@ -634,9 +640,11 @@ function waterfallView(rawWaterfall, routes = []) {
       status: Math.round(count(r?.status || 200)),
       totalMs,
       ttftMs,
+      thinkingMs: 0,
+      thinkingTokensEst: 0,
       phases: { queueMs: Math.round(count(r?.queued || 6)), normalizeMs: 4, ttftMs, streamMs, healMs: healed ? 28 : 0, toolRepairMs: 0, continueMs: 0 },
       cacheHitPct: cachePct,
-      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false },
+      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false },
     };
   });
 }
@@ -662,7 +670,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'thinking', 'minify', 'otlp', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -814,6 +822,15 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     cleanStreak: Math.round(count(rawSlo.cleanStreak)),
     globalGradient: Number.isFinite(Number(rawSlo.globalGradient)) ? Math.round(Math.min(1, Math.max(0.5, Number(rawSlo.globalGradient))) * 100) / 100 : 1,
   };
+  const otlpSpansQueued = count(km?.otlpSpansQueued);
+  const otlpSpansExported = count(km?.otlpSpansExported);
+  const otlpExportFailures = count(km?.otlpExportFailures);
+  const toolSchemasMinified = count(km?.toolSchemasMinified);
+  const toolSchemaBytesSaved = count(km?.toolSchemaBytesSaved);
+  const toolSchemaTokensSavedEst = count(km?.toolSchemaTokensSavedEst);
+  const thinkingRunawaysStopped = count(km?.thinkingRunawaysStopped);
+  const totalThinkingTokens = count(km?.totalThinkingTokens);
+  const activeThinkingSessions = count(km?.activeThinkingSessions);
   const waterfall = waterfallView(km?.waterfall || km?.omni?.waterfall, recent);
   const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
   const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
@@ -882,6 +899,12 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     multimodalRepairs,
     effectiveBufferMs: sloTuner.effectiveBufferMs,
     globalGradient: sloTuner.globalGradient,
+    otlpSpansExported,
+    toolSchemasMinified,
+    toolSchemaTokensSavedEst,
+    thinkingRunawaysStopped,
+    totalThinkingTokens,
+    activeThinkingSessions,
     shieldState,
   };
   return {
@@ -934,6 +957,15 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     memoBytes,
     multimodalRepairs,
     sloTuner,
+    otlpSpansQueued,
+    otlpSpansExported,
+    otlpExportFailures,
+    toolSchemasMinified,
+    toolSchemaBytesSaved,
+    toolSchemaTokensSavedEst,
+    thinkingRunawaysStopped,
+    totalThinkingTokens,
+    activeThinkingSessions,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
     waterfall,
