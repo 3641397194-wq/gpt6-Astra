@@ -1092,11 +1092,19 @@ $('#about-version').textContent = VERSION;
     boot.hidden = true;
   };
   let isFixture = false;
+  let nativeAnimationsDisabled = false;
   try {
     const ver = window.ColdCoffeeNative?.getVersion?.();
-    if (ver) isFixture = JSON.parse(ver)?.build === 'isolated-fixture';
+    if (ver) {
+      const parsed = JSON.parse(ver);
+      isFixture = parsed?.build === 'isolated-fixture';
+      nativeAnimationsDisabled = Boolean(parsed?.animationsDisabled);
+    }
   } catch { /* ignore */ }
-  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = nativeAnimationsDisabled || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (reducedMotion) {
+    document.documentElement.classList.add('cc-reduced-motion');
+  }
   const skipParam = typeof location !== 'undefined' && /[?&]skipBoot=1(?:&|$)/.test(location.search || '');
   if (isFixture || reducedMotion || skipParam) {
     dismissBoot();

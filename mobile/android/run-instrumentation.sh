@@ -24,6 +24,8 @@ for attempt in 1 2; do
   timeout 15 adb logcat -d -t 200 > "$RUNNER_TEMP/android-log-attempt-${attempt}.txt" || true
   if ! timeout 15 adb get-state 2>/dev/null | grep -qx "device"; then
     echo "::error::Android emulator is offline after attempt ${attempt}; aborting retry instead of hanging."
+    ls -la /tmp/android-runner/emu-crash* 2>/dev/null || true
+    ps aux | grep -iE 'qemu|emulator' | grep -v grep || true
     exit "$status"
   fi
   sleep 8

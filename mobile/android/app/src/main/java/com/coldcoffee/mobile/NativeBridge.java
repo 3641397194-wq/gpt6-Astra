@@ -430,11 +430,21 @@ final class NativeBridge {
 
     @JavascriptInterface
     public String getVersion() {
+        boolean animationsDisabled = false;
+        try {
+            animationsDisabled = android.provider.Settings.Global.getFloat(
+                    activity.getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1.0f) == 0.0f;
+        } catch (Exception ignored) {
+            animationsDisabled = false;
+        }
         try {
             return new JSONObject().put("version", BuildConfig.VERSION_NAME)
                     .put("versionCode", BuildConfig.VERSION_CODE)
                     .put("applicationId", BuildConfig.APPLICATION_ID)
                     .put("releaseSigned", BuildConfig.RELEASE_SIGNED)
+                    .put("animationsDisabled", animationsDisabled)
                     .put("platform", "android").toString();
         } catch (JSONException error) {
             return "{}";

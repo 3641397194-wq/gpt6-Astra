@@ -424,9 +424,7 @@ button > * {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: rgba(7, 6, 11, 0.80);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(7, 6, 11, 0.96);
   border-bottom: 1px solid var(--line-soft);
   position: sticky;
   top: 0;
@@ -743,7 +741,6 @@ html[data-theme="light"] .app-header {
   box-shadow: 0 0 10px #10B981;
   flex-shrink: 0;
   display: inline-block;
-  animation: hudPulse 2.2s ease-in-out infinite;
 }
 
 .hud-kicker {
@@ -835,6 +832,11 @@ html[data-theme="light"] .app-header {
   background: #C084FC;
   box-shadow: 0 0 10px #A855F7, 0 0 4px #F43F5E;
   flex-shrink: 0;
+}
+
+.hud-card[data-phase="thinking"] .hud-relay-beacon,
+.hud-card[data-phase="tool_exec"] .hud-relay-beacon,
+.hud-card[data-phase="streaming"] .hud-relay-beacon {
   animation: hudPulse 1.6s ease-in-out infinite;
 }
 
@@ -915,7 +917,7 @@ html[data-theme="light"] .app-header {
 [data-phase="thinking"] .hud-led {
   background: #A855F7;
   box-shadow: 0 0 12px #C084FC;
-  animation-duration: 0.9s;
+  animation: hudPulse 0.9s ease-in-out infinite;
 }
 
 [data-phase="thinking"] .hud-phase-pill,
@@ -928,7 +930,7 @@ html[data-theme="light"] .app-header {
 [data-phase="tool_exec"] .hud-led {
   background: #22D3EE;
   box-shadow: 0 0 12px #22D3EE;
-  animation-duration: 0.75s;
+  animation: hudPulse 0.75s ease-in-out infinite;
 }
 
 [data-phase="tool_exec"] .hud-phase-pill,
@@ -941,7 +943,7 @@ html[data-theme="light"] .app-header {
 [data-phase="streaming"] .hud-led {
   background: #F43F5E;
   box-shadow: 0 0 12px #F43F5E;
-  animation-duration: 0.6s;
+  animation: hudPulse 0.6s ease-in-out infinite;
 }
 
 [data-phase="streaming"] .hud-phase-pill,
@@ -994,14 +996,13 @@ html[data-theme="light"] .app-header {
   stroke-dasharray: 8 10;
   stroke-linecap: round;
   opacity: 0.55;
-  animation: hudBeam 3.2s linear infinite;
 }
 
 .hud-card[data-phase="thinking"] .hud-link-flow,
 .hud-card[data-phase="tool_exec"] .hud-link-flow,
 .hud-card[data-phase="streaming"] .hud-link-flow {
   opacity: 1;
-  animation-duration: 0.9s;
+  animation: hudBeam 0.9s linear infinite;
 }
 
 /* High-Voltage Purple Lightning Arcs on 4-Node Live HUD */
@@ -1016,7 +1017,6 @@ html[data-theme="light"] .app-header {
   stroke-width: 4.6;
   stroke-dasharray: 44;
   opacity: 0.42;
-  animation: hudLightningPulse 2.4s ease-in-out infinite;
 }
 
 .hud-bolt-core {
@@ -1024,14 +1024,12 @@ html[data-theme="light"] .app-header {
   stroke-width: 1.3;
   stroke-dasharray: 18 8;
   opacity: 0.62;
-  animation: hudLightningArc 1.6s linear infinite, hudLightningPulse 2.4s ease-in-out infinite;
 }
 
 .hud-bolt-spark {
   stroke: #F43F5E;
   stroke-width: 1.15;
   opacity: 0.34;
-  animation: hudSparkCrackle 2.4s ease-in-out infinite;
 }
 
 .hud-lightning-layer [data-hop="2"] {
@@ -1047,21 +1045,21 @@ html[data-theme="light"] .app-header {
 .hud-card[data-phase="streaming"] .hud-bolt-aura {
   stroke: #C084FC;
   opacity: 0.92;
-  animation-duration: 0.72s;
+  animation: hudLightningPulse 0.72s ease-in-out infinite;
 }
 
 .hud-card[data-phase="thinking"] .hud-bolt-core,
 .hud-card[data-phase="tool_exec"] .hud-bolt-core,
 .hud-card[data-phase="streaming"] .hud-bolt-core {
   opacity: 1;
-  animation-duration: 0.48s, 0.72s;
+  animation: hudLightningArc 0.48s linear infinite, hudLightningPulse 0.72s ease-in-out infinite;
 }
 
 .hud-card[data-phase="thinking"] .hud-bolt-spark,
 .hud-card[data-phase="tool_exec"] .hud-bolt-spark,
 .hud-card[data-phase="streaming"] .hud-bolt-spark {
   opacity: 0.9;
-  animation-duration: 0.65s;
+  animation: hudSparkCrackle 0.65s ease-in-out infinite;
 }
 
 @keyframes hudLightningArc {
@@ -1247,6 +1245,11 @@ html[data-theme="light"] .app-header {
 .hud-skill-chip.is-live .hud-chip-dot {
   background: #C084FC;
   box-shadow: 0 0 8px #E9D5FF;
+}
+
+.hud-card[data-phase="thinking"] .hud-skill-chip.is-live .hud-chip-dot,
+.hud-card[data-phase="tool_exec"] .hud-skill-chip.is-live .hud-chip-dot,
+.hud-card[data-phase="streaming"] .hud-skill-chip.is-live .hud-chip-dot {
   animation: hudPulse 0.9s ease-in-out infinite;
 }
 
@@ -1748,9 +1751,7 @@ html[data-theme="light"] .app-header {
   height: calc(var(--nav) + env(safe-area-inset-bottom));
   padding: 7px 10px calc(7px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
-  background: rgba(9, 7, 15, 0.90);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(9, 7, 15, 0.97);
   display: flex;
   justify-content: space-around;
   align-items: flex-start;
@@ -3572,6 +3573,20 @@ html[data-theme="light"] .inline-error {
   .bottom-nav button > span:first-child {
     padding: 4px 10px;
   }
+}
+
+html.cc-reduced-motion .cc-boot {
+  display: none !important;
+}
+
+html.cc-reduced-motion *,
+html.cc-reduced-motion *::before,
+html.cc-reduced-motion *::after {
+  scroll-behavior: auto !important;
+  transition: none !important;
+  animation: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
