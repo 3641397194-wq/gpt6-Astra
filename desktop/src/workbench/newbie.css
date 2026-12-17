@@ -456,3 +456,176 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- DeepSeek Harness v5.0 Feature Card (Neon Obsidian Violet / Crimson Base) ---- */
+#page-packs .harness-feature {
+  border: 1px solid rgba(168, 85, 247, 0.40);
+  border-left: 4px solid var(--violet, #a855f7);
+  background:
+    radial-gradient(560px 300px at 84% 16%, rgba(244, 63, 94, 0.16), transparent 64%),
+    radial-gradient(520px 300px at 10% 82%, rgba(168, 85, 247, 0.24), transparent 62%),
+    linear-gradient(135deg, #07060b 0%, #100b1d 54%, #170d23 100%);
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.56),
+    0 0 32px rgba(168, 85, 247, 0.14),
+    inset 0 1px 0 rgba(192, 132, 252, 0.22);
+}
+
+#page-packs .harness-feature-copy {
+  min-width: 0;
+}
+
+#page-packs .harness-feature-kicker {
+  color: var(--violet-glow, #c084fc);
+  letter-spacing: 1.8px;
+}
+
+#page-packs .harness-feature h2 {
+  color: #f8f7fc;
+  text-shadow: 0 0 28px rgba(168, 85, 247, 0.24);
+}
+
+#page-packs .harness-feature-copy > p {
+  color: #cfc8e4;
+  max-width: 56ch;
+}
+
+#page-packs .harness-feature-relay-domain {
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(168, 85, 247, 0.36);
+  background: rgba(7, 6, 11, 0.80);
+  box-shadow: inset 3px 0 0 #a855f7, 0 8px 22px rgba(0, 0, 0, 0.34);
+  color: #22d3ee;
+}
+
+#page-packs .harness-feature-relay-domain span {
+  color: #c5bddb;
+}
+
+#page-packs .harness-feature-tags span {
+  border: 1px solid rgba(168, 85, 247, 0.40);
+  background: rgba(168, 85, 247, 0.14);
+  color: #f3e8ff;
+}
+
+#page-packs .harness-feature-tags span:nth-child(1),
+#page-packs .harness-feature-tags span:nth-child(2) {
+  border-color: rgba(244, 63, 94, 0.48);
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(244, 63, 94, 0.18));
+  color: #ffe4ec;
+}
+
+#page-packs .harness-feature-tags span:last-child {
+  border-color: rgba(34, 211, 238, 0.42);
+  background: rgba(7, 6, 11, 0.78);
+  color: #67e8f9;
+}
+
+#page-packs .harness-feature-actions button {
+  border: 1px solid rgba(168, 85, 247, 0.46);
+  background: rgba(22, 16, 38, 0.90);
+  color: #f3e8ff;
+}
+
+#page-packs .harness-feature-actions button:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.26);
+  border-color: #f43f5e;
+  color: #fff;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.34);
+}
+
+#page-packs .harness-feature-relay-actions button:first-child {
+  background: linear-gradient(135deg, #a855f7 0%, #e11d48 100%);
+  border-color: rgba(251, 113, 133, 0.70);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 10px 26px rgba(168, 85, 247, 0.36), 0 4px 16px rgba(244, 63, 94, 0.24);
+}
+
+#page-packs .harness-feature-relay-actions button:first-child:hover:not(:disabled) {
+  background: linear-gradient(135deg, #c084fc 0%, #f43f5e 100%);
+  border-color: #fda4af;
+  box-shadow: 0 12px 32px rgba(168, 85, 247, 0.46), 0 6px 22px rgba(244, 63, 94, 0.34);
+}
+
+#page-packs .harness-feature-install-actions button {
+  border-color: rgba(192, 132, 252, 0.56);
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.26), rgba(244, 63, 94, 0.14));
+  color: #f8f7fc;
+  font-weight: 650;
+}
+
+#page-packs .harness-feature-install-actions button + button {
+  border-color: rgba(168, 85, 247, 0.32);
+  background: rgba(12, 10, 22, 0.88);
+  color: #d8d0ec;
+  font-weight: 600;
+}
+
+#page-packs .harness-feature-art {
+  background: #07060b;
+}
+
+#page-packs .harness-feature-art::after {
+  background:
+    radial-gradient(320px 220px at 88% 14%, rgba(168, 85, 247, 0.18), transparent 68%),
+    linear-gradient(90deg, rgba(7, 6, 11, 0.90) 0%, transparent 32%),
+    linear-gradient(0deg, rgba(7, 6, 11, 0.80) 0%, transparent 44%);
+}
+
+#page-packs .harness-feature-sign {
+  border: 1px solid rgba(192, 132, 252, 0.54);
+  background: rgba(7, 6, 11, 0.86);
+  color: #f3e8ff;
+  box-shadow: 0 8px 24px rgba(168, 85, 247, 0.26);
+}
+
+#page-packs .harness-feature-community {
+  border-top: 1px solid rgba(168, 85, 247, 0.26);
+  background: linear-gradient(115deg, rgba(7, 6, 11, 0.96) 0%, rgba(16, 11, 28, 0.94) 55%, rgba(22, 10, 24, 0.94) 100%);
+}
+
+#page-packs .harness-feature-groups {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#page-packs .harness-feature-group {
+  grid-column: span 1;
+  border-color: rgba(168, 85, 247, 0.26);
+  background: rgba(11, 9, 20, 0.88);
+}
+
+#page-packs .harness-feature-group[data-kind="telegram"] {
+  grid-column: span 2;
+}
+
+#page-packs .harness-feature-group:hover {
+  border-color: rgba(244, 63, 94, 0.54);
+  background: rgba(28, 18, 46, 0.94);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.22);
+}
+
+#page-packs .harness-feature-group-value {
+  color: #e9d5ff;
+}
+
+#page-packs .harness-feature-group[data-kind="telegram"] .harness-feature-group-value {
+  color: #22d3ee;
+}
+
+#page-packs .harness-feature-custom {
+  border-top-color: rgba(168, 85, 247, 0.22);
+}
+
+@media (max-width: 760px) {
+  #page-packs .harness-feature-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #page-packs .harness-feature-group {
+    grid-column: span 1;
+  }
+  #page-packs .harness-feature-group[data-kind="telegram"] {
+    grid-column: 1 / -1;
+  }
+}

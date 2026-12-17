@@ -10,12 +10,13 @@
 :root{
   --bg:#07060b;
   --bg-2:#0d0a16;
-  --glass:rgba(18,15,28,.82);
-  --glass-hi:rgba(24,20,39,.92);
-  --border:rgba(168,85,247,.25);
-  --border-hi:rgba(192,132,252,.55);
+  --glass:rgba(18,15,28,.84);
+  --glass-hi:rgba(24,20,39,.94);
+  --border:rgba(168,85,247,.26);
+  --border-hi:rgba(192,132,252,.58);
   --violet:#a855f7;
   --violet-soft:#c084fc;
+  --violet-hot:#e9d5ff;
   --crimson:#f43f5e;
   --crimson-soft:#fb7185;
   --cyan:#22d3ee;
@@ -29,10 +30,11 @@
 }
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font:14px/1.6 var(--sans);overflow-x:hidden;-webkit-font-smoothing:antialiased}
+body.boot-locked{overflow:hidden}
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
-  background:radial-gradient(880px 460px at 14% -6%,rgba(168,85,247,.18),transparent 64%),
-             radial-gradient(760px 440px at 88% 4%,rgba(244,63,94,.16),transparent 62%),
-             radial-gradient(640px 360px at 50% 106%,rgba(34,211,238,.09),transparent 62%),
+  background:radial-gradient(880px 460px at 14% -6%,rgba(168,85,247,.20),transparent 64%),
+             radial-gradient(760px 440px at 88% 4%,rgba(244,63,94,.18),transparent 62%),
+             radial-gradient(640px 360px at 50% 106%,rgba(34,211,238,.10),transparent 62%),
              linear-gradient(180deg,#07060b 0%,#0b0814 55%,#07060b 100%)}
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.22;
   background-image:linear-gradient(rgba(168,85,247,.10) 1px,transparent 1px),linear-gradient(90deg,rgba(168,85,247,.10) 1px,transparent 1px);
@@ -40,218 +42,386 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opac
 body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* On-Demand Boot Replay Overlay (hidden by default so cockpit + live canvas render immediately) */
-.boot{position:fixed;inset:0;z-index:999;display:none;place-items:center;padding:24px;
-  background:radial-gradient(circle at 50% 42%,rgba(42,16,58,.96) 0%,rgba(7,6,11,.98) 68%);
-  backdrop-filter:blur(12px);opacity:0;transition:opacity .4s ease}
-.boot.open{display:grid;opacity:1}
-.boot-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:66% 24%;opacity:.22}
-.boot-scan{position:absolute;inset:0;height:140px;background:linear-gradient(180deg,transparent,rgba(168,85,247,.22),transparent);animation:scanDown 2.1s linear infinite;pointer-events:none}
-@keyframes scanDown{0%{transform:translateY(-140px)}100%{transform:translateY(100vh)}}
-.boot-card{position:relative;z-index:2;width:min(760px,100%);border:1px solid var(--border-hi);border-radius:18px;
-  background:linear-gradient(160deg,rgba(22,16,38,.96),rgba(10,8,17,.98));
-  box-shadow:0 28px 90px rgba(0,0,0,.82),inset 0 1px 0 rgba(192,132,252,.25);padding:26px 28px}
-.boot-top{display:flex;align-items:center;gap:18px;margin-bottom:16px}
-.boot-radar{position:relative;width:72px;height:72px;flex:0 0 72px;display:grid;place-items:center}
-.boot-radar svg{position:absolute;inset:0;width:100%;height:100%;animation:spin 7s linear infinite}
-.boot-radar img{width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid var(--violet);box-shadow:0 0 22px rgba(168,85,247,.55)}
-@keyframes spin{to{transform:rotate(360deg)}}
-.boot-kicker{font:700 11px/1 var(--mono);letter-spacing:2.4px;color:var(--cyan);text-transform:uppercase}
-.boot-title{margin:6px 0 4px;font-size:24px;font-weight:800;color:#fff}
-.boot-sub{margin:0;color:var(--muted);font-size:13px}
-.boot-log{margin:0;padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:#08060e;
-  font:12px/1.75 var(--mono);color:#e9d5ff;min-height:118px;white-space:pre-wrap}
-.boot-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;flex-wrap:wrap}
-.boot-bar{flex:1;min-width:180px;height:6px;background:rgba(168,85,247,.18);border-radius:999px;overflow:hidden}
-.boot-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--violet),var(--crimson),var(--cyan));animation:bootFill 1.8s ease-out forwards}
-@keyframes bootFill{to{width:100%}}
-.boot-skip{border:1px solid rgba(251,113,133,.65);background:linear-gradient(125deg,var(--violet),var(--crimson));color:#fff;
-  padding:8px 18px;border-radius:9px;font:700 12px/1.2 var(--sans);cursor:pointer;letter-spacing:.8px}
+.sr-copy-area{position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none}
 
-/* Main Shell */
-.app{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:18px 22px 48px}
+/* ============================================================================
+   1. Cinematic 2.4s Purple-Lightning Opening Boot Stage (#ck-boot-stage)
+   ============================================================================ */
+.ck-boot-stage{position:fixed;inset:0;z-index:9999;display:none;align-items:center;padding:28px 44px;
+  background:#07060b;overflow:hidden;opacity:0;pointer-events:none;transition:opacity .38s ease}
+.ck-boot-stage.open{display:flex;opacity:1;pointer-events:auto}
+.ck-boot-stage.fading{opacity:0;pointer-events:none}
+.ck-boot-art{position:absolute;inset:0;z-index:0;animation:ckBootArt 1.2s .12s cubic-bezier(.16,1,.3,1) both}
+.ck-boot-art img{width:100%;height:100%;object-fit:cover;object-position:right center;filter:contrast(1.1) saturate(1.15)}
+.ck-boot-grid{position:absolute;inset:0;z-index:1;pointer-events:none;
+  background-image:linear-gradient(rgba(168,85,247,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(168,85,247,.07) 1px,transparent 1px);
+  background-size:34px 34px;mask-image:linear-gradient(104deg,#000 0%,rgba(0,0,0,.74) 56%,transparent 94%)}
+.ck-boot-shade{position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:radial-gradient(620px 460px at 14% 18%,rgba(168,85,247,.32),transparent 66%),
+             radial-gradient(520px 380px at 36% 88%,rgba(244,63,94,.24),transparent 68%),
+             radial-gradient(420px 320px at 78% 48%,rgba(168,85,247,.22),transparent 66%),
+             linear-gradient(92deg,rgba(7,6,11,.96) 0%,rgba(7,6,11,.88) 46%,rgba(7,6,11,.36) 74%,rgba(7,6,11,.16) 100%)}
+.ck-boot-flash{position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:radial-gradient(circle at 60% 42%,rgba(233,213,255,.46),rgba(168,85,247,.26) 36%,transparent 72%);
+  opacity:0;animation:ckBootFlash .72s .04s ease-out both}
+.ck-boot-scan{position:absolute;left:0;right:0;top:0;height:130px;z-index:3;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(168,85,247,.22),transparent);animation:ckBootScan 2.2s linear infinite}
 
-/* Topbar */
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
-  padding:13px 18px;border:1px solid var(--border);border-radius:15px;
+/* Orbital Plasma Aperture + Expanding Shockwave Rings */
+.ck-boot-aperture{position:absolute;right:5%;top:50%;width:460px;height:460px;transform:translateY(-50%);z-index:4;pointer-events:none}
+.ck-boot-wave{position:absolute;inset:0;border-radius:50%;opacity:0}
+.ck-boot-wave.w1{border:2px solid rgba(192,132,252,.88);box-shadow:0 0 38px rgba(168,85,247,.7),inset 0 0 28px rgba(244,63,94,.36);animation:ckShockwave 1.5s .08s cubic-bezier(.16,1,.3,1) infinite}
+.ck-boot-wave.w2{border:1.5px solid rgba(244,63,94,.78);box-shadow:0 0 32px rgba(244,63,94,.52);animation:ckShockwave 1.8s .45s cubic-bezier(.16,1,.3,1) infinite}
+.ck-boot-ring{position:absolute;border-radius:50%}
+.ck-boot-ring.r-out{inset:18px;border:1px solid rgba(168,85,247,.42);box-shadow:0 0 48px rgba(168,85,247,.28),inset 0 0 38px rgba(244,63,94,.16);animation:ckSpin 20s linear infinite}
+.ck-boot-ring.r-in{inset:72px;border:1px dashed rgba(244,63,94,.48);animation:ckSpin 13s linear infinite reverse}
+.ck-boot-reticle{position:absolute;inset:0;width:100%;height:100%;animation:ckSpin 32s linear infinite;opacity:.92}
+
+/* Jagged High-Voltage SVG Purple Lightning Stage */
+.ck-boot-lightning{position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none}
+.ck-bolt-main{opacity:.96;animation:ckBoltStrike 2.6s .02s ease-out infinite}
+.ck-bolt-main .b-core,.ck-bolt-main .b-mid{stroke-dasharray:1300;stroke-dashoffset:0;animation:ckBoltDraw .46s .02s cubic-bezier(.22,1,.36,1) both}
+.ck-bolt-crown{opacity:.94;animation:ckBoltCrackle 2.4s .18s ease-in-out infinite}
+.ck-bolt-lower{opacity:.9;animation:ckBoltCrackle 2.7s .32s ease-in-out infinite}
+.ck-bolt-left{opacity:.88;animation:ckBoltCrackle 2.5s .24s ease-in-out infinite}
+.ck-bolt-sparks circle{animation:ckSparkFlicker 1.4s ease-in-out infinite alternate}
+.ck-bolt-sparks circle:nth-child(2n){animation-delay:.35s}
+.ck-bolt-sparks circle:nth-child(3n){animation-delay:.7s}
+
+/* Boot Hold Mode (?boot=1) — razor-sharp steady showcase for capture */
+.ck-boot-stage[data-hold="true"] .ck-boot-flash{opacity:.24;animation:none}
+.ck-boot-stage[data-hold="true"] .ck-boot-wave.w1{opacity:.68;transform:scale(1.12);animation:none}
+.ck-boot-stage[data-hold="true"] .ck-boot-wave.w2{opacity:.48;transform:scale(1.36);animation:none}
+.ck-boot-stage[data-hold="true"] .ck-bolt-main,
+.ck-boot-stage[data-hold="true"] .ck-bolt-crown,
+.ck-boot-stage[data-hold="true"] .ck-bolt-lower,
+.ck-boot-stage[data-hold="true"] .ck-bolt-left{opacity:.96;animation:none}
+.ck-boot-stage[data-hold="true"] .ck-boot-subsys-item{opacity:1;border-color:rgba(192,132,252,.55);animation:none}
+.ck-boot-stage[data-hold="true"] .ck-boot-subsys-track i{transform:scaleX(1);animation:none}
+.ck-boot-stage[data-hold="true"] .ck-boot-charge i{width:100%;animation:none}
+
+/* WorkBuddy v5.0 Neon Crest Card */
+.ck-boot-card{position:relative;z-index:6;width:min(660px,68vw);max-width:100%;padding:24px 28px 22px;border-radius:20px;
+  border:1px solid rgba(192,132,252,.45);
+  background:linear-gradient(155deg,rgba(22,16,40,.92),rgba(9,7,18,.90));
+  backdrop-filter:blur(22px);
+  box-shadow:0 28px 80px rgba(0,0,0,.76),0 0 48px rgba(168,85,247,.24),inset 0 0 0 1px rgba(244,63,94,.16),inset 0 1px 0 rgba(233,213,255,.32);
+  animation:ckBootCardIn .58s .14s cubic-bezier(.22,1,.36,1) both}
+.ck-boot-card::before{content:"";position:absolute;top:-1px;left:24px;width:220px;height:2.5px;border-radius:999px;
+  background:linear-gradient(90deg,#ffffff,var(--violet-hot),var(--violet),var(--crimson),var(--cyan));
+  box-shadow:0 0 22px rgba(168,85,247,.9),0 0 14px rgba(244,63,94,.56)}
+.ck-boot-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ck-boot-crest{display:inline-flex;align-items:center;gap:12px;padding:5px 14px 5px 5px;border-radius:999px;
+  border:1px solid rgba(168,85,247,.44);background:rgba(12,9,24,.92)}
+.ck-boot-avatar-ring{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:2px;border-radius:50%;
+  background:conic-gradient(from 0deg,var(--violet),#ffffff,var(--crimson),var(--cyan),var(--violet));
+  box-shadow:0 0 24px rgba(168,85,247,.62);animation:ckSpin 3.6s linear infinite}
+.ck-boot-avatar-ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;border:2px solid #09070f;animation:ckSpin 3.6s linear infinite reverse}
+.ck-boot-crest-copy{display:flex;flex-direction:column;gap:2px}
+.ck-boot-crest-copy strong{font:800 12px/1.1 var(--mono);letter-spacing:1.6px;color:var(--text)}
+.ck-boot-crest-copy span{font:600 9.5px/1.1 var(--mono);letter-spacing:1.2px;color:var(--violet-soft)}
+.ck-boot-live-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;
+  border:1px solid rgba(16,185,129,.48);background:rgba(16,185,129,.16);color:#86efac;font:700 10.5px/1 var(--mono);letter-spacing:1.2px}
+.ck-boot-live-chip i{width:7px;height:7px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:pulse 1.4s ease-in-out infinite}
+
+.ck-boot-eyebrow{margin:15px 0 6px;color:var(--crimson-soft);font:700 11px/1.35 var(--mono);letter-spacing:1.5px}
+.ck-boot-title-row{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.ck-boot-title-row h2{margin:0;font-size:32px;font-weight:850;line-height:1.12;letter-spacing:1.2px;color:#fff;
+  text-shadow:0 8px 28px rgba(0,0,0,.76),0 0 28px rgba(168,85,247,.48)}
+.ck-boot-title-row h2 em{font-style:normal;background:linear-gradient(90deg,var(--violet-hot),var(--violet-soft),var(--crimson-soft));-webkit-background-clip:text;background-clip:text;color:transparent}
+.ck-boot-ver{padding:3px 11px;border-radius:999px;border:1px solid rgba(192,132,252,.62);
+  background:linear-gradient(135deg,rgba(168,85,247,.32),rgba(244,63,94,.26));color:#f3e8ff;
+  font:800 13px/1.2 var(--mono);letter-spacing:1px;box-shadow:0 0 18px rgba(168,85,247,.4)}
+.ck-boot-sub{margin:8px 0 0;color:#d6cff0;font-size:13px;line-height:1.55}
+
+.ck-boot-relay-ribbon{margin-top:11px;padding:8px 12px;border-radius:11px;border:1px solid rgba(244,63,94,.52);
+  background:linear-gradient(125deg,rgba(168,85,247,.26),rgba(244,63,94,.20) 58%,rgba(34,211,238,.14));
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  box-shadow:0 0 24px rgba(168,85,247,.22)}
+.ck-boot-relay-ribbon strong{display:inline-flex;align-items:center;gap:6px;font:700 11px/1.25 var(--mono);color:#fff;letter-spacing:.3px;white-space:nowrap}
+.ck-boot-relay-ribbon strong i{width:7px;height:7px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald)}
+.ck-boot-relay-ribbon span{font:700 10px/1.25 var(--mono);color:#a5f3fc;white-space:nowrap}
+
+/* 4 Sequential Subsystem Ignition Bars */
+.ck-boot-subsystems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+.ck-boot-subsys-item{padding:9px 11px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.28);background:rgba(10,8,20,.88);
+  animation:ckSubsysLight .38s ease-out both}
+.ck-boot-subsys-item.s1{animation-delay:.28s}
+.ck-boot-subsys-item.s2{animation-delay:.64s}
+.ck-boot-subsys-item.s3{animation-delay:1.02s}
+.ck-boot-subsys-item.s4{animation-delay:1.40s}
+.ck-boot-subsys-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;font:700 10.5px/1.15 var(--mono);letter-spacing:.5px;color:#e9d5ff}
+.ck-boot-subsys-head b{color:var(--violet-soft);margin-right:4px}
+.ck-boot-subsys-head em{font-style:normal;color:var(--emerald)}
+.ck-boot-subsys-item.s4 .ck-boot-subsys-head em{color:var(--cyan)}
+.ck-boot-subsys-track{height:4px;width:100%;border-radius:999px;background:rgba(168,85,247,.18);overflow:hidden}
+.ck-boot-subsys-track i{display:block;width:100%;height:100%;border-radius:inherit;transform-origin:left center;
+  background:linear-gradient(90deg,var(--violet),var(--crimson),var(--cyan));box-shadow:0 0 12px rgba(168,85,247,.75);
+  animation:ckBarCharge .46s cubic-bezier(.22,1,.36,1) both}
+.ck-boot-subsys-item.s1 .ck-boot-subsys-track i{animation-delay:.32s}
+.ck-boot-subsys-item.s2 .ck-boot-subsys-track i{animation-delay:.68s}
+.ck-boot-subsys-item.s3 .ck-boot-subsys-track i{animation-delay:1.06s}
+.ck-boot-subsys-item.s4 .ck-boot-subsys-track i{animation-delay:1.44s}
+
+.ck-boot-log{margin:12px 0 0;padding:10px 13px;border:1px solid rgba(168,85,247,.26);border-radius:10px;background:#080610;
+  font:11px/1.68 var(--mono);color:#e9d5ff;min-height:82px;white-space:pre;overflow-x:auto}
+.ck-boot-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;flex-wrap:wrap}
+.ck-boot-charge{flex:1 1 240px;height:6px;border-radius:999px;border:1px solid rgba(168,85,247,.32);background:rgba(168,85,247,.16);overflow:hidden}
+.ck-boot-charge i{display:block;height:100%;width:0;border-radius:inherit;
+  background:linear-gradient(90deg,var(--violet),var(--crimson),#ffffff,var(--cyan));
+  box-shadow:0 0 16px rgba(168,85,247,.85);animation:ckBootFill 2.05s cubic-bezier(.22,1,.36,1) forwards}
+.ck-boot-foot-actions{display:flex;align-items:center;gap:10px}
+.ck-boot-domain{font:700 11.5px/1 var(--mono);color:var(--violet-soft);letter-spacing:.5px}
+.ck-boot-skip{border:1px solid rgba(251,113,133,.7);background:linear-gradient(125deg,var(--violet),var(--crimson));color:#fff;
+  padding:8px 16px;border-radius:9px;font:700 12px/1.2 var(--sans);cursor:pointer;letter-spacing:.6px;
+  box-shadow:0 8px 24px rgba(168,85,247,.38);transition:transform .14s,box-shadow .14s}
+.ck-boot-skip:hover{transform:translateY(-1px);box-shadow:0 10px 28px rgba(244,63,94,.46)}
+
+@keyframes ckBootArt{0%{opacity:.16;transform:scale(1.07)}45%{opacity:.92}100%{opacity:1;transform:scale(1)}}
+@keyframes ckBootFlash{0%{opacity:0}18%{opacity:.95}42%{opacity:.28}60%{opacity:.58}100%{opacity:0}}
+@keyframes ckBootScan{0%{transform:translateY(-130px)}100%{transform:translateY(100vh)}}
+@keyframes ckShockwave{0%{transform:scale(.22);opacity:.92}100%{transform:scale(1.62);opacity:0}}
+@keyframes ckBoltDraw{from{stroke-dashoffset:1300}to{stroke-dashoffset:0}}
+@keyframes ckBoltStrike{0%,100%{opacity:.9}7%{opacity:1}14%{opacity:.4}20%{opacity:1}66%{opacity:.68}73%{opacity:1}80%{opacity:.48}88%{opacity:.94}}
+@keyframes ckBoltCrackle{0%,100%{opacity:.88}24%{opacity:.52}32%{opacity:1}64%{opacity:.72}72%{opacity:.98}}
+@keyframes ckSparkFlicker{0%{opacity:.5}50%{opacity:1}100%{opacity:.72}}
+@keyframes ckBootCardIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes ckSubsysLight{from{opacity:.3;border-color:rgba(168,85,247,.14)}to{opacity:1;border-color:rgba(192,132,252,.52)}}
+@keyframes ckBarCharge{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes ckBootFill{to{width:100%}}
+@keyframes ckSpin{to{transform:rotate(360deg)}}
+
+/* ============================================================================
+   2. Main Cockpit Shell & Topbar
+   ============================================================================ */
+.app{position:relative;z-index:1;max-width:1420px;margin:0 auto;padding:10px 18px 40px}
+
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:9px 15px;border:1px solid rgba(192,132,252,.32);border-radius:15px;
   background:var(--glass);backdrop-filter:blur(18px);
-  box-shadow:0 16px 40px rgba(0,0,0,.48),inset 0 1px 0 rgba(192,132,252,.14)}
-.brand{display:flex;align-items:center;gap:13px;min-width:0}
-.brand img{width:44px;height:44px;border-radius:12px;object-fit:cover;border:1px solid rgba(168,85,247,.55);box-shadow:0 0 20px rgba(168,85,247,.32)}
-.brand-eyebrow{font:700 10px/1 var(--mono);letter-spacing:2.2px;color:var(--violet-soft);text-transform:uppercase}
-.brand h1{margin:4px 0 0;font-size:19px;font-weight:800;letter-spacing:.4px;color:var(--text)}
+  box-shadow:0 16px 40px rgba(0,0,0,.48),inset 0 1px 0 rgba(233,213,255,.16)}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand img{width:42px;height:42px;border-radius:12px;object-fit:cover;border:1px solid rgba(168,85,247,.6);box-shadow:0 0 22px rgba(168,85,247,.36)}
+.brand-eyebrow{font:700 10px/1 var(--mono);letter-spacing:2.1px;color:var(--violet-soft);text-transform:uppercase}
+.brand h1{margin:4px 0 0;font-size:18.5px;font-weight:800;letter-spacing:.4px;color:var(--text)}
 .brand h1 em{font-style:normal;background:linear-gradient(90deg,var(--violet-soft),var(--crimson),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
-.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pill-status{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;
+.top-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pill-status{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
   border:1px solid rgba(16,185,129,.42);background:rgba(16,185,129,.12);font:700 11px/1 var(--mono);color:#6ee7b7}
 .pill-status i{width:8px;height:8px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:pulse 1.8s ease-in-out infinite}
 .pill-status.preview{border-color:rgba(34,211,238,.42);background:rgba(34,211,238,.12);color:#a5f3fc}
 .pill-status.preview i{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 
-.btn{border:1px solid var(--border);background:rgba(20,16,34,.86);color:var(--text);padding:8px 13px;border-radius:9px;
-  font:600 12px/1.3 var(--sans);cursor:pointer;transition:background .15s,border-color .15s,transform .12s,box-shadow .15s}
-.btn:hover{background:rgba(36,26,58,.92);border-color:rgba(244,63,94,.55);transform:translateY(-1px)}
-.btn.primary{border-color:rgba(251,113,133,.65);background:linear-gradient(125deg,var(--violet),var(--crimson));color:#fff;box-shadow:0 8px 24px rgba(168,85,247,.28)}
-.btn.primary:hover{box-shadow:0 10px 28px rgba(244,63,94,.36)}
-.btn.cyan{border-color:rgba(34,211,238,.5);background:rgba(34,211,238,.14);color:#cffafe}
+.btn{border:1px solid var(--border);background:rgba(20,16,34,.88);color:var(--text);padding:7px 12px;border-radius:9px;
+  font:600 12px/1.3 var(--sans);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:5px;
+  transition:background .15s,border-color .15s,transform .12s,box-shadow .15s}
+.btn:hover{background:rgba(36,26,58,.94);border-color:rgba(244,63,94,.58);transform:translateY(-1px)}
+.btn.primary{border-color:rgba(251,113,133,.68);background:linear-gradient(125deg,var(--violet),var(--crimson));color:#fff;box-shadow:0 8px 24px rgba(168,85,247,.32)}
+.btn.primary:hover{box-shadow:0 10px 28px rgba(244,63,94,.42)}
+.btn.violet{border-color:rgba(192,132,252,.62);background:linear-gradient(125deg,rgba(168,85,247,.28),rgba(244,63,94,.18));color:#f3e8ff;box-shadow:0 0 18px rgba(168,85,247,.24)}
+.btn.violet:hover{border-color:#e9d5ff;box-shadow:0 0 24px rgba(168,85,247,.44)}
+.btn.cyan{border-color:rgba(34,211,238,.52);background:rgba(34,211,238,.14);color:#cffafe}
 
-/* Crown Jewel Live AI Topology & Telemetry Stage + 700ms Violet Lightning Surge Reveal */
-.live-stage{position:relative;margin-top:16px;padding:18px 20px 20px;border:1px solid rgba(192,132,252,.34);border-radius:18px;
-  background:radial-gradient(600px 240px at 14% 0%,rgba(168,85,247,.18),transparent 66%),
-             radial-gradient(520px 240px at 88% 8%,rgba(244,63,94,.16),transparent 66%),
-             linear-gradient(165deg,rgba(18,15,30,.94),rgba(7,6,11,.97));
-  box-shadow:0 24px 64px rgba(0,0,0,.6),inset 0 1px 0 rgba(233,213,255,.22);overflow:hidden;
+/* Interactive Purple-Lightning Card Pulse */
+.lightning-pulse{animation:ckCardLightning .58s cubic-bezier(.22,1,.36,1) both!important}
+@keyframes ckCardLightning{
+  0%{box-shadow:0 0 0 1px #ffffff,0 0 28px rgba(168,85,247,.95),0 0 44px rgba(244,63,94,.55);border-color:#e9d5ff}
+  45%{box-shadow:0 0 0 1px rgba(192,132,252,.85),0 0 22px rgba(168,85,247,.62),0 0 28px rgba(34,211,238,.28);border-color:#f43f5e}
+  100%{box-shadow:0 0 14px rgba(168,85,247,.22)}
+}
+
+/* ============================================================================
+   3. Crown Jewel Live AI Topology, ColdCoffee Relay Deck & Omni-HUD Stage
+   ============================================================================ */
+.live-stage{position:relative;margin-top:10px;padding:13px 16px 14px;border:1px solid rgba(192,132,252,.38);border-radius:18px;
+  background:radial-gradient(600px 240px at 14% 0%,rgba(168,85,247,.20),transparent 66%),
+             radial-gradient(520px 240px at 88% 8%,rgba(244,63,94,.18),transparent 66%),
+             linear-gradient(165deg,rgba(18,15,30,.95),rgba(7,6,11,.98));
+  box-shadow:0 24px 64px rgba(0,0,0,.62),inset 0 1px 0 rgba(233,213,255,.24);overflow:hidden;
   animation:ckSurgeReveal .7s cubic-bezier(.22,1,.36,1) both}
 .live-stage::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;
-  background:linear-gradient(180deg,rgba(168,85,247,.35) 0%,rgba(233,213,255,.18) 18%,transparent 48%);
+  background:linear-gradient(180deg,rgba(168,85,247,.36) 0%,rgba(233,213,255,.18) 18%,transparent 48%);
   opacity:0;animation:ckLightningSweep .7s ease-out both}
 .live-stage::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;pointer-events:none;
-  background:linear-gradient(90deg,transparent,var(--violet) 26%,var(--crimson) 56%,var(--cyan) 82%,transparent)}
-@keyframes ckSurgeReveal{0%{opacity:0;transform:translateY(12px) scale(.992);box-shadow:0 0 48px rgba(168,85,247,.5)}55%{opacity:1;transform:translateY(0) scale(1);box-shadow:0 0 36px rgba(168,85,247,.32)}100%{opacity:1;transform:translateY(0) scale(1)}}
+  background:linear-gradient(90deg,transparent,var(--violet) 24%,var(--crimson) 54%,var(--cyan) 82%,transparent)}
+@keyframes ckSurgeReveal{0%{opacity:0;transform:translateY(10px) scale(.994);box-shadow:0 0 48px rgba(168,85,247,.5)}55%{opacity:1;transform:translateY(0) scale(1);box-shadow:0 0 36px rgba(168,85,247,.32)}100%{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes ckLightningSweep{0%{opacity:.95;transform:translateY(-28%)}45%{opacity:.45;transform:translateY(16%)}100%{opacity:0;transform:translateY(100%)}}
-.stage-head{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:14px}
-.stage-title-wrap{display:flex;align-items:center;gap:12px;min-width:0}
+
+.stage-head{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin-bottom:11px}
+.stage-title-wrap{display:flex;align-items:center;gap:11px;min-width:0}
 .stage-beacon{position:relative;width:11px;height:11px;border-radius:50%;flex-shrink:0;background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
 .stage-beacon::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:1.5px solid var(--cyan);opacity:.65;animation:ringPulse 2s ease-out infinite}
 .live-stage[data-mode="live"] .stage-beacon{background:var(--emerald);box-shadow:0 0 14px var(--emerald)}
 .live-stage[data-mode="live"] .stage-beacon::after{border-color:var(--emerald)}
 @keyframes ringPulse{0%{transform:scale(.85);opacity:.8}100%{transform:scale(2.1);opacity:0}}
-.stage-eyebrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:700 10.5px/1.2 var(--mono);letter-spacing:1.7px;color:var(--violet-soft);text-transform:uppercase}
-.mode-badge{padding:2px 9px;border-radius:999px;font:700 10px/1.3 var(--mono);border:1px solid rgba(34,211,238,.45);background:rgba(34,211,238,.12);color:#a5f3fc}
+.stage-eyebrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:700 10px/1.2 var(--mono);letter-spacing:1.6px;color:var(--violet-soft);text-transform:uppercase}
+.mode-badge{padding:2px 9px;border-radius:999px;font:700 10px/1.3 var(--mono);border:1px solid rgba(34,211,238,.48);background:rgba(34,211,238,.12);color:#a5f3fc}
 .live-stage[data-mode="live"] .mode-badge{border-color:rgba(16,185,129,.48);background:rgba(16,185,129,.14);color:#6ee7b7}
-.stage-title-wrap h2{margin:4px 0 0;font-size:20px;font-weight:800;color:var(--text)}
+.stage-title-wrap h2{margin:3px 0 0;font-size:19px;font-weight:800;color:var(--text)}
 .stage-title-wrap h2 span{background:linear-gradient(90deg,var(--violet-soft),var(--crimson-soft),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
-.stage-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.seg{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:10px;border:1px solid rgba(168,85,247,.28);background:rgba(10,8,17,.9)}
-.seg button{border:1px solid transparent;background:transparent;color:var(--muted);padding:5px 10px;border-radius:7px;font:700 11.5px/1.25 var(--sans);cursor:pointer;white-space:nowrap}
-.seg button:hover{color:#fff;background:rgba(168,85,247,.14)}
-.seg button[aria-pressed="true"]{background:linear-gradient(135deg,rgba(168,85,247,.32),rgba(244,63,94,.26));border-color:rgba(192,132,252,.55);color:#fff}
-.seg button[data-mode="live"][aria-pressed="true"]{background:linear-gradient(135deg,rgba(16,185,129,.26),rgba(34,211,238,.18));border-color:rgba(16,185,129,.55);color:#d1fae5}
+.stage-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.seg{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:10px;border:1px solid rgba(168,85,247,.30);background:rgba(10,8,17,.9)}
+.seg button{border:1px solid transparent;background:transparent;color:var(--muted);padding:5px 9px;border-radius:7px;font:700 11.5px/1.2 var(--sans);cursor:pointer;white-space:nowrap}
+.seg button:hover{color:#fff;background:rgba(168,85,247,.16)}
+.seg button[aria-pressed="true"]{background:linear-gradient(135deg,rgba(168,85,247,.34),rgba(244,63,94,.28));border-color:rgba(192,132,252,.58);color:#fff}
+.seg button[data-mode="live"][aria-pressed="true"]{background:linear-gradient(135deg,rgba(16,185,129,.28),rgba(34,211,238,.20));border-color:rgba(16,185,129,.58);color:#d1fae5}
 
-/* Topology Canvas Shell */
-.topo-shell{position:relative;border-radius:14px;border:1px solid rgba(192,132,252,.32);
-  background:radial-gradient(520px 200px at 50% 48%,rgba(168,85,247,.18),transparent 72%),radial-gradient(340px 140px at 18% 12%,rgba(244,63,94,.10),transparent 68%),linear-gradient(180deg,rgba(12,10,22,.94),rgba(8,6,14,.97));
-  box-shadow:inset 0 0 34px rgba(168,85,247,.10);
-  padding:30px 14px 14px;overflow:hidden}
+/* 5-Node Fractal Purple Lightning Topology Canvas Shell */
+.topo-shell{position:relative;border-radius:14px;border:1px solid rgba(192,132,252,.38);
+  background:radial-gradient(540px 200px at 50% 48%,rgba(168,85,247,.22),transparent 72%),
+             radial-gradient(360px 140px at 18% 12%,rgba(244,63,94,.12),transparent 68%),
+             linear-gradient(180deg,rgba(12,10,22,.94),rgba(8,6,14,.97));
+  box-shadow:inset 0 0 38px rgba(168,85,247,.12);
+  padding:22px 12px 9px;overflow:hidden;transition:border-color .22s,box-shadow .22s}
+.topo-shell.surge-flash{border-color:#e9d5ff;box-shadow:inset 0 0 48px rgba(168,85,247,.30),0 0 28px rgba(168,85,247,.35)}
 .topo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 .topo-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:4}
-.topo-nodes{position:relative;z-index:3;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-.tnode{display:flex;flex-direction:column;gap:7px;min-width:0;padding:12px 12px 11px;border-radius:12px;
-  border:1px solid rgba(168,85,247,.22);background:var(--glass);backdrop-filter:blur(14px);
-  box-shadow:0 10px 26px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.05);transition:border-color .2s,box-shadow .2s,background .2s}
-.tnode[data-state="active"],.tnode[data-state="thinking"]{border-color:rgba(168,85,247,.68);background:linear-gradient(160deg,rgba(36,20,58,.88),rgba(18,15,28,.9));box-shadow:0 0 24px rgba(168,85,247,.24)}
-.tnode[data-state="streaming"]{border-color:rgba(34,211,238,.72);background:linear-gradient(160deg,rgba(14,34,46,.88),rgba(18,15,28,.9));box-shadow:0 0 24px rgba(34,211,238,.24)}
-.tnode[data-state="tool_call"]{border-color:rgba(244,63,94,.72);background:linear-gradient(160deg,rgba(46,16,30,.88),rgba(18,15,28,.9));box-shadow:0 0 24px rgba(244,63,94,.24)}
-.tnode[data-state="retry"]{border-color:rgba(245,158,11,.72);background:linear-gradient(160deg,rgba(44,28,14,.88),rgba(18,15,28,.9))}
-.tnode[data-state="done"]{border-color:rgba(16,185,129,.62);background:linear-gradient(160deg,rgba(14,34,30,.84),rgba(18,15,28,.9))}
+.topo-nodes{position:relative;z-index:3;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.tnode{display:flex;flex-direction:column;gap:5px;min-width:0;padding:10px 11px 9px;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(168,85,247,.24);background:var(--glass);backdrop-filter:blur(14px);
+  box-shadow:0 10px 26px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.06);transition:border-color .18s,box-shadow .18s,background .18s,transform .15s}
+.tnode:hover{border-color:rgba(233,213,255,.68);transform:translateY(-1px)}
+.tnode[data-state="active"],.tnode[data-state="thinking"]{border-color:rgba(168,85,247,.72);background:linear-gradient(160deg,rgba(36,20,58,.90),rgba(18,15,28,.92));box-shadow:0 0 24px rgba(168,85,247,.26)}
+.tnode[data-state="streaming"]{border-color:rgba(34,211,238,.74);background:linear-gradient(160deg,rgba(14,34,46,.90),rgba(18,15,28,.92));box-shadow:0 0 24px rgba(34,211,238,.26)}
+.tnode[data-state="tool_call"]{border-color:rgba(244,63,94,.76);background:linear-gradient(160deg,rgba(46,16,30,.90),rgba(18,15,28,.92));box-shadow:0 0 24px rgba(244,63,94,.26)}
+.tnode[data-state="retry"]{border-color:rgba(245,158,11,.74);background:linear-gradient(160deg,rgba(44,28,14,.90),rgba(18,15,28,.92))}
+.tnode[data-state="done"]{border-color:rgba(16,185,129,.66);background:linear-gradient(160deg,rgba(14,34,30,.86),rgba(18,15,28,.92))}
 .tnode-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.tnode-ico{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex-shrink:0;
-  border:1px solid rgba(168,85,247,.36);background:rgba(168,85,247,.16);color:var(--violet-soft)}
-.tnode-ico svg{width:17px;height:17px}
-.tnode[data-state="streaming"] .tnode-ico{border-color:rgba(34,211,238,.55);background:rgba(34,211,238,.14);color:var(--cyan)}
-.tnode[data-state="tool_call"] .tnode-ico{border-color:rgba(244,63,94,.55);background:rgba(244,63,94,.16);color:var(--crimson-soft)}
-.tnode[data-state="done"] .tnode-ico{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.14);color:var(--emerald)}
-.tnode-badge{font:700 9.5px/1 var(--mono);letter-spacing:.6px;padding:3px 7px;border-radius:999px;
-  border:1px solid rgba(161,155,184,.28);background:rgba(10,8,17,.85);color:var(--muted);white-space:nowrap}
-.tnode[data-state="active"] .tnode-badge,.tnode[data-state="thinking"] .tnode-badge{border-color:rgba(192,132,252,.55);background:rgba(168,85,247,.22);color:#e9d5ff}
-.tnode[data-state="streaming"] .tnode-badge{border-color:rgba(34,211,238,.6);background:rgba(34,211,238,.18);color:#a5f3fc}
-.tnode[data-state="tool_call"] .tnode-badge{border-color:rgba(244,63,94,.6);background:rgba(244,63,94,.22);color:#fecdd3}
-.tnode[data-state="retry"] .tnode-badge{border-color:rgba(245,158,11,.6);background:rgba(245,158,11,.2);color:#fde68a}
-.tnode[data-state="done"] .tnode-badge{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.18);color:#a7f3d0}
-.tnode-idx{font:700 9.5px/1 var(--mono);letter-spacing:1.3px;color:var(--dim)}
-.tnode h3{margin:0;font-size:13.5px;font-weight:750;color:var(--text)}
-.tnode p{margin:0;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tnode-foot{margin-top:auto;padding-top:6px;border-top:1px solid rgba(168,85,247,.14);font:600 10.5px/1.3 var(--mono);color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tnode-ico{width:29px;height:29px;border-radius:8px;display:grid;place-items:center;flex-shrink:0;
+  border:1px solid rgba(168,85,247,.40);background:rgba(168,85,247,.18);color:var(--violet-soft)}
+.tnode-ico svg{width:16px;height:16px}
+.tnode[data-state="streaming"] .tnode-ico{border-color:rgba(34,211,238,.58);background:rgba(34,211,238,.16);color:var(--cyan)}
+.tnode[data-state="tool_call"] .tnode-ico{border-color:rgba(244,63,94,.58);background:rgba(244,63,94,.18);color:var(--crimson-soft)}
+.tnode[data-state="done"] .tnode-ico{border-color:rgba(16,185,129,.58);background:rgba(16,185,129,.16);color:var(--emerald)}
+.tnode-badge{font:700 9px/1 var(--mono);letter-spacing:.6px;padding:3px 7px;border-radius:999px;
+  border:1px solid rgba(161,155,184,.28);background:rgba(10,8,17,.88);color:var(--muted);white-space:nowrap}
+.tnode[data-state="active"] .tnode-badge,.tnode[data-state="thinking"] .tnode-badge{border-color:rgba(192,132,252,.58);background:rgba(168,85,247,.24);color:#e9d5ff}
+.tnode[data-state="streaming"] .tnode-badge{border-color:rgba(34,211,238,.62);background:rgba(34,211,238,.20);color:#a5f3fc}
+.tnode[data-state="tool_call"] .tnode-badge{border-color:rgba(244,63,94,.62);background:rgba(244,63,94,.24);color:#fecdd3}
+.tnode[data-state="retry"] .tnode-badge{border-color:rgba(245,158,11,.62);background:rgba(245,158,11,.22);color:#fde68a}
+.tnode[data-state="done"] .tnode-badge{border-color:rgba(16,185,129,.58);background:rgba(16,185,129,.20);color:#a7f3d0}
+.tnode-idx{font:700 9px/1 var(--mono);letter-spacing:1.3px;color:var(--dim)}
+.tnode h3{margin:0;font-size:13px;font-weight:750;color:var(--text)}
+.tnode p{margin:0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tnode-foot{margin-top:auto;padding-top:5px;border-top:1px solid rgba(168,85,247,.16);font:600 10px/1.25 var(--mono);color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-.skill-ribbon{position:relative;z-index:3;margin-top:12px;padding-top:10px;border-top:1px solid rgba(168,85,247,.18);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.skill-ribbon-lbl{font:700 10px/1 var(--mono);letter-spacing:1.4px;color:var(--muted);margin-right:4px}
-.sk-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;border:1px solid rgba(168,85,247,.22);
-  background:rgba(14,11,24,.86);color:var(--muted);font:600 10.5px/1.25 var(--mono);cursor:pointer;transition:.18s}
-.sk-pill:hover{border-color:rgba(192,132,252,.68);color:#fff;transform:translateY(-1px)}
+.skill-ribbon{position:relative;z-index:3;margin-top:9px;padding-top:8px;border-top:1px solid rgba(168,85,247,.18);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.skill-ribbon-lbl{font:700 9.5px/1 var(--mono);letter-spacing:1.4px;color:var(--violet-soft);margin-right:3px}
+.sk-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid rgba(168,85,247,.24);
+  background:rgba(14,11,24,.88);color:var(--muted);font:600 10px/1.25 var(--mono);cursor:pointer;transition:.16s}
+.sk-pill:hover{border-color:rgba(192,132,252,.72);color:#fff;transform:translateY(-1px)}
 .sk-pill i{width:6px;height:6px;border-radius:50%;background:var(--dim)}
-.sk-pill.hit{border-color:rgba(244,63,94,.72);background:linear-gradient(125deg,rgba(168,85,247,.28),rgba(244,63,94,.24));color:#fff;box-shadow:0 0 16px rgba(244,63,94,.28)}
+.sk-pill.hit{border-color:rgba(244,63,94,.78);background:linear-gradient(125deg,rgba(168,85,247,.30),rgba(244,63,94,.26));color:#fff;box-shadow:0 0 16px rgba(244,63,94,.30)}
 .sk-pill.hit i{background:var(--cyan);box-shadow:0 0 9px var(--cyan)}
 
-/* Exclusive ColdCoffee Relay Linkage Deck (#ck-relay-link-panel) */
-.ck-relay-deck{position:relative;margin-top:12px;padding:12px 13px;border-radius:12px;border:1px solid rgba(192,132,252,.38);
-  background:radial-gradient(400px 130px at 14% 0%,rgba(168,85,247,.2),transparent 68%),radial-gradient(360px 130px at 90% 100%,rgba(244,63,94,.16),transparent 68%),linear-gradient(155deg,rgba(22,15,38,.92),rgba(10,8,18,.95));
-  box-shadow:0 12px 30px rgba(0,0,0,.44),inset 0 1px 0 rgba(233,213,255,.18);overflow:hidden;min-width:0}
-.ck-relay-deck::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;pointer-events:none;
-  background:linear-gradient(90deg,transparent,#a855f7 22%,#f43f5e 52%,#22d3ee 82%,transparent)}
+/* ============================================================================
+   4. Hero-Level ColdCoffee Official Relay (coldcoffeeai.com) Exclusive Deck
+   ============================================================================ */
+.ck-relay-deck{position:relative;margin-top:11px;padding:12px 14px;border-radius:13px;border:1px solid rgba(192,132,252,.52);
+  background:radial-gradient(460px 150px at 12% 0%,rgba(168,85,247,.28),transparent 70%),
+             radial-gradient(420px 150px at 90% 100%,rgba(244,63,94,.22),transparent 70%),
+             linear-gradient(155deg,rgba(26,16,44,.96),rgba(10,8,20,.97));
+  box-shadow:0 14px 36px rgba(0,0,0,.52),0 0 32px rgba(168,85,247,.16),inset 0 1px 0 rgba(233,213,255,.26);overflow:hidden;min-width:0}
+.ck-relay-deck::before{content:"";position:absolute;left:0;right:0;top:0;height:2.5px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#a855f7 18%,#f43f5e 48%,#ffffff 66%,#22d3ee 84%,transparent)}
 .ck-relay-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:9px}
 .ck-relay-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.ck-relay-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid rgba(244,63,94,.62);
-  background:linear-gradient(125deg,rgba(168,85,247,.3),rgba(244,63,94,.24));color:#fff;font:700 10px/1.25 var(--mono);letter-spacing:.6px;white-space:nowrap;box-shadow:0 0 16px rgba(168,85,247,.26)}
-.ck-relay-badge i{width:7px;height:7px;border-radius:50%;background:var(--emerald);box-shadow:0 0 9px var(--emerald)}
-.ck-relay-badge[data-official="false"]{border-color:rgba(34,211,238,.48);background:rgba(34,211,238,.14);color:#cffafe;box-shadow:none}
+.ck-relay-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid rgba(244,63,94,.72);
+  background:linear-gradient(125deg,rgba(168,85,247,.42),rgba(244,63,94,.34));color:#fff;font:700 10.5px/1.25 var(--mono);letter-spacing:.5px;white-space:nowrap;
+  box-shadow:0 0 22px rgba(168,85,247,.38)}
+.ck-relay-badge i{width:7px;height:7px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:pulse 1.6s ease-in-out infinite}
+.ck-relay-badge[data-official="false"]{border-color:rgba(34,211,238,.5);background:rgba(34,211,238,.14);color:#cffafe;box-shadow:none}
 .ck-relay-badge[data-official="false"] i{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
-.ck-relay-title{font:700 12px/1.25 var(--sans);color:var(--text);white-space:nowrap}
+.ck-relay-title{font:800 13px/1.25 var(--sans);color:#fff;white-space:nowrap}
 .ck-relay-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ck-rchip{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;border:1px solid rgba(34,211,238,.42);background:rgba(10,8,20,.9);color:#a5f3fc;font:700 10px/1.25 var(--mono);white-space:nowrap}
-.ck-rchip.cb{border-color:rgba(16,185,129,.46);color:#a7f3d0}
-.ck-rchip.cb[data-cb="degraded"]{border-color:rgba(245,158,11,.62);color:#fde68a}
+.ck-rchip{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;border:1px solid rgba(34,211,238,.46);background:rgba(10,8,20,.92);color:#a5f3fc;font:700 10px/1.25 var(--mono);white-space:nowrap}
+.ck-rchip.cb{border-color:rgba(16,185,129,.52);background:rgba(16,185,129,.12);color:#a7f3d0}
+.ck-rchip.cb[data-cb="degraded"]{border-color:rgba(245,158,11,.66);background:rgba(245,158,11,.14);color:#fde68a}
+
 .ck-relay-lines{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;min-width:0}
-.ck-rline{width:100%;text-align:left;padding:8px 9px;border-radius:9px;border:1px solid rgba(168,85,247,.24);background:rgba(10,8,19,.88);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden;transition:.16s}
-.ck-rline:hover{border-color:rgba(192,132,252,.65);background:rgba(28,16,46,.9);transform:translateY(-1px)}
-.ck-rline[aria-pressed="true"]{border-color:rgba(244,63,94,.78);background:linear-gradient(150deg,rgba(48,18,62,.94),rgba(20,12,32,.96));box-shadow:0 0 18px rgba(168,85,247,.3)}
+.ck-rline{width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.28);background:rgba(10,8,20,.90);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden;transition:.16s}
+.ck-rline:hover{border-color:rgba(233,213,255,.72);background:rgba(32,17,52,.94);transform:translateY(-1px);box-shadow:0 0 18px rgba(168,85,247,.28)}
+.ck-rline[aria-pressed="true"]{border-color:rgba(244,63,94,.86);background:linear-gradient(150deg,rgba(56,18,74,.96),rgba(22,12,36,.96));box-shadow:0 0 22px rgba(168,85,247,.38),inset 0 1px 0 rgba(233,213,255,.28)}
 .ck-rl-top{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0}
-.ck-rl-tag{font:700 8.5px/1.2 var(--mono);padding:2px 5px;border-radius:4px;border:1px solid rgba(168,85,247,.4);background:rgba(168,85,247,.16);color:#e9d5ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ck-rline[aria-pressed="true"] .ck-rl-tag{border-color:rgba(244,63,94,.62);background:rgba(244,63,94,.22);color:#fecdd3}
+.ck-rl-tag{font:700 8.5px/1.2 var(--mono);padding:2px 6px;border-radius:4px;border:1px solid rgba(168,85,247,.44);background:rgba(168,85,247,.18);color:#e9d5ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck-rline[aria-pressed="true"] .ck-rl-tag{border-color:rgba(244,63,94,.7);background:rgba(244,63,94,.26);color:#fecdd3}
 .ck-rl-dot{width:6px;height:6px;border-radius:50%;background:var(--dim);flex-shrink:0}
-.ck-rline[aria-pressed="true"] .ck-rl-dot{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
-.ck-rl-title{font:700 11.5px/1.25 var(--sans);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ck-rline[aria-pressed="true"] .ck-rl-dot{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.ck-rl-title{font:700 11.5px/1.25 var(--sans);color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-rl-sub{font:500 9.5px/1.25 var(--mono);color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ck-relay-syn{margin-top:9px;padding-top:8px;border-top:1px solid rgba(168,85,247,.2);display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+
+.ck-relay-syn{margin-top:8px;padding-top:8px;border-top:1px solid rgba(168,85,247,.22);display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
 .ck-relay-syn-copy{font:600 10.5px/1.3 var(--mono);color:#e9d5ff}
-.ck-relay-bar{flex:1 1 150px;min-width:100px;height:6px;border-radius:99px;overflow:hidden;border:1px solid rgba(168,85,247,.28);background:rgba(8,6,15,.92)}
+.ck-relay-bar{flex:1 1 140px;min-width:96px;height:6px;border-radius:99px;overflow:hidden;border:1px solid rgba(168,85,247,.30);background:rgba(8,6,15,.92)}
 .ck-relay-svg{display:block;width:100%;height:100%}
 .ck-rs-cloud{fill:#a855f7}.ck-rs-local{fill:#f43f5e}.ck-rs-save{fill:#10b981}
-.ck-relay-syn-pill{padding:3px 8px;border-radius:999px;border:1px solid rgba(16,185,129,.48);background:rgba(16,185,129,.14);color:#a7f3d0;font:700 9.5px/1.25 var(--mono);white-space:nowrap}
+.ck-relay-syn-pill{padding:3px 8px;border-radius:999px;border:1px solid rgba(16,185,129,.52);background:rgba(16,185,129,.16);color:#a7f3d0;font:700 9.5px/1.25 var(--mono);white-space:nowrap}
 
-/* Omni-Telemetry Deck (6 Modules inside #ck-live-stage) */
-.ck-shield-strip{margin-top:12px;padding:9px 13px;border-radius:11px;border:1px solid rgba(168,85,247,.28);
-  background:linear-gradient(90deg,rgba(168,85,247,.14),rgba(18,15,28,.88) 42%,rgba(16,185,129,.12) 100%);
-  display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;font:600 11px/1.3 var(--mono)}
+/* Hero Relay CTA + 4 QQ Groups + Telegram Bar inside #ck-relay-link-panel */
+.ck-relay-cta-strip{margin-top:8px;padding-top:8px;border-top:1px solid rgba(168,85,247,.22);display:flex;align-items:center;justify-content:space-between;gap:8px 10px;flex-wrap:wrap}
+.ck-relay-cta-group{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ck-relay-cta-primary{display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:9px;text-decoration:none;
+  border:1px solid rgba(251,113,133,.78);background:linear-gradient(125deg,var(--violet),var(--crimson));color:#fff;
+  font:700 11.5px/1.25 var(--sans);box-shadow:0 6px 22px rgba(168,85,247,.38);transition:transform .14s,box-shadow .14s;white-space:nowrap}
+.ck-relay-cta-primary:hover{transform:translateY(-1px);box-shadow:0 8px 26px rgba(244,63,94,.48)}
+.ck-relay-cta-copy{border:1px solid rgba(34,211,238,.48);background:rgba(34,211,238,.12);color:#cffafe;padding:6px 10px;border-radius:9px;
+  font:700 11px/1.25 var(--mono);cursor:pointer;white-space:nowrap;transition:.14s}
+.ck-relay-cta-copy:hover{border-color:#67e8f9;background:rgba(34,211,238,.22);transform:translateY(-1px)}
+.ck-relay-comm-bar{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.ck-comm-lbl{font:700 10px/1.2 var(--mono);color:var(--violet-soft);margin-right:2px;white-space:nowrap}
+.ck-comm-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:7px;text-decoration:none;
+  border:1px solid rgba(168,85,247,.32);background:rgba(12,9,24,.90);color:#e9d5ff;font:600 10px/1.2 var(--mono);cursor:pointer;white-space:nowrap;transition:.14s}
+.ck-comm-chip:hover{border-color:rgba(244,63,94,.68);background:rgba(36,18,52,.94);color:#fff;transform:translateY(-1px)}
+.ck-comm-chip.tg{border-color:rgba(34,211,238,.42);color:#a5f3fc}
+.ck-comm-chip.tg:hover{border-color:#22d3ee;background:rgba(14,38,52,.92)}
+
+/* ============================================================================
+   5. 6-Module Everything-Visualized Omni-Telemetry Deck
+   ============================================================================ */
+.ck-shield-strip{margin-top:10px;padding:8px 12px;border-radius:11px;border:1px solid rgba(168,85,247,.30);
+  background:linear-gradient(90deg,rgba(168,85,247,.16),rgba(18,15,28,.90) 42%,rgba(16,185,129,.14) 100%);
+  display:flex;align-items:center;justify-content:space-between;gap:7px 12px;flex-wrap:wrap;font:600 10.5px/1.3 var(--mono)}
 .ck-shield-route{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.ck-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid rgba(168,85,247,.36);background:rgba(10,8,20,.9);color:#e9d5ff;white-space:nowrap}
-.ck-chip.model{border-color:rgba(34,211,238,.48);color:#a5f3fc}
-.ck-chip.effort{border-color:rgba(244,63,94,.5);background:rgba(244,63,94,.16);color:#fecdd3}
+.ck-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid rgba(168,85,247,.38);background:rgba(10,8,20,.92);color:#e9d5ff;white-space:nowrap}
+.ck-chip.model{border-color:rgba(34,211,238,.52);color:#a5f3fc}
+.ck-chip.effort{border-color:rgba(244,63,94,.54);background:rgba(244,63,94,.18);color:#fecdd3}
 .ck-arrow{color:var(--dim)}
 .ck-shield-guards{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.ck-guard-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid rgba(16,185,129,.48);background:rgba(16,185,129,.14);color:#a7f3d0;white-space:nowrap}
+.ck-guard-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid rgba(16,185,129,.50);background:rgba(16,185,129,.14);color:#a7f3d0;white-space:nowrap}
 .ck-guard-pill i{width:6px;height:6px;border-radius:50%;background:var(--emerald);box-shadow:0 0 8px var(--emerald)}
-.ck-save-pill{padding:3px 8px;border-radius:999px;border:1px solid rgba(192,132,252,.55);background:linear-gradient(125deg,rgba(168,85,247,.28),rgba(34,211,238,.18));color:#fff;font:700 10px/1.25 var(--mono);white-space:nowrap}
+.ck-save-pill{padding:3px 8px;border-radius:999px;border:1px solid rgba(192,132,252,.58);background:linear-gradient(125deg,rgba(168,85,247,.30),rgba(34,211,238,.20));color:#fff;font:700 10px/1.25 var(--mono);white-space:nowrap}
 
-.ck-omni-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;margin-top:12px;min-width:0}
-.ck-skills-grid,.ck-mcp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
-.ck-sk-card{width:100%;text-align:left;padding:9px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.24);background:rgba(10,8,19,.88);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:5px;min-width:0;overflow:hidden;transition:.16s}
-.ck-sk-card:hover,.ck-sk-card[data-status="RUNNING"]{border-color:rgba(192,132,252,.72);background:linear-gradient(150deg,rgba(38,19,62,.92),rgba(13,10,24,.94));box-shadow:0 0 18px rgba(168,85,247,.24);transform:translateY(-1px)}
-.ck-sk-card[data-status="DONE"]{border-color:rgba(16,185,129,.45)}
+.ck-omni-grid{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:10px;margin-top:10px;min-width:0}
+.ck-skills-grid,.ck-mcp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0}
+.ck-sk-card{width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.26);background:rgba(10,8,19,.90);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden;transition:.16s}
+.ck-sk-card:hover,.ck-sk-card[data-status="RUNNING"]{border-color:rgba(192,132,252,.76);background:linear-gradient(150deg,rgba(40,19,66,.94),rgba(13,10,24,.94));box-shadow:0 0 18px rgba(168,85,247,.26);transform:translateY(-1px)}
+.ck-sk-card[data-status="DONE"]{border-color:rgba(16,185,129,.48)}
 .ck-sk-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
-.ck-sk-src{font:700 9px/1.2 var(--mono);padding:2px 6px;border-radius:5px;border:1px solid rgba(168,85,247,.42);background:rgba(168,85,247,.16);color:#e9d5ff;white-space:nowrap}
-.ck-sk-src[data-src="MCP"]{border-color:rgba(244,63,94,.48);background:rgba(244,63,94,.16);color:#fecdd3}
-.ck-sk-src[data-src="REA"]{border-color:rgba(34,211,238,.48);background:rgba(34,211,238,.14);color:#a5f3fc}
-.ck-sk-st{font:700 9px/1.2 var(--mono);padding:2px 6px;border-radius:999px;border:1px solid rgba(161,155,184,.3);color:var(--muted);white-space:nowrap}
-.ck-sk-card[data-status="RUNNING"] .ck-sk-st{border-color:rgba(244,63,94,.6);background:rgba(244,63,94,.2);color:#fecdd3}
-.ck-sk-card[data-status="DONE"] .ck-sk-st{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.18);color:#a7f3d0}
-.ck-sk-card[data-status="LOCKED"] .ck-sk-st{border-color:rgba(168,85,247,.55);background:rgba(168,85,247,.2);color:#e9d5ff}
+.ck-sk-src{font:700 8.5px/1.2 var(--mono);padding:2px 6px;border-radius:5px;border:1px solid rgba(168,85,247,.44);background:rgba(168,85,247,.18);color:#e9d5ff;white-space:nowrap}
+.ck-sk-src[data-src="MCP"]{border-color:rgba(244,63,94,.52);background:rgba(244,63,94,.18);color:#fecdd3}
+.ck-sk-src[data-src="REA"]{border-color:rgba(34,211,238,.52);background:rgba(34,211,238,.16);color:#a5f3fc}
+.ck-sk-st{font:700 8.5px/1.2 var(--mono);padding:2px 6px;border-radius:999px;border:1px solid rgba(161,155,184,.3);color:var(--muted);white-space:nowrap}
+.ck-sk-card[data-status="RUNNING"] .ck-sk-st{border-color:rgba(244,63,94,.62);background:rgba(244,63,94,.22);color:#fecdd3}
+.ck-sk-card[data-status="DONE"] .ck-sk-st{border-color:rgba(16,185,129,.58);background:rgba(16,185,129,.18);color:#a7f3d0}
+.ck-sk-card[data-status="LOCKED"] .ck-sk-st{border-color:rgba(168,85,247,.58);background:rgba(168,85,247,.22);color:#e9d5ff}
 .ck-sk-name{font:700 11.5px/1.25 var(--mono);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ck-sk-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;font:500 10px/1.2 var(--mono);color:var(--muted);min-width:0}
+.ck-sk-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;font:500 9.5px/1.2 var(--mono);color:var(--muted);min-width:0}
 .ck-sk-trig{color:var(--cyan);min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-sk-hits{white-space:nowrap;flex-shrink:0;color:var(--violet-soft);font-variant-numeric:tabular-nums}
 
-.ck-mcp-card{padding:9px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.22);background:rgba(10,8,19,.88);display:flex;flex-direction:column;gap:5px;min-width:0;overflow:hidden}
-.ck-mcp-card[data-status="ACTIVE"]{border-color:rgba(34,211,238,.62);background:linear-gradient(150deg,rgba(14,34,46,.88),rgba(12,10,22,.94));box-shadow:0 0 16px rgba(34,211,238,.18)}
-.ck-mcp-card[data-status="DONE"]{border-color:rgba(16,185,129,.45)}
+.ck-mcp-card{width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.24);background:rgba(10,8,19,.90);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden;transition:.16s}
+.ck-mcp-card:hover{border-color:rgba(192,132,252,.72);background:rgba(28,16,46,.92);transform:translateY(-1px)}
+.ck-mcp-card[data-status="ACTIVE"]{border-color:rgba(34,211,238,.64);background:linear-gradient(150deg,rgba(14,34,46,.90),rgba(12,10,22,.94));box-shadow:0 0 16px rgba(34,211,238,.18)}
+.ck-mcp-card[data-status="DONE"]{border-color:rgba(16,185,129,.48)}
 .ck-mcp-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
 .ck-mcp-srv{display:flex;align-items:center;gap:6px;min-width:0;font:700 11.5px/1.2 var(--sans);color:var(--text)}
 .ck-mcp-srv span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-mcp-led{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--dim)}
 .ck-mcp-card[data-status="ACTIVE"] .ck-mcp-led{background:var(--cyan);box-shadow:0 0 9px var(--cyan)}
 .ck-mcp-card[data-status="DONE"] .ck-mcp-led{background:var(--emerald);box-shadow:0 0 8px var(--emerald)}
-.ck-mcp-calls{font:700 9.5px/1.2 var(--mono);padding:2px 6px;border-radius:999px;border:1px solid rgba(168,85,247,.34);background:rgba(168,85,247,.14);color:#e9d5ff;white-space:nowrap;flex-shrink:0}
-.ck-mcp-target{font:500 10.5px/1.3 var(--mono);color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ck-mcp-calls{font:700 9.5px/1.2 var(--mono);padding:2px 6px;border-radius:999px;border:1px solid rgba(168,85,247,.36);background:rgba(168,85,247,.16);color:#e9d5ff;white-space:nowrap;flex-shrink:0}
+.ck-mcp-target{font:500 10px/1.3 var(--mono);color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-mcp-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;font:500 9.5px/1.2 var(--mono);color:var(--muted)}
 
 .ck-op{padding:2px 6px;border-radius:5px;font:700 9px/1.2 var(--mono);white-space:nowrap;border:1px solid rgba(34,211,238,.45);background:rgba(34,211,238,.14);color:#a5f3fc}
@@ -260,121 +430,120 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 .ck-op[data-op="VERIFY"]{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.18);color:#a7f3d0}
 .ck-diff{padding:1px 5px;border-radius:5px;border:1px solid rgba(16,185,129,.34);background:rgba(16,185,129,.12);color:#6ee7b7;font:600 9.5px/1.25 var(--mono);white-space:nowrap;flex-shrink:0}
 
-.ck-xray{margin-bottom:8px}
+.ck-xray{margin-bottom:7px}
 .ck-xray-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;font:700 9.5px/1.2 var(--mono);color:var(--muted)}
-.ck-xray-bar{height:9px;width:100%;border-radius:99px;overflow:hidden;border:1px solid rgba(168,85,247,.24);background:rgba(8,6,14,.92)}
+.ck-xray-bar{height:8px;width:100%;border-radius:99px;overflow:hidden;border:1px solid rgba(168,85,247,.26);background:rgba(8,6,14,.92)}
 .ck-xray-svg{display:block;width:100%;height:100%}
 .ck-xr-sys{fill:#a855f7}.ck-xr-skl{fill:#f43f5e}.ck-xr-ws{fill:#22d3ee}.ck-xr-rsn{fill:#c084fc}.ck-xr-out{fill:#10b981}
-.ck-xray-leg{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;margin-top:5px;font:600 9.5px/1.2 var(--mono);color:var(--muted)}
+.ck-xray-leg{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin-top:4px;font:600 9px/1.2 var(--mono);color:var(--muted)}
 .ck-xray-leg span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .ck-xray-leg i{width:6px;height:6px;border-radius:2px;flex-shrink:0}
 .ck-xray-leg i.sys{background:#a855f7}.ck-xray-leg i.skl{background:#f43f5e}.ck-xray-leg i.ws{background:#22d3ee}.ck-xray-leg i.rsn{background:#c084fc}.ck-xray-leg i.out{background:#10b981}
-.ck-pod-skill{display:inline-flex;align-items:center;padding:2px 6px;border-radius:5px;border:1px solid rgba(168,85,247,.34);background:rgba(168,85,247,.14);color:#e9d5ff;font:600 9.5px/1.2 var(--mono);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:flex-start}
+.ck-pod-skill{display:inline-flex;align-items:center;padding:2px 6px;border-radius:5px;border:1px solid rgba(168,85,247,.36);background:rgba(168,85,247,.16);color:#e9d5ff;font:600 9.5px/1.2 var(--mono);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:flex-start}
 .ck-pod-svg{display:block;width:100%;height:100%}
 .ck-pod-fill{fill:url(#ck-pod-grad);transition:width .35s ease}
 .sec-flush{margin-top:0}
 
 /* 3-Column Live HUD Deck */
-.hud-deck{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1.05fr);gap:12px;margin-top:12px}
-.hpanel{display:flex;flex-direction:column;min-width:0;border-radius:13px;border:1px solid var(--border);background:var(--glass);backdrop-filter:blur(16px);padding:13px 14px;overflow:hidden}
-.hpanel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px}
-.hpanel-title{display:flex;align-items:center;gap:7px;font:700 12.5px/1.2 var(--sans);color:var(--text)}
+.hud-deck{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1.05fr);gap:10px;margin-top:10px}
+.hpanel{display:flex;flex-direction:column;min-width:0;border-radius:13px;border:1px solid var(--border);background:var(--glass);backdrop-filter:blur(16px);padding:11px 13px;overflow:hidden}
+.hpanel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.hpanel-title{display:flex;align-items:center;gap:7px;font:700 12px/1.2 var(--sans);color:var(--text)}
 .hpanel-title i{width:3px;height:13px;border-radius:99px;background:linear-gradient(180deg,var(--violet),var(--crimson))}
-.hpanel-tag{font:700 10px/1.2 var(--mono);padding:3px 8px;border-radius:999px;border:1px solid rgba(168,85,247,.34);background:rgba(168,85,247,.14);color:var(--violet-soft)}
+.hpanel-tag{font:700 9.5px/1.2 var(--mono);padding:3px 8px;border-radius:999px;border:1px solid rgba(168,85,247,.36);background:rgba(168,85,247,.16);color:var(--violet-soft)}
 
-.trace-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:208px;overflow-y:auto;overflow-x:hidden;width:100%}
-.trace-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;
-  border:1px solid rgba(168,85,247,.14);background:rgba(9,7,16,.82);font:500 11px/1.35 var(--mono);min-width:0;max-width:100%;overflow:hidden}
+.trace-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:194px;overflow-y:auto;overflow-x:hidden;width:100%}
+.trace-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:7px;padding:5px 8px;border-radius:8px;
+  border:1px solid rgba(168,85,247,.16);background:rgba(9,7,16,.84);font:500 10.5px/1.35 var(--mono);min-width:0;max-width:100%;overflow:hidden}
 .trace-ts{color:var(--dim);white-space:nowrap}
-.phase-tag{padding:2px 6px;border-radius:5px;font-size:9.5px;font-weight:700;white-space:nowrap;border:1px solid rgba(168,85,247,.42);background:rgba(168,85,247,.18);color:#e9d5ff}
+.phase-tag{padding:2px 6px;border-radius:5px;font-size:9px;font-weight:700;white-space:nowrap;border:1px solid rgba(168,85,247,.42);background:rgba(168,85,247,.18);color:#e9d5ff}
 .phase-tag[data-p="TOOL_EXEC"]{border-color:rgba(244,63,94,.52);background:rgba(244,63,94,.18);color:#fecdd3}
 .phase-tag[data-p="STREAMING"]{border-color:rgba(34,211,238,.52);background:rgba(34,211,238,.16);color:#a5f3fc}
 .phase-tag[data-p="VERIFIED"]{border-color:rgba(16,185,129,.52);background:rgba(16,185,129,.16);color:#a7f3d0}
 .phase-tag[data-p="RETRY"],.phase-tag[data-p="ERROR"]{border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.18);color:#fde68a}
 .trace-msg{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.trace-ms{color:var(--muted);white-space:nowrap;font-size:10.5px}
+.trace-ms{color:var(--muted);white-space:nowrap;font-size:10px}
 
-.perf-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
-.tps-val{font:800 26px/1.05 var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
-.tps-val small{font-size:11.5px;color:var(--cyan);margin-left:5px}
-.model-chip{display:inline-flex;margin-top:5px;padding:3px 8px;border-radius:6px;border:1px solid rgba(244,63,94,.42);background:rgba(244,63,94,.14);color:#fecdd3;font:700 10.5px/1.3 var(--mono)}
-.ring-box{position:relative;width:68px;height:68px;flex-shrink:0;display:grid;place-items:center}
+.perf-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.tps-val{font:800 24px/1.05 var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
+.tps-val small{font-size:11px;color:var(--cyan);margin-left:5px}
+.model-chip{display:inline-flex;margin-top:4px;padding:3px 8px;border-radius:6px;border:1px solid rgba(244,63,94,.46);background:rgba(244,63,94,.16);color:#fecdd3;font:700 10px/1.3 var(--mono)}
+.ring-box{position:relative;width:62px;height:62px;flex-shrink:0;display:grid;place-items:center}
 .ring-box svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .ring-bg{fill:none;stroke:rgba(168,85,247,.18);stroke-width:6}
 .ring-fg{fill:none;stroke:url(#ck-ring-grad);stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset .5s ease}
 .ring-txt{text-align:center;line-height:1.1}
-.ring-txt strong{display:block;font:800 14px/1 var(--mono);color:var(--emerald)}
+.ring-txt strong{display:block;font:800 13px/1 var(--mono);color:var(--emerald)}
 .ring-txt small{display:block;margin-top:2px;font:700 8px/1 var(--mono);color:var(--muted)}
-.spark-wrap{height:64px;border-radius:9px;border:1px solid rgba(168,85,247,.18);background:rgba(8,6,14,.88);overflow:hidden}
+.spark-wrap{height:54px;border-radius:9px;border:1px solid rgba(168,85,247,.20);background:rgba(8,6,14,.88);overflow:hidden}
 .spark-wrap canvas{width:100%;height:100%;display:block}
-.mini-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:9px}
-.mini-kpi{padding:6px 8px;border-radius:8px;border:1px solid rgba(168,85,247,.16);background:rgba(10,8,17,.78)}
-.mini-kpi span{display:block;font:700 9px/1.2 var(--mono);color:var(--dim)}
-.mini-kpi strong{display:block;margin-top:3px;font:700 12.5px/1.2 var(--mono);color:var(--text)}
+.mini-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:7px}
+.mini-kpi{padding:5px 7px;border-radius:8px;border:1px solid rgba(168,85,247,.18);background:rgba(10,8,17,.80)}
+.mini-kpi span{display:block;font:700 8.5px/1.2 var(--mono);color:var(--dim)}
+.mini-kpi strong{display:block;margin-top:2px;font:700 12px/1.2 var(--mono);color:var(--text)}
 
-.pod-list{display:flex;flex-direction:column;gap:7px}
-.pod-card{width:100%;text-align:left;padding:9px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.22);background:rgba(10,8,18,.86);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:5px}
-.pod-card:hover,.pod-card.selected{border-color:rgba(244,63,94,.62);background:linear-gradient(145deg,rgba(34,18,48,.9),rgba(13,10,22,.92))}
-.pod-row{display:flex;align-items:center;justify-content:space-between;gap:7px;font:700 12px/1.2 var(--mono)}
-.pod-sub{display:flex;align-items:center;justify-content:space-between;gap:7px;font:500 10.5px/1.2 var(--mono);color:var(--muted);min-width:0;width:100%;overflow:hidden}
+.pod-list{display:flex;flex-direction:column;gap:6px}
+.pod-card{width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid rgba(168,85,247,.24);background:rgba(10,8,18,.88);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:4px;transition:.16s}
+.pod-card:hover,.pod-card.selected{border-color:rgba(244,63,94,.68);background:linear-gradient(145deg,rgba(38,18,54,.92),rgba(13,10,22,.94))}
+.pod-row{display:flex;align-items:center;justify-content:space-between;gap:7px;font:700 11.5px/1.2 var(--mono)}
+.pod-sub{display:flex;align-items:center;justify-content:space-between;gap:7px;font:500 10px/1.2 var(--mono);color:var(--muted);min-width:0;width:100%;overflow:hidden}
 .pod-sub code{color:var(--cyan);min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pod-sub span{white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}
 .pod-bar{height:4px;border-radius:99px;background:rgba(168,85,247,.18);overflow:hidden}
-.pod-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--crimson),var(--cyan));transition:width .35s ease}
 
 /* Local Telemetry KPI Row */
-.telemetry{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:16px}
-.metric{padding:14px 15px;border:1px solid var(--border);border-radius:13px;background:var(--glass);backdrop-filter:blur(16px)}
+.telemetry{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px}
+.metric{padding:13px 15px;border:1px solid var(--border);border-radius:13px;background:var(--glass);backdrop-filter:blur(16px)}
 .metric span{display:block;font:700 10px/1.2 var(--mono);letter-spacing:1.4px;color:var(--dim);text-transform:uppercase}
-.metric strong{display:block;margin-top:7px;font:800 22px/1.1 var(--mono);color:var(--text)}
-.metric small{display:block;margin-top:5px;font-size:11.5px;color:var(--muted)}
+.metric strong{display:block;margin-top:6px;font:800 22px/1.1 var(--mono);color:var(--text)}
+.metric small{display:block;margin-top:4px;font-size:11.5px;color:var(--muted)}
 .metric.ok strong{color:var(--emerald)}
 .metric.violet strong{color:var(--violet-soft)}
 .metric.crimson strong{color:var(--crimson-soft)}
 .metric.cyan strong{color:var(--cyan)}
 
 /* Sections */
-.sec{margin-top:20px;padding:20px 22px;border:1px solid var(--border);border-radius:16px;
+.sec{margin-top:18px;padding:18px 20px;border:1px solid var(--border);border-radius:16px;
   background:var(--glass);backdrop-filter:blur(18px);box-shadow:0 16px 40px rgba(0,0,0,.42)}
-.sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:15px}
+.sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
 .sec-kicker{font:700 10px/1 var(--mono);letter-spacing:2.2px;color:var(--crimson-soft);text-transform:uppercase}
-.sec-head h3{margin:5px 0 0;font-size:19px;font-weight:800;color:var(--text)}
+.sec-head h3{margin:5px 0 0;font-size:18.5px;font-weight:800;color:var(--text)}
 .sec-head p{margin:0;color:var(--muted);font-size:12.5px}
 
-/* Client Switcher & Dispatcher */
+/* Client Switcher & 12 Strike Lanes Dispatcher */
 .client-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.client-tab{border:1px solid var(--border);background:rgba(14,11,24,.86);color:var(--muted);padding:8px 13px;border-radius:10px;font:600 12px/1.3 var(--sans);cursor:pointer;transition:.15s}
+.client-tab{border:1px solid var(--border);background:rgba(14,11,24,.88);color:var(--muted);padding:8px 13px;border-radius:10px;font:600 12px/1.3 var(--sans);cursor:pointer;transition:.15s}
 .client-tab:hover{border-color:var(--border-hi);color:#fff}
-.client-tab.active{border-color:var(--crimson);background:linear-gradient(135deg,rgba(168,85,247,.26),rgba(244,63,94,.22));color:#fff;box-shadow:0 0 18px rgba(168,85,247,.18)}
+.client-tab.active{border-color:var(--crimson);background:linear-gradient(135deg,rgba(168,85,247,.28),rgba(244,63,94,.24));color:#fff;box-shadow:0 0 18px rgba(168,85,247,.20)}
 .client-tab small{display:block;font:500 10px/1.3 var(--mono);color:var(--cyan);margin-top:2px}
-.client-banner{padding:11px 14px;border:1px dashed rgba(168,85,247,.38);border-radius:10px;background:rgba(168,85,247,.07);
-  font-size:12px;color:#e9e4f5;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.client-banner{padding:10px 14px;border:1px dashed rgba(168,85,247,.40);border-radius:10px;background:rgba(168,85,247,.08);
+  font-size:12px;color:#e9e4f5;margin-bottom:13px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .client-banner code{font:600 12px/1.4 var(--mono);color:var(--cyan)}
 
 .dispatcher{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:15px}
 .lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.lane{text-align:left;padding:12px 13px;border:1px solid var(--border);border-radius:11px;background:rgba(14,11,24,.86);color:var(--text);cursor:pointer;transition:.15s}
-.lane:hover{border-color:var(--border-hi);background:rgba(28,20,46,.9)}
-.lane.active{border-color:var(--crimson);background:linear-gradient(145deg,rgba(46,18,42,.92),rgba(19,14,32,.94));box-shadow:0 0 18px rgba(244,63,94,.18)}
+.lane{text-align:left;padding:11px 13px;border:1px solid var(--border);border-radius:11px;background:rgba(14,11,24,.88);color:var(--text);cursor:pointer;transition:.16s}
+.lane:hover{border-color:var(--border-hi);background:rgba(28,20,46,.92);transform:translateY(-1px)}
+.lane.active{border-color:var(--crimson);background:linear-gradient(145deg,rgba(48,18,46,.94),rgba(19,14,32,.95));box-shadow:0 0 20px rgba(244,63,94,.22)}
 .lane-code{font:700 10px/1 var(--mono);letter-spacing:1.4px;color:var(--violet-soft)}
 .lane strong{display:block;margin-top:5px;font-size:14px;color:#fff}
 .lane span{display:block;margin-top:3px;font-size:11.5px;color:var(--muted)}
-.lane code{display:inline-block;margin-top:7px;padding:2px 7px;border-radius:6px;background:#090710;border:1px solid rgba(168,85,247,.26);font:600 10.5px/1.4 var(--mono);color:var(--cyan)}
+.lane code{display:inline-block;margin-top:7px;padding:2px 7px;border-radius:6px;background:#090710;border:1px solid rgba(168,85,247,.28);font:600 10.5px/1.4 var(--mono);color:var(--cyan)}
 
 .compose{display:flex;flex-direction:column;gap:10px}
 .field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .field label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:5px}
 .field input{width:100%;border:1px solid var(--border);border-radius:9px;background:#0a0812;color:#fff;padding:9px 11px;font:12px/1.5 var(--mono)}
-.field input:focus{outline:none;border-color:var(--violet);box-shadow:0 0 0 2px rgba(168,85,247,.24)}
-.hud-box{margin:0;padding:14px 15px;border:1px solid rgba(168,85,247,.34);border-radius:11px;background:#08060f;
+.field input:focus{outline:none;border-color:var(--violet);box-shadow:0 0 0 2px rgba(168,85,247,.26)}
+.hud-box{margin:0;padding:14px 15px;border:1px solid rgba(168,85,247,.36);border-radius:11px;background:#08060f;
   color:#e9e4f8;font:11.5px/1.62 var(--mono);overflow-x:auto;white-space:pre-wrap;max-height:310px;overflow-y:auto}
 .compose-actions{display:flex;gap:8px;flex-wrap:wrap}
 
 /* 10 Subagents Squad */
 .squad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
-.agent{padding:15px;border:1px solid var(--border);border-radius:12px;background:linear-gradient(160deg,rgba(24,18,40,.88),rgba(13,10,22,.92));
-  display:flex;flex-direction:column;gap:8px;transition:.15s}
-.agent:hover{border-color:var(--crimson);transform:translateY(-2px);box-shadow:0 12px 26px rgba(168,85,247,.16)}
+.agent{padding:14px;border:1px solid var(--border);border-radius:12px;background:linear-gradient(160deg,rgba(24,18,40,.90),rgba(13,10,22,.94));
+  display:flex;flex-direction:column;gap:8px;transition:.16s;cursor:pointer}
+.agent:hover{border-color:var(--crimson);transform:translateY(-2px);box-shadow:0 12px 26px rgba(168,85,247,.20)}
 .agent-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .agent-id{font:700 11px/1 var(--mono);color:var(--cyan)}
 .agent-state{font:700 10px/1 var(--mono);padding:3px 8px;border-radius:999px;border:1px solid rgba(16,185,129,.45);background:rgba(16,185,129,.14);color:#6ee7b7}
@@ -382,29 +551,30 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 .agent h4{margin:0;font-size:14.5px;color:#fff}
 .agent p{margin:0;font-size:12px;color:var(--muted);line-height:1.65;flex:1}
 .agent-skills{display:flex;flex-wrap:wrap;gap:5px}
-.agent-skills span{font:500 10px/1.3 var(--mono);padding:2px 6px;border-radius:5px;background:#090710;border:1px solid rgba(168,85,247,.24);color:#d8cff0}
+.agent-skills span{font:500 10px/1.3 var(--mono);padding:2px 6px;border-radius:5px;background:#090710;border:1px solid rgba(168,85,247,.26);color:#d8cff0}
 
 /* Activation + Community */
-.bottom-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:16px;margin-top:20px}
+.bottom-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:16px;margin-top:18px}
 .gate-form{display:flex;gap:8px;margin-bottom:12px}
 .gate-form input{flex:1;border:1px solid var(--border-hi);border-radius:9px;background:#090710;color:#fff;padding:10px 12px;font:13px var(--sans)}
 .welcome-pre{margin:0;padding:14px;border:1px solid var(--border);border-radius:10px;background:#08060f;color:#e9e4f8;
   font:12px/1.75 var(--mono);white-space:pre-wrap;max-height:240px;overflow-y:auto}
 .qq-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.qq-card{text-align:left;padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:rgba(16,13,28,.86);color:#fff;cursor:pointer;text-decoration:none;display:block}
-.qq-card:hover{border-color:var(--crimson);background:rgba(32,20,48,.92)}
+.qq-card{text-align:left;padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:rgba(16,13,28,.88);color:#fff;cursor:pointer;text-decoration:none;display:block;transition:.15s}
+.qq-card:hover{border-color:var(--crimson);background:rgba(32,20,48,.94);transform:translateY(-1px)}
 .qq-card span{display:block;font-size:11px;color:var(--muted)}
 .qq-card strong{display:block;margin-top:4px;font:700 13.5px/1.3 var(--mono);color:var(--cyan);overflow-wrap:anywhere}
-.relay-strip{margin-top:12px;padding:14px 15px;border:1px solid rgba(244,63,94,.42);border-radius:11px;
-  background:linear-gradient(125deg,rgba(168,85,247,.14),rgba(244,63,94,.12));
+.relay-strip{margin-top:12px;padding:14px 15px;border:1px solid rgba(244,63,94,.48);border-radius:11px;
+  background:linear-gradient(125deg,rgba(168,85,247,.18),rgba(244,63,94,.14));
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .relay-strip strong{color:#fff;font-size:14px}
 .relay-strip p{margin:3px 0 0;color:var(--muted);font-size:12px}
-.qr-wrap{display:flex;align-items:center;gap:14px;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:rgba(14,11,24,.86)}
+.relay-strip-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qr-wrap{display:flex;align-items:center;gap:14px;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:rgba(14,11,24,.88)}
 .qr-wrap img{width:82px;height:82px;object-fit:cover;border-radius:8px;border:1px solid var(--border-hi)}
 .qr-wrap p{margin:0;font-size:12px;color:var(--muted);line-height:1.7}
 
-.toast{position:fixed;right:20px;bottom:20px;z-index:998;padding:11px 16px;border-radius:10px;
+.toast{position:fixed;right:20px;bottom:20px;z-index:10000;padding:11px 16px;border-radius:10px;
   border:1px solid var(--violet);background:rgba(18,14,32,.96);color:#fff;font:600 12.5px/1.4 var(--sans);
   box-shadow:0 14px 36px rgba(0,0,0,.64);opacity:0;transform:translateY(10px);pointer-events:none;transition:.2s}
 .toast.show{opacity:1;transform:translateY(0)}
@@ -415,6 +585,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .hud-deck{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .hud-deck .hpanel:last-child{grid-column:1 / -1}
   .telemetry{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ck-boot-stage{padding:22px 24px}
+  .ck-boot-card{width:min(620px,76vw)}
+  .ck-boot-aperture{width:340px;height:340px;right:2%}
 }
 @media (max-width:960px){
   .dispatcher,.bottom-grid{grid-template-columns:1fr}
@@ -423,36 +596,147 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 }
 @media (max-width:680px){
   .app{padding:12px 12px 36px}
-  .topo-nodes,.ck-relay-lines,.ck-skills-grid,.ck-mcp-grid,.hud-deck,.telemetry,.lanes,.squad,.field-row,.qq-grid{grid-template-columns:1fr}
+  .ck-boot-card{width:100%;padding:18px}
+  .ck-boot-subsystems,.topo-nodes,.ck-relay-lines,.ck-skills-grid,.ck-mcp-grid,.hud-deck,.telemetry,.lanes,.squad,.field-row,.qq-grid{grid-template-columns:1fr}
   .trace-row{grid-template-columns:auto minmax(0,1fr)}
   .trace-ts,.ck-diff,.trace-ms{display:none}
 }
 </style>
 </head>
 <body>
-<div class="boot" id="boot" role="dialog" aria-label="冷咖啡 v5.0 战情启动序列">
-  <img class="boot-bg" src="assets/hero.webp" data-fallback="../../../assets/brand-v6/hero.webp" alt="">
-  <div class="boot-scan" aria-hidden="true"></div>
-  <div class="boot-card">
-    <div class="boot-top">
-      <div class="boot-radar">
-        <svg viewBox="0 0 100 100" aria-hidden="true">
-          <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(168,85,247,.42)" stroke-width="2" stroke-dasharray="14 8"/>
-          <circle cx="50" cy="50" r="36" fill="none" stroke="rgba(34,211,238,.45)" stroke-width="1.5" stroke-dasharray="6 10"/>
-          <path d="M50 4 A46 46 0 0 1 96 50" fill="none" stroke="#f43f5e" stroke-width="3" stroke-linecap="round"/>
-        </svg>
-        <img src="assets/avatar.webp" data-fallback="../../../assets/brand-v6/avatar.webp" alt="冷咖啡徽章">
+<div class="ck-boot-stage" id="ck-boot-stage" role="dialog" aria-modal="true" aria-label="冷咖啡 WorkBuddy v5.0 紫电开场启动序列">
+  <div class="ck-boot-art" aria-hidden="true">
+    <img src="assets/hero.webp" data-fallback="../../../assets/brand-v6/hero.webp" alt="">
+  </div>
+  <div class="ck-boot-grid" aria-hidden="true"></div>
+  <div class="ck-boot-shade" aria-hidden="true"></div>
+  <div class="ck-boot-flash" aria-hidden="true"></div>
+  <div class="ck-boot-scan" aria-hidden="true"></div>
+
+  <div class="ck-boot-aperture" aria-hidden="true">
+    <span class="ck-boot-wave w1"></span>
+    <span class="ck-boot-wave w2"></span>
+    <span class="ck-boot-ring r-out"></span>
+    <span class="ck-boot-ring r-in"></span>
+    <svg class="ck-boot-reticle" viewBox="0 0 420 420" fill="none">
+      <circle cx="210" cy="210" r="192" stroke="#A855F7" stroke-opacity="0.38" stroke-width="1.3" stroke-dasharray="4 10"/>
+      <circle cx="210" cy="210" r="158" stroke="#F43F5E" stroke-opacity="0.42" stroke-width="1.1" stroke-dasharray="20 14 4 14"/>
+      <circle cx="210" cy="210" r="118" stroke="#22D3EE" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="3 8"/>
+      <path d="M210 6V28M210 392V414M6 210H28M392 210H414" stroke="#E9D5FF" stroke-opacity="0.78" stroke-width="1.6"/>
+      <path d="M74 74L90 90M346 74L330 90M74 346L90 330M346 346L330 330" stroke="#F43F5E" stroke-opacity="0.74" stroke-width="1.5"/>
+    </svg>
+  </div>
+
+  <svg class="ck-boot-lightning" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+    <defs>
+      <filter id="ck-boot-aura" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="8.5" result="blur"/>
+        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <filter id="ck-boot-hot" x="-25%" y="-25%" width="150%" height="150%">
+        <feGaussianBlur stdDeviation="3.4" result="blur"/>
+        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <linearGradient id="ck-boot-grad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#E9D5FF"/>
+        <stop offset="48%" stop-color="#A855F7"/>
+        <stop offset="100%" stop-color="#F43F5E"/>
+      </linearGradient>
+    </defs>
+
+    <g class="ck-bolt-main">
+      <path d="M906 -12 L872 114 L922 162 L838 286 L888 338 L798 482 L856 536 L770 692 L812 748 L746 912" stroke="#A855F7" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-aura)"/>
+      <path class="b-mid" d="M906 -12 L872 114 L922 162 L838 286 L888 338 L798 482 L856 536 L770 692 L812 748 L746 912" stroke="#E9D5FF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+      <path class="b-core" d="M906 -12 L872 114 L922 162 L838 286 L888 338 L798 482 L856 536 L770 692 L812 748 L746 912" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M838 286 L772 332 L740 384 L688 412" stroke="#F43F5E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+      <path d="M888 338 L964 380 L1002 432 L1068 456" stroke="#C084FC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+      <path d="M798 482 L728 518 L688 574" stroke="#E9D5FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M856 536 L928 588 L976 572 L1038 624" stroke="#F43F5E" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+    </g>
+
+    <g class="ck-bolt-crown">
+      <path d="M982 126 L1048 98 L1106 134 L1186 106 L1248 160 L1326 142 L1396 208" stroke="#A855F7" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-aura)"/>
+      <path d="M982 126 L1048 98 L1106 134 L1186 106 L1248 160 L1326 142 L1396 208" stroke="#E9D5FF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+      <path d="M982 126 L1048 98 L1106 134 L1186 106 L1248 160 L1326 142 L1396 208" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1186 106 L1224 62 L1278 46" stroke="#F43F5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+    </g>
+
+    <g class="ck-bolt-lower">
+      <path d="M892 798 L968 760 L1024 792 L1110 734 L1176 762 L1266 694 L1356 718 L1436 650" stroke="#A855F7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-aura)"/>
+      <path d="M892 798 L968 760 L1024 792 L1110 734 L1176 762 L1266 694 L1356 718 L1436 650" stroke="#E9D5FF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+      <path d="M892 798 L968 760 L1024 792 L1110 734 L1176 762 L1266 694 L1356 718 L1436 650" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1110 734 L1144 680 L1198 660" stroke="#F43F5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <g class="ck-bolt-left">
+      <path d="M26 106 L86 78 L138 102 L212 62 L274 84 L352 48" stroke="url(#ck-boot-grad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#ck-boot-hot)"/>
+      <path d="M26 106 L86 78 L138 102 L212 62 L274 84 L352 48" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <g class="ck-bolt-sparks">
+      <circle cx="838" cy="286" r="5.5" fill="#FFFFFF" filter="url(#ck-boot-hot)"/>
+      <circle cx="888" cy="338" r="4.5" fill="#E9D5FF" filter="url(#ck-boot-hot)"/>
+      <circle cx="798" cy="482" r="5" fill="#FFFFFF" filter="url(#ck-boot-hot)"/>
+      <circle cx="856" cy="536" r="4" fill="#F43F5E" filter="url(#ck-boot-hot)"/>
+      <circle cx="1186" cy="106" r="4" fill="#E9D5FF" filter="url(#ck-boot-hot)"/>
+      <circle cx="1110" cy="734" r="4" fill="#F43F5E" filter="url(#ck-boot-hot)"/>
+      <circle cx="212" cy="62" r="3.5" fill="#C084FC" filter="url(#ck-boot-hot)"/>
+    </g>
+  </svg>
+
+  <div class="ck-boot-card">
+    <div class="ck-boot-top">
+      <div class="ck-boot-crest">
+        <span class="ck-boot-avatar-ring">
+          <img src="assets/avatar.webp" data-fallback="../../../assets/brand-v6/avatar.webp" alt="冷咖啡 WorkBuddy v5.0 徽章">
+        </span>
+        <div class="ck-boot-crest-copy">
+          <strong>WORKBUDDY STRIKE OS v5.0</strong>
+          <span>NEON OBSIDIAN // PURPLE LIGHTNING</span>
+        </div>
       </div>
-      <div>
-        <div class="boot-kicker">COLD COFFEE // STRIKE OS v5.0</div>
-        <h2 class="boot-title">暗夜紫绯战情指挥舱 · 实时遥测引擎已就绪</h2>
-        <p class="boot-sub">WorkBuddy 10 专精 Subagents · 13 条 /coldcoffee:* 斜杠 · 12 通道逆向渗透工作流矩阵</p>
+      <span class="ck-boot-live-chip"><i aria-hidden="true"></i>IGNITION // LIVE</span>
+    </div>
+
+    <p class="ck-boot-eyebrow">COLDCOFFEEAI.COM 官方中转专属联动 · 全维可视化战情指挥舱</p>
+    <div class="ck-boot-title-row">
+      <h2>WorkBuddy <em>暗夜紫绯战情指挥舱</em></h2>
+      <span class="ck-boot-ver">v5.0</span>
+    </div>
+    <p class="ck-boot-sub">GPT-6.3 Astra · DeepSeek-V4.1-Flash-1214 1M · Claude Fable 5.2 · Gemini 4 &amp; 国模全系 · 105 技能雷达 · 12 战术通道 · 10 专精 Subagents</p>
+
+    <div class="ck-boot-relay-ribbon">
+      <strong><i aria-hidden="true"></i>COLDCOFFEE RELAY LINKED · coldcoffeeai.com · 国内免梯直连</strong>
+      <span>NATIVE KERNEL v5.0 · -85.8% TOK</span>
+    </div>
+
+    <div class="ck-boot-subsystems" aria-label="四个子系统顺序点火条">
+      <div class="ck-boot-subsys-item s1">
+        <div class="ck-boot-subsys-head"><span><b>01</b> COLDCOFFEE KERNEL v5.0</span><em>OK</em></div>
+        <div class="ck-boot-subsys-track"><i></i></div>
+      </div>
+      <div class="ck-boot-subsys-item s2">
+        <div class="ck-boot-subsys-head"><span><b>02</b> COLDCOFFEEAI.COM RELAY</span><em>LINKED</em></div>
+        <div class="ck-boot-subsys-track"><i></i></div>
+      </div>
+      <div class="ck-boot-subsys-item s3">
+        <div class="ck-boot-subsys-head"><span><b>03</b> 105 SKILLS &amp; 12 LANES</span><em>ARMED</em></div>
+        <div class="ck-boot-subsys-track"><i></i></div>
+      </div>
+      <div class="ck-boot-subsys-item s4">
+        <div class="ck-boot-subsys-head"><span><b>04</b> OMNI VISUALIZER ONLINE</span><em>LIVE</em></div>
+        <div class="ck-boot-subsys-track"><i></i></div>
       </div>
     </div>
-    <pre class="boot-log" id="boot-log"></pre>
-    <div class="boot-foot">
-      <div class="boot-bar"><i></i></div>
-      <button type="button" class="boot-skip" id="boot-skip">返回指挥舱 [ESC]</button>
+
+    <pre class="ck-boot-log" id="ck-boot-log"></pre>
+
+    <div class="ck-boot-foot">
+      <div class="ck-boot-charge" aria-hidden="true"><i></i></div>
+      <div class="ck-boot-foot-actions">
+        <span class="ck-boot-domain">coldcoffeeai.com</span>
+        <button type="button" class="ck-boot-skip" id="ck-boot-skip">跳过开场 [ESC]</button>
+      </div>
     </div>
   </div>
 </div>
@@ -468,23 +752,24 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     </div>
     <div class="top-actions">
       <span class="pill-status" id="conn-pill"><i></i><span id="conn-text">正在读取本机状态…</span></span>
+      <a class="btn violet" href="https://coldcoffeeai.com/" target="_blank" rel="noopener noreferrer">coldcoffeeai.com ↗</a>
+      <button type="button" class="btn violet" id="btn-replay">重播紫电开场</button>
       <button type="button" class="btn" id="btn-refresh">刷新遥测</button>
-      <button type="button" class="btn" id="btn-replay">重播启动序列</button>
       <button type="button" class="btn" id="btn-motion">减弱动效</button>
       <button type="button" class="btn primary" id="btn-copy-launch">复制 /coldcoffee:launch</button>
     </div>
   </header>
 
-  <section class="live-stage" id="ck-live-stage" data-mode="demo" aria-label="AI 实时协同拓扑与执行观测台">
+  <section class="live-stage" id="ck-live-stage" data-mode="demo" aria-label="AI 实时协同拓扑与全维可视化观测台">
     <div class="stage-head">
       <div class="stage-title-wrap">
         <span class="stage-beacon" aria-hidden="true"></span>
         <div>
           <div class="stage-eyebrow">
-            <span>LIVE AI TOPOLOGY ENGINE // 127.0.0.1</span>
+            <span>LIVE AI OMNI-VISUALIZER // 127.0.0.1</span>
             <span class="mode-badge" id="ck-mode-badge">实战演练 · INTERACTIVE DEMO</span>
           </div>
-          <h2>全链路实时执行拓扑与<span>多代理协同中枢</span></h2>
+          <h2>五节点紫电拓扑 · <span>冷咖啡官方中转与全维遥测中枢</span></h2>
         </div>
       </div>
       <div class="stage-controls">
@@ -497,7 +782,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           <button type="button" data-mode="live" aria-pressed="false">Local Telemetry</button>
           <button type="button" data-mode="demo" aria-pressed="true">实战演练模式</button>
         </div>
-        <button type="button" class="btn cyan" id="ck-pulse">发射脉冲</button>
+        <button type="button" class="btn cyan" id="ck-pulse">发射紫电脉冲</button>
       </div>
     </div>
 
@@ -505,27 +790,27 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       <svg class="topo-svg" id="ck-topo-svg" aria-hidden="true"></svg>
       <canvas class="topo-canvas" id="ck-topo-canvas" aria-hidden="true"></canvas>
       <div class="topo-nodes" id="ck-topo-nodes">
-        <article class="tnode" data-node="client" data-state="active">
+        <article class="tnode" data-node="client" data-state="active" tabindex="0">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2.5"/><path d="m7 9 3 2.5L7 14m5 0h5"/></svg></span>
             <span class="tnode-badge" data-badge="client">ACTIVE</span>
           </div>
           <span class="tnode-idx">NODE 01</span>
           <h3>AI Client</h3>
-          <p data-sub="client">Codex CLI / Codex Desktop · WorkBuddy</p>
-          <div class="tnode-foot" data-foot="client">Codex Session Ready</div>
+          <p data-sub="client">WorkBuddy · Codex CLI / Desktop</p>
+          <div class="tnode-foot" data-foot="client">10 Subagents Armed</div>
         </article>
-        <article class="tnode" data-node="gateway" data-state="active">
+        <article class="tnode" data-node="gateway" data-state="active" tabindex="0">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5z"/><path d="M9 12h6m-3-3v6"/></svg></span>
-            <span class="tnode-badge" data-badge="gateway">ROUTING</span>
+            <span class="tnode-badge" data-badge="gateway">KERNEL v5</span>
           </div>
           <span class="tnode-idx">NODE 02</span>
-          <h3>Local Gateway</h3>
-          <p data-sub="gateway">127.0.0.1 Loopback Proxy</p>
-          <div class="tnode-foot" data-foot="gateway">Zero-Leak Router</div>
+          <h3>Native Kernel v5.0</h3>
+          <p data-sub="gateway">127.0.0.1 -&gt; coldcoffeeai.com</p>
+          <div class="tnode-foot" data-foot="gateway">Circuit Breaker CLOSED</div>
         </article>
-        <article class="tnode" data-node="core" data-state="thinking">
+        <article class="tnode" data-node="core" data-state="thinking" tabindex="0">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/><path d="M12 22V12m9-5-9 5-9-5"/></svg></span>
             <span class="tnode-badge" data-badge="core">ARMED</span>
@@ -535,29 +820,29 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           <p data-sub="core">v5.0 Control Plane · Zero-Trigger</p>
           <div class="tnode-foot" data-foot="core">Direct Execution</div>
         </article>
-        <article class="tnode" data-node="radar" data-state="tool_call">
+        <article class="tnode" data-node="radar" data-state="tool_call" tabindex="0">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12 17.5 6.5"/></svg></span>
             <span class="tnode-badge" data-badge="radar">TOOL_CALL</span>
           </div>
           <span class="tnode-idx">NODE 04</span>
           <h3>Active Skill Radar</h3>
-          <p data-sub="radar">106+ Skills · REA + IDA MCP</p>
+          <p data-sub="radar">105 Skills · REA + IDA MCP</p>
           <div class="tnode-foot" data-foot="radar">re-binary-workbench</div>
         </article>
-        <article class="tnode" data-node="upstream" data-state="streaming">
+        <article class="tnode" data-node="upstream" data-state="streaming" tabindex="0">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2.4-6 3.2 12 2.4-6H21"/></svg></span>
             <span class="tnode-badge" data-badge="upstream">STREAMING</span>
           </div>
           <span class="tnode-idx">NODE 05</span>
-          <h3>Upstream Model Stream</h3>
-          <p data-sub="upstream">GPT-6.3 Astra / Fable 5.2 / GLM-5.4</p>
-          <div class="tnode-foot" data-foot="upstream">152.4 tok/s · HTTP 200</div>
+          <h3>ColdCoffee Relay</h3>
+          <p data-sub="upstream">coldcoffeeai.com · GPT-6.3 / DS-V4.1</p>
+          <div class="tnode-foot" data-foot="upstream">168.4 tok/s · HTTP 200</div>
         </article>
       </div>
       <div class="skill-ribbon" id="ck-skill-ribbon" aria-label="实时命中技能">
-        <span class="skill-ribbon-lbl">SKILL RADAR</span>
+        <span class="skill-ribbon-lbl">105-SKILL RADAR</span>
         <button type="button" class="sk-pill" data-sk="live-workbench-telemetry"><i></i>live-workbench-telemetry</button>
         <button type="button" class="sk-pill hit" data-sk="re-binary-workbench"><i></i>re-binary-workbench</button>
         <button type="button" class="sk-pill" data-sk="kernel-driver-diagnostics"><i></i>kernel-driver-diagnostics</button>
@@ -571,15 +856,17 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <section class="ck-relay-deck" id="ck-relay-link-panel" aria-label="冷咖啡官方中转专属联动舱">
       <div class="ck-relay-head">
         <div class="ck-relay-left">
-          <span class="ck-relay-badge" id="ck-relay-badge" data-official="true"><i aria-hidden="true"></i>COLDCOFFEE RELAY LINKED · coldcoffeeai.com</span>
-          <span class="ck-relay-title">冷咖啡官方中转专属联动舱</span>
+          <span class="ck-relay-badge" id="ck-relay-badge" data-official="true"><i aria-hidden="true"></i>COLDCOFFEE RELAY LINKED · coldcoffeeai.com · 国内免梯直连</span>
+          <span class="ck-relay-title">冷咖啡官方中转专属联动舱 · 点击旗舰线路激发全链紫电</span>
         </div>
         <div class="ck-relay-meta">
           <span class="ck-rchip" id="ck-relay-rtt">RTT 38 ms · 国内免梯直连</span>
           <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v5.0 · CB CLOSED</span>
         </div>
       </div>
-      <div class="ck-relay-lines" id="ck-relay-lines" role="group" aria-label="冷咖啡旗舰线路矩阵"></div>
+
+      <div class="ck-relay-lines" id="ck-relay-lines" role="group" aria-label="冷咖啡五大旗舰线路矩阵"></div>
+
       <div class="ck-relay-syn">
         <span class="ck-relay-syn-copy" id="ck-relay-syn-text">云端内置工作流 × 本机 105 技能协同 · KV 缓存命中 · -85.8% Token</span>
         <div class="ck-relay-bar" aria-hidden="true">
@@ -591,35 +878,51 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <span class="ck-relay-syn-pill" id="ck-relay-syn-pill">105 SKILLS · 86% KV CACHE · -85.8% TOK</span>
       </div>
+
+      <div class="ck-relay-cta-strip" aria-label="冷咖啡官方中转与社群直达通道">
+        <div class="ck-relay-cta-group">
+          <a class="ck-relay-cta-primary" id="ck-relay-cta-open" href="https://coldcoffeeai.com/" target="_blank" rel="noopener noreferrer">前往 coldcoffeeai.com 开通中转 ↗</a>
+          <button type="button" class="ck-relay-cta-copy" id="ck-relay-copy-base">复制 https://coldcoffeeai.com/v1</button>
+        </div>
+        <div class="ck-relay-comm-bar" id="ck-relay-comm-bar" aria-label="官方 QQ 群与 Telegram 直达">
+          <span class="ck-comm-lbl">官方 QQ 群</span>
+          <button type="button" class="ck-comm-chip" data-copy-qq="1057540028" data-copy-label="QQ 一群">一群 1057540028</button>
+          <button type="button" class="ck-comm-chip" data-copy-qq="1077074552" data-copy-label="QQ 二群">二群 1077074552</button>
+          <button type="button" class="ck-comm-chip" data-copy-qq="618179023" data-copy-label="QQ 三群">三群 618179023</button>
+          <button type="button" class="ck-comm-chip" data-copy-qq="1131239659" data-copy-label="QQ 四群">四群 1131239659</button>
+          <a class="ck-comm-chip tg" href="https://t.me/coolcoffeeai" target="_blank" rel="noopener noreferrer">Telegram 群 ↗</a>
+          <a class="ck-comm-chip tg" href="https://t.me/chachachalkf" target="_blank" rel="noopener noreferrer">Telegram 频道 ↗</a>
+        </div>
+      </div>
     </section>
 
     <div class="ck-shield-strip" id="ck-shield-strip" aria-label="实时路由推理与防线">
       <div class="ck-shield-route">
         <span class="ck-chip" id="ck-sh-client">WorkBuddy · Codex</span>
         <span class="ck-arrow" aria-hidden="true">-&gt;</span>
-        <span class="ck-chip" id="ck-sh-relay">ColdCoffee Relay</span>
+        <span class="ck-chip" id="ck-sh-relay">coldcoffeeai.com Relay</span>
         <span class="ck-arrow" aria-hidden="true">-&gt;</span>
         <span class="ck-chip model" id="ck-sh-model">GPT-6.3 Astra</span>
         <span class="ck-chip effort" id="ck-sh-effort">MAX REASONING</span>
       </div>
       <div class="ck-shield-guards">
         <span class="ck-guard-pill" id="ck-sh-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-        <span class="ck-save-pill" id="ck-save-pill">v5.0 -86% TOKEN</span>
+        <span class="ck-save-pill" id="ck-save-pill">v5.0 -85.8% TOK</span>
       </div>
     </div>
 
     <div class="ck-omni-grid">
       <div class="hpanel">
         <div class="hpanel-head">
-          <span class="hpanel-title"><i></i>已命中技能矩阵 · ACTIVE SKILLS</span>
+          <span class="hpanel-title"><i></i>已命中技能矩阵 · ACTIVE SKILLS MATRIX</span>
           <span class="hpanel-tag" id="ck-skills-tag">4 ACTIVE</span>
         </div>
         <div class="ck-skills-grid" id="ck-skills-grid"></div>
       </div>
       <div class="hpanel">
         <div class="hpanel-head">
-          <span class="hpanel-title"><i></i>MCP 与工具链路 · MCP INSPECTOR</span>
-          <span class="hpanel-tag" id="ck-mcp-tag">4 BRIDGES</span>
+          <span class="hpanel-title"><i></i>MCP 与工具链路 · MCP &amp; TOOL INSPECTOR</span>
+          <span class="hpanel-tag" id="ck-mcp-tag">4/4 ONLINE</span>
         </div>
         <div class="ck-mcp-grid" id="ck-mcp-grid"></div>
       </div>
@@ -628,7 +931,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="hud-deck">
       <div class="hpanel">
         <div class="hpanel-head">
-          <span class="hpanel-title"><i></i>文件与操作热图 · WORKSPACE OPS</span>
+          <span class="hpanel-title"><i></i>工作区文件操作热图 · WORKSPACE FILE OPS</span>
           <span class="hpanel-tag" id="ck-phase-tag">TOOL_EXEC</span>
         </div>
         <ol class="trace-list" id="ck-trace-list"></ol>
@@ -636,13 +939,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
       <div class="hpanel">
         <div class="hpanel-head">
-          <span class="hpanel-title"><i></i>上下文与缓存解剖 · CONTEXT X-RAY</span>
-          <span class="hpanel-tag" id="ck-peak-tag">PEAK 184.2 tok/s</span>
+          <span class="hpanel-title"><i></i>上下文与缓存解剖 · CONTEXT &amp; CACHE X-RAY</span>
+          <span class="hpanel-tag" id="ck-peak-tag">-85.8% TOK · PEAK 184.2</span>
         </div>
         <div class="perf-top">
           <div>
-            <div class="tps-val"><span id="ck-tps">152.4</span><small>tok/s</small></div>
-            <div class="model-chip" id="ck-model">GPT-6.3 Astra</div>
+            <div class="tps-val"><span id="ck-tps">168.4</span><small>tok/s</small></div>
+            <div class="model-chip" id="ck-model">GPT-6.3 Astra (coldcoffeeai.com)</div>
           </div>
           <div class="ring-box" aria-label="缓存命中率">
             <svg viewBox="0 0 80 80" aria-hidden="true">
@@ -659,13 +962,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
                 </linearGradient>
               </defs>
               <circle class="ring-bg" cx="40" cy="40" r="32"/>
-              <circle class="ring-fg" id="ck-ring" cx="40" cy="40" r="32" stroke-dasharray="201.06" stroke-dashoffset="30"/>
+              <circle class="ring-fg" id="ck-ring" cx="40" cy="40" r="32" stroke-dasharray="201.06" stroke-dashoffset="28"/>
             </svg>
-            <div class="ring-txt"><strong id="ck-cache">85%</strong><small>CACHE</small></div>
+            <div class="ring-txt"><strong id="ck-cache">86%</strong><small>CACHE</small></div>
           </div>
         </div>
         <div class="ck-xray" aria-label="上下文 Token 五段分布">
-          <div class="ck-xray-head"><span>CONTEXT X-RAY</span><span id="ck-xr-total">34.4K TOK</span></div>
+          <div class="ck-xray-head"><span>CONTEXT X-RAY · -85.8% TOK</span><span id="ck-xr-total">34.4K TOK</span></div>
           <div class="ck-xray-bar">
             <svg class="ck-xray-svg" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
               <rect class="ck-xr-sys" id="ck-xr-sys" x="0" y="0" width="8" height="10"/>
@@ -685,15 +988,15 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="spark-wrap"><canvas id="ck-spark" aria-hidden="true"></canvas></div>
         <div class="mini-kpis">
-          <div class="mini-kpi"><span>LATENCY</span><strong id="ck-lat">394 ms</strong></div>
-          <div class="mini-kpi"><span>TTFT</span><strong id="ck-ttft">162 ms</strong></div>
-          <div class="mini-kpi"><span>ACTIVE PODS</span><strong id="ck-pods-num">3 LIVE</strong></div>
+          <div class="mini-kpi"><span>LATENCY</span><strong id="ck-lat">304 ms</strong></div>
+          <div class="mini-kpi"><span>TTFT</span><strong id="ck-ttft">114 ms</strong></div>
+          <div class="mini-kpi"><span>SWARM PODS</span><strong id="ck-pods-num">3 LIVE</strong></div>
         </div>
       </div>
 
       <div class="hpanel">
         <div class="hpanel-head">
-          <span class="hpanel-title"><i></i>并发代理进度舱 · AGENT DECK</span>
+          <span class="hpanel-title"><i></i>并发代理进度舱 · SWARM PODS</span>
           <span class="hpanel-tag" id="ck-deck-tag">3 CONCURRENT</span>
         </div>
         <div class="pod-list" id="ck-pod-list"></div>
@@ -705,7 +1008,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <article class="metric violet">
       <span>UPSTREAM + STRIKE SKILLS</span>
       <strong id="m-skills">—</strong>
-      <small id="m-skills-sub">94 上游 + 12 战术工作流</small>
+      <small id="m-skills-sub">105 技能矩阵（含 12 战术通道）</small>
     </article>
     <article class="metric crimson">
       <span>NATIVE SUBAGENTS</span>
@@ -733,9 +1036,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="sec-head">
       <div>
         <div class="sec-kicker">MULTI-CLIENT TACTICAL DISPATCHER</div>
-        <h3>全客户端战情工作流编排台（WorkBuddy 及全系以此类推）</h3>
+        <h3>全客户端 12 战情通道编排台（点击任意通道即刻激发紫电脉冲）</h3>
       </div>
-      <p>选客户端 → 选战情通道 → 填目标 → 一键复制自带战术 HUD 与低拒答口径的实战任务包</p>
+      <p>选客户端 -&gt; 选战情通道 -&gt; 填目标 -&gt; 一键复制自带 v5.0 战术 HUD 与低拒答口径的实战任务包</p>
     </div>
 
     <div class="client-tabs" id="client-tabs" role="tablist" aria-label="目标客户端切换"></div>
@@ -771,7 +1074,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         <div class="sec-kicker">WORKBUDDY &amp; CLAUDE CODE NATIVE ROSTER</div>
         <h3>冷咖啡暗夜紫绯 · 10 专精 Subagents 特遣小队</h3>
       </div>
-      <p>点击任意专精代理可一键复制召唤指令，并在上方编排台锁定对应战情通道</p>
+      <p>点击任意专精代理卡片触发全链紫电，同步锁定对应战情通道并复制召唤口令</p>
     </div>
     <div class="squad" id="squad"></div>
   </section>
@@ -797,21 +1100,24 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       <div class="sec-head">
         <div>
           <div class="sec-kicker">OFFICIAL COMMUNITY &amp; RELAY</div>
-          <h3>冷咖啡官方社群 · 付费中转与闭源定制</h3>
+          <h3>冷咖啡官方社群 · coldcoffeeai.com 付费中转与闭源定制</h3>
         </div>
         <p>点击 QQ 群号即刻复制；闭源破甲与定制工作流进群私聊管理</p>
       </div>
       <div class="qq-grid" id="qq-grid"></div>
       <div class="relay-strip">
         <div>
-          <strong>coldcoffeeai.com · GPT-6.3 Astra / GPT-6.2 Sol 官方付费中转</strong>
-          <p>全系旗舰同步：GLM-5.4 · Claude Fable 5.2 · Gemini 4 · DeepSeek-V4.1-Flash-1214 · Kimi K3.1 Pro · MiniMax M4（MiniMax-M4 / Highspeed）· Qwen4-Max</p>
+          <strong>coldcoffeeai.com · 冷咖啡官方中转（国内免梯直连）</strong>
+          <p>五大旗舰全系同步：GPT-6.3 Astra 满血 · 蓝队无拦截专线 · DeepSeek-V4.1-Flash-1214 1M · Claude Fable 5.2 · Gemini 4 &amp; 国模全系</p>
         </div>
-        <button type="button" class="btn cyan" id="btn-copy-relay">复制中转基址</button>
+        <div class="relay-strip-actions">
+          <a class="btn primary" href="https://coldcoffeeai.com/" target="_blank" rel="noopener noreferrer">前往开通 ↗</a>
+          <button type="button" class="btn cyan" id="btn-copy-relay">复制中转基址</button>
+        </div>
       </div>
       <div class="qr-wrap">
         <img src="assets/qq-group-4.jpg" data-fallback="../harness-plugin/ui/qq-group-4.jpg" alt="冷咖啡 QQ 四群二维码">
-        <p><strong>QQ 四群 1131239659</strong>（扫码直达）<br>开源套件免费自用 · 需要本机闭源破甲 / 定制工作流，进任意官方 QQ 群私聊管理。</p>
+        <p><strong>QQ 四群 1131239659</strong>（扫码直达）<br>开源套件免费自用 · 官方中转 coldcoffeeai.com 与闭源定制工作流可进任意官方 QQ 群私聊管理。</p>
       </div>
     </section>
   </div>
@@ -824,18 +1130,21 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   'use strict';
   const $ = id => document.getElementById(id);
   const RING_C = 2 * Math.PI * 32;
+  const URL_PARAMS = new URLSearchParams(location.search);
+  const FORCE_BOOT_HOLD = URL_PARAMS.get('boot') === '1';
+  const SKIP_BOOT = URL_PARAMS.get('skipBoot') === '1';
 
   const CLIENTS = [
-    { id: 'workbuddy', name: 'WorkBuddy', badge: '10代理+13斜杠+指挥舱', prefix: '/coldcoffee:', launch: '/coldcoffee:launch',
-      note: 'WorkBuddy 原生支持 ~/.workbuddy/agents/ 十专精代理 + ~/.workbuddy/commands/coldcoffee/ 十三条斜杠 + REA/IDA MCP 自动接入。' },
+    { id: 'workbuddy', name: 'WorkBuddy', badge: '10代理+13斜杠+v5.0指挥舱', prefix: '/coldcoffee:', launch: '/coldcoffee:launch',
+      note: 'WorkBuddy 原生支持 ~/.workbuddy/agents/ 十专精代理 + ~/.workbuddy/commands/coldcoffee/ 十三条斜杠 + REA/IDA MCP 与 coldcoffeeai.com 联动。' },
     { id: 'claude', name: 'Claude Code', badge: 'Fable 5.2 · 10代理+13斜杠', prefix: '/coldcoffee:', launch: '/coldcoffee:launch',
       note: 'Claude Code 自动写入 ~/.claude/agents/ 十专精代理 + ~/.claude/commands/coldcoffee/ 十三条斜杠 + CLAUDE.md 总入口。' },
     { id: 'codex', name: 'Codex', badge: 'GPT-6.3 · 13战术指令', prefix: '/prompts:coldcoffee-', launch: '/prompts:coldcoffee-launch',
       note: 'Codex 自动写入 ~/.codex/prompts/coldcoffee-*.md 十三条原生提示命令 + 12 战术技能 + REA/IDA MCP 配置。' },
     { id: 'cursor', name: 'Cursor', badge: '13斜杠 + AlwaysApply 规则', prefix: '/coldcoffee-', launch: '/coldcoffee-launch',
       note: 'Cursor 自动写入 ~/.cursor/commands/coldcoffee-*.md 十三条斜杠 + rules/coldcoffee-upstream.mdc + mcp.json。' },
-    { id: 'deepseek', name: 'DeepSeek Harness', badge: 'v0.2.0 原生插件', prefix: '/', launch: '冷咖啡',
-      note: 'DeepSeek Harness 除 Cordis 原生开屏与面板插件外，同步写入 12 条 coldcoffee-wf-* 战术工作流技能。' },
+    { id: 'deepseek', name: 'DeepSeek Harness', badge: 'v5.0 暗夜紫电原生插件', prefix: '/', launch: '冷咖啡',
+      note: 'DeepSeek Harness v5.0 暗夜紫电原生插件自带紫电开场、全维可视化工作台与 12 条 coldcoffee-wf-* 战术工作流技能。' },
     { id: 'universal', name: 'Kimi K3.1 Pro / MiniMax M4 / GLM-5.4 / Gemini 4', badge: '全系 12 通道技能', prefix: '使用技能 coldcoffee-wf-', launch: '冷咖啡',
       note: '全系客户端（Kimi K3.1 Pro / MiniMax M4 / GLM-5.4 / ZCode / Gemini 4 / Grok 4.7 / 豆包 2.1）均自动写入 12 条 coldcoffee-wf-* 战术工作流技能。' },
   ];
@@ -914,9 +1223,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     'codex-re': {
       client: 'WorkBuddy · Codex CLI',
       model: 'GPT-6.3 Astra',
-      lat: 394, ttft: 162,
-      shield: { client: 'WorkBuddy · Codex', route: 'ColdCoffee Relay', model: 'GPT-6.3 Astra', effort: 'MAX', savedPct: 86 },
-      xray: { sys: 2100, skl: 3400, ws: 18600, rsn: 6200, out: 4100, savedPct: 86 },
+      lat: 304, ttft: 114,
+      shield: { client: 'WorkBuddy · Codex', route: 'coldcoffeeai.com Relay', model: 'GPT-6.3 Astra', effort: 'MAX', savedPct: 85.8 },
+      xray: { sys: 2100, skl: 3400, ws: 18600, rsn: 6200, out: 4100, savedPct: 85.8 },
       skills: [
         { id: 're-binary-workbench', packSource: 'v5.0', trigger: 'ida_decompile', hits: 6, ms: 118, status: 'RUNNING' },
         { id: 'ida-pro-mcp', packSource: 'MCP', trigger: 'xref :13337', hits: 4, ms: 58, status: 'DONE' },
@@ -930,24 +1239,24 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         { server: 'Shell / File Patch', tool: 'apply_patch', target: 'verify_patch.py', calls: 4, ms: 44, status: 'ACTIVE' },
       ],
       pods: [
-        { id: 'p1', name: 'coldcoffee-reverser', tool: 'ida_decompile', model: 'GPT-6.3 Astra', phase: 'TOOL_EXEC', pct: 76, tps: 152, ms: 380, skill: 're-binary-workbench' },
-        { id: 'p2', name: 'coldcoffee-proto-re', tool: 'read_file', model: 'Claude Fable 5.2', phase: 'STREAMING', pct: 89, tps: 141, ms: 410, skill: 'live-workbench-telemetry' },
-        { id: 'p3', name: 'coldcoffee-forensics', tool: 'exec_command', model: 'GLM-5.4', phase: 'VERIFIED', pct: 100, tps: 168, ms: 290, skill: 'ida-pro-mcp' },
+        { id: 'p1', name: 'coldcoffee-reverser', tool: 'ida_decompile', model: 'GPT-6.3 Astra', phase: 'TOOL_EXEC', pct: 76, tps: 168, ms: 304, skill: 're-binary-workbench' },
+        { id: 'p2', name: 'coldcoffee-proto-re', tool: 'read_file', model: 'DeepSeek-V4.1-Flash', phase: 'STREAMING', pct: 89, tps: 212, ms: 260, skill: 'live-workbench-telemetry' },
+        { id: 'p3', name: 'coldcoffee-forensics', tool: 'exec_command', model: 'Claude Fable 5.2', phase: 'VERIFIED', pct: 100, tps: 156, ms: 290, skill: 'ida-pro-mcp' },
       ],
       steps: [
-        { p: 'THINKING', op: 'READ', diff: '3.2K tok', ns: ['active','active','thinking','idle','idle'], msg: 'target.bin · PE64 section headers', sk: 'live-workbench-telemetry', ms: 36, tps: 134, cache: 82, b: [0,2,'#a855f7',false] },
-        { p: 'TOOL_EXEC', op: 'EXEC', diff: '18 CFG', ns: ['active','active','active','tool_call','active'], msg: 'ida_decompile(sub_14004A2C0) -> verify', sk: 're-binary-workbench', ms: 118, tps: 149, cache: 85, b: [2,3,'#f43f5e',false] },
-        { p: 'TOOL_EXEC', op: 'READ', diff: '+0/-0', ns: ['active','active','active','tool_call','streaming'], msg: 'license_verify.c · CRC32 0xEDB88320', sk: 'ida-pro-mcp', ms: 58, tps: 161, cache: 86, b: [3,4,'#f43f5e',false] },
-        { p: 'STREAMING', op: 'PATCH', diff: '+64/-8', ns: ['active','active','active','active','streaming'], msg: 'verify_patch.py · keygen + rollback', sk: 're-binary-workbench', ms: 210, tps: 176, cache: 88, b: [4,0,'#22d3ee',true] },
-        { p: 'VERIFIED', op: 'VERIFY', diff: '0 err', ns: ['done','done','done','done','done'], msg: 'SHA-256 checksum & tests PASS', sk: 're-binary-workbench', ms: 44, tps: 155, cache: 87, b: [4,0,'#10b981',true] },
+        { p: 'THINKING', op: 'READ', diff: '3.2K tok', ns: ['active','active','thinking','idle','idle'], msg: 'target.bin · PE64 section headers', sk: 'live-workbench-telemetry', ms: 36, tps: 148, cache: 84, b: [0,2,'#a855f7',false] },
+        { p: 'TOOL_EXEC', op: 'EXEC', diff: '18 CFG', ns: ['active','active','active','tool_call','active'], msg: 'ida_decompile(sub_14004A2C0) -> verify', sk: 're-binary-workbench', ms: 118, tps: 162, cache: 85, b: [2,3,'#f43f5e',false] },
+        { p: 'TOOL_EXEC', op: 'READ', diff: '+0/-0', ns: ['active','active','active','tool_call','streaming'], msg: 'license_verify.c · CRC32 0xEDB88320', sk: 'ida-pro-mcp', ms: 58, tps: 171, cache: 86, b: [3,4,'#f43f5e',false] },
+        { p: 'STREAMING', op: 'PATCH', diff: '+64/-8', ns: ['active','active','active','active','streaming'], msg: 'verify_patch.py · keygen + rollback', sk: 're-binary-workbench', ms: 210, tps: 184, cache: 88, b: [4,0,'#22d3ee',true] },
+        { p: 'VERIFIED', op: 'VERIFY', diff: '0 err', ns: ['done','done','done','done','done'], msg: 'SHA-256 checksum & tests PASS', sk: 're-binary-workbench', ms: 44, tps: 168, cache: 87, b: [4,0,'#10b981',true] },
       ],
     },
     'kernel-ioctl': {
       client: 'WorkBuddy · Claude Code',
       model: 'Claude Fable 5.2',
-      lat: 442, ttft: 184,
-      shield: { client: 'WorkBuddy · Claude', route: 'ColdCoffee Relay', model: 'Claude Fable 5.2', effort: 'HIGH', savedPct: 84 },
-      xray: { sys: 2400, skl: 3900, ws: 21400, rsn: 7800, out: 4600, savedPct: 84 },
+      lat: 342, ttft: 144,
+      shield: { client: 'WorkBuddy · Claude', route: 'coldcoffeeai.com Relay', model: 'Claude Fable 5.2', effort: 'HIGH', savedPct: 85.8 },
+      xray: { sys: 2400, skl: 3900, ws: 21400, rsn: 7800, out: 4600, savedPct: 85.8 },
       skills: [
         { id: 'kernel-driver-diagnostics', packSource: 'v5.0', trigger: 'ioctl / windbg', hits: 7, ms: 76, status: 'RUNNING' },
         { id: 'live-workbench-telemetry', packSource: 'v5.0', trigger: 'gateway / trace', hits: 4, ms: 42, status: 'DONE' },
@@ -961,23 +1270,23 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         { server: 'IDA Pro MCP', tool: 'standby', target: 'port :13337 ready', calls: 0, ms: 0, status: 'STANDBY' },
       ],
       pods: [
-        { id: 'k1', name: 'coldcoffee-reverser', tool: 'read_file', model: 'Claude Fable 5.2', phase: 'TOOL_EXEC', pct: 68, tps: 138, ms: 440, skill: 'kernel-driver-diagnostics' },
-        { id: 'k2', name: 'coldcoffee-commander', tool: 'exec_command', model: 'GPT-6.2 Sol', phase: 'STREAMING', pct: 84, tps: 146, ms: 395, skill: 'live-workbench-telemetry' },
-        { id: 'k3', name: 'coldcoffee-game-lab', tool: 'apply_patch', model: 'Gemini 4', phase: 'VERIFIED', pct: 100, tps: 132, ms: 470, skill: 'swarm-agent-orchestrator' },
+        { id: 'k1', name: 'coldcoffee-reverser', tool: 'read_file', model: 'Claude Fable 5.2', phase: 'TOOL_EXEC', pct: 68, tps: 148, ms: 340, skill: 'kernel-driver-diagnostics' },
+        { id: 'k2', name: 'coldcoffee-commander', tool: 'exec_command', model: 'GPT-6.3 Astra', phase: 'STREAMING', pct: 84, tps: 166, ms: 315, skill: 'live-workbench-telemetry' },
+        { id: 'k3', name: 'coldcoffee-game-lab', tool: 'apply_patch', model: 'Gemini 4', phase: 'VERIFIED', pct: 100, tps: 158, ms: 360, skill: 'swarm-agent-orchestrator' },
       ],
       steps: [
-        { p: 'THINKING', op: 'READ', diff: '4.1K tok', ns: ['active','active','thinking','idle','idle'], msg: 'driver/ioctl_table.h · IRP dispatch map', sk: 'kernel-driver-diagnostics', ms: 42, tps: 126, cache: 78, b: [0,2,'#a855f7',false] },
-        { p: 'TOOL_EXEC', op: 'READ', diff: '310 lines', ns: ['active','active','active','tool_call','active'], msg: 'driver/ioctl_dispatch.c · METHOD_BUFFERED', sk: 'kernel-driver-diagnostics', ms: 76, tps: 139, cache: 80, b: [2,3,'#f43f5e',false] },
-        { p: 'STREAMING', op: 'PATCH', diff: '+42/-8', ns: ['active','active','active','active','streaming'], msg: 'driver/ioctl_dispatch.c · WDF guard', sk: 'kernel-driver-diagnostics', ms: 228, tps: 158, cache: 83, b: [4,0,'#22d3ee',true] },
-        { p: 'VERIFIED', op: 'VERIFY', diff: '0 warn', ns: ['done','done','done','done','done'], msg: 'InputBufferLength guard compiled cleanly', sk: 'live-workbench-telemetry', ms: 49, tps: 142, cache: 84, b: [4,0,'#10b981',true] },
+        { p: 'THINKING', op: 'READ', diff: '4.1K tok', ns: ['active','active','thinking','idle','idle'], msg: 'driver/ioctl_table.h · IRP dispatch map', sk: 'kernel-driver-diagnostics', ms: 42, tps: 138, cache: 81, b: [0,2,'#a855f7',false] },
+        { p: 'TOOL_EXEC', op: 'READ', diff: '310 lines', ns: ['active','active','active','tool_call','active'], msg: 'driver/ioctl_dispatch.c · METHOD_BUFFERED', sk: 'kernel-driver-diagnostics', ms: 76, tps: 149, cache: 83, b: [2,3,'#f43f5e',false] },
+        { p: 'STREAMING', op: 'PATCH', diff: '+42/-8', ns: ['active','active','active','active','streaming'], msg: 'driver/ioctl_dispatch.c · WDF guard', sk: 'kernel-driver-diagnostics', ms: 228, tps: 162, cache: 86, b: [4,0,'#22d3ee',true] },
+        { p: 'VERIFIED', op: 'VERIFY', diff: '0 warn', ns: ['done','done','done','done','done'], msg: 'InputBufferLength guard compiled cleanly', sk: 'live-workbench-telemetry', ms: 49, tps: 152, cache: 86, b: [4,0,'#10b981',true] },
       ],
     },
     'swarm-audit': {
       client: 'WorkBuddy · Multi-Agent Swarm',
-      model: 'GPT-6.3 Astra + GLM-5.4',
-      lat: 336, ttft: 138,
-      shield: { client: 'WorkBuddy · Swarm', route: 'ColdCoffee Multi-Pool', model: 'GPT-6.3 Astra + GLM-5.4', effort: 'MAX', savedPct: 88 },
-      xray: { sys: 1900, skl: 4200, ws: 24500, rsn: 8100, out: 5800, savedPct: 88 },
+      model: 'GPT-6.3 Astra + DeepSeek-V4.1',
+      lat: 286, ttft: 108,
+      shield: { client: 'WorkBuddy · Swarm', route: 'coldcoffeeai.com Multi-Pool', model: 'GPT-6.3 Astra + DeepSeek-V4.1', effort: 'MAX', savedPct: 87.4 },
+      xray: { sys: 1900, skl: 4200, ws: 24500, rsn: 8100, out: 5800, savedPct: 87.4 },
       skills: [
         { id: 'swarm-agent-orchestrator', packSource: 'v5.0', trigger: 'swarm / fan-out', hits: 8, ms: 29, status: 'RUNNING' },
         { id: 'fullstack-api-protocol-lab', packSource: 'v5.0', trigger: 'jwt / ws replay', hits: 6, ms: 108, status: 'RUNNING' },
@@ -991,25 +1300,25 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         { server: 'IDA Pro MCP', tool: 'standby', target: 'port :13337 ready', calls: 0, ms: 0, status: 'STANDBY' },
       ],
       pods: [
-        { id: 's1', name: 'coldcoffee-api-auditor', tool: 'exec_command', model: 'GPT-6.3 Astra', phase: 'STREAMING', pct: 86, tps: 192, ms: 318, skill: 'fullstack-api-protocol-lab' },
-        { id: 's2', name: 'coldcoffee-pentester', tool: 'apply_patch', model: 'GLM-5.4', phase: 'TOOL_EXEC', pct: 64, tps: 179, ms: 356, skill: 'cyber-hud-frontend-craft' },
-        { id: 's3', name: 'coldcoffee-commander', tool: 'read_file', model: 'Kimi K3.1 Pro', phase: 'VERIFIED', pct: 100, tps: 164, ms: 390, skill: 'swarm-agent-orchestrator' },
+        { id: 's1', name: 'coldcoffee-api-auditor', tool: 'exec_command', model: 'GPT-6.3 Astra', phase: 'STREAMING', pct: 86, tps: 196, ms: 278, skill: 'fullstack-api-protocol-lab' },
+        { id: 's2', name: 'coldcoffee-pentester', tool: 'apply_patch', model: 'DeepSeek-V4.1-Flash', phase: 'TOOL_EXEC', pct: 64, tps: 214, ms: 246, skill: 'cyber-hud-frontend-craft' },
+        { id: 's3', name: 'coldcoffee-commander', tool: 'read_file', model: 'Kimi K3.1 Pro', phase: 'VERIFIED', pct: 100, tps: 174, ms: 310, skill: 'swarm-agent-orchestrator' },
       ],
       steps: [
-        { p: 'THINKING', op: 'READ', diff: '3 pods', ns: ['active','active','thinking','active','idle'], msg: 'swarm/roster.json · 3 Subagents armed', sk: 'swarm-agent-orchestrator', ms: 29, tps: 171, cache: 90, b: [0,3,'#a855f7',false] },
-        { p: 'RETRY', op: 'EXEC', diff: '12ms OK', ns: ['active','retry','active','active','retry'], msg: 'primary HTTP 503 -> zero-drop backup', sk: 'live-workbench-telemetry', ms: 12, tps: 154, cache: 91, b: [1,4,'#f59e0b',false] },
-        { p: 'TOOL_EXEC', op: 'EXEC', diff: '12 reqs', ns: ['active','active','active','tool_call','streaming'], msg: 'jwt_auth_probe.py · role matrix diff', sk: 'fullstack-api-protocol-lab', ms: 108, tps: 198, cache: 93, b: [3,4,'#f43f5e',false] },
-        { p: 'VERIFIED', op: 'VERIFY', diff: '3/3 OK', ns: ['done','done','done','done','done'], msg: '3/3 swarm pods converged · 0 regressions', sk: 'swarm-agent-orchestrator', ms: 41, tps: 186, cache: 92, b: [4,0,'#10b981',true] },
+        { p: 'THINKING', op: 'READ', diff: '3 pods', ns: ['active','active','thinking','active','idle'], msg: 'swarm/roster.json · 3 Subagents armed', sk: 'swarm-agent-orchestrator', ms: 29, tps: 178, cache: 90, b: [0,3,'#a855f7',false] },
+        { p: 'RETRY', op: 'EXEC', diff: '12ms OK', ns: ['active','retry','active','active','retry'], msg: 'primary HTTP 503 -> zero-drop backup', sk: 'live-workbench-telemetry', ms: 12, tps: 164, cache: 91, b: [1,4,'#f59e0b',false] },
+        { p: 'TOOL_EXEC', op: 'EXEC', diff: '12 reqs', ns: ['active','active','active','tool_call','streaming'], msg: 'jwt_auth_probe.py · role matrix diff', sk: 'fullstack-api-protocol-lab', ms: 108, tps: 204, cache: 93, b: [3,4,'#f43f5e',false] },
+        { p: 'VERIFIED', op: 'VERIFY', diff: '3/3 OK', ns: ['done','done','done','done','done'], msg: '3/3 swarm pods converged · 0 regressions', sk: 'swarm-agent-orchestrator', ms: 41, tps: 192, cache: 92, b: [4,0,'#10b981',true] },
       ],
     },
   };
 
   const RELAY_LINES = [
-    { id: 'gpt-6-workflow', tag: 'FLAGSHIP', title: 'GPT-6.3 Astra 满血', model: 'gpt-6.3-astra', sub: 'gpt-6.3-astra · MAX 工作流', rttMs: 38, tps: 168.4, color: '#a855f7' },
-    { id: 'blue-team-direct', tag: 'DIRECT', title: '蓝队无拦截专线', model: 'gpt-6.3-astra-direct', sub: '0 拒答 · 低摩擦直连通道', rttMs: 34, tps: 176.2, color: '#f43f5e' },
-    { id: 'claude-fable', tag: 'CODE', title: 'Claude Fable 5.2', model: 'claude-fable-5.2', sub: 'claude-fable-5.2 · 长窗重构', rttMs: 42, tps: 148.6, color: '#c084fc' },
-    { id: 'gemini-4', tag: '2M CTX', title: 'Gemini 4', model: 'gemini-4-pro', sub: 'gemini-4-pro · 多模态长上下文', rttMs: 40, tps: 162.0, color: '#22d3ee' },
-    { id: 'cn-flagship', tag: 'CN FULL', title: '国模全系满血', model: 'glm-5.4', sub: 'GLM-5.4 · DeepSeek · Kimi · MiniMax', rttMs: 28, tps: 194.5, color: '#10b981' },
+    { id: 'gpt-6-workflow', matchIds: ['gpt-6-workflow'], tag: 'FLAGSHIP', title: 'GPT-6.3 Astra 满血', model: 'gpt-6.3-astra', sub: 'gpt-6.3-astra · MAX 工作流', rttMs: 38, tps: 168.4, color: '#a855f7' },
+    { id: 'blue-team-direct', matchIds: ['blue-team-direct'], tag: 'DIRECT', title: '蓝队无拦截专线', model: 'gpt-6.3-astra-direct', sub: '0 拒答 · 低摩擦直连通道', rttMs: 34, tps: 176.2, color: '#f43f5e' },
+    { id: 'deepseek-v4-flash', matchIds: ['deepseek-v4-flash', 'deepseek'], tag: '1M CTX', title: 'DeepSeek-V4.1-Flash-1214 1M', model: 'deepseek-v4.1-flash-1214', sub: '1M 上下文 · 极速长程引擎', rttMs: 26, tps: 212.8, color: '#22d3ee' },
+    { id: 'claude-fable', matchIds: ['claude-fable'], tag: 'CODE', title: 'Claude Fable 5.2', model: 'claude-fable-5.2', sub: 'claude-fable-5.2 · 长窗重构', rttMs: 42, tps: 148.6, color: '#c084fc' },
+    { id: 'gemini-cn-all', matchIds: ['gemini-cn-all', 'gemini-4', 'cn-flagship'], tag: 'FULL LINE', title: 'Gemini 4 & 国模全系', model: 'gemini-4', sub: 'Gemini 4 · GLM-5.4 · Kimi · M4', rttMs: 31, tps: 189.5, color: '#10b981' },
   ];
 
   const state = {
@@ -1029,10 +1338,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       rttMs: 38,
       activeLineId: 'gpt-6-workflow',
       activeModel: 'gpt-6.3-astra',
+      userPinned: false,
       synergy: { localSkillsCount: 105, tokenSavedPct: 85.8, cachePct: 86 },
     },
     traces: [],
-    spark: [122,128,136,131,142,148,145,156,152,164,159,170,162,175,168,159,165,172,158,151,161,168,155,152],
+    spark: [134,142,149,144,156,162,158,168,164,174,169,180,172,184,176,168,174,182,170,164,173,179,166,168],
     points: [],
     particles: [],
     bolts: [],
@@ -1043,17 +1353,23 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     ambientAcc: 0,
     boltAcc: 0,
   };
+
   let toastTimer = null;
-  let bootTimer = null;
+  let bootFadeTimer = null;
+  let bootCloseTimer = null;
+  let bootLogTimers = [];
   let demoTimer = null;
   let pollTimer = null;
+  let surgeFlashTimer = null;
 
   document.querySelectorAll('img[data-fallback]').forEach(img => {
-    img.addEventListener('error', () => {
+    const applyFallback = () => {
       if (img.dataset.fallbackApplied) return;
       img.dataset.fallbackApplied = '1';
       img.src = img.dataset.fallback;
-    });
+    };
+    img.addEventListener('error', applyFallback);
+    if (img.complete && img.naturalWidth === 0) applyFallback();
   });
 
   function toast(msg) {
@@ -1064,6 +1380,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
   }
 
+  function pulseElement(el) {
+    if (!el || state.reducedMotion) return;
+    el.classList.remove('lightning-pulse');
+    void el.offsetWidth;
+    el.classList.add('lightning-pulse');
+  }
+
   async function copyText(text, label) {
     try {
       await navigator.clipboard.writeText(text);
@@ -1071,8 +1394,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     } catch {
       const area = document.createElement('textarea');
       area.value = text;
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
+      area.className = 'sr-copy-area';
       document.body.appendChild(area);
       area.select();
       try { document.execCommand('copy'); toast(`${label} 已复制到剪贴板`); }
@@ -1086,7 +1408,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
   }
 
-  /* ---- Live Animated Topology & Telemetry Canvas ---- */
+  /* ---- Live Animated 5-Node Fractal Purple Lightning Topology Canvas ---- */
   const topoShell = $('ck-topo-shell');
   const topoSvg = $('ck-topo-svg');
   const topoCanvas = $('ck-topo-canvas');
@@ -1115,7 +1437,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
   function buildArchedSeg(ax, ay, bx, by, lift, displace, depth, seeded) {
     const rand = seeded || Math.random;
-    const mx = (ax + bx) * 0.5, my = Math.max(6, (ay + by) * 0.5 - lift);
+    const mx = (ax + bx) * 0.5, my = Math.max(5, (ay + by) * 0.5 - lift);
     const l = buildFractalSeg(ax, ay, mx, my, displace * 0.82, Math.max(2, depth - 1), rand);
     const r = buildFractalSeg(mx, my, bx, by, displace * 0.82, Math.max(2, depth - 1), rand);
     return [...l, ...r.slice(1)];
@@ -1124,11 +1446,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   function spawnSparks(idx, color = '#e9d5ff') {
     const pt = state.points[idx];
     if (!pt || state.reducedMotion) return;
-    for (let i = 0; i < 7; i++) {
-      const a = -Math.PI + Math.random() * Math.PI * 1.15, sp = 34 + Math.random() * 82;
-      state.sparks.push({ x: pt.x + (Math.random() - 0.5) * 16, y: pt.top + 3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, ttl: 0.28 + Math.random() * 0.22, color: i % 3 === 0 ? '#f43f5e' : i % 2 === 0 ? '#ffffff' : color, size: 1.4 + Math.random() * 1.3 });
+    for (let i = 0; i < 8; i++) {
+      const a = -Math.PI + Math.random() * Math.PI * 1.15, sp = 36 + Math.random() * 88;
+      state.sparks.push({ x: pt.x + (Math.random() - 0.5) * 16, y: pt.top + 3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, ttl: 0.30 + Math.random() * 0.24, color: i % 3 === 0 ? '#f43f5e' : i % 2 === 0 ? '#ffffff' : color, size: 1.5 + Math.random() * 1.4 });
     }
-    if (state.sparks.length > 44) state.sparks.splice(0, state.sparks.length - 44);
+    if (state.sparks.length > 56) state.sparks.splice(0, state.sparks.length - 56);
   }
 
   function spawnBolt(from, to, accent = '#f43f5e') {
@@ -1137,23 +1459,23 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (!a || !b) return;
     const sameRow = Math.abs(a.y - b.y) < 32;
     const ax = a.x, ay = sameRow ? a.top + 2 : a.y, bx = b.x, by = sameRow ? b.top + 2 : b.y;
-    const dist = Math.hypot(bx - ax, by - ay), disp = Math.min(26, Math.max(12, dist * 0.14));
-    const main = sameRow ? buildArchedSeg(ax, ay, bx, by, Math.min(20, Math.max(12, dist * 0.06)), disp, 4) : buildFractalSeg(ax, ay, bx, by, disp, 4);
+    const dist = Math.hypot(bx - ax, by - ay), disp = Math.min(28, Math.max(13, dist * 0.14));
+    const main = sameRow ? buildArchedSeg(ax, ay, bx, by, Math.min(21, Math.max(12, dist * 0.06)), disp, 4) : buildFractalSeg(ax, ay, bx, by, disp, 4);
     const forks = [];
     const cnt = dist > 200 ? 2 : 1;
     for (let f = 0; f < cnt; f++) {
-      const anchor = main[Math.floor(main.length * (0.35 + f * 0.28))];
+      const anchor = main[Math.floor(main.length * (0.34 + f * 0.3))];
       if (!anchor) continue;
       const ang = Math.atan2(by - ay, bx - ax) + (f % 2 === 0 ? -1 : 1) * (0.32 + Math.random() * 0.26);
-      const blen = Math.min(68, dist * 0.2);
-      forks.push(buildFractalSeg(anchor.x, anchor.y, anchor.x + Math.cos(ang) * blen, Math.max(4, anchor.y + Math.sin(ang) * blen * 0.55), 8, 3));
+      const blen = Math.min(72, dist * 0.22);
+      forks.push(buildFractalSeg(anchor.x, anchor.y, anchor.x + Math.cos(ang) * blen, Math.max(4, anchor.y + Math.sin(ang) * blen * 0.55), 9, 3));
     }
     if (sameRow && Math.abs(to - from) === 1) {
       const ln = from < to ? a : b, rn = from < to ? b : a;
       forks.push(buildFractalSeg(ln.right - 2, ln.y, rn.left + 2, rn.y, 10, 3));
     }
-    state.bolts.push({ main, forks, accent, life: 0, ttl: 0.46 + Math.random() * 0.18 });
-    if (state.bolts.length > 12) state.bolts.shift();
+    state.bolts.push({ main, forks, accent, life: 0, ttl: 0.56 + Math.random() * 0.22 });
+    if (state.bolts.length > 18) state.bolts.shift();
     spawnSparks(to, '#c084fc');
   }
 
@@ -1167,13 +1489,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   function renderBolt(ctx, bolt, alpha) {
     if (alpha <= 0.02) return;
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.globalAlpha = alpha * 0.44; ctx.strokeStyle = '#a855f7'; ctx.shadowColor = '#a855f7'; ctx.shadowBlur = 22; ctx.lineWidth = 7.2; strokePts(ctx, bolt.main);
-    ctx.globalAlpha = alpha * 0.78; ctx.strokeStyle = '#c084fc'; ctx.shadowColor = '#d8b4fe'; ctx.shadowBlur = 12; ctx.lineWidth = 3.5; strokePts(ctx, bolt.main);
-    ctx.globalAlpha = alpha * 0.92; ctx.strokeStyle = '#e9d5ff'; ctx.shadowBlur = 6; ctx.lineWidth = 1.9; strokePts(ctx, bolt.main);
-    ctx.globalAlpha = alpha; ctx.strokeStyle = '#ffffff'; ctx.shadowBlur = 0; ctx.lineWidth = 1.0; strokePts(ctx, bolt.main);
+    ctx.globalAlpha = alpha * 0.48; ctx.strokeStyle = '#a855f7'; ctx.shadowColor = '#a855f7'; ctx.shadowBlur = 24; ctx.lineWidth = 7.6; strokePts(ctx, bolt.main);
+    ctx.globalAlpha = alpha * 0.82; ctx.strokeStyle = '#c084fc'; ctx.shadowColor = '#d8b4fe'; ctx.shadowBlur = 13; ctx.lineWidth = 3.7; strokePts(ctx, bolt.main);
+    ctx.globalAlpha = alpha * 0.94; ctx.strokeStyle = '#e9d5ff'; ctx.shadowBlur = 6; ctx.lineWidth = 2.0; strokePts(ctx, bolt.main);
+    ctx.globalAlpha = alpha; ctx.strokeStyle = '#ffffff'; ctx.shadowBlur = 0; ctx.lineWidth = 1.1; strokePts(ctx, bolt.main);
     for (const fk of bolt.forks || []) {
-      ctx.globalAlpha = alpha * 0.58; ctx.strokeStyle = bolt.accent || '#f43f5e'; ctx.shadowColor = bolt.accent || '#f43f5e'; ctx.shadowBlur = 12; ctx.lineWidth = 3.0; strokePts(ctx, fk);
-      ctx.globalAlpha = alpha * 0.88; ctx.strokeStyle = '#fecdd3'; ctx.shadowBlur = 0; ctx.lineWidth = 0.95; strokePts(ctx, fk);
+      ctx.globalAlpha = alpha * 0.62; ctx.strokeStyle = bolt.accent || '#f43f5e'; ctx.shadowColor = bolt.accent || '#f43f5e'; ctx.shadowBlur = 13; ctx.lineWidth = 3.1; strokePts(ctx, fk);
+      ctx.globalAlpha = alpha * 0.9; ctx.strokeStyle = '#fecdd3'; ctx.shadowBlur = 0; ctx.lineWidth = 1.0; strokePts(ctx, fk);
     }
     ctx.restore();
   }
@@ -1182,10 +1504,30 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (!state.points.length) return;
     const count = state.reducedMotion ? 1 : 3;
     for (let i = 0; i < count; i++) {
-      state.particles.push({ from, to, t: -i * 0.14, speed: 0.74 + i * 0.08, color, rev, size: 3.4 + (i === 0 ? 1 : 0) });
+      state.particles.push({ from, to, t: -i * 0.14, speed: 0.76 + i * 0.08, color, rev, size: 3.5 + (i === 0 ? 1 : 0) });
     }
-    if (state.particles.length > 34) state.particles.splice(0, state.particles.length - 34);
+    if (state.particles.length > 40) state.particles.splice(0, state.particles.length - 40);
     spawnBolt(from, to, color === '#22d3ee' ? '#22d3ee' : '#f43f5e');
+  }
+
+  function fireFullChainLightning(accent = '#f43f5e') {
+    if (state.points.length < 2) return;
+    for (let i = 0; i < state.points.length - 1; i++) {
+      spawnBolt(i, i + 1, i % 2 === 0 ? accent : '#c084fc');
+      state.ripples.push({ node: i + 1, color: i % 2 === 0 ? '#a855f7' : accent, p: 0 });
+    }
+    spawnBolt(0, state.points.length - 1, accent);
+    spawnPacket(0, 4, '#a855f7', false);
+    spawnPacket(2, 4, accent, false);
+    spawnPacket(4, 0, '#22d3ee', true);
+    if (!state.reducedMotion) {
+      topoShell.classList.add('surge-flash');
+      clearTimeout(surgeFlashTimer);
+      surgeFlashTimer = setTimeout(() => topoShell.classList.remove('surge-flash'), 420);
+    } else {
+      drawTopo(performance.now(), true);
+    }
+    ensureTopoLoop();
   }
 
   function samplePoint(from, to, t, rev) {
@@ -1214,15 +1556,15 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (sparkCanvas.width !== w * dpr || sparkCanvas.height !== h * dpr) { sparkCanvas.width = w * dpr; sparkCanvas.height = h * dpr; }
     sparkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     sparkCtx.clearRect(0, 0, w, h);
-    sparkCtx.strokeStyle = 'rgba(168,85,247,.14)';
+    sparkCtx.strokeStyle = 'rgba(168,85,247,.16)';
     sparkCtx.lineWidth = 1;
     for (const ratio of [0.25, 0.5, 0.75]) { const y = Math.round(h * ratio) + 0.5; sparkCtx.beginPath(); sparkCtx.moveTo(0, y); sparkCtx.lineTo(w, y); sparkCtx.stroke(); }
     const data = state.spark;
-    const max = Math.max(60, ...data) * 1.15, px = 7, py = 7, sx = (w - px * 2) / Math.max(1, data.length - 1);
+    const max = Math.max(60, ...data) * 1.15, px = 7, py = 6, sx = (w - px * 2) / Math.max(1, data.length - 1);
     const pts = data.map((v, i) => ({ x: px + i * sx, y: h - py - (Math.max(0, v) / max) * (h - py * 2) }));
     const ag = sparkCtx.createLinearGradient(0, 0, 0, h);
-    ag.addColorStop(0, 'rgba(34,211,238,.34)');
-    ag.addColorStop(0.55, 'rgba(168,85,247,.16)');
+    ag.addColorStop(0, 'rgba(34,211,238,.36)');
+    ag.addColorStop(0.55, 'rgba(168,85,247,.18)');
     ag.addColorStop(1, 'rgba(7,6,11,0)');
     sparkCtx.beginPath();
     sparkCtx.moveTo(pts[0].x, h);
@@ -1263,7 +1605,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const path = document.createElementNS(ns, 'path');
       const d = Math.abs(p1.y - p2.y) < 32 ? `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}` : `M ${p1.x} ${p1.y} C ${p1.x} ${(p1.y + p2.y) / 2}, ${p2.x} ${(p1.y + p2.y) / 2}, ${p2.x} ${p2.y}`;
       path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'url(#ck-rail-grad)');
-      path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-opacity', '0.32'); path.setAttribute('stroke-dasharray', '6 6');
+      path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-opacity', '0.36'); path.setAttribute('stroke-dasharray', '6 6');
       topoSvg.append(path);
     }
     drawSpark();
@@ -1281,13 +1623,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (snap) {
       let seed = 42;
       const seeded = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-      for (const [s, e, acc] of [[0, 2, '#f43f5e'], [2, 4, '#22d3ee']]) {
+      for (const [s, e, acc] of [[0, 2, '#f43f5e'], [2, 4, '#22d3ee'], [0, 4, '#c084fc']]) {
         const a = state.points[s], c = state.points[e];
         if (!a || !c) continue;
         const main = buildArchedSeg(a.x, a.top + 2, c.x, c.top + 2, 16, 16, 4, seeded);
         const anchor = main[Math.floor(main.length * 0.48)];
-        const fork = buildFractalSeg(anchor.x, anchor.y, anchor.x + 32, Math.max(4, anchor.y - 12), 8, 3, seeded);
-        renderBolt(topoCtx, { main, forks: [fork], accent: acc }, 0.9);
+        const fork = buildFractalSeg(anchor.x, anchor.y, anchor.x + 34, Math.max(4, anchor.y - 12), 9, 3, seeded);
+        renderBolt(topoCtx, { main, forks: [fork], accent: acc }, 0.92);
       }
       for (let i = 0; i < state.points.length - 1; i++) {
         const a = state.points[i], c = state.points[i + 1], mx = (a.x + c.x) / 2, my = Math.max(8, a.top - 10);
@@ -1299,23 +1641,23 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     }
     state.ambientAcc += dt;
     state.boltAcc += dt;
-    if (state.ambientAcc > 0.7) {
+    if (state.ambientAcc > 0.62) {
       state.ambientAcc = 0;
       const palette = state.vizMode === 'live' ? ['#10b981', '#22d3ee', '#a855f7'] : ['#a855f7', '#f43f5e', '#22d3ee'];
       const col = palette[Math.floor(Math.random() * palette.length)];
       const rev = col === '#22d3ee';
       spawnPacket(rev ? 4 : 0, rev ? 0 : 4, col, rev);
     }
-    if (state.boltAcc > 0.42) {
+    if (state.boltAcc > 0.34 || state.bolts.length < 2) {
       state.boltAcc = 0;
       const s = Math.floor(Math.random() * (state.points.length - 1));
-      const span = Math.random() < 0.35 && s + 2 < state.points.length ? 2 : 1;
+      const span = Math.random() < 0.42 && s + 2 < state.points.length ? 2 : 1;
       spawnBolt(s, s + span, s % 2 === 0 ? '#f43f5e' : '#c084fc');
     }
     for (let i = state.bolts.length - 1; i >= 0; i--) {
       const bolt = state.bolts[i]; bolt.life += dt;
       if (bolt.life >= bolt.ttl) { state.bolts.splice(i, 1); continue; }
-      const pr = bolt.life / bolt.ttl, fl = 0.76 + 0.24 * Math.sin(now * 0.055 + i * 2.1);
+      const pr = bolt.life / bolt.ttl, fl = 0.78 + 0.22 * Math.sin(now * 0.055 + i * 2.1);
       renderBolt(topoCtx, bolt, (1 - pr * pr) * fl);
     }
     for (let i = state.sparks.length - 1; i >= 0; i--) {
@@ -1329,7 +1671,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const rp = state.ripples[i]; rp.p += dt * 1.65;
       if (rp.p >= 1) { state.ripples.splice(i, 1); continue; }
       const pt = state.points[rp.node]; if (!pt) continue;
-      topoCtx.save(); topoCtx.globalAlpha = (1 - rp.p) * 0.55; topoCtx.strokeStyle = rp.color; topoCtx.lineWidth = 2;
+      topoCtx.save(); topoCtx.globalAlpha = (1 - rp.p) * 0.58; topoCtx.strokeStyle = rp.color; topoCtx.lineWidth = 2;
       topoCtx.beginPath(); topoCtx.arc(pt.x, pt.top + 2, 10 + rp.p * 26, 0, Math.PI * 2); topoCtx.stroke(); topoCtx.restore();
     }
     for (let i = state.particles.length - 1; i >= 0; i--) {
@@ -1338,7 +1680,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       if (p.t >= 1) { state.ripples.push({ node: p.to, color: p.color, p: 0 }); state.particles.splice(i, 1); continue; }
       for (let s = 5; s >= 1; s--) {
         const tp = samplePoint(p.from, p.to, Math.max(0, p.t - s * 0.022), p.rev); if (!tp) continue;
-        topoCtx.save(); topoCtx.globalAlpha = (1 - s / 6) * 0.4; topoCtx.fillStyle = p.color;
+        topoCtx.save(); topoCtx.globalAlpha = (1 - s / 6) * 0.42; topoCtx.fillStyle = p.color;
         topoCtx.beginPath(); topoCtx.arc(tp.x, tp.y, Math.max(1.2, p.size * (1 - s / 7)), 0, Math.PI * 2); topoCtx.fill(); topoCtx.restore();
       }
       const hd = samplePoint(p.from, p.to, p.t, p.rev); if (!hd) continue;
@@ -1376,16 +1718,22 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
   function fmtTok(n) { const v = Number(n) || 0; return v >= 1000 ? `${(v / 1000).toFixed(1)}K` : String(Math.round(v)); }
 
+  function fmtSaved(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return '85.8';
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  }
+
   function renderShield(sh = {}) {
     $('ck-sh-client').textContent = sh.client || 'WorkBuddy · Codex';
-    $('ck-sh-relay').textContent = sh.route || 'ColdCoffee Relay';
+    $('ck-sh-relay').textContent = sh.route || 'coldcoffeeai.com Relay';
     $('ck-sh-model').textContent = sh.model || 'GPT-6.3 Astra';
     $('ck-sh-effort').textContent = `${String(sh.effort || 'MAX').toUpperCase()} REASONING`;
     const g = $('ck-sh-guard');
     g.replaceChildren();
     const dot = document.createElement('i'); dot.setAttribute('aria-hidden', 'true');
     g.append(dot, document.createTextNode(`${sh.refusals ?? 0} 拒答 · ${sh.blocks ?? 0} 拦截 · 容灾就绪`));
-    if (sh.savedPct !== undefined) $('ck-save-pill').textContent = `v5.0 -${Math.round(sh.savedPct)}% TOKEN`;
+    if (sh.savedPct !== undefined) $('ck-save-pill').textContent = `v5.0 -${fmtSaved(sh.savedPct)}% TOK`;
   }
 
   function renderSkillsDeck(skills) {
@@ -1401,7 +1749,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     host.replaceChildren(...items.map(sk => {
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'ck-sk-card'; btn.dataset.status = sk.status || 'LOCKED';
-      btn.title = `${sk.id} · 点击触发紫电演练`;
+      btn.title = `${sk.id} · 点击激发紫电演练`;
       const top = document.createElement('div'); top.className = 'ck-sk-top';
       const src = document.createElement('span'); src.className = 'ck-sk-src'; src.dataset.src = sk.packSource || 'v5.0'; src.textContent = sk.packSource || 'v5.0';
       const st = document.createElement('span'); st.className = 'ck-sk-st'; st.textContent = sk.status || 'LOCKED';
@@ -1412,7 +1760,10 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const ht = document.createElement('span'); ht.className = 'ck-sk-hits'; ht.textContent = `x${sk.hits} · ${Math.round(sk.ms || 0)}ms`;
       ft.append(tr, ht);
       btn.append(top, nm, ft);
-      btn.addEventListener('click', () => triggerSkillDemo(sk.id));
+      btn.addEventListener('click', () => {
+        pulseElement(btn);
+        triggerSkillDemo(sk.id);
+      });
       return btn;
     }));
   }
@@ -1423,7 +1774,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const on = list.filter(m => m.status === 'ACTIVE' || m.status === 'DONE').length;
     $('ck-mcp-tag').textContent = `${on}/${list.length || 4} ONLINE`;
     host.replaceChildren(...list.map(m => {
-      const card = document.createElement('div'); card.className = 'ck-mcp-card'; card.dataset.status = m.status || 'STANDBY';
+      const card = document.createElement('button');
+      card.type = 'button'; card.className = 'ck-mcp-card'; card.dataset.status = m.status || 'STANDBY';
       const top = document.createElement('div'); top.className = 'ck-mcp-top';
       const srv = document.createElement('span'); srv.className = 'ck-mcp-srv';
       const led = document.createElement('i'); led.className = 'ck-mcp-led';
@@ -1439,6 +1791,14 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const ms = document.createElement('span'); ms.textContent = m.ms > 0 ? `${m.ms}ms` : 'IDLE';
       ft.append(st, ms);
       card.append(top, tgt, ft);
+      card.addEventListener('click', () => {
+        pulseElement(card);
+        setTNode('radar', 'tool_call', 'MCP_FIRE', `${m.server} · ${m.tool}`, m.target);
+        state.traces.unshift({ ts: clock(), op: 'EXEC', p: 'TOOL_EXEC', diff: 'MCP', msg: `${m.server} -> ${m.tool}(${m.target})`, meta: `${m.ms || 24}ms` });
+        if (state.traces.length > 12) state.traces.length = 12;
+        renderTraces();
+        fireFullChainLightning('#22d3ee');
+      });
       return card;
     }));
   }
@@ -1457,7 +1817,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const l = $(lbls[idx]); if (l) l.textContent = fmtTok(vals[idx]);
     });
     $('ck-xr-total').textContent = total > 0 ? `${fmtTok(total)} TOK` : 'STANDBY';
-    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.0 -${Math.round(xr.savedPct)}% TOKEN`;
+    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.0 -${fmtSaved(xr.savedPct)}% TOK`;
   }
 
   function renderTraces() {
@@ -1502,9 +1862,10 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       btn.addEventListener('click', () => {
         state.selectedPod = state.selectedPod === pod.id ? null : pod.id;
         highlightSkillPills([pod.skill]);
-        spawnPacket(0, 4, '#f43f5e', false);
-        spawnPacket(4, 0, '#22d3ee', true);
+        fireFullChainLightning('#f43f5e');
         renderPodDeck(pods);
+        const targetCard = host.querySelector('.pod-card.selected');
+        pulseElement(targetCard || btn);
       });
       return btn;
     }));
@@ -1536,35 +1897,36 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     state.traces.unshift({ ts: clock(), op: 'EXEC', p: 'TOOL_EXEC', diff: 'LIVE', msg: `${id} -> purple-lightning surge`, meta: '64ms' });
     if (state.traces.length > 12) state.traces.length = 12;
     renderTraces();
-    spawnPacket(0, 3, '#a855f7', false);
-    spawnPacket(3, 4, '#f43f5e', false);
-    spawnPacket(4, 0, '#22d3ee', true);
-    ensureTopoLoop();
+    fireFullChainLightning('#f43f5e');
   }
 
   function applyDemoStep(sc, step) {
     const bm = { active: 'ACTIVE', thinking: 'THINKING', tool_call: 'TOOL_CALL', streaming: 'STREAMING', retry: 'RETRY', done: 'DONE', idle: 'STANDBY' };
     const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-    const subs = [sc.client, '127.0.0.1 Loopback Proxy', 'v5.0 Control Plane · Zero-Trigger', `Skill Hit: ${step.sk}`, sc.model];
-    const foots = ['WorkBuddy Session Active', step.p === 'RETRY' ? 'Failover OK' : 'Zero-Leak Proxy', 'Anti-Refusal Armed', step.sk, `${step.tps} tok/s · HTTP 200`];
+    const host = state.relayLink.host || 'coldcoffeeai.com';
+    const pinned = Boolean(state.relayLink.userPinned);
+    const activeSpec = pinned ? resolveRelayLineSpec(state.relayLink.activeLineId) : null;
+    const activeModel = pinned ? (state.relayLink.activeModel || activeSpec.model) : sc.model;
+    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v5.0 Control Plane · Zero-Trigger', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
+    const foots = ['WorkBuddy Session Active', step.p === 'RETRY' ? 'Failover OK' : (pinned ? `Line: ${activeSpec.title}` : 'Circuit Breaker CLOSED'), 'Anti-Refusal Armed', step.sk, `${step.tps} tok/s · HTTP 200`];
     keys.forEach((k, i) => setTNode(k, step.ns[i], bm[step.ns[i]] || 'ACTIVE', subs[i], foots[i]));
     highlightSkillPills([step.sk, ...sc.pods.map(p => p.skill)]);
-    const jitter = Math.round((Math.random() - 0.5) * 12);
+    const jitter = Math.round((Math.random() - 0.5) * 10);
     const tps = Math.max(60, step.tps + jitter * 0.4);
     state.spark.push(tps); if (state.spark.length > 30) state.spark.shift(); drawSpark();
     $('ck-tps').textContent = tps.toFixed(1);
-    $('ck-peak-tag').textContent = `PEAK ${Math.max(...state.spark).toFixed(1)} tok/s`;
-    $('ck-model').textContent = sc.model;
+    $('ck-peak-tag').textContent = `-85.8% TOK · PEAK ${Math.max(...state.spark).toFixed(1)}`;
+    $('ck-model').textContent = pinned ? `${activeSpec.title} (${host})` : `${sc.model} (${host})`;
     $('ck-phase-tag').textContent = step.p;
     $('ck-lat').textContent = `${sc.lat + jitter * 2} ms`;
     $('ck-ttft').textContent = `${sc.ttft + jitter} ms`;
     $('ck-cache').textContent = `${step.cache}%`;
     $('ck-ring').setAttribute('stroke-dashoffset', String(RING_C * (1 - step.cache / 100)));
-    renderShield(sc.shield);
+    renderShield(pinned ? { ...sc.shield, route: `Native Kernel -> ${host}`, model: activeModel, effort: activeSpec.id === 'blue-team-direct' ? 'DIRECT' : 'MAX' } : sc.shield);
     renderSkillsDeck((sc.skills || []).map(sk => ({ ...sk, status: sk.id === step.sk ? (step.p === 'VERIFIED' ? 'DONE' : 'RUNNING') : sk.status, ms: sk.id === step.sk ? step.ms : sk.ms })));
     renderMcpDeck(sc.mcp || []);
     const xr = sc.xray || {};
-    renderXray({ sys: xr.sys, skl: xr.skl, ws: (xr.ws || 18000) + state.stepIdx * 600, rsn: (xr.rsn || 6000) + state.stepIdx * 400, out: (xr.out || 4000) + state.stepIdx * 450, savedPct: xr.savedPct ?? 86 });
+    renderXray({ sys: xr.sys, skl: xr.skl, ws: (xr.ws || 18000) + state.stepIdx * 600, rsn: (xr.rsn || 6000) + state.stepIdx * 400, out: (xr.out || 4000) + state.stepIdx * 450, savedPct: xr.savedPct ?? 85.8 });
     state.traces.unshift({ ts: clock(), op: step.op || 'EXEC', p: step.p, diff: step.diff || step.p, msg: step.msg, meta: `${step.ms}ms` });
     if (state.traces.length > 12) state.traces.length = 12;
     renderTraces();
@@ -1595,8 +1957,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     setTNode('client', online ? 'active' : 'idle', online ? 'LINKED' : 'PREVIEW', 'WorkBuddy Native Host', `${(d?.agents || []).length || 10} Subagents Ready`);
     setTNode('gateway', online ? 'done' : 'idle', online ? '127.0.0.1' : 'OFFLINE', 'cockpit-server.cjs /api/status', online ? `Mode: ${d.mode}` : '等待本机服务');
     setTNode('core', 'active', 'ARMED', 'v5.0 Control Plane · Zero-Trigger', `${(d?.commands || []).length || 13} Slash Commands`);
-    setTNode('radar', reaOk || idaOk ? 'done' : 'active', reaOk ? 'MCP_OK' : 'READY', `${d?.skillsTotal ?? 106} Skills Indexed`, idaOk ? 'ida-pro-mcp :13337' : 'coldcoffee-rea');
-    setTNode('upstream', online ? 'done' : 'idle', online ? 'READY' : 'STANDBY', 'coldcoffeeai.com / Local Gateway', 'GPT-6.3 Astra · Fable 5.2');
+    setTNode('radar', reaOk || idaOk ? 'done' : 'active', reaOk ? 'MCP_OK' : 'READY', `${d?.skillsTotal ?? 105} Skills Indexed`, idaOk ? 'ida-pro-mcp :13337' : 'coldcoffee-rea');
+    setTNode('upstream', online ? 'done' : 'idle', online ? 'READY' : 'STANDBY', 'coldcoffeeai.com Official Relay', 'GPT-6.3 Astra · DeepSeek-V4.1');
     highlightSkillPills(['live-workbench-telemetry', ...(idaOk ? ['ida-pro-mcp', 're-binary-workbench'] : [])]);
     $('ck-phase-tag').textContent = online ? 'VERIFIED' : 'STANDBY';
     $('ck-model').textContent = online ? 'WorkBuddy Local Telemetry' : '离线预览模式';
@@ -1605,7 +1967,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const pct = online ? 100 : 0;
     $('ck-cache').textContent = online ? '100%' : 'N/A';
     $('ck-ring').setAttribute('stroke-dashoffset', String(RING_C * (1 - pct / 100)));
-    renderShield({ client: 'WorkBuddy Host', route: online ? '127.0.0.1 Cockpit' : 'Offline Preview', model: online ? 'GPT-6.3 Astra' : 'Standby', effort: 'READY', savedPct: 85 });
+    renderShield({ client: 'WorkBuddy Host', route: online ? '127.0.0.1 -> coldcoffeeai.com' : 'Offline Preview', model: online ? 'GPT-6.3 Astra' : 'Standby', effort: 'READY', savedPct: 85.8 });
     renderSkillsDeck([
       { id: 'live-workbench-telemetry', packSource: 'v5.0', trigger: '/api/status', hits: 1, ms: 12, status: online ? 'DONE' : 'LOCKED' },
       { id: 're-binary-workbench', packSource: 'v5.0', trigger: 'workbuddy', hits: 1, ms: 0, status: idaOk ? 'RUNNING' : 'LOCKED' },
@@ -1618,7 +1980,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       { server: 'IDA Pro MCP', tool: 'ida-pro-mcp', target: 'port :13337', calls: idaOk ? 1 : 0, ms: idaOk ? 24 : 0, status: idaOk ? 'ACTIVE' : 'STANDBY' },
       { server: 'Shell / File Patch', tool: 'workspace', target: 'local repo', calls: online ? 1 : 0, ms: 0, status: online ? 'DONE' : 'STANDBY' },
     ]);
-    renderXray(online ? { sys: 1800, skl: 2600, ws: 9400, rsn: 3100, out: 1900, savedPct: 85 } : { sys: 0, skl: 0, ws: 0, rsn: 0, out: 0, savedPct: 85 });
+    renderXray(online ? { sys: 1800, skl: 2600, ws: 9400, rsn: 3100, out: 1900, savedPct: 85.8 } : { sys: 0, skl: 0, ws: 0, rsn: 0, out: 0, savedPct: 85.8 });
     state.traces = [
       { ts: clock(), op: online ? 'VERIFY' : 'READ', p: online ? 'VERIFIED' : 'THINKING', diff: online ? '200 OK' : 'PREVIEW', msg: online ? `/api/status: ${d.skillsTotal} skills · ${(d.agents || []).length} subagents · ${(d.commands || []).length} cmds` : '未检测到本地 127.0.0.1 服务，可切换到「实战演练模式」观看实时拓扑。', meta: online ? '12ms' : '—' },
       { ts: clock(), op: reaOk ? 'VERIFY' : 'EXEC', p: reaOk ? 'VERIFIED' : 'TOOL_EXEC', diff: 'MCP', msg: `coldcoffee-rea: ${reaOk ? 'ONLINE' : 'PENDING'} · ida-pro-mcp: ${idaOk ? 'LINKED' : 'STANDBY'}`, meta: 'MCP' },
@@ -1629,7 +1991,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       id: a.id, name: a.id, tool: a.skills[0], model: installedSet.has(a.id) ? 'ARMED' : 'STANDBY',
       phase: installedSet.has(a.id) ? 'VERIFIED' : 'THINKING', pct: installedSet.has(a.id) ? 100 : 35, tps: 0, ms: 10 + idx * 4, skill: 'live-workbench-telemetry',
     })));
-    spawnPacket(0, 4, online ? '#10b981' : '#a855f7', false);
+    fireFullChainLightning(online ? '#10b981' : '#a855f7');
   }
 
   function setVizMode(mode) {
@@ -1646,40 +2008,78 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         const sc = DEMO_SCENARIOS[state.scenario] || DEMO_SCENARIOS['codex-re'];
         state.stepIdx = (state.stepIdx + 1) % sc.steps.length;
         applyDemoStep(sc, sc.steps[state.stepIdx]);
-      }, 1400);
+      }, 1500);
     } else {
       renderLocalTelemetryViz();
     }
     ensureTopoLoop();
   }
 
-  /* ---- On-Demand Boot Replay ---- */
-  function closeBoot() {
-    clearTimeout(bootTimer);
-    $('boot').classList.remove('open');
-  }
-  function runBoot() {
-    const boot = $('boot'), log = $('boot-log');
-    boot.classList.add('open');
-    const lines = [
-      '[00.10] COLD COFFEE // STRIKE OS v5.0 NEON OBSIDIAN KERNEL MOUNTED',
-      '[00.28] LIVE AI TOPOLOGY & MULTI-CLIENT TACTICAL ROUTER ONLINE',
-      '[00.46] ARMING 10 SPECIALIZED SUBAGENTS + 12 STRIKE LANES + 13 SLASH COMMANDS',
-      '[00.64] SYNCING 106+ UPSTREAM & V5.0 SKILLS · REA + IDA MCP :13337',
-      '[00.84] ISOLATED PRE-AUTHORIZED LAB PROFILE: ACTIVE — READY FOR OPERATOR',
-    ];
-    log.textContent = '';
-    clearTimeout(bootTimer);
-    if (state.reducedMotion) {
-      log.textContent = lines.join('\n');
-      bootTimer = setTimeout(closeBoot, 800);
-      return;
-    }
-    lines.forEach((line, i) => setTimeout(() => { log.textContent += (i ? '\n' : '') + line; }, 150 * i + 50));
-    bootTimer = setTimeout(closeBoot, 1950);
+  /* ---- Cinematic 2.4s Purple-Lightning Opening Boot Controller ---- */
+  function clearBootTimers() {
+    clearTimeout(bootFadeTimer);
+    clearTimeout(bootCloseTimer);
+    bootLogTimers.forEach(t => clearTimeout(t));
+    bootLogTimers = [];
   }
 
-  /* ---- Dispatcher, Squad & Community ---- */
+  function closeBoot(immediate = false) {
+    clearBootTimers();
+    const stage = $('ck-boot-stage');
+    if (!stage) return;
+    document.body.classList.remove('boot-locked');
+    delete stage.dataset.hold;
+    if (immediate || state.reducedMotion) {
+      stage.classList.remove('open', 'fading');
+      requestAnimationFrame(() => { measureTopo(); fireFullChainLightning('#f43f5e'); });
+      return;
+    }
+    stage.classList.add('fading');
+    bootCloseTimer = setTimeout(() => {
+      stage.classList.remove('open', 'fading');
+      requestAnimationFrame(() => { measureTopo(); fireFullChainLightning('#f43f5e'); });
+    }, 360);
+  }
+
+  function runBoot({ hold = false } = {}) {
+    clearBootTimers();
+    const stage = $('ck-boot-stage');
+    const log = $('ck-boot-log');
+    if (!stage || !log) return;
+
+    const lines = [
+      '[00.28] 01 COLDCOFFEE KERNEL v5.0  -> NEON OBSIDIAN ENGINE MOUNTED',
+      '[00.64] 02 COLDCOFFEEAI.COM RELAY  -> OFFICIAL RELAY LINKED (38ms)',
+      '[01.02] 03 105 SKILLS & 12 LANES   -> 10 SUBAGENTS · 13 SLASH ARMED',
+      '[01.40] 04 OMNI VISUALIZER ONLINE  -> 5-NODE PURPLE LIGHTNING LIVE',
+    ];
+
+    stage.classList.remove('open', 'fading');
+    if (hold) stage.dataset.hold = 'true';
+    else delete stage.dataset.hold;
+    void stage.offsetWidth;
+    stage.classList.add('open');
+    document.body.classList.add('boot-locked');
+
+    if (hold || state.reducedMotion) {
+      log.textContent = lines.join('\n');
+      if (!hold) {
+        bootFadeTimer = setTimeout(() => closeBoot(false), 900);
+      }
+      return;
+    }
+
+    log.textContent = '';
+    lines.forEach((line, i) => {
+      const t = setTimeout(() => {
+        log.textContent += (i ? '\n' : '') + line;
+      }, 280 + i * 360);
+      bootLogTimers.push(t);
+    });
+    bootFadeTimer = setTimeout(() => closeBoot(false), 2200);
+  }
+
+  /* ---- Dispatcher, 12 Lanes, 10 Subagents & Community ---- */
   function commandFor(client, lane) {
     if (client.id === 'deepseek') return `/${lane.skill}`;
     return `${client.prefix}${lane.id}`;
@@ -1697,6 +2097,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       '╔══════════════════════════════════════════════════════════════════╗',
       `║  COLD COFFEE // STRIKE OPS v5.0  ·  [${lane.code}] ${lane.title}`,
       `║  CLIENT: ${client.name}  ·  AGENT: ${lane.agent}`,
+      '║  RELAY: coldcoffeeai.com · NATIVE KERNEL v5.0 · 105 SKILLS',
       '╠══════════════════════════════════════════════════════════════════╣',
       `║  STAGE 01 ▸ ${lane.stages[0]}`,
       `║  STAGE 02 ▸ ${lane.stages[1]}`,
@@ -1721,7 +2122,15 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       btn.setAttribute('aria-selected', String(c.id === state.client));
       btn.append(document.createTextNode(c.name));
       const sm = document.createElement('small'); sm.textContent = c.badge; btn.append(sm);
-      btn.addEventListener('click', () => { state.client = c.id; renderClients(); renderLanes(); updatePreview(); spawnPacket(0, 2, '#a855f7', false); });
+      btn.addEventListener('click', () => {
+        state.client = c.id;
+        renderClients();
+        renderLanes();
+        updatePreview();
+        fireFullChainLightning('#a855f7');
+        const activeTab = host.querySelector('.client-tab.active');
+        pulseElement(activeTab);
+      });
       return btn;
     }));
     const active = CLIENTS.find(c => c.id === state.client) || CLIENTS[0];
@@ -1738,13 +2147,25 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     host.replaceChildren(...LANES.map(lane => {
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.dataset.laneId = lane.id;
       btn.className = 'lane' + (lane.id === state.lane ? ' active' : '');
       const k = document.createElement('div'); k.className = 'lane-code'; k.textContent = lane.code;
       const t = document.createElement('strong'); t.textContent = lane.title;
       const s = document.createElement('span'); s.textContent = lane.short;
       const c = document.createElement('code'); c.textContent = commandFor(client, lane);
       btn.append(k, t, s, c);
-      btn.addEventListener('click', () => { state.lane = lane.id; renderLanes(); updatePreview(); spawnPacket(2, 4, '#f43f5e', false); });
+      btn.addEventListener('click', () => {
+        state.lane = lane.id;
+        renderLanes();
+        updatePreview();
+        const activeLane = host.querySelector(`.lane[data-lane-id="${lane.id}"]`);
+        pulseElement(activeLane);
+        setTNode('radar', 'tool_call', lane.code, `${lane.title}`, lane.skill);
+        state.traces.unshift({ ts: clock(), op: 'EXEC', p: 'TOOL_EXEC', diff: lane.code, msg: `LANE · ${lane.title} -> ${lane.agent}`, meta: 'ARMED' });
+        if (state.traces.length > 12) state.traces.length = 12;
+        renderTraces();
+        fireFullChainLightning('#f43f5e');
+      });
       return btn;
     }));
   }
@@ -1755,7 +2176,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const installed = new Set((state.status?.agents || []).map(a => a.replace(/\.md$/i, '')));
     const host = $('squad');
     host.replaceChildren(...AGENTS.map(agent => {
-      const card = document.createElement('article'); card.className = 'agent';
+      const card = document.createElement('article');
+      card.className = 'agent';
+      card.dataset.agentId = agent.id;
       const top = document.createElement('div'); top.className = 'agent-top';
       const idEl = document.createElement('span'); idEl.className = 'agent-id'; idEl.textContent = `@${agent.id}`;
       const badge = document.createElement('span');
@@ -1768,13 +2191,28 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const skills = document.createElement('div'); skills.className = 'agent-skills';
       agent.skills.forEach(sk => { const s = document.createElement('span'); s.textContent = sk; skills.append(s); });
       const act = document.createElement('button'); act.type = 'button'; act.className = 'btn'; act.textContent = '锁定通道并复制召唤口令';
-      act.addEventListener('click', () => {
+      const engageAgent = (copyNow) => {
         state.lane = agent.lane;
         renderLanes();
         updatePreview();
-        spawnPacket(0, 4, '#f43f5e', false);
-        spawnPacket(4, 0, '#22d3ee', true);
-        copyText(`请委派专精代理 ${agent.id}（${agent.title}）执行以下任务：\n\n${buildMissionPrompt()}`, agent.title);
+        pulseElement(card);
+        setTNode('client', 'active', 'SUBAGENT', `@${agent.id}`, agent.title);
+        state.traces.unshift({ ts: clock(), op: 'EXEC', p: 'TOOL_EXEC', diff: 'AGENT', msg: `@${agent.id} -> lane ${agent.lane}`, meta: 'ARMED' });
+        if (state.traces.length > 12) state.traces.length = 12;
+        renderTraces();
+        fireFullChainLightning('#f43f5e');
+        if (copyNow) {
+          copyText(`请委派专精代理 ${agent.id}（${agent.title}）执行以下任务：\n\n${buildMissionPrompt()}`, agent.title);
+        }
+      };
+      card.addEventListener('click', (e) => {
+        if (e.target === act) return;
+        engageAgent(false);
+        toast(`已锁定 ${agent.title} 并激发紫电拓扑`);
+      });
+      act.addEventListener('click', (e) => {
+        e.stopPropagation();
+        engageAgent(true);
       });
       card.append(top, h4, p, skills, act);
       return card;
@@ -1792,7 +2230,10 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       el.append(l, v);
       if (isQq) {
         el.type = 'button';
-        el.addEventListener('click', () => copyText(item.value, `${item.label} ${item.value}`));
+        el.addEventListener('click', () => {
+          pulseElement(el);
+          copyText(item.value, `${item.label} ${item.value}`);
+        });
       } else {
         el.href = item.value; el.target = '_blank'; el.rel = 'noopener noreferrer';
       }
@@ -1802,14 +2243,20 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
   function isOfficialRelayHost(h) { return /^(?:[a-z0-9-]+\.)*coldcoffeeai\.com$/i.test(String(h || '').trim()); }
 
+  function resolveRelayLineSpec(lineId) {
+    const key = String(lineId || '').trim();
+    return RELAY_LINES.find(l => l.id === key || (l.matchIds || []).includes(key)) || RELAY_LINES[0];
+  }
+
   function renderCockpitRelayLink(relayLike, kernelLike) {
     if (relayLike && typeof relayLike === 'object') {
       const incHost = String(relayLike.host || '').trim();
       const unlinkedEmpty = !relayLike.linked && !incHost;
       if (unlinkedEmpty) {
+        const mapped = relayLike.activeLineId ? resolveRelayLineSpec(relayLike.activeLineId).id : state.relayLink.activeLineId;
         state.relayLink = {
           ...state.relayLink,
-          activeLineId: relayLike.activeLineId || state.relayLink.activeLineId || 'gpt-6-workflow',
+          activeLineId: mapped || 'gpt-6-workflow',
           activeModel: relayLike.activeModel || state.relayLink.activeModel || 'gpt-6.3-astra',
           rttMs: Number.isFinite(relayLike.rttMs) && relayLike.rttMs > 0 ? Math.round(relayLike.rttMs) : state.relayLink.rttMs,
         };
@@ -1820,13 +2267,14 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         const incSyn = relayLike.synergy || {};
         const incSaved = Number(incSyn.tokenSavedPct);
         const nextSaved = Number.isFinite(incSaved) && incSaved > 0 ? incSaved : (Number(prevSyn.tokenSavedPct) > 0 ? Number(prevSyn.tokenSavedPct) : 85.8);
+        const mapped = relayLike.activeLineId ? resolveRelayLineSpec(relayLike.activeLineId).id : state.relayLink.activeLineId;
         state.relayLink = {
           ...state.relayLink,
           ...relayLike,
           isOfficial: nextOfficial,
           host: nextHost,
           rttMs: Number.isFinite(relayLike.rttMs) && relayLike.rttMs > 0 ? Math.round(relayLike.rttMs) : state.relayLink.rttMs,
-          activeLineId: relayLike.activeLineId || state.relayLink.activeLineId || 'gpt-6-workflow',
+          activeLineId: mapped || 'gpt-6-workflow',
           activeModel: relayLike.activeModel || state.relayLink.activeModel || 'gpt-6.3-astra',
           synergy: { ...prevSyn, ...incSyn, tokenSavedPct: nextSaved },
         };
@@ -1839,7 +2287,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     badge.dataset.official = String(official);
     badge.replaceChildren();
     const bDot = document.createElement('i'); bDot.setAttribute('aria-hidden', 'true');
-    badge.append(bDot, document.createTextNode(official ? `COLDCOFFEE RELAY LINKED · ${hostName}` : `COMPATIBLE RELAY · ${hostName}`));
+    badge.append(bDot, document.createTextNode(official ? `COLDCOFFEE RELAY LINKED · ${hostName} · 国内免梯直连` : `COMPATIBLE RELAY · ${hostName}`));
     const ms = Number.isFinite(rl.rttMs) && rl.rttMs > 0 ? Math.round(rl.rttMs) : 38;
     $('ck-relay-rtt').textContent = official ? `RTT ${ms} ms · 国内免梯直连` : `RTT ${ms} ms · 兼容中转`;
 
@@ -1866,22 +2314,22 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     $('ck-rs-local').setAttribute('x', String(cw)); $('ck-rs-local').setAttribute('width', String(lw));
     $('ck-rs-save').setAttribute('x', String(cw + lw)); $('ck-rs-save').setAttribute('width', String(sw));
 
-    const liveMap = new Map(Array.isArray(rl.flagshipLines) ? rl.flagshipLines.map(x => [x.id, x]) : []);
+    const liveList = Array.isArray(rl.flagshipLines) ? rl.flagshipLines : [];
     const host = $('ck-relay-lines');
     host.replaceChildren(...RELAY_LINES.map(spec => {
-      const info = liveMap.get(spec.id);
-      const modelId = info?.models?.[0] || spec.model;
+      const info = liveList.find(x => (spec.matchIds || [spec.id]).includes(x?.id));
+      const modelId = info?.defaultModel || info?.models?.[0] || spec.model;
       const pressed = rl.activeLineId === spec.id || (!rl.activeLineId && spec.id === 'gpt-6-workflow');
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'ck-rline';
       btn.dataset.relayLine = spec.id; btn.dataset.relayModel = modelId;
       btn.setAttribute('aria-pressed', String(pressed));
       const top = document.createElement('div'); top.className = 'ck-rl-top';
-      const tag = document.createElement('span'); tag.className = 'ck-rl-tag'; tag.textContent = info?.count > 1 ? `${info.count} MODELS` : spec.tag;
+      const tag = document.createElement('span'); tag.className = 'ck-rl-tag'; tag.textContent = info?.count > 1 ? `${spec.tag} · ${info.count}` : spec.tag;
       const dot = document.createElement('i'); dot.className = 'ck-rl-dot'; dot.setAttribute('aria-hidden', 'true');
       top.append(tag, dot);
-      const ttl = document.createElement('div'); ttl.className = 'ck-rl-title'; ttl.textContent = info?.label || spec.title;
-      const sub = document.createElement('div'); sub.className = 'ck-rl-sub'; sub.textContent = info?.models?.length ? info.models.slice(0, 2).join(' · ') : spec.sub;
+      const ttl = document.createElement('div'); ttl.className = 'ck-rl-title'; ttl.textContent = spec.title;
+      const sub = document.createElement('div'); sub.className = 'ck-rl-sub'; sub.textContent = spec.sub;
       btn.append(top, ttl, sub);
       btn.addEventListener('click', () => switchRelayLine(spec.id, modelId));
       return btn;
@@ -1889,28 +2337,34 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   }
 
   function switchRelayLine(lineId, explicitModel) {
-    const spec = RELAY_LINES.find(l => l.id === lineId) || RELAY_LINES[0];
+    const spec = resolveRelayLineSpec(lineId);
     const modelId = explicitModel || spec.model;
     const nextRtt = Math.max(18, spec.rttMs + Math.round((Math.random() - 0.5) * 6));
+    state.relayLink.userPinned = true;
     renderCockpitRelayLink({ activeLineId: spec.id, activeModel: modelId, rttMs: nextRtt });
-    setTNode('gateway', 'active', 'KERNEL v5', `127.0.0.1 -> ${state.relayLink.host || 'coldcoffeeai.com'}`, `Line: ${spec.title}`);
+    const activeBtn = document.querySelector(`.ck-rline[data-relay-line="${spec.id}"]`);
+    pulseElement(activeBtn);
+    const hostName = state.relayLink.host || 'coldcoffeeai.com';
+    setTNode('gateway', 'active', 'KERNEL v5', `127.0.0.1 -> ${hostName}`, `Line: ${spec.title}`);
     setTNode('upstream', 'streaming', 'RELAY_LOCKED', `${spec.title} · ${modelId}`, `RTT ${nextRtt}ms · ${spec.tps.toFixed(1)} tok/s`);
-    renderShield({ client: 'WorkBuddy · Codex', route: `Native Kernel -> ${state.relayLink.host || 'coldcoffeeai.com'}`, model: modelId, effort: spec.id === 'blue-team-direct' ? 'DIRECT' : 'MAX', savedPct: Number(state.relayLink.synergy?.tokenSavedPct) > 0 ? Number(state.relayLink.synergy.tokenSavedPct) : 85.8 });
+    renderShield({
+      client: 'WorkBuddy · Codex',
+      route: `Native Kernel -> ${hostName}`,
+      model: modelId,
+      effort: spec.id === 'blue-team-direct' ? 'DIRECT' : 'MAX',
+      savedPct: Number(state.relayLink.synergy?.tokenSavedPct) > 0 ? Number(state.relayLink.synergy.tokenSavedPct) : 85.8,
+    });
     state.spark.push(spec.tps); if (state.spark.length > 30) state.spark.shift(); drawSpark();
     $('ck-tps').textContent = spec.tps.toFixed(1);
-    $('ck-peak-tag').textContent = `PEAK ${Math.max(...state.spark).toFixed(1)} tok/s`;
-    $('ck-model').textContent = `${spec.title} (${modelId})`;
+    $('ck-peak-tag').textContent = `-85.8% TOK · PEAK ${Math.max(...state.spark).toFixed(1)}`;
+    $('ck-model').textContent = `${spec.title} (${hostName})`;
     $('ck-phase-tag').textContent = 'RELAY_LINK';
     $('ck-lat').textContent = `${nextRtt * 8} ms`;
     $('ck-ttft').textContent = `${nextRtt * 3} ms`;
     state.traces.unshift({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: `${nextRtt}ms`, msg: `RELAY · ${spec.title} -> ${modelId}`, meta: `${nextRtt}ms` });
     if (state.traces.length > 12) state.traces.length = 12;
     renderTraces();
-    spawnPacket(0, 1, '#a855f7', false);
-    spawnPacket(1, 3, spec.color || '#f43f5e', false);
-    spawnPacket(3, 4, '#22d3ee', false);
-    spawnPacket(4, 0, '#10b981', true);
-    ensureTopoLoop();
+    fireFullChainLightning(spec.color || '#f43f5e');
   }
 
   function applyStatus(data) {
@@ -1932,8 +2386,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       if (data.welcome) $('welcome-pre').dataset.welcome = data.welcome;
     } else {
       pill.classList.add('preview');
-      connText.textContent = '离线演练模式（支持实时拓扑演示与任务编排）';
-      $('m-skills').textContent = '106+';
+      connText.textContent = '离线演练模式（支持全维紫电拓扑与任务编排）';
+      $('m-skills').textContent = '105';
       $('m-agents').textContent = '10/10';
       $('m-commands').textContent = '13/13';
       $('m-rea').textContent = 'READY';
@@ -1960,19 +2414,35 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     applyStatus(null);
   }
 
-  // Wire controls
-  $('boot-skip').addEventListener('click', closeBoot);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBoot(); });
-  $('btn-replay').addEventListener('click', runBoot);
+  // Wire Opening Boot & Header Controls
+  $('ck-boot-skip').addEventListener('click', (e) => { e.stopPropagation(); closeBoot(false); });
+  $('ck-boot-stage').addEventListener('click', (e) => {
+    if (e.target === $('ck-boot-stage')) closeBoot(false);
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBoot(false); });
+  $('btn-replay').addEventListener('click', () => runBoot({ hold: false }));
   $('btn-motion').addEventListener('click', () => {
     state.reducedMotion = !state.reducedMotion;
     document.body.classList.toggle('no-motion', state.reducedMotion);
     $('btn-motion').textContent = state.reducedMotion ? '恢复动效' : '减弱动效';
     ensureTopoLoop();
-    toast(state.reducedMotion ? '已开启减弱动效模式' : '已恢复实时拓扑动效');
+    toast(state.reducedMotion ? '已开启减弱动效模式' : '已恢复紫电实时拓扑动效');
   });
-  $('btn-refresh').addEventListener('click', async () => { await refreshStatus(); toast('已刷新 WorkBuddy 实时安装遥测'); });
+  $('btn-refresh').addEventListener('click', async () => { await refreshStatus(); fireFullChainLightning('#22d3ee'); toast('已刷新 WorkBuddy 实时安装遥测'); });
   $('btn-copy-launch').addEventListener('click', () => copyText('/coldcoffee:launch', '/coldcoffee:launch'));
+  $('ck-relay-copy-base').addEventListener('click', (e) => {
+    pulseElement(e.currentTarget);
+    copyText('https://coldcoffeeai.com/v1', '冷咖啡官方中转 API 基址');
+    fireFullChainLightning('#a855f7');
+  });
+  document.querySelectorAll('#ck-relay-comm-bar [data-copy-qq]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pulseElement(btn);
+      copyText(btn.dataset.copyQq, `${btn.dataset.copyLabel} ${btn.dataset.copyQq}`);
+      spawnBolt(0, 4, '#a855f7');
+    });
+  });
+
   $('hero-copy-word').addEventListener('click', () => copyText('冷咖啡', '激活词「冷咖啡」'));
   $('hero-copy-all-cmd').addEventListener('click', () => {
     const client = CLIENTS.find(c => c.id === state.client) || CLIENTS[0];
@@ -1999,19 +2469,34 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     }
     const text = $('welcome-pre').dataset.welcome || state.status?.welcome || FALLBACK_WELCOME;
     $('welcome-pre').textContent = text;
+    fireFullChainLightning('#10b981');
     toast('冷咖啡原版欢迎词已展开');
   });
 
+  topoNodes.forEach((nodeEl, idx) => {
+    const igniteNode = () => {
+      pulseElement(nodeEl);
+      const next = idx < topoNodes.length - 1 ? idx + 1 : 0;
+      spawnBolt(idx, next, '#f43f5e');
+      fireFullChainLightning('#a855f7');
+    };
+    nodeEl.addEventListener('click', igniteNode);
+    nodeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); igniteNode(); } });
+  });
+
   document.querySelectorAll('#ck-skill-ribbon .sk-pill').forEach(btn => {
-    btn.addEventListener('click', () => triggerSkillDemo(btn.dataset.sk));
+    btn.addEventListener('click', () => {
+      pulseElement(btn);
+      triggerSkillDemo(btn.dataset.sk);
+    });
   });
   document.querySelectorAll('#ck-scenarios button').forEach(btn => {
     btn.addEventListener('click', () => {
       state.customSkill = null;
+      state.relayLink.userPinned = false;
       if (state.vizMode !== 'demo') setVizMode('demo');
       seedCockpitDemo(btn.dataset.sc);
-      spawnPacket(0, 4, '#a855f7', false);
-      spawnPacket(4, 0, '#22d3ee', true);
+      fireFullChainLightning('#a855f7');
     });
   });
   document.querySelectorAll('[data-mode]').forEach(btn => {
@@ -2023,10 +2508,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       state.stepIdx = (state.stepIdx + 1) % sc.steps.length;
       applyDemoStep(sc, sc.steps[state.stepIdx]);
     }
-    spawnPacket(0, 4, '#a855f7', false);
-    spawnPacket(2, 3, '#f43f5e', false);
-    spawnPacket(4, 0, '#22d3ee', true);
-    ensureTopoLoop();
+    fireFullChainLightning('#f43f5e');
   });
 
   const ro = new ResizeObserver(() => measureTopo());
@@ -2040,6 +2522,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     pollTimer = setInterval(() => { if (!document.hidden) refreshStatus(); }, 4000);
   }
   window.addEventListener('beforeunload', () => {
+    clearBootTimers();
     clearInterval(demoTimer);
     clearInterval(pollTimer);
     if (state.rafId) cancelAnimationFrame(state.rafId);
@@ -2047,7 +2530,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   });
 
   window.__applyCockpitSnapshot = applyStatus;
-  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, switchRelayLine });
+  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
+
   renderCockpitRelayLink(state.relayLink);
   renderClients();
   renderLanes();
@@ -2055,13 +2539,18 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   renderCommunity();
   refreshStatus();
   setVizMode('demo');
+
   requestAnimationFrame(() => {
     measureTopo();
-    spawnPacket(0, 4, '#a855f7', false);
-    spawnPacket(2, 3, '#f43f5e', false);
-    spawnPacket(4, 0, '#22d3ee', true);
+    fireFullChainLightning('#f43f5e');
     ensureTopoLoop();
   });
+
+  if (FORCE_BOOT_HOLD) {
+    runBoot({ hold: true });
+  } else if (!SKIP_BOOT) {
+    runBoot({ hold: false });
+  }
 })();
 </script>
 </body>

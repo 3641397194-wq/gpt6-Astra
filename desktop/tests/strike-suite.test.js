@@ -159,3 +159,83 @@ test('WorkBuddy cockpit local server serves HUD and live status on 127.0.0.1 wit
   const traversal = await fetch(`${origin}/../../mcp.json`);
   assert.ok(traversal.status === 403 || traversal.status === 404);
 });
+
+test('WorkBuddy v5.0 cockpit & strike-suite carry purple-lightning boot, ColdCoffee Official Relay deck, zero emojis, valid JS/CSS', () => {
+  assert.equal(strike.VERSION, '5.0.0');
+
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'cc-strike-v5-'));
+  try {
+    const wb = strike.installationWrites('workbuddy', path.join(base, 'wb'));
+    const launchWrite = wb.writes.find(w => /[\\/]commands[\\/]coldcoffee[\\/]launch\.md$/.test(w.file));
+    assert.ok(launchWrite, 'workbuddy must deploy launch.md');
+    const launchText = launchWrite.data.toString('utf8');
+    assert.match(launchText, /coldcoffeeai\.com/);
+    assert.match(launchText, /105 SKILLS/);
+    assert.match(launchText, /NATIVE KERNEL v5\.0/);
+    for (const group of ['1057540028', '1077074552', '618179023', '1131239659']) {
+      assert.ok(launchText.includes(group), `launch.md missing QQ group ${group}`);
+    }
+    assert.ok(launchText.includes('https://t.me/coolcoffeeai'));
+    assert.ok(launchText.includes('https://t.me/chachachalkf'));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+
+  const cockpitPath = path.join(strike.cockpitSourceDir(), 'cockpit.html');
+  const html = fs.readFileSync(cockpitPath, 'utf8');
+
+  // Required brand, boot, relay promotion, and Omni-HUD markers
+  for (const token of [
+    'NOIR CRIMSON STRIKE COCKPIT',
+    'coldcoffee-reverser',
+    'id="ck-boot-stage"',
+    'id="ck-relay-link-panel"',
+    'COLDCOFFEE RELAY LINKED',
+    'coldcoffeeai.com',
+    '国内免梯直连',
+    '01', 'COLDCOFFEE KERNEL v5.0',
+    '02', 'COLDCOFFEEAI.COM RELAY',
+    '03', '105 SKILLS &amp; 12 LANES',
+    '04', 'OMNI VISUALIZER ONLINE',
+    '跳过开场',
+    '重播紫电开场',
+    'GPT-6.3 Astra 满血',
+    '蓝队无拦截专线',
+    'DeepSeek-V4.1-Flash-1214 1M',
+    'Claude Fable 5.2',
+    'Gemini 4 & 国模全系',
+    '前往 coldcoffeeai.com 开通中转',
+    '1057540028',
+    '1077074552',
+    '618179023',
+    '1131239659',
+    'https://t.me/coolcoffeeai',
+    'https://t.me/chachachalkf',
+    'skipBoot',
+  ]) {
+    assert.ok(html.includes(token), `cockpit.html missing required v5.0 token: ${token}`);
+  }
+
+  // Zero inline style= attributes in HTML markup
+  const markupOnly = html.replace(/<script>[\s\S]*?<\/script>/g, '').replace(/<style>[\s\S]*?<\/style>/g, '');
+  assert.equal(/\sstyle\s*=/i.test(markupOnly), false, 'cockpit.html must not contain inline style= attributes');
+
+  // CSS brace balance
+  const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/);
+  assert.ok(styleMatch, 'cockpit.html must contain <style>');
+  const css = styleMatch[1];
+  const opens = (css.match(/\{/g) || []).length;
+  const closes = (css.match(/\}/g) || []).length;
+  assert.equal(opens, closes, `CSS brace mismatch: ${opens} opens vs ${closes} closes`);
+
+  // Inline script parses cleanly with new Function()
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'cockpit.html must contain <script>');
+  assert.doesNotThrow(() => new Function(scriptMatch[1]), 'cockpit.html inline script must parse cleanly');
+
+  // Zero emojis across cockpit.html and strike-suite.js (text arrows like U+2197 are non-emoji typography)
+  const emojiRe = /\p{Emoji_Presentation}|[\u{1F000}-\u{1FAFF}]/u;
+  assert.equal(emojiRe.test(html), false, 'cockpit.html must contain zero emojis');
+  const strikeSrc = fs.readFileSync(path.join(__dirname, '../src/lib/strike-suite.js'), 'utf8');
+  assert.equal(emojiRe.test(strikeSrc), false, 'strike-suite.js must contain zero emojis');
+});

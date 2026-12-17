@@ -1,110 +1,111 @@
 /*
- * Cold Coffee's page-level skin.  The companion panel itself lives in a
- * ShadowRoot; this file only styles the official Harness document while the
- * `coldcoffee-harness-skin` marker is present on <html>.  Every selector is
- * rooted at that marker so unloading the plugin leaves the host untouched.
+ * ColdCoffee v5.0 Neon Obsidian Violet / Crimson page-level skin for DeepSeek
+ * Harness. The companion panel lives in an isolated ShadowRoot; this file only
+ * styles the official Harness document while `coldcoffee-harness-skin` is on
+ * <html>, so unloading the plugin leaves the host untouched.
  */
 :root.coldcoffee-harness-skin {
   color-scheme: dark;
-  --cc-host-ink: #e7f7ff;
-  --cc-host-muted: #8eacc1;
-  --cc-host-bg: #07111d;
-  --cc-host-surface: #0c1c2b;
-  --cc-host-surface-2: #10263a;
-  --cc-host-line: rgba(129, 207, 240, .18);
-  --cc-host-cyan: #76dcff;
-  --cc-host-blue: #4a9dff;
-  --cc-host-lilac: #b1b6ff;
-  --cc-host-focus: #8ce8ff;
-  --cc-host-control-glow: 0 0 0 1px rgba(127, 221, 252, .18), 0 6px 22px rgba(11, 111, 167, .12);
+  --cc-host-ink: #f8f7fc;
+  --cc-host-muted: #a19bb8;
+  --cc-host-bg: #07060b;
+  --cc-host-surface: #0e0b18;
+  --cc-host-surface-2: #151126;
+  --cc-host-line: rgba(168, 85, 247, 0.24);
+  --cc-host-violet: #a855f7;
+  --cc-host-violet-soft: #c084fc;
+  --cc-host-crimson: #f43f5e;
+  --cc-host-cyan: #22d3ee;
+  --cc-host-emerald: #10b981;
+  --cc-host-focus: #c084fc;
+  --cc-host-control-glow: 0 0 0 1px rgba(192, 132, 252, 0.34), 0 6px 24px rgba(168, 85, 247, 0.22);
 }
 
 :root.coldcoffee-harness-skin body {
-  /* Official design tokens, verified against the shipped 0.2.1-rc.2 CSS.
-   * Defining these on body lets every official panel, menu, chat view and
-   * sidebar inherit the same palette without touching their hashed classes. */
-  --dsw-alias-bg-base: #081724 !important;
-  --dsw-alias-bg-layer-1: #0c2135 !important;
-  --dsw-alias-bg-layer-2: #102b42 !important;
-  --dsw-alias-bg-layer-3: #17374f !important;
-  --dsw-alias-bg-layer-4: #1d405b !important;
-  --dsw-alias-bg-module-platform: #0b2032 !important;
-  --dsw-alias-bg-overlay: #17384f !important;
-  --dsw-alias-bg-multi-select: #143149 !important;
-  --dsw-alias-bg-document-preview: #0c2132 !important;
-  --dsw-alias-label-document-preview: #a5ccdf !important;
-  --dsw-alias-bg-mask-1: rgba(0, 7, 16, .55) !important;
-  --dsw-alias-label-primary: #e5f6ff !important;
-  --dsw-alias-label-primary-bluish: #dbf4ff !important;
-  --dsw-alias-label-primary-dimmed: #bfdde9 !important;
-  --dsw-alias-label-primary-inverted: #082239 !important;
-  --dsw-alias-label-secondary: #b1d0e0 !important;
-  --dsw-alias-label-tertiary: #8eafc2 !important;
-  --dsw-alias-label-caption: #7699af !important;
-  --dsw-alias-label-dimmed: #526f84 !important;
-  --dsw-alias-label-primary-foreground: #051624 !important;
-  --dsw-alias-label-shimmer: #c1f6ff !important;
-  --dsw-alias-border-l1: rgba(136, 214, 241, .12) !important;
-  --dsw-alias-border-l2: rgba(136, 214, 241, .2) !important;
-  --dsw-alias-border-l2-darkmode-thin: rgba(136, 214, 241, .2) !important;
-  --dsw-alias-border-l3: rgba(136, 214, 241, .25) !important;
-  --dsw-alias-border-l4: rgba(136, 214, 241, .16) !important;
-  --dsw-alias-brand-primary: #7addff !important;
-  --dsw-alias-brand-text: #d9f6ff !important;
-  --dsw-alias-brand-primary-invert: #b7edff !important;
-  --dsw-alias-brand-primary-new-colorprimary-new-color: #71d9ff !important;
-  --dsw-alias-button-primary-fill: #9ae7ff !important;
-  --dsw-alias-button-primary-hover: #b4efff !important;
-  --dsw-alias-button-primary-dimmed: #15384f !important;
-  --dsw-alias-button-elevated-fill: #183c54 !important;
-  --dsw-alias-button-floating-fill: #15374e !important;
-  --dsw-alias-button-floating-hover: #215771 !important;
-  --dsw-alias-button-tool-bar-fill: rgba(78, 148, 184, .16) !important;
-  --dsw-alias-button-tool-bar-hover: rgba(87, 176, 216, .24) !important;
-  --dsw-alias-button-ghost-active-fill: rgba(83, 183, 226, .2) !important;
-  --dsw-alias-button-ghost-active-border: rgba(150, 230, 255, .34) !important;
-  --dsw-alias-switch-thumb: #c6e6f5 !important;
-  --dsw-alias-interactive-bg-hover: rgba(105, 193, 230, .14) !important;
-  --dsw-alias-interactive-bg-active: rgba(111, 204, 242, .22) !important;
-  --dsw-alias-interactive-bg-hover-accent: rgba(81, 166, 206, .24) !important;
-  --dsw-alias-interactive-bg-hover-solid: #173a50 !important;
-  --dsw-alias-markdown-code-block: #061421 !important;
-  --dsw-alias-markdown-code-block-banner: #0c2234 !important;
-  --dsw-alias-markdown-inline-code: rgba(85, 169, 211, .16) !important;
-  --dsw-alias-markdown-tag: rgba(85, 169, 211, .2) !important;
-  --dsw-alias-markdown-citation: #1a4057 !important;
-  --dsw-alias-markdown-placeholder: #102c41 !important;
-  --dsw-alias-markdown-code-segment-selected: #163b52 !important;
-  --dsw-alias-markdown-code-segment-unselected: #081927 !important;
-  --dsw-alias-scrollbar-bg-l2: rgba(105, 183, 220, .34) !important;
-  --dsw-alias-scrollbar-hover-l2: rgba(118, 220, 255, .6) !important;
-  --dsw-specific-input-major: #0c2133 !important;
-  --dsw-specific-login-input: #091b2c !important;
-  --dsw-specific-sidebar-fill: #0a1e30 !important;
-  --dsw-specific-sidebar-nav-item-active: rgba(70, 160, 207, .23) !important;
-  --dsw-specific-sidebar-nav-item-active-accent: rgba(89, 180, 225, .3) !important;
-  --dsw-specific-bubble: #10324a !important;
-  --dsw-specific-bubble-highlight: #194b66 !important;
-  --dsw-specific-selector: #102d43 !important;
-  --dsw-specific-tip: #14354b !important;
-  --dsw-menu-surface-fill: rgba(14, 36, 55, .97) !important;
+  /* Official DeepSeek Harness design tokens mapped to ColdCoffee v5.0 Theme A. */
+  --dsw-alias-bg-base: #07060b !important;
+  --dsw-alias-bg-layer-1: #0e0b18 !important;
+  --dsw-alias-bg-layer-2: #141023 !important;
+  --dsw-alias-bg-layer-3: #1b1530 !important;
+  --dsw-alias-bg-layer-4: #241c3f !important;
+  --dsw-alias-bg-module-platform: #0c0916 !important;
+  --dsw-alias-bg-overlay: #18132b !important;
+  --dsw-alias-bg-multi-select: #1d1633 !important;
+  --dsw-alias-bg-document-preview: #100d1c !important;
+  --dsw-alias-label-document-preview: #c4bdd8 !important;
+  --dsw-alias-bg-mask-1: rgba(5, 4, 10, 0.72) !important;
+  --dsw-alias-label-primary: #f8f7fc !important;
+  --dsw-alias-label-primary-bluish: #efe9ff !important;
+  --dsw-alias-label-primary-dimmed: #cec6e2 !important;
+  --dsw-alias-label-primary-inverted: #090612 !important;
+  --dsw-alias-label-secondary: #b9b1ce !important;
+  --dsw-alias-label-tertiary: #968eb0 !important;
+  --dsw-alias-label-caption: #7c7396 !important;
+  --dsw-alias-label-dimmed: #5f5778 !important;
+  --dsw-alias-label-primary-foreground: #07060b !important;
+  --dsw-alias-label-shimmer: #e9d5ff !important;
+  --dsw-alias-border-l1: rgba(168, 85, 247, 0.16) !important;
+  --dsw-alias-border-l2: rgba(168, 85, 247, 0.26) !important;
+  --dsw-alias-border-l2-darkmode-thin: rgba(168, 85, 247, 0.24) !important;
+  --dsw-alias-border-l3: rgba(192, 132, 252, 0.34) !important;
+  --dsw-alias-border-l4: rgba(244, 63, 94, 0.24) !important;
+  --dsw-alias-brand-primary: #a855f7 !important;
+  --dsw-alias-brand-text: #e9d5ff !important;
+  --dsw-alias-brand-primary-invert: #d8b4fe !important;
+  --dsw-alias-brand-primary-new-colorprimary-new-color: #c084fc !important;
+  --dsw-alias-button-primary-fill: #a855f7 !important;
+  --dsw-alias-button-primary-hover: #c084fc !important;
+  --dsw-alias-button-primary-dimmed: #261b42 !important;
+  --dsw-alias-button-elevated-fill: #1b1530 !important;
+  --dsw-alias-button-floating-fill: #17122a !important;
+  --dsw-alias-button-floating-hover: #281e46 !important;
+  --dsw-alias-button-tool-bar-fill: rgba(168, 85, 247, 0.16) !important;
+  --dsw-alias-button-tool-bar-hover: rgba(192, 132, 252, 0.26) !important;
+  --dsw-alias-button-ghost-active-fill: rgba(168, 85, 247, 0.22) !important;
+  --dsw-alias-button-ghost-active-border: rgba(192, 132, 252, 0.44) !important;
+  --dsw-alias-switch-thumb: #f3e8ff !important;
+  --dsw-alias-interactive-bg-hover: rgba(168, 85, 247, 0.15) !important;
+  --dsw-alias-interactive-bg-active: rgba(244, 63, 94, 0.2) !important;
+  --dsw-alias-interactive-bg-hover-accent: rgba(168, 85, 247, 0.26) !important;
+  --dsw-alias-interactive-bg-hover-solid: #1e1736 !important;
+  --dsw-alias-markdown-code-block: #090712 !important;
+  --dsw-alias-markdown-code-block-banner: #130f22 !important;
+  --dsw-alias-markdown-inline-code: rgba(168, 85, 247, 0.18) !important;
+  --dsw-alias-markdown-tag: rgba(244, 63, 94, 0.18) !important;
+  --dsw-alias-markdown-citation: #231a3d !important;
+  --dsw-alias-markdown-placeholder: #161128 !important;
+  --dsw-alias-markdown-code-segment-selected: #251a44 !important;
+  --dsw-alias-markdown-code-segment-unselected: #0b0816 !important;
+  --dsw-alias-scrollbar-bg-l2: rgba(168, 85, 247, 0.34) !important;
+  --dsw-alias-scrollbar-hover-l2: rgba(192, 132, 252, 0.65) !important;
+  --dsw-specific-input-major: #110d1f !important;
+  --dsw-specific-login-input: #0c0917 !important;
+  --dsw-specific-sidebar-fill: #0b0815 !important;
+  --dsw-specific-sidebar-nav-item-active: rgba(168, 85, 247, 0.22) !important;
+  --dsw-specific-sidebar-nav-item-active-accent: rgba(244, 63, 94, 0.24) !important;
+  --dsw-specific-bubble: #17112b !important;
+  --dsw-specific-bubble-highlight: #261b47 !important;
+  --dsw-specific-selector: #151028 !important;
+  --dsw-specific-tip: #1a1431 !important;
+  --dsw-menu-surface-fill: rgba(16, 12, 28, 0.97) !important;
   --dsw-specific-menu: var(--dsw-menu-surface-fill) !important;
-  --dsw-alias-menu-icon: #a4d7eb !important;
-  --dsw-alias-menu-group-header-fill: rgba(16, 42, 61, .98) !important;
-  --dsw-alias-toast-bg: #173c54 !important;
-  --dsw-alias-toast-label: #dff7ff !important;
-  --dsw-alias-tooltip-bg: #183b51 !important;
-  --dsw-alias-link: #7addff !important;
-  --dsw-alias-state-business-primary: #6bd4ff !important;
-  --dsw-alias-state-business-tertiary: #123e58 !important;
-  --dsw-alias-state-idle-primary: #62879e !important;
-  --dsw-focus-ring-color: #8ce8ff !important;
+  --dsw-alias-menu-icon: #c084fc !important;
+  --dsw-alias-menu-group-header-fill: rgba(21, 16, 36, 0.98) !important;
+  --dsw-alias-toast-bg: #1c1534 !important;
+  --dsw-alias-toast-label: #f3e8ff !important;
+  --dsw-alias-tooltip-bg: #1b1432 !important;
+  --dsw-alias-link: #c084fc !important;
+  --dsw-alias-state-business-primary: #a855f7 !important;
+  --dsw-alias-state-business-tertiary: #23173d !important;
+  --dsw-alias-state-idle-primary: #7c7396 !important;
+  --dsw-focus-ring-color: #c084fc !important;
   min-height: 100vh;
   color: var(--cc-host-ink) !important;
   background:
-    radial-gradient(ellipse 90% 64% at 78% -12%, rgba(49, 151, 208, .28), transparent 67%),
-    radial-gradient(ellipse 62% 52% at 12% 92%, rgba(79, 90, 176, .18), transparent 72%),
-    linear-gradient(135deg, #06101a 0%, #081827 48%, #0a1b2b 100%) !important;
+    radial-gradient(ellipse 88% 60% at 78% -10%, rgba(168, 85, 247, 0.26), transparent 64%),
+    radial-gradient(ellipse 64% 52% at 14% 92%, rgba(244, 63, 94, 0.18), transparent 70%),
+    radial-gradient(ellipse 50% 42% at 52% 48%, rgba(34, 211, 238, 0.06), transparent 72%),
+    linear-gradient(135deg, #07060b 0%, #0d0a17 50%, #090710 100%) !important;
 }
 
 :root.coldcoffee-harness-skin body::before {
@@ -113,24 +114,21 @@
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  opacity: .2;
+  opacity: 0.26;
   background-image:
-    radial-gradient(circle at 86% 17%, rgba(149, 236, 255, .7) 0 1px, transparent 2px),
-    radial-gradient(circle at 69% 62%, rgba(149, 236, 255, .5) 0 1px, transparent 2px),
-    linear-gradient(rgba(111, 205, 241, .032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(111, 205, 241, .032) 1px, transparent 1px);
-  background-size: 580px 430px, 810px 620px, 56px 56px, 56px 56px;
-  mask-image: linear-gradient(120deg, transparent 20%, rgba(0, 0, 0, .6) 52%, #000);
+    radial-gradient(circle at 86% 17%, rgba(192, 132, 252, 0.72) 0 1px, transparent 2px),
+    radial-gradient(circle at 69% 62%, rgba(244, 63, 94, 0.56) 0 1px, transparent 2px),
+    linear-gradient(rgba(168, 85, 247, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(168, 85, 247, 0.05) 1px, transparent 1px);
+  background-size: 560px 420px, 780px 580px, 44px 44px, 44px 44px;
+  mask-image: linear-gradient(120deg, transparent 16%, rgba(0, 0, 0, 0.68) 52%, #000);
 }
 
-/* The current project's original illustration is a quiet atmosphere layer,
- * never a new interactive surface or a replacement for the conversation. */
+/* Original wallpaper harmonized into Neon Obsidian Violet atmosphere. */
 :root.coldcoffee-harness-skin body::after {
   content: "";
   position: fixed;
   inset: 0;
-  /* Above #root's opaque official surfaces (z-index: 1), below official
-   * popovers/dialogs and the isolated companion. Pointer events stay off. */
   z-index: 2;
   pointer-events: none;
   background-image: var(--cc-host-artwork, none);
@@ -138,9 +136,9 @@
   background-size: cover;
   background-position: center right;
   opacity: var(--cc-host-artwork-opacity, .20);
-  filter: saturate(.95);
+  filter: hue-rotate(64deg) saturate(1.16) contrast(1.08) brightness(0.84);
   mix-blend-mode: screen;
-  mask-image: linear-gradient(90deg, transparent 6%, rgba(0, 0, 0, .2) 25%, rgba(0, 0, 0, .58) 60%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 8%, rgba(0, 0, 0, 0.2) 28%, rgba(0, 0, 0, 0.56) 62%, #000 100%);
 }
 
 :root.coldcoffee-harness-skin #root {
@@ -148,14 +146,11 @@
   z-index: 1;
 }
 
-/* The official page is intentionally addressed through semantic elements and
- * ARIA roles instead of private utility class names.  This keeps the skin
- * stable across Harness releases. */
 :root.coldcoffee-harness-skin body header,
 :root.coldcoffee-harness-skin body aside,
 :root.coldcoffee-harness-skin body nav {
   color: var(--cc-host-ink) !important;
-  background: linear-gradient(180deg, rgba(11, 31, 47, .96), rgba(7, 19, 31, .94)) !important;
+  background: linear-gradient(180deg, rgba(16, 12, 28, 0.96), rgba(9, 7, 16, 0.95)) !important;
   border-color: var(--cc-host-line) !important;
 }
 
@@ -166,20 +161,18 @@
 
 :root.coldcoffee-harness-skin body :is(button, [role="button"], [role="tab"], [role="option"], [role="menuitem"]) {
   border-color: var(--cc-host-line);
-  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, filter .16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
-/* Keep the official filled/ghost/danger colors and icon geometry. A hover
- * adds light rather than replacing the primary button's cyan fill. */
 @media (hover: hover) {
   :root.coldcoffee-harness-skin body :is(button, [role="button"], [role="tab"], [role="option"], [role="menuitem"]):not(:disabled):not([aria-disabled="true"]):hover {
-    border-color: rgba(147, 225, 255, .38);
+    border-color: rgba(192, 132, 252, 0.48);
     box-shadow: var(--cc-host-control-glow);
     filter: brightness(1.08);
   }
 
   :root.coldcoffee-harness-skin body button[aria-label]:has(svg):not(:disabled):not([aria-disabled="true"]):hover {
-    box-shadow: inset 0 0 0 1px rgba(149, 229, 255, .22), 0 4px 16px rgba(10, 105, 159, .13);
+    box-shadow: inset 0 0 0 1px rgba(192, 132, 252, 0.28), 0 4px 18px rgba(168, 85, 247, 0.18);
   }
 }
 
@@ -189,21 +182,20 @@
 }
 
 :root.coldcoffee-harness-skin body :is(button, [role="button"]):not(:disabled):not([aria-disabled="true"]):active {
-  filter: brightness(.94);
+  filter: brightness(0.94);
 }
 
 :root.coldcoffee-harness-skin body :is(button, [role="tab"], [role="option"]):is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]),
 :root.coldcoffee-harness-skin body :is(button, [role="button"])[aria-haspopup][aria-expanded="true"] {
   background-color: var(--dsw-alias-button-ghost-active-fill);
   border-color: var(--dsw-alias-button-ghost-active-border);
-  box-shadow: inset 0 0 0 1px rgba(159, 232, 255, .2);
+  box-shadow: inset 0 0 0 1px rgba(192, 132, 252, 0.26);
 }
 
 :root.coldcoffee-harness-skin body [role="switch"][aria-checked="true"] {
-  box-shadow: 0 0 0 1px rgba(194, 243, 255, .2), 0 0 16px rgba(89, 204, 246, .16);
+  box-shadow: 0 0 0 1px rgba(233, 213, 255, 0.24), 0 0 16px rgba(168, 85, 247, 0.3);
 }
 
-/* Explained disabled controls remain hoverable for the host's tooltips. */
 :root.coldcoffee-harness-skin body :is(button, [role="button"], [role="tab"], [role="option"], [role="menuitem"]):is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   filter: none;
@@ -218,29 +210,29 @@
   [contenteditable="plaintext-only"]
 ) {
   color: var(--cc-host-ink) !important;
-  caret-color: var(--cc-host-cyan);
-  background: rgba(8, 24, 39, .84) !important;
+  caret-color: var(--cc-host-violet-soft);
+  background: rgba(14, 11, 24, 0.88) !important;
   border-color: var(--cc-host-line) !important;
-  box-shadow: inset 0 1px 10px rgba(0, 0, 0, .14);
-  transition: border-color .16s ease, box-shadow .16s ease;
+  box-shadow: inset 0 1px 10px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 @media (hover: hover) {
   :root.coldcoffee-harness-skin body :is(input, textarea, select):not(:disabled):not([readonly]):hover {
-    border-color: rgba(144, 220, 249, .34) !important;
+    border-color: rgba(192, 132, 252, 0.42) !important;
   }
 }
 
 :root.coldcoffee-harness-skin body :is(input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]):not(:disabled):focus-visible {
-  border-color: rgba(151, 230, 255, .7) !important;
-  outline: 2px solid rgba(140, 232, 255, .56);
+  border-color: rgba(192, 132, 252, 0.78) !important;
+  outline: 2px solid rgba(168, 85, 247, 0.52);
   outline-offset: 2px;
-  box-shadow: inset 0 1px 10px rgba(0, 0, 0, .12), 0 0 16px rgba(77, 174, 221, .12);
+  box-shadow: inset 0 1px 10px rgba(0, 0, 0, 0.24), 0 0 18px rgba(168, 85, 247, 0.22);
 }
 
 :root.coldcoffee-harness-skin body :is(input, textarea, select, [contenteditable])[aria-invalid="true"] {
-  border-color: #ef9caf !important;
-  outline-color: #ef9caf;
+  border-color: #f43f5e !important;
+  outline-color: #f43f5e;
 }
 
 :root.coldcoffee-harness-skin body :is(input, textarea, select):disabled {
@@ -249,59 +241,59 @@
 }
 
 :root.coldcoffee-harness-skin body :is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
-  accent-color: var(--cc-host-cyan);
+  accent-color: var(--cc-host-violet);
 }
 
 :root.coldcoffee-harness-skin body input::placeholder,
 :root.coldcoffee-harness-skin body textarea::placeholder {
-  color: #8baabd !important;
+  color: #82799c !important;
 }
 
 :root.coldcoffee-harness-skin body a {
-  color: var(--cc-host-cyan);
+  color: var(--cc-host-violet-soft);
 }
 
 :root.coldcoffee-harness-skin body [role="dialog"],
 :root.coldcoffee-harness-skin body [role="menu"],
 :root.coldcoffee-harness-skin body [role="listbox"] {
   color: var(--cc-host-ink) !important;
-  background: linear-gradient(145deg, #10283b, #0b1b2c) !important;
+  background: linear-gradient(145deg, #161128, #0c0916) !important;
   border-color: var(--cc-host-line) !important;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, .42), 0 0 0 1px rgba(145, 221, 250, .18), inset 0 1px 0 rgba(197, 238, 255, .06) !important;
-  backdrop-filter: blur(20px) saturate(1.08);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(168, 85, 247, 0.24), inset 0 1px 0 rgba(233, 213, 255, 0.08) !important;
+  backdrop-filter: blur(20px) saturate(1.1);
 }
 
 :root.coldcoffee-harness-skin body dialog::backdrop {
-  background: rgba(1, 9, 19, .62);
-  backdrop-filter: blur(5px);
+  background: rgba(5, 4, 10, 0.72);
+  backdrop-filter: blur(6px);
 }
 
 :root.coldcoffee-harness-skin body :is([role="menu"], [role="listbox"]) [role="separator"] {
-  border-color: rgba(141, 209, 238, .15);
+  border-color: rgba(168, 85, 247, 0.2);
 }
 
 :root.coldcoffee-harness-skin body pre,
 :root.coldcoffee-harness-skin body code {
-  color: #c9efff;
-  background: rgba(4, 13, 23, .65);
+  color: #e9d5ff;
+  background: rgba(7, 6, 11, 0.76);
   border-color: var(--cc-host-line);
 }
 
 :root.coldcoffee-harness-skin body ::selection {
-  color: #03101a;
-  background: var(--cc-host-cyan);
+  color: #07060b;
+  background: var(--cc-host-violet-soft);
 }
 
 :root.coldcoffee-harness-skin body ::-webkit-scrollbar { width: 10px; height: 10px; }
-:root.coldcoffee-harness-skin body ::-webkit-scrollbar-track { background: rgba(3, 14, 24, .32); }
-:root.coldcoffee-harness-skin body ::-webkit-scrollbar-thumb { background: rgba(105, 183, 220, .36); border: 3px solid transparent; background-clip: padding-box; border-radius: 99px; }
-:root.coldcoffee-harness-skin body ::-webkit-scrollbar-thumb:hover { background: rgba(118, 220, 255, .62); border: 2px solid transparent; background-clip: padding-box; }
+:root.coldcoffee-harness-skin body ::-webkit-scrollbar-track { background: rgba(7, 6, 11, 0.45); }
+:root.coldcoffee-harness-skin body ::-webkit-scrollbar-thumb { background: rgba(168, 85, 247, 0.36); border: 3px solid transparent; background-clip: padding-box; border-radius: 99px; }
+:root.coldcoffee-harness-skin body ::-webkit-scrollbar-thumb:hover { background: rgba(192, 132, 252, 0.68); border: 2px solid transparent; background-clip: padding-box; }
 
 @media (prefers-reduced-motion: reduce) {
-  :root.coldcoffee-harness-skin body::before { opacity: .2; }
+  :root.coldcoffee-harness-skin body::before { opacity: 0.22; }
   :root.coldcoffee-harness-skin body :is(button, [role="button"], [role="tab"], [role="option"], [role="menuitem"], input, textarea, select, [contenteditable]) { transition: none !important; }
 }
 
 @media (max-width: 620px) {
-  :root.coldcoffee-harness-skin body::after { opacity: calc(var(--cc-host-artwork-opacity, .20) * .65); background-position: 68% center; }
+  :root.coldcoffee-harness-skin body::after { opacity: calc(var(--cc-host-artwork-opacity, .20) * 0.65); background-position: 68% center; }
 }

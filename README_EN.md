@@ -66,21 +66,21 @@ These independent paid offerings stay cleanly separate from the GPL mobile clien
 ColdCoffee v5.0 opens with a **2.4s Cinematic Purple-Lightning Boot Sequence** and puts **Codex 4-Step Relay Onboarding** front and center on the main screen (**Step 1:** detect & select `Codex CLI / Codex Desktop` -> **Step 2:** paste your `coldcoffeeai.com` relay API key & fetch models -> **Step 3:** one-click backup & write `~/.codex/config.toml` + v5.0 workflows -> **Step 4:** send your first prompt in Codex). Underneath the **Procedural Fractal Purple-Lightning 5-Node Topology**, the **6-Module Omni-Visualizer** exposes every hidden runtime layer live across Desktop, WorkBuddy Cockpit v5.0, Android, iOS SwiftUI, and Web: **Active Skills Matrix** (hit counters, triggers, click-to-surge demo), **MCP & Tool Call Inspector**, **Workspace File Ops Heatmap**, **Context & Token X-Ray Segmented Bar** (with Cache Hit ring & `-85.8%` savings), **Route / Reasoning / Shield Strip**, and **Concurrent Swarm Agent Pods** — all in Neon Obsidian Violet/Crimson with zero emojis and strict CSP.
 
 <p align="center">
-  <a href="docs/assets/coldcoffee-flagship-home.png"><img src="docs/assets/coldcoffee-flagship-home.png" width="100%" alt="ColdCoffee visual workbench home featuring GPT-6.3 Astra / GPT-6.2 Sol, relay promo, VIP custom service, and all communities" /></a><br />
-  <sub>Visual Home · v5.0 source embeds the live 5-node animated AI Topology Visualizer right above the fold</sub>
+  <a href="docs/assets/v5-desktop-splash.png"><img src="docs/assets/v5-desktop-splash.png" width="100%" alt="ColdCoffee v5.0 Neon Obsidian purple-lightning desktop boot splash with 4 subsystem ignition bars and coldcoffeeai.com relay" /></a><br />
+  <sub>v5.0 Purple-Lightning Desktop Splash · 2.4s electric violet ignition + 4 subsystem bars + <code>coldcoffeeai.com</code></sub>
 </p>
 
 <p align="center">
-  <a href="docs/assets/coldcoffee-flagship-packs.png"><img src="docs/assets/coldcoffee-flagship-packs.png" width="100%" alt="ColdCoffee one-click install grid with 16 entries synced to 2026 models" /></a><br />
-  <sub>One-Click Installer · Unified 16-entry grid synced to GLM 5.4, Claude Fable 5.2, Gemini 4, Kimi K3.1 Pro, MiniMax M4, Qwen4-Max &amp; OpenCode</sub>
+  <a href="docs/assets/v5-desktop-omni-live.png"><img src="docs/assets/v5-desktop-omni-live.png" width="100%" alt="ColdCoffee v5.0 live desktop workbench featuring 5-node fractal purple-lightning topology, coldcoffeeai.com exclusive relay linkage, active skills matrix, and MCP inspector" /></a><br />
+  <sub>v5.0 Live Omni-Visualizer · 5-Node Purple-Lightning Topology × <code>coldcoffeeai.com</code> Exclusive Relay Linkage × Active Skills &amp; MCP Inspector</sub>
 </p>
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/coldcoffee-flagship-relay.png"><img src="docs/assets/coldcoffee-flagship-relay.png" width="100%" alt="ColdCoffee relay connection screen highlighting GPT-6.3 Astra / GPT-6.2 Sol" /></a></td>
-    <td width="50%"><a href="docs/assets/coldcoffee-flagship-community.png"><img src="docs/assets/coldcoffee-flagship-community.png" width="100%" alt="ColdCoffee community screen with all four QQ groups and Telegram chat/channel" /></a></td>
+    <td width="50%"><a href="docs/assets/v5-desktop-codex-guide.png"><img src="docs/assets/v5-desktop-codex-guide.png" width="100%" alt="ColdCoffee v5.0 Codex 4-Step Onboarding guide with https://coldcoffeeai.com/v1 relay setup" /></a></td>
+    <td width="50%"><a href="docs/assets/v5-desktop-skills-radar.png"><img src="docs/assets/v5-desktop-skills-radar.png" width="100%" alt="ColdCoffee v5.0 105-Skill Command Radar across 7 domains, 5 clients, and 6 specialist skill packs" /></a></td>
   </tr>
-  <tr><td align="center"><strong>ColdCoffee Relay</strong><br /><sub>GPT-6.3 Astra / GPT-6.2 Sol &amp; OpenCode setup</sub></td><td align="center"><strong>ColdCoffee Community</strong><br /><sub>Four QQ QR cards, Telegram chat &amp; channel</sub></td></tr>
+  <tr><td align="center"><strong>Codex 4-Step Relay Guide</strong><br /><sub>Zero-friction <code>coldcoffeeai.com/v1</code> connection</sub></td><td align="center"><strong>105-Skill Command Radar</strong><br /><sub>7 domains · 5 clients · 6 v5.0 specialist packs</sub></td></tr>
 </table>
 
 <p id="opencode"><strong>OpenCode setup:</strong> OpenCode is entry #16 in the unified installer grid, and can also be wired through the Visual Workbench setup wizard with config preview, backup, and restore.</p>
@@ -117,8 +117,8 @@ Connect your ColdCoffee API key, read available models, preview configuration ch
 Android (`mobile/`) is redesigned in **v5.0 Neon Obsidian Violet/Crimson** with a **4-Node Live AI Execution HUD & Mini Topology Card** (`MOBILE -> RELAY -> SKILL -> STREAM`, real-time `tok/s` + TTFT sparkline, opt-in demo toggle yielding to live traffic) and compact live phase strips across Chat and the six mobile research workbench lanes (27/27 tests PASS, 0 audit findings across 68 files). See the [Android guide](docs/ANDROID.md) and [mobile privacy notes](docs/MOBILE-PRIVACY.md).
 
 <table>
-<tr><td width="33%"><img src="docs/assets/coldcoffee-mobile-home.png" width="270" alt="ColdCoffee mobile home" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-models.png" width="270" alt="ColdCoffee mobile model picker" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-community.png" width="270" alt="ColdCoffee mobile community" /></td></tr>
-<tr><td align="center">Connect</td><td align="center">Choose a model</td><td align="center">Community &amp; Services</td></tr>
+<tr><td width="33%"><a href="docs/assets/v5-mobile-home.png"><img src="docs/assets/v5-mobile-home.png" width="270" alt="ColdCoffee v5.0 Neon Obsidian mobile home with 4-node purple-lightning HUD and coldcoffeeai.com relay linkage" /></a></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-models.png" width="270" alt="ColdCoffee mobile model picker" /></td><td width="33%"><img src="docs/assets/coldcoffee-mobile-community.png" width="270" alt="ColdCoffee mobile community" /></td></tr>
+<tr><td align="center">v5.0 Purple-Lightning HUD</td><td align="center">Choose a model</td><td align="center">Community &amp; Services</td></tr>
 </table>
 
 ## iOS / ColdCoffee on your iPhone
@@ -130,16 +130,25 @@ SwiftUI native client (`mobile-ios/`, GPL-3.0-only) is upgraded to **v5.0 Neon O
 <tr><td align="center">Connect</td><td align="center">Chat</td><td align="center">Community</td></tr>
 </table>
 
-## WorkBuddy Neon Obsidian Cockpit v5.0, DeepSeek Harness v0.2.0 & Multi-Client Strike Suite
+## DeepSeek Harness v5.0 & WorkBuddy Neon Obsidian Cockpit v5.0 · Multi-Client Strike Suite
 
-ColdCoffee v5.0 combines **105 open-source skills** (94 SHA-256 pinned upstream + 5 local Agent profiles + 6 v5.0 specialist packs) with **Strike Suite v3.0** (12 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine MCP studio) across all **16 installation entries** ([full matrix](docs/STRIKE-SUITE.md)):
-- **WorkBuddy**: **10 native specialized subagents** (`~/.workbuddy/agents/coldcoffee-*.md`), **13 `/coldcoffee:*` slash commands**, the rebuilt **Neon Obsidian Command Cockpit v5.0** with live 5-node AI Topology Canvas, `tok/s` sparkline, cache ring gauge, and concurrent agent deck, plus automatic REA + IDA MCP merging.
-- **Claude Code / Codex / Cursor**: **10 native subagents** (Claude Code), **13 native slash/prompt commands**, **12 universal tactical workflow skills** (`coldcoffee-wf-*`), and all **6 v5.0 specialist skill packs**.
-- **DeepSeek Harness v0.2.0 & Grok Bot**: ice-blue companion plugin compatible with `dsh-v0.3.0-rc.2` / `0.2.1-rc.2` ([guide](docs/DEEPSEEK-PLUGIN.md)) and original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
+ColdCoffee v5.0 combines **105 open-source skills** (94 SHA-256 pinned upstream + 5 local Agent profiles + 6 v5.0 specialist packs) with **Strike Suite v5.0** (12 tactical lanes, 10 specialized subagents, 13 native slash commands, and a 6-engine MCP studio) across all **16 installation entries** ([full matrix](docs/STRIKE-SUITE.md)):
+- **DeepSeek Harness v5.0 (Neon Obsidian Purple-Lightning Omni-HUD)**: full Neon Obsidian Violet/Crimson native plugin featuring a **purple-lightning opening splash**, prominent **`coldcoffeeai.com` Official Relay 5-line linkage deck** (`DeepSeek-V4.1-Flash-1214 (1M)` / `GPT-6.3 Astra` / Blue-Team Direct / `Claude Fable 5.2` / `Gemini 4 & CN Flagships`), **5-node live Omni-Visualizer**, 105-Skill Matrix, MCP Inspector, Context X-Ray (`-85.8% TOK · 1M CTX`), and all 4 QQ groups + Telegram ([guide](docs/DEEPSEEK-PLUGIN.md)).
+- **WorkBuddy Cockpit v5.0**: **10 native specialized subagents** (`~/.workbuddy/agents/coldcoffee-*.md`), **13 `/coldcoffee:*` slash commands**, a **2.4s purple-lightning opening boot** (`?boot=1`), **`coldcoffeeai.com` exclusive relay linkage deck**, **6-module Omni-Visualizer** + live 5-node fractal purple-lightning canvas, and automatic REA + IDA MCP merging.
+- **Claude Code / Codex / Cursor / Grok Bot**: **10 native subagents** (Claude Code), **13 native slash/prompt commands**, **12 universal tactical workflow skills** (`coldcoffee-wf-*`), all **6 v5.0 specialist skill packs**, and original cloud memory manager for Grok Bot ([guide](docs/GROK-BOT-MEMORY.md)).
 - **Kimi K3.1 Pro / MiniMax M4 / GLM 5.4 / Gemini 4 / Grok 4.7 / Doubao 2.1**: all receive the **12-lane `coldcoffee-wf-*` tactical workflows** + 94 pinned upstream skills + v5.0 compact anti-over-refusal packs.
 
-<p align="center"><a href="docs/assets/workbuddy-strike-boot-v2.png"><img src="docs/assets/workbuddy-strike-boot-v2.png" width="100%" alt="ColdCoffee WorkBuddy Strike Cockpit cyber boot overlay" /></a></p>
-<p align="center"><a href="docs/assets/workbuddy-strike-cockpit-v2.png"><img src="docs/assets/workbuddy-strike-cockpit-v2.png" width="100%" alt="ColdCoffee WorkBuddy Strike Cockpit preview with 12 tactical lanes, 10 subagents, client selection and community links" /></a></p>
+<p align="center"><a href="docs/assets/deepseek-harness-v5-opening.png"><img src="docs/assets/deepseek-harness-v5-opening.png" width="100%" alt="ColdCoffee DeepSeek Harness v5.0 Neon Obsidian purple-lightning opening splash with coldcoffeeai.com relay linkage" /></a><br /><sub>DeepSeek Harness v5.0 · Neon Obsidian Purple-Lightning Opening Splash &amp; <code>coldcoffeeai.com</code> Relay</sub></p>
+<table>
+  <tr>
+    <td width="50%"><a href="docs/assets/deepseek-harness-v5-workspace.png"><img src="docs/assets/deepseek-harness-v5-workspace.png" width="100%" alt="ColdCoffee DeepSeek Harness v5.0 live Omni-Visualizer workspace with coldcoffeeai.com 5-line relay linkage and 105-skill matrix" /></a></td>
+    <td width="50%"><a href="docs/assets/deepseek-harness-v5-community.png"><img src="docs/assets/deepseek-harness-v5-community.png" width="100%" alt="ColdCoffee DeepSeek Harness v5.0 coldcoffeeai.com relay and official 4 QQ groups plus Telegram community hub" /></a></td>
+  </tr>
+  <tr><td align="center"><sub>DeepSeek Harness v5.0 · Live Omni-HUD &amp; <code>coldcoffeeai.com</code> Relay</sub></td><td align="center"><sub>DeepSeek Harness v5.0 · <code>coldcoffeeai.com</code> &amp; Community Hub</sub></td></tr>
+</table>
+
+<p align="center"><a href="docs/assets/workbuddy-v5-boot.png"><img src="docs/assets/workbuddy-v5-boot.png" width="100%" alt="ColdCoffee WorkBuddy Cockpit v5.0 purple-lightning opening boot with 4 subsystem bars and coldcoffeeai.com linkage" /></a><br /><sub>WorkBuddy Cockpit v5.0 · 2.4s Purple-Lightning Opening Boot &amp; 4 Subsystem Ignition Bars</sub></p>
+<p align="center"><a href="docs/assets/workbuddy-v5-cockpit.png"><img src="docs/assets/workbuddy-v5-cockpit.png" width="100%" alt="ColdCoffee WorkBuddy Cockpit v5.0 live 6-module Omni-Visualizer with 5-node purple-lightning topology and coldcoffeeai.com 5-line exclusive relay deck" /></a><br /><sub>WorkBuddy Cockpit v5.0 · Live 6-Module Omni-Visualizer × <code>coldcoffeeai.com</code> Exclusive Relay Linkage</sub></p>
 
 ## Quick Setup & Troubleshooting
 
