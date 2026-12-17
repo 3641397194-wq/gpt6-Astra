@@ -646,6 +646,9 @@ body[data-page="visual"] main { max-width: 1800px; }
 .vg-connect-summary p { font-size: 14px; color: #a7f3d0; margin: 0; }
 .vg-plan { border: 1px solid rgba(245, 158, 11, 0.45); padding: 18px; border-radius: 11px; background: rgba(245, 158, 11, 0.08); margin-top: 20px; font-size: 15px; color: #fde68a; overflow-wrap: anywhere; }
 .vg-plan ul { padding-left: 20px; margin-bottom: 0; line-height: 2; }
+.vg-plan-warning { margin: 14px 0 0; padding: 10px 14px; border: 1px solid rgba(244, 63, 94, 0.55); border-left: 3px solid var(--vg-crimson); border-radius: 8px; background: rgba(244, 63, 94, 0.14); color: #fecdd3; font-size: 14px; line-height: 1.7; }
+.vg-danger-alert { margin: 12px 0 0; padding: 11px 14px; border: 1px solid rgba(244, 63, 94, 0.62); border-left: 3px solid var(--vg-crimson); border-radius: 9px; background: rgba(244, 63, 94, 0.15); color: #fecdd3; font-size: 14px; font-weight: 600; line-height: 1.7; overflow-wrap: anywhere; }
+.vg-connected .vg-danger-alert { color: #fecdd3; margin-bottom: 14px; }
 .vg-dialog-status { font-size: 15px; line-height: 1.8; color: #d7d0ea; min-height: 24px; margin: 20px 0 0; }
 .vg-connected { border-top: 1px solid rgba(16, 185, 129, 0.42); margin-top: 24px; padding-top: 24px; }
 .vg-connected > strong { color: #6ee7b7; font-size: 21px; }

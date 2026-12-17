@@ -3,11 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { openCodeTarget, openCodeConfig } = require('./opencode-config');
 const { guardPath, atomic, friendlyFsWriteError } = require('../seat-transactions');
-const { clientHome, parseConfig, formatFor, validateCodexReferences, localizeCodexCatalogue, CODEX_CATALOGUE } = require('../client-config-safety');
+const { clientHome, parseConfig, formatFor, validateCodexReferences, localizeCodexCatalogue, inspectCodexGatewayConfig, lintCodexProvider, CODEX_CATALOGUE } = require('../client-config-safety');
 const { deepseekHarnessHome } = require('../deepseek-home');
 const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
+const CODEX_ACTIVE_PROCESS_WARNING = '检测到旧 Codex 进程未退出，请彻底关闭重开否则将继续消耗官方额度/旧配置';
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const read = file => fs.existsSync(file) ? fs.readFileSync(file) : null;
 const digest = data => data === null ? null : hash(data);
@@ -53,9 +55,91 @@ function ensureFile(file) {
     throw new Error(`配置文件类型或大小有误：${name} 实际大小为 ${st.size} 字节，超过安全上限 ${limitMb} MB（${MAX_CONFIG_BYTES} 字节，路径：${file}），请检查目标软件配置`);
   }
 }
+function parseCodexProcessOutput(stdout, { platform = process.platform, selfPid = process.pid, parentPid = process.ppid } = {}) {
+  const processes = [];
+  const seen = new Set();
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (platform === 'win32') {
+      const match = /^"([^"]+)","(\d+)"/.exec(line);
+      if (!match) continue;
+      const imageName = match[1].trim();
+      const pid = Number(match[2]);
+      if (!Number.isInteger(pid) || pid <= 0 || pid === selfPid || pid === parentPid || seen.has(pid)) continue;
+      if (/^codex(?:[-_.\s].*)?\.exe$/i.test(imageName)) {
+        seen.add(pid);
+        processes.push({ pid, name: imageName });
+      }
+      continue;
+    }
+    const match = /^(\d+)\s+(.*)$/.exec(line);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    const cmdline = match[2].trim();
+    if (!Number.isInteger(pid) || pid <= 0 || pid === selfPid || pid === parentPid || seen.has(pid)) continue;
+    if (/(?:coldcoffee|coldbrew|playwright|electron-builder)/i.test(cmdline)) continue;
+    if (/(?:^|\/)Codex\.app\/Contents\/MacOS\/Codex(?:\s|$)/i.test(cmdline)) {
+      seen.add(pid);
+      processes.push({ pid, name: 'Codex' });
+      continue;
+    }
+    const tokens = cmdline.split(/\s+/);
+    const exe = path.posix.basename(tokens[0] || '');
+    if (/^(?:ps|pgrep|grep|rg|awk|sed)$/i.test(exe)) continue;
+    if (/^codex(?:[-_.](?:cli|desktop|app|darwin|linux|aarch64|arm64|x86_64|x64).*)?$/i.test(exe)) {
+      seen.add(pid);
+      processes.push({ pid, name: exe });
+      continue;
+    }
+    if (/^(?:node|nodejs|bun|deno|env)$/i.test(exe)) {
+      const script = tokens.slice(1, 5).find(token => !token.startsWith('-') && /(?:^|\/)codex(?:\.[cm]?js)?$/i.test(token) && !/(?:^|\/)test-|\.test\./i.test(token));
+      if (script) {
+        seen.add(pid);
+        processes.push({ pid, name: path.posix.basename(script) });
+      }
+    }
+  }
+  return {
+    running: processes.length > 0,
+    processes: processes.slice(0, 8),
+    warning: processes.length > 0 ? CODEX_ACTIVE_PROCESS_WARNING : '',
+  };
+}
+
+function detectActiveCodexProcesses({ platform = process.platform, execFileImpl = execFile, timeoutMs = 1200, selfPid = process.pid, parentPid = process.ppid } = {}) {
+  const command = platform === 'win32' ? 'tasklist' : 'ps';
+  const args = platform === 'win32' ? ['/FO', 'CSV', '/NH'] : ['-eo', 'pid=,args='];
+  return new Promise(resolve => {
+    let settled = false;
+    let child = null;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guard);
+      resolve(result);
+    };
+    const empty = { running: false, processes: [], warning: '' };
+    const guard = setTimeout(() => {
+      try { child?.kill?.(); } catch {}
+      finish(empty);
+    }, Math.max(50, timeoutMs) + 200);
+    try {
+      child = execFileImpl(command, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024 }, (error, stdout) => {
+        if (error) return finish(empty);
+        try { finish(parseCodexProcessOutput(stdout, { platform, selfPid, parentPid })); }
+        catch { finish(empty); }
+      });
+    } catch {
+      finish(empty);
+    }
+  });
+}
+
 class ClientConnector {
-  constructor({ directory, engine, home = os.homedir(), env = process.env }) {
+  constructor({ directory, engine, home = os.homedir(), env = process.env, detectProcesses = null }) {
     this.directory = directory; this.engine = engine; this.plans = new Map(); this.home = home; this.planning = false;
+    this.detectProcesses = typeof detectProcesses === 'function' ? detectProcesses : detectActiveCodexProcesses;
     const scratch = path.join(engine.directory, 'engine-home');
     this.clients = [
       { id: 'codex', engineId: 'codex', name: 'Codex', ...locate(() => clientHome('codex', env, home)), scratch: path.join(scratch, '.codex'), restart: '在 Codex 中新建会话；桌面端请重新打开。' },
@@ -65,25 +149,107 @@ class ClientConnector {
     ];
   }
   client(id) { const client = this.clients.find(c => c.id === id); if (!client) throw new Error('请先选择支持自动接入的软件'); if (client.pathError) throw new Error(client.pathError); return client; }
+  engineRunning() {
+    if (typeof this.engine?.status === 'function') {
+      return this.engine.status()?.running === true && Number(this.engine.port) > 0;
+    }
+    return Number(this.engine?.port) > 0;
+  }
+  inspectRestoreWarnings(id, manifest) {
+    if (id !== 'codex' || manifest?.status !== 'applied') return [];
+    const row = manifest.writes.find(w => w.relative === 'config.toml');
+    if (!row || !row.backup || !/^\d+\.backup$/.test(row.backup)) return [];
+    try {
+      const backupFile = path.join(this.directory, manifest.id, row.backup);
+      const bytes = this.checkedRead(backupFile);
+      if (bytes === null) return [];
+      return lintCodexProvider(bytes).warnings;
+    } catch {
+      return [];
+    }
+  }
+  async detectRunningProcesses(id) {
+    if (id !== 'codex') return { running: false, processes: [], warning: '' };
+    try {
+      const result = await this.detectProcesses();
+      if (result && typeof result === 'object' && result.running) {
+        return {
+          running: true,
+          processes: Array.isArray(result.processes) ? result.processes : [],
+          warning: result.warning || CODEX_ACTIVE_PROCESS_WARNING,
+        };
+      }
+    } catch {}
+    return { running: false, processes: [], warning: '' };
+  }
   list() { return this.clients.map(({ id, name, root, restart, pathError, supportsSkills = true }) => {
-    if (pathError) return { id, name, detected: false, connected: false, restart, supportsSkills, error: pathError };
+    if (pathError) return { id, name, detected: false, connected: false, canRestore: false, needsReconnect: false, reconnectReason: '', restart, supportsSkills, error: pathError };
     const latest = this.latest(id);
-    let connected = latest?.status === 'applied', canRestore = false, error = '';
-    if (connected) {
+    const applied = latest?.status === 'applied';
+    const running = this.engineRunning();
+    const enginePort = Number(this.engine?.port) || 0;
+    let connected = applied, canRestore = false, error = '', configuredPort = Number(latest?.port) || 0;
+    if (applied) {
       try {
-        const states = latest.writes.map(w => {
-          const file = this.managedFile(this.client(id), w);
-          const bytes = this.checkedRead(file);
-          if (digest(bytes) !== w.after) throw new Error('接入配置已变更或丢失，请重新预览连接');
-          return { w, bytes };
-        });
-        // A legacy config can be byte-intact even though a separate catalogue
-        // is missing. It is then disconnected but its good backup can recover it.
-        canRestore = states.length > 0;
-        for (const { w, bytes } of states) this.validate(id, w.relative, bytes);
+        if (id === 'codex') {
+          let allByteIntact = latest.writes.length > 0;
+          const states = latest.writes.map(w => {
+            const file = this.managedFile(this.client(id), w);
+            const bytes = this.checkedRead(file);
+            const exact = digest(bytes) === w.after;
+            if (!exact) allByteIntact = false;
+            return { w, bytes, exact };
+          });
+          // A legacy config can be byte-intact even though a separate catalogue
+          // is missing. It is then disconnected but its good backup can recover it.
+          canRestore = allByteIntact;
+          for (const { w, bytes, exact } of states) {
+            if (bytes === null) throw new Error('接入配置已变更或丢失，请重新预览连接');
+            if (w.relative !== 'config.toml' && !exact) throw new Error('接入配置已变更或丢失，请重新预览连接');
+            this.validate(id, w.relative, bytes);
+          }
+          const configState = states.find(s => s.w.relative === 'config.toml');
+          if (configState) {
+            const info = inspectCodexGatewayConfig(configState.bytes);
+            if (info.isMagpie) {
+              configuredPort = info.port;
+            } else if (!configState.exact) {
+              throw new Error('接入配置已变更或丢失，请重新预览连接');
+            }
+          } else {
+            const configBytes = this.checkedRead(path.join(root, 'config.toml'));
+            if (configBytes !== null) {
+              this.validate(id, 'config.toml', configBytes);
+              const info = inspectCodexGatewayConfig(configBytes);
+              if (info.isMagpie) configuredPort = info.port;
+            }
+          }
+        } else {
+          const states = latest.writes.map(w => {
+            const file = this.managedFile(this.client(id), w);
+            const bytes = this.checkedRead(file);
+            if (digest(bytes) !== w.after) throw new Error('接入配置已变更或丢失，请重新预览连接');
+            return { w, bytes };
+          });
+          canRestore = states.length > 0;
+          for (const { w, bytes } of states) this.validate(id, w.relative, bytes);
+        }
       } catch (failure) { connected = false; error = failure.message; }
     }
-    return { id, name, detected: fs.existsSync(root), restart, supportsSkills, connected, canRestore, model: connected ? latest.model : '', needsReconnect: latest?.status === 'applied' && (!connected || latest.port !== this.engine.port), ...(error ? { error } : {}) };
+    let reconnectReason = '';
+    if (applied) {
+      if (!connected) reconnectReason = 'config-changed';
+      else if (!running) reconnectReason = 'engine-offline';
+      else if (configuredPort > 0 && configuredPort !== enginePort) reconnectReason = 'port-changed';
+    }
+    const needsReconnect = reconnectReason === 'port-changed' || reconnectReason === 'config-changed';
+    const restoreWarnings = canRestore ? this.inspectRestoreWarnings(id, latest) : [];
+    return {
+      id, name, detected: fs.existsSync(root), restart, supportsSkills, connected, canRestore,
+      model: connected ? latest.model : '', needsReconnect, reconnectReason,
+      ...(restoreWarnings.length ? { restoreWarnings } : {}),
+      ...(error ? { error } : {}),
+    };
   }); }
   managedFile(client, row) {
     if (typeof row?.relative !== 'string' || typeof row.file !== 'string') throw new Error('备份记录的目标路径有误');
@@ -178,15 +344,50 @@ class ClientConnector {
     for (const relative of names) dependencies.push(...this.validate(id, relative, effectiveRead(path.join(client.root, relative)), { read: effectiveRead }));
     // Install generated dependencies before the config that refers to them.
     writes.sort((a, b) => Number(a.relative === 'config.toml') - Number(b.relative === 'config.toml'));
+    let preflightWarnings = [];
+    if (id === 'codex') {
+      const originalConfig = originals.get('config.toml')?.before ?? null;
+      if (originalConfig !== null) {
+        try { preflightWarnings = lintCodexProvider(originalConfig).warnings; } catch {}
+      }
+    }
     if (port !== this.engine.port) throw new Error('本机网关端口发生变化，请重新预览');
-    return this.recordPlan(client, model, writes, { port, files: [...originals.values(), ...dependencies.filter(d => !changes.has(d.file))] });
+    return this.recordPlan(client, model, writes, { port, files: [...originals.values(), ...dependencies.filter(d => !changes.has(d.file))] }, preflightWarnings);
   }
-  recordPlan(client, model, writes, target) {
+  recordPlan(client, model, writes, target, warnings = []) {
     this.plans.clear();
-    if (!writes.length) return { unchanged: true, client: client.id, name: client.name, files: [], message: '当前配置已经接入这个模型' };
+    if (!writes.length) return { unchanged: true, client: client.id, name: client.name, files: [], message: '当前配置已经接入这个模型', ...(warnings.length ? { warnings } : {}) };
     const plan = { id: crypto.randomUUID(), client: client.id, model, time: Date.now(), writes, restart: client.restart, target };
     this.plans.set(plan.id, plan);
-    return { id: plan.id, client: client.id, name: client.name, model, files: writes.map(w => ({ name: w.relative, action: w.before === null ? '新建' : '备份并更新' })), restart: client.restart };
+    return { id: plan.id, client: client.id, name: client.name, model, files: writes.map(w => ({ name: w.relative, action: w.before === null ? '新建' : '备份并更新' })), restart: client.restart, ...(warnings.length ? { warnings } : {}) };
+  }
+  syncApplied(id) {
+    if (this.planning) throw new Error('客户端配置正在预览，请稍后刷新');
+    const client = this.client(id);
+    const manifest = this.latest(id);
+    if (manifest?.status !== 'applied') return { ok: false, updated: false };
+    const folder = path.join(this.directory, manifest.id);
+    let updated = false;
+    const nextWrites = manifest.writes.map(w => {
+      const file = this.managedFile(client, w);
+      const bytes = this.checkedRead(file);
+      if (bytes === null) throw new Error('接入配置已丢失，请重新接入');
+      this.validate(id, w.relative, bytes);
+      if (id === 'codex' && w.relative === 'config.toml') {
+        const info = inspectCodexGatewayConfig(bytes);
+        if (!info.isMagpie || (manifest.port > 0 && info.port !== manifest.port)) {
+          throw new Error('安装技能后配置未指向当前网关，请重新预览连接');
+        }
+      }
+      const nextAfter = digest(bytes);
+      if (nextAfter !== w.after) updated = true;
+      return { ...w, after: nextAfter };
+    });
+    if (updated) {
+      manifest.writes = nextWrites;
+      writeSafe(path.join(folder, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
+    }
+    return { ok: true, updated };
   }
   deploy(planId) {
     if (this.planning) throw new Error('客户端配置正在预览，请稍后连接');
@@ -245,7 +446,14 @@ class ClientConnector {
     }
     const restoredRead = file => restored.has(file) ? restored.get(file) : this.checkedRead(file);
     for (const w of manifest.writes) this.validate(id, w.relative, restoredRead(w.file), { read: restoredRead });
-    if (id === 'codex') this.validate(id, 'config.toml', restoredRead(path.join(client.root, 'config.toml')), { read: restoredRead });
+    let restoreWarnings = [];
+    if (id === 'codex') {
+      const restoredConfig = restoredRead(path.join(client.root, 'config.toml'));
+      this.validate(id, 'config.toml', restoredConfig, { read: restoredRead });
+      if (restoredConfig !== null) {
+        try { restoreWarnings = lintCodexProvider(restoredConfig).warnings; } catch {}
+      }
+    }
     const completed = [];
     try {
       for (const w of [...manifest.writes].reverse()) {
@@ -268,7 +476,7 @@ class ClientConnector {
       throw error;
     }
     manifest.status = 'restored'; fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
-    return { ok: true, client: id };
+    return { ok: true, client: id, ...(restoreWarnings.length ? { warnings: restoreWarnings } : {}) };
   }
 }
-module.exports = { ClientConnector, filesUnder, ensureFile, MAX_CONFIG_BYTES };
+module.exports = { ClientConnector, filesUnder, ensureFile, MAX_CONFIG_BYTES, detectActiveCodexProcesses, parseCodexProcessOutput, CODEX_ACTIVE_PROCESS_WARNING };

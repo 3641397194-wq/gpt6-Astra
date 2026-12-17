@@ -25,7 +25,7 @@ function validRelays(value) {
 }
 
 class VisualGateway {
-  constructor({ directory, resources, storage, fetchImpl = fetch, home, env, emit = () => {}, port }) {
+  constructor({ directory, resources, storage, fetchImpl = fetch, home, env, emit = () => {}, port, detectProcesses }) {
     this.directory = directory; this.emit = emit; this.fetchImpl = fetchImpl; this.providers = []; this.busy = false;
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.configFile = path.join(directory, 'relays.json');
@@ -35,7 +35,7 @@ class VisualGateway {
     this.vault = new KeyVault(path.join(directory, 'keys'), storage);
     this.bridge = new CredentialBridge({ vault: this.vault, providers: () => this.providers, fetchImpl });
     this.engine = new MagpieEngine({ directory, resources, port });
-    this.clients = new ClientConnector({ directory: path.join(directory, 'backups'), engine: this.engine, home, env });
+    this.clients = new ClientConnector({ directory: path.join(directory, 'backups'), engine: this.engine, home, env, detectProcesses });
     this.traceSalt = require('node:crypto').randomBytes(32); this.catalog = null; this.catalogTime = 0;
   }
   async start(recoveryId = null) {
@@ -293,8 +293,23 @@ class VisualGateway {
         if (!model) throw new Error('请选择中转提供的有效模型或路由组');
         return await this.clients.plan(input.client, model.id, model.context);
       }
-      if (action === 'connect') return this.clients.deploy(String(input.id || ''));
-      if (action === 'restore') return this.clients.restore(input.client);
+      if (action === 'connect') {
+        const result = this.clients.deploy(String(input.id || ''));
+        if (result?.client === 'codex') {
+          const proc = await this.clients.detectRunningProcesses('codex');
+          if (proc.running) return { ...result, activeProcesses: proc.processes, processWarning: proc.warning };
+        }
+        return result;
+      }
+      if (action === 'sync-client') return this.clients.syncApplied(input.client);
+      if (action === 'restore') {
+        const result = this.clients.restore(input.client);
+        if (result?.client === 'codex') {
+          const proc = await this.clients.detectRunningProcesses('codex');
+          if (proc.running) return { ...result, activeProcesses: proc.processes, processWarning: proc.warning };
+        }
+        return result;
+      }
       if (action === 'send' || action === 'demo') return await this.send({ ...input, demo: action === 'demo' });
       if (action === 'cancel') { this.abort?.abort(); return { ok: true }; }
       if (action === 'context') return await this.text(input);

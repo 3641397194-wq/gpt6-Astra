@@ -63,7 +63,7 @@
     </div>
     <section class="vg-card vg-history"><div class="vg-card-head"><div><h2>最近请求</h2><span id="vg-history-note" class="vg-subtle">点击一条，查看链路与上下文</span></div><div class="vg-history-actions"><select id="vg-filter" aria-label="筛选请求"><option value="all">全部请求</option><option value="real">真实中转</option><option value="demo">本机演示</option><option value="error">异常请求</option></select><button id="vg-refresh" class="vg-text-button">刷新</button></div></div><div id="vg-requests" class="vg-requests"><p class="vg-no-requests">还没有请求。接入软件后开始聊天，或先体验一次可视化。</p></div></section>
     <details class="vg-test-box"><summary>发一条测试消息 <span>真实模型请求会产生中转用量</span></summary><form id="vg-test-form"><label for="vg-test-input">测试内容</label><div><input id="vg-test-input" maxlength="16000" value="只回答：冷咖啡连接成功。"><button class="vg-primary" type="submit" id="vg-send">发送测试</button><button type="button" id="vg-cancel">停止</button></div></form><pre id="vg-response" aria-live="polite">在这里查看流式返回。</pre></details>
-    <details class="vg-test-box"><summary>本机连接信息与恢复 <span>其他客户端也可以接入这个网关</span></summary><p id="vg-endpoint" class="vg-small-note">网关准备中</p><div class="vg-utility-actions"><button id="vg-copy-connection" type="button">复制连接信息</button><button id="vg-restore" type="button" disabled>恢复接入前配置</button></div><p id="vg-restore-note" class="vg-small-note">备份保存在本机，恢复前核对文件是否又被修改。</p></details>
+    <details class="vg-test-box"><summary>本机连接信息与恢复 <span>其他客户端也可以接入这个网关</span></summary><p id="vg-endpoint" class="vg-small-note">网关准备中</p><div class="vg-utility-actions"><button id="vg-copy-connection" type="button">复制连接信息</button><button id="vg-restore" type="button" disabled>恢复接入前配置</button></div><p id="vg-restore-note" class="vg-small-note">备份保存在本机，恢复前核对文件是否又被修改。</p><p id="vg-restore-warning" class="vg-danger-alert" role="alert" hidden></p></details>
     <div class="vg-bottom-note"><span>冷咖啡原创界面 · 本机网关实时观测</span><div><button id="vg-console" class="vg-console-button">完整引擎 / 高级功能 ↗</button><button id="vg-about">关于与开源许可</button></div></div>
     <dialog id="vg-setup-dialog" class="vg-dialog" aria-labelledby="vg-setup-title">
       <div class="vg-dialog-head">
@@ -89,6 +89,7 @@
         <div class="vg-dialog-actions"><button type="button" data-vg-back="2">上一步</button><button id="vg-connect" class="vg-primary">检查配置变更 →</button></div>
         <div id="vg-connected" class="vg-connected" hidden>
           <strong>✓ 接入配置已写入</strong><p id="vg-restart-note"></p>
+          <p id="vg-process-warning" class="vg-danger-alert" role="alert" hidden></p>
           <div id="vg-activation-word"><span>在目标软件的对话框发送</span><button id="vg-copy-word">冷咖啡 ⧉</button></div>
           <p>开始聊天后，回到连接图查看真实请求。</p><button id="vg-finish" class="vg-primary">回到可视化工作台 →</button>
         </div>
@@ -107,7 +108,7 @@
     search.setAttribute('aria-label', '搜索模型名称或中转'); search.setAttribute('aria-controls', selectId);
     $(selectId).before(search); $(selectId).after(Object.assign(document.createElement('p'), { id: noteId, className: 'vg-small-note vg-model-results' }));
   }
-  const state = { snapshot: null, clients: [], models: [], client: 'codex', selected: '', routeId: null, private: true, stage: 1, plan: null, polling: null, starting: false, connectionError: '', lastSync: 0, modelQuery: '', modelSignature: '', setupRevision: 0, sending: false, formBusy: false, stream: '', historySignature: '', legacySignature: '', restoreConfirm: false };
+  const state = { snapshot: null, clients: [], models: [], client: 'codex', selected: '', routeId: null, private: true, stage: 1, plan: null, polling: null, starting: false, connectionError: '', lastSync: 0, modelQuery: '', modelSignature: '', setupRevision: 0, sending: false, formBusy: false, stream: '', historySignature: '', legacySignature: '', restoreConfirm: false, restoreAlert: '' };
   const panel = window.ColdCoffeeRoutingPanel.create({ $, state, call: (action, input) => call(action, input), number: value => number(value), detailRoute: route => detailRoute(route), detailContext: (route, kind, index) => detailContext(route, kind, index), changed: () => render() });
   const courier = window.ColdCoffeeCourier.create({ $, page });
   const parts = { system: ['系统提示', '#f43f5e'], tools: ['工具说明', '#a855f7'], skills: ['技能', '#22d3ee'], memory: ['工作说明', '#c084fc'], files: ['文件内容', '#10b981'], results: ['工具结果', '#fb7185'], chat: ['会话内容', '#94a3b8'] };
@@ -167,6 +168,7 @@
       $('vg-ready-title').textContent = `接到 ${client?.name || '所选软件'}`;
       $('vg-ready-text').textContent = `中转已验证 · ${state.models.length} 个可用模型 · 接入前保存备份`;
       $('vg-connected').hidden = true;
+      $('vg-process-warning').hidden = true; $('vg-process-warning').textContent = '';
     }
   }
   function clientSupportsSkills() {
@@ -190,9 +192,22 @@
     state.client = id;
     state.plan = null;
     state.restoreConfirm = false;
+    state.restoreAlert = '';
     $('vg-restore').textContent = '恢复接入前配置';
     syncClientSelection();
     render();
+  }
+  function clientStatusText(client, { compact = false } = {}) {
+    if (!client) return compact ? '点击接入 Codex' : '连接时创建配置';
+    if (client.reconnectReason === 'engine-offline') {
+      return state.starting ? '网关启动中…' : compact ? '网关未启动，请先启动网关' : '网关未启动，启动后即恢复';
+    }
+    if (client.reconnectReason === 'port-changed') return compact ? '网关端口已变更，请重新接入' : '网关端口已变更，需重新接入';
+    if (client.reconnectReason === 'config-changed') return compact ? '接入配置已变更，请重新接入' : '接入配置已变更，需重新接入';
+    if (client.needsReconnect) return compact ? '接入状态已变化，请重新接入' : '接入状态已变化，需重新接入';
+    if (client.connected) return compact ? '接入配置已写入' : '已写入接入配置';
+    if (client.error) return compact ? '配置异常，请检查' : '配置存在异常，请检查';
+    return compact ? `点击接入 ${client.name || 'Codex'}` : client.detected ? '发现配置目录' : '连接时创建配置';
   }
   async function openSetup(value = 1, clientId) {
     const revision = ++state.setupRevision;
@@ -208,7 +223,8 @@
       const button = document.createElement('button'); button.type = 'button'; button.className = 'vg-client-choice'; button.dataset.client = client.id;
       const mark = document.createElement('b'); mark.textContent = marks[client.id] || '⌘'; mark.setAttribute('aria-hidden', 'true');
       const name = document.createElement('strong'); name.textContent = client.name;
-      const note = document.createElement('span'); note.textContent = client.needsReconnect ? '端口已更新，需重新接入' : client.connected ? '已写入接入配置' : client.detected ? '发现配置目录' : '连接时创建配置';
+      const note = document.createElement('span'); note.textContent = clientStatusText(client);
+      if (client.error) button.title = client.error;
       button.disabled = state.formBusy;
       button.append(mark, name, note);
       button.addEventListener('click', () => { if (!state.formBusy) selectClient(client.id); });
@@ -281,11 +297,19 @@
     $('vg-port').textContent = engine.running ? `本机 :${engine.port}` : '点击重新启动';
     const agentNames = { codex: 'Codex', claude: 'Claude Code', 'claude-code': 'Claude Code', dsh: 'DeepSeek Harness', opencode: 'OpenCode', 'ColdCoffee-Workbench': '冷咖啡工作台' };
     $('vg-client-name').textContent = route?.demo ? '冷咖啡演示' : route ? agentNames[route.agent] || route.agent || 'Codex 客户端' : client?.name || 'Codex 客户端';
-    $('vg-client-status').textContent = route?.demo ? '来自软件内体验请求' : route ? '网关实际观测到的来源' : client?.connected ? '接入配置已写入' : '点击接入 Codex';
-    if (client?.needsReconnect) $('vg-client-status').textContent = '端口已调整，请重新接入';
+    $('vg-client-status').textContent = route?.demo ? '来自软件内体验请求' : route ? '网关实际观测到的来源' : clientStatusText(client, { compact: true });
+    if (client?.reconnectReason === 'port-changed' || client?.reconnectReason === 'config-changed' || client?.reconnectReason === 'engine-offline' || client?.needsReconnect) {
+      $('vg-client-status').textContent = clientStatusText(client, { compact: true });
+    }
     $('vg-endpoint').textContent = engine.running ? `API 地址：${engine.url}/v1 · 本机凭据：coldcoffee-local · 所选模型：${state.selected || '先验证中转'}` : '网关尚未启动，点击连接图里的网关节点重新启动。';
     $('vg-restore').disabled = !(client?.canRestore ?? client?.connected);
     $('vg-restore-note').textContent = `当前选择：${client?.name || 'Codex'}。恢复前核对配置与备份，保留接入后的其他修改。`;
+    const backupWarnText = client?.restoreWarnings?.length
+      ? `旧备份体检告警：接入前的旧 Codex 配置不完整（${client.restoreWarnings.join('；')}），直接恢复后可能报 404/401。`
+      : '';
+    const restoreWarningText = [state.restoreAlert, backupWarnText].filter(Boolean).join(' ');
+    $('vg-restore-warning').hidden = !restoreWarningText;
+    $('vg-restore-warning').textContent = restoreWarningText;
     const completed = routes.filter(r => r.done), successful = completed.filter(r => r.status >= 200 && r.status < 300 && !r.error);
     $('vg-count').textContent = number(routes.length); $('vg-success').textContent = completed.length ? `${Math.round(successful.length / completed.length * 100)}%` : '—';
     $('vg-success-note').textContent = completed.length ? `${successful.length} / ${completed.length} 条完成` : '等待第一条请求';
@@ -389,8 +413,14 @@
     if (state.starting) return; state.starting = true; connectionStatus();
     try {
       if (state.polling) await state.polling;
-      state.snapshot = await call('status'); state.clients = await call('clients');
-      if (!state.snapshot.engine.running) await call('start');
+      state.snapshot = await call('status');
+      if (!state.snapshot.engine.running) {
+        try { await call('start'); }
+        catch (startError) {
+          state.clients = await call('clients').catch(() => state.clients);
+          throw startError;
+        }
+      }
       state.clients = await call('clients'); await refresh();
     } catch (error) { state.connectionError = error.message; }
     finally { state.starting = false; if (state.snapshot) render(); else connectionStatus(); }
@@ -474,21 +504,45 @@
         if (plan.unchanged) { status(plan.message); return; }
         state.plan = plan; const list = document.createElement('ul');
         for (const file of plan.files) list.append(Object.assign(document.createElement('li'), { textContent: `${file.action} · ${file.name}` }));
-        $('vg-plan').replaceChildren(Object.assign(document.createElement('strong'), { textContent: '将更新以下配置，原文件先备份：' }), list); $('vg-plan').hidden = false;
+        const planNodes = [Object.assign(document.createElement('strong'), { textContent: '将更新以下配置，原文件先备份：' }), list];
+        if (plan.warnings?.length) {
+          const warnBox = Object.assign(document.createElement('p'), {
+            className: 'vg-plan-warning',
+            textContent: `接入前体检提醒：检测到原有 Codex 配置不完整（${plan.warnings.join('；')}）。本次接入会自动写入完整的本机网关配置；原文件会照常备份，但日后若恢复旧备份请注意补齐。`,
+          });
+          planNodes.push(warnBox);
+        }
+        $('vg-plan').replaceChildren(...planNodes); $('vg-plan').hidden = false;
         $('vg-connect').textContent = '备份并一键接入'; status('检查清楚后，点「备份并一键接入」完成。');
       } else {
         status('正在保存备份并写入配置…');
         const result = await call('connect', { id: state.plan.id }); state.plan = null;
+        let skillError = '';
         if (installSkills) {
           if (currentSetup(revision)) status('接入配置已写入，正在安装工作流与技能包…');
-          try { await window.coldbrew.beginner('install', { seat: client, confirm: true }); }
-          catch (error) { tell(`中转已接入；技能安装需继续处理：${error.message}。可到「一键破甲」重试。`); }
+          try {
+            await window.coldbrew.beginner('install', { seat: client, confirm: true });
+            try { await call('sync-client', { client }); } catch {}
+          }
+          catch (error) {
+            skillError = error.message;
+            tell(`中转已接入；技能安装需继续处理：${error.message}。可到「一键破甲」重试。`);
+          }
         }
+        state.restoreAlert = '';
         state.clients = await call('clients'); renderClients();
         if (currentSetup(revision)) {
           $('vg-plan').hidden = true; $('vg-connected').hidden = false; $('vg-restart-note').textContent = result.restart; $('vg-connect').hidden = true;
-          status('配置已写入；真实调用状态将在请求经过网关后更新。');
-        } else tell(`接入配置已写入。${result.restart || '请重新打开目标软件。'}`);
+          $('vg-process-warning').hidden = !result.processWarning;
+          $('vg-process-warning').textContent = result.processWarning || '';
+          status(result.processWarning
+            ? '配置已写入，但检测到旧 Codex 进程未退出，请彻底关闭重开后再发消息。'
+            : skillError
+              ? '接入配置已写入；技能安装未完成，可到「一键破甲」重试。'
+              : '配置已写入；真实调用状态将在请求经过网关后更新。');
+        } else {
+          tell([`接入配置已写入。${result.restart || '请重新打开目标软件。'}`, result.processWarning].filter(Boolean).join(' '));
+        }
         await refresh();
       }
     } catch (error) { if (currentSetup(revision)) { state.plan = null; $('vg-connect').textContent = '重新检查配置 →'; status(error.message); } }
@@ -497,6 +551,7 @@
   function resetClosedSetup() {
     state.setupRevision++; $('vg-key').value = ''; $('vg-key').type = 'password'; $('vg-key-toggle').textContent = '显示';
     $('vg-connect').hidden = false; $('vg-connect').textContent = '检查配置变更 →'; $('vg-plan').hidden = true; state.plan = null;
+    $('vg-process-warning').hidden = true; $('vg-process-warning').textContent = '';
   }
   function closeSetup() {
     // Clear sensitive input before close() queues its asynchronous event.
@@ -527,9 +582,25 @@
     navigator.clipboard.writeText(`API Base URL: ${state.snapshot.engine.url}/v1\nAPI Key: coldcoffee-local\nModel: ${state.selected}`).then(() => tell('已复制本机连接信息，其中包含的是本机凭据。')).catch(() => tell('请从连接信息区域手动复制本机地址。'));
   };
   $('vg-restore').onclick = async () => {
-    if (!state.restoreConfirm) { state.restoreConfirm = true; $('vg-restore').textContent = '确认恢复所选软件'; tell('再次点击确认恢复；接入后又发生变化的配置会保留，并提示你检查。'); return; }
+    const selectedClient = state.clients.find(c => c.id === state.client);
+    if (!state.restoreConfirm) {
+      state.restoreConfirm = true;
+      $('vg-restore').textContent = '确认恢复所选软件';
+      if (selectedClient?.restoreWarnings?.length) {
+        tell(`告警：接入前的旧 Codex 备份配置存在残缺（${selectedClient.restoreWarnings.join('；')}），直接恢复后可能无法连中转。确认仍要恢复请再次点击按钮。`);
+      } else {
+        tell('再次点击确认恢复；接入后又发生变化的配置会保留，并提示你检查。');
+      }
+      return;
+    }
     state.restoreConfirm = false; $('vg-restore').textContent = '恢复接入前配置';
-    try { await call('restore', { client: state.client }); state.clients = await call('clients'); await refresh(); tell('已恢复到接入前的配置，请重新打开目标软件。'); } catch (error) { tell(error.message); }
+    try {
+      const res = await call('restore', { client: state.client });
+      const alerts = [res?.processWarning, res?.warnings?.length ? `已恢复的旧配置存在残缺：${res.warnings.join('；')}` : ''].filter(Boolean);
+      state.restoreAlert = alerts.join(' ');
+      state.clients = await call('clients'); await refresh();
+      tell(['已恢复到接入前的配置，请重新打开目标软件。', ...alerts].join(' '));
+    } catch (error) { tell(error.message); }
   };
   $('vg-refresh').onclick = refresh; $('vg-filter').onchange = renderHistory;
   $('vg-privacy').onclick = () => { state.private = !state.private; $('vg-privacy').textContent = state.private ? '◉ 内容已隐藏' : '◎ 点击明细显示内容'; $('vg-privacy').setAttribute('aria-pressed', String(state.private)); render(); };

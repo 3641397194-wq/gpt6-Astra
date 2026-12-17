@@ -3,15 +3,65 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const net = require('node:net');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { readConfig } = require('./config-store');
 const PIN = require('./upstream.json');
+const PORT_CANDIDATES = Object.freeze([3436, 3437, 3438, 13436, 13437]);
 
-async function freePort(preferred = 0) {
+async function tryBindPort(port) {
   const server = net.createServer();
-  try { server.listen(preferred, '127.0.0.1'); await once(server, 'listening'); const port = server.address().port; await new Promise(resolve => server.close(resolve)); return port; }
-  catch (error) { server.close(); if (preferred) return freePort(); throw error; }
+  try {
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
+    const bound = server.address().port;
+    await new Promise(resolve => server.close(resolve));
+    return bound;
+  } catch (error) {
+    try { server.close(); } catch {}
+    throw error;
+  }
+}
+
+async function freePort(preferred = 0, options = {}) {
+  const bind = options.bind || tryBindPort;
+  if (!preferred) return bind(0);
+  const retries = Math.max(1, Number(options.retries ?? 3));
+  const retryDelayMs = Math.max(0, Number(options.retryDelayMs ?? 120));
+  for (let attempt = 0; attempt < retries; attempt++) {
+    try { return await bind(preferred); }
+    catch {
+      if (attempt + 1 < retries && retryDelayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+      }
+    }
+  }
+  const candidates = Array.isArray(options.candidates) ? options.candidates : PORT_CANDIDATES;
+  for (const candidate of candidates) {
+    if (!candidate || candidate === preferred) continue;
+    try { return await bind(candidate); } catch {}
+  }
+  return bind(0);
+}
+
+function shouldPersistPort(port, anchorPort, candidates = PORT_CANDIDATES) {
+  if (!Number.isInteger(port) || port <= 0) return false;
+  if (!anchorPort) return true;
+  return port === anchorPort || candidates.includes(port);
+}
+
+function forceKillProcess(child, { platform = process.platform, spawnSyncImpl = spawnSync } = {}) {
+  if (!child) return;
+  if (platform === 'win32' && Number.isInteger(child.pid) && child.pid > 0) {
+    try {
+      spawnSyncImpl('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        timeout: 3000,
+        stdio: 'ignore',
+      });
+    } catch {}
+  }
+  try { child.kill('SIGKILL'); } catch {}
 }
 function isolatedEnvironment({ directory, home, config, webKey, source = process.env }) {
   const inherited = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|PROGRAMFILES(?:\(X86\))?|PROGRAMDATA|LANG|LC_[A-Z_]+|TZ|SSL_CERT_FILE|SSL_CERT_DIR|(?:HTTP|HTTPS|ALL|NO)_PROXY)$/i;
@@ -23,8 +73,9 @@ function isolatedEnvironment({ directory, home, config, webKey, source = process
     MAGPIE_NO_ACCOUNTS: '1', DO_NOT_TRACK: '1', MAGPIE_WEB_KEY: webKey, MAGPIE_THEME: 'dark', MAGPIE_PARTNERS: 'off' });
 }
 class MagpieEngine {
-  constructor({ directory, resources, port = 3436 }) {
+  constructor({ directory, resources, port = 3436, stopGraceMs = 2500, forceKillWaitMs = 1500, forceKill = forceKillProcess }) {
     this.directory = directory; this.resources = resources; this.preferredPort = port;
+    this.stopGraceMs = stopGraceMs; this.forceKillWaitMs = forceKillWaitMs; this.forceKill = forceKill;
     this.process = null; this.starting = null; this.webKey = crypto.randomBytes(32).toString('hex');
     this.port = 0; this.webPort = 0; this.error = ''; this.logs = []; this.stopping = false;
   }
@@ -56,7 +107,8 @@ class MagpieEngine {
     const portFile = path.join(this.directory, 'gateway-port.json');
     let savedPort = 0;
     try { savedPort = Number(JSON.parse(fs.readFileSync(portFile, 'utf8')).port) || 0; } catch {}
-    this.port = await freePort(savedPort || this.preferredPort); this.webPort = await freePort();
+    const anchorPort = savedPort || this.preferredPort;
+    this.port = await freePort(anchorPort); this.webPort = await freePort();
     this.portChanged = savedPort > 0 && this.port !== savedPort;
     env.MAGPIE_ADDR = `127.0.0.1:${this.port}`;
     this.url = `http://127.0.0.1:${this.port}`; this.webUrl = `http://127.0.0.1:${this.webPort}`;
@@ -69,7 +121,14 @@ class MagpieEngine {
     const limit = Date.now() + 30000;
     while (Date.now() < limit) {
       if (!this.process || this.error) throw new Error(this.error || '网关启动中断');
-      try { await this.api('gateway/trace'); this.ready = true; fs.writeFileSync(portFile, JSON.stringify({ port: this.port }), { mode: 0o600 }); return this.status(); } catch { await new Promise(resolve => setTimeout(resolve, 150)); }
+      try {
+        await this.api('gateway/trace');
+        this.ready = true;
+        if (shouldPersistPort(this.port, anchorPort)) {
+          fs.writeFileSync(portFile, JSON.stringify({ port: this.port }), { mode: 0o600 });
+        }
+        return this.status();
+      } catch { await new Promise(resolve => setTimeout(resolve, 150)); }
     }
     await this.stop(); throw new Error('网关启动超时，请重试');
   }
@@ -84,7 +143,24 @@ class MagpieEngine {
   async stop() {
     this.stopping = true; this.ready = false;
     const child = this.process;
-    if (child) { const ended = once(child, 'exit').catch(() => {}); child.kill(); await Promise.race([ended, new Promise(resolve => setTimeout(resolve, 2500))]); this.process = null; }
+    if (!child) return;
+    const waitWithTimeout = (promise, ms) => new Promise(resolve => {
+      let settled = false;
+      const timer = setTimeout(() => { if (!settled) { settled = true; resolve(false); } }, ms);
+      if (typeof timer.unref === 'function') timer.unref();
+      promise.then(() => { if (!settled) { settled = true; clearTimeout(timer); resolve(true); } });
+    });
+    const alreadyExited = child.exitCode !== null || child.signalCode !== null;
+    if (!alreadyExited) {
+      const ended = once(child, 'exit').catch(() => {});
+      try { child.kill(); } catch {}
+      const exited = await waitWithTimeout(ended, this.stopGraceMs);
+      if (!exited && child.exitCode === null && child.signalCode === null) {
+        this.forceKill(child);
+        await waitWithTimeout(ended, this.forceKillWaitMs);
+      }
+    }
+    if (this.process === child) this.process = null;
   }
 }
-module.exports = { MagpieEngine, freePort, isolatedEnvironment };
+module.exports = { MagpieEngine, freePort, isolatedEnvironment, PORT_CANDIDATES, shouldPersistPort, forceKillProcess };

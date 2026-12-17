@@ -11,7 +11,7 @@ const visualScripts = new Set(['../shared/relay-models.js', '../shared/routing-v
 const relayScripts = new Set(['../shared/relay-models.js', '../shared/workbench-core.js', 'workbench.js']);
 const relayIds = ['Exact/Provider-Model', 'Vendor/Org/GPT-6.3-Astra-2026-12-11', 'gpt6.2-sol', 'gpt-6.1-sol', 'GPT-6.2-Astra'];
 const models = Array.from({ length: 240 }, (_, i) => ({ id: `fixture/model-${i}`, name: i === 0 ? 'gpt-6-astra' : i === 239 ? 'DeepSeek Harness' : `Model ${i}`, provider: i % 2 ? '冷咖啡测试中转' : '第二测试中转' }));
-const f = { running: false, failStart: true, failSnapshots: false, starts: 0, configureCalls: 0, connectCalls: 0, restoreCalls: 0, configuring: false, clipboard: [], warnings: [], models, holdConfigure: null, holdPlan: null };
+const f = { running: false, failStart: true, failSnapshots: false, starts: 0, configureCalls: 0, connectCalls: 0, restoreCalls: 0, syncClientCalls: 0, skillInstallCalls: 0, configuring: false, clipboard: [], warnings: [], models, holdConfigure: null, holdPlan: null, planWarnings: [], connectProcessWarning: '', restoreProcessWarning: '', restoreResultWarnings: [] };
 const clients = [{ id: 'codex', name: 'Codex', detected: true, connected: false }, { id: 'claude', name: 'Claude Code', detected: false, connected: false }, { id: 'deepseek', name: 'DeepSeek Harness', detected: true, connected: false }];
 const snapshot = () => ({ engine: { running: f.running, port: 12345, url: 'http://127.0.0.1:12345', error: '' }, encryption: false, configuring: f.configuring, providers: [{ id: 'coldcoffee', name: '冷咖啡中转', hasKey: true, models: ['model-0'] }], availableModels: f.models, routes: [], warnings: f.warnings, totals: {} });
 const report = { ok: false, fixtureOnly: true, checks: [], errors: [], externalRequests: [] };
@@ -30,9 +30,10 @@ const pause = () => { let release; const promise = new Promise(resolve => { rele
       if (action === 'start') { f.starts++; if (f.failStart) throw new Error('测试：网关启动暂时失败'); f.running = true; return snapshot(); }
       if (action === 'snapshot') { if (f.failSnapshots) throw new Error('测试：数据同步暂时中断'); return snapshot(); }
       if (action === 'configure') { f.configureCalls++; if (f.holdConfigure) await f.holdConfigure.promise; return snapshot(); }
-      if (action === 'plan') { if (f.holdPlan) await f.holdPlan.promise; return { id: 'fixture-plan', files: [{ action: '更新', name: 'config.toml' }] }; }
-      if (action === 'connect') { f.connectCalls++; return { restart: '重新打开测试客户端。' }; }
-      if (action === 'restore') { f.restoreCalls++; return {}; }
+      if (action === 'plan') { if (f.holdPlan) await f.holdPlan.promise; return { id: 'fixture-plan', files: [{ action: '更新', name: 'config.toml' }], ...(f.planWarnings.length ? { warnings: f.planWarnings } : {}) }; }
+      if (action === 'connect') { f.connectCalls++; return { restart: '重新打开测试客户端。', ...(f.connectProcessWarning ? { processWarning: f.connectProcessWarning } : {}) }; }
+      if (action === 'sync-client') { f.syncClientCalls++; return { ok: true, updated: true }; }
+      if (action === 'restore') { f.restoreCalls++; return { ok: true, ...(f.restoreProcessWarning ? { processWarning: f.restoreProcessWarning } : {}), ...(f.restoreResultWarnings.length ? { warnings: f.restoreResultWarnings } : {}) }; }
       throw new Error('Unexpected fixture action: ' + action);
     });
     await context.exposeFunction('fixtureClipboard', text => { f.clipboard.push(text); });
@@ -43,8 +44,17 @@ const pause = () => { let release; const promise = new Promise(resolve => { rele
       if (action === 'catalog') return { source: 'product' };
       throw new Error(`Unexpected relay fixture action: ${action}`);
     });
+    await context.exposeFunction('fixtureBeginner', async action => {
+      if (action === 'install') { f.skillInstallCalls++; return { ok: true }; }
+      throw new Error(`Unexpected beginner fixture action: ${action}`);
+    });
     await context.addInitScript(() => {
-      window.coldbrew = { gateway: (action, payload) => window.fixtureGateway(action, payload), onGateway: () => () => {}, openExternal: async () => {} };
+      window.coldbrew = {
+        gateway: (action, payload) => window.fixtureGateway(action, payload),
+        beginner: (action, payload) => window.fixtureBeginner(action, payload),
+        onGateway: () => () => {},
+        openExternal: async () => {},
+      };
       if (new URL(location.href).searchParams.has('advanced-relay')) window.coldbrew.relay = action => window.fixtureRelay(action);
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: text => window.fixtureClipboard(text) } });
     });
@@ -234,6 +244,45 @@ const pause = () => { let release; const promise = new Promise(resolve => { rele
     await page.locator('#vg-setup').click(); await page.locator('[data-vg-stage="3"]').click();
     assert.ok(await page.evaluate(() => { const r = document.getElementById('vg-setup-dialog').getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; }));
     await page.screenshot({ path: path.join(output, 'compact-model-picker.png') });
+    await page.locator('[data-vg-close="vg-setup-dialog"]').click();
+    // Verify reconnectReason distinctions, skill-sync, provider lint warnings and active process alerts
+    clients[0] = { id: 'codex', name: 'Codex', detected: true, connected: true, canRestore: true, needsReconnect: false, reconnectReason: 'engine-offline' };
+    clients[1] = { id: 'claude', name: 'Claude Code', detected: true, connected: true, canRestore: true, needsReconnect: true, reconnectReason: 'port-changed' };
+    clients[2] = { id: 'deepseek', name: 'DeepSeek Harness', detected: true, connected: false, canRestore: false, needsReconnect: true, reconnectReason: 'config-changed' };
+    await page.locator('#vg-setup').click();
+    await page.locator('#vg-clients button[data-client="codex"]').waitFor();
+    assert.match(await page.locator('#vg-clients button[data-client="codex"] span').textContent(), /网关未启动/);
+    assert.doesNotMatch(await page.locator('#vg-clients button[data-client="codex"] span').textContent(), /端口已更新/);
+    assert.match(await page.locator('#vg-clients button[data-client="claude"] span').textContent(), /端口已变更/);
+    assert.match(await page.locator('#vg-clients button[data-client="deepseek"] span').textContent(), /配置已变更/);
+    await page.locator('#vg-clients button[data-client="codex"]').click();
+    await page.locator('[data-vg-stage="3"]').click();
+    f.planWarnings = ['[model_providers.sss].base_url 末尾缺少 /v1，Codex 请求会返回 404'];
+    f.connectProcessWarning = '检测到旧 Codex 进程未退出，请彻底关闭重开否则将继续消耗官方额度/旧配置';
+    await page.locator('#vg-with-skills').check();
+    await page.locator('#vg-connect').click();
+    await page.locator('#vg-plan .vg-plan-warning').waitFor();
+    assert.match(await page.locator('#vg-plan .vg-plan-warning').textContent(), /末尾缺少 \/v1/);
+    clients[0] = { id: 'codex', name: 'Codex', detected: true, connected: true, canRestore: true, needsReconnect: false, reconnectReason: '', restoreWarnings: f.planWarnings };
+    await page.locator('#vg-connect').click();
+    await page.locator('#vg-connected:not([hidden])').waitFor();
+    assert.equal(f.skillInstallCalls, 1);
+    assert.equal(f.syncClientCalls, 1);
+    assert.equal(await page.locator('#vg-process-warning').isVisible(), true);
+    assert.match(await page.locator('#vg-process-warning').textContent(), /检测到旧 Codex 进程未退出/);
+    await page.locator('[data-vg-close="vg-setup-dialog"]').click();
+    assert.equal(await page.locator('#vg-restore').isDisabled(), false);
+    assert.equal(await page.locator('#vg-restore-warning').isVisible(), true);
+    assert.match(await page.locator('#vg-restore-warning').textContent(), /旧备份体检告警/);
+    f.restoreProcessWarning = f.connectProcessWarning;
+    f.restoreResultWarnings = f.planWarnings;
+    await page.locator('#vg-restore').click();
+    assert.match(await page.locator('#vg-banner').textContent(), /旧 Codex 备份配置存在残缺/);
+    await page.locator('#vg-restore').click();
+    await page.waitForFunction(() => document.querySelector('#vg-banner').textContent.includes('已恢复到接入前的配置'));
+    assert.match(await page.locator('#vg-banner').textContent(), /检测到旧 Codex 进程未退出/);
+    f.planWarnings = []; f.connectProcessWarning = ''; f.restoreProcessWarning = ''; f.restoreResultWarnings = [];
+    report.checks.push('reconnectReason labels distinguish engine-offline/port-changed/config-changed, skill install syncs client state, and provider lint + active Codex process warnings render prominently');
     await page.goto('http://coldcoffee-fixture.test/src/workbench/index.html?advanced-relay#relay');
     assert.equal(await page.locator('#relay-provider').isDisabled(), true);
     assert.equal(await page.locator('.relay-model-card button').first().isDisabled(), true);

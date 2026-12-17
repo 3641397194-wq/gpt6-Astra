@@ -9,7 +9,8 @@ const JSONC = require('jsonc-parser');
 const YAML = require('yaml');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const CODEX_CATALOGUE = 'magpie-models.json';
-const LOCAL_PROVIDER = /^http:\/\/127\.0\.0\.1:\d+\/v1$/;
+const LOCAL_PROVIDER = /^http:\/\/127\.0\.0\.1:\d+\/v1$/i;
+const BUILTIN_CODEX_PROVIDERS = new Set(['openai', 'oss', 'ollama', 'lmstudio']);
 
 function decode(bytes) {
   if (bytes === null) return '';
@@ -180,4 +181,105 @@ function validateCodexReferences(bytes, { root, home, scratch, read, depth = 0, 
   return dependencies;
 }
 
-module.exports = { parseConfig, formatFor, configRoot, clientHome, validateCodexReferences, localizeCodexCatalogue, CODEX_CATALOGUE };
+function hasAuthorizationHeader(headers) {
+  if (!object(headers)) return false;
+  return Object.entries(headers).some(([key, value]) => key.toLowerCase() === 'authorization' && typeof value === 'string' && value.trim().length > 0);
+}
+
+function inspectCodexGatewayConfig(bytes) {
+  if (bytes === null) return { data: null, isMagpie: false, port: 0, baseUrl: '' };
+  const data = parseConfig(bytes, 'toml', 'Codex config.toml');
+  const providerKey = typeof data.model_provider === 'string' ? data.model_provider.trim() : '';
+  const provider = providerKey && object(data.model_providers) ? data.model_providers[providerKey] : null;
+  const baseUrl = typeof provider?.base_url === 'string' ? provider.base_url.trim().replace(/\/+$/, '') : '';
+  const match = /^http:\/\/127\.0\.0\.1:(\d+)\/v1$/i.exec(baseUrl);
+  const port = match ? Number(match[1]) : 0;
+  return {
+    data,
+    isMagpie: providerKey === 'magpie' && port > 0,
+    port,
+    baseUrl,
+  };
+}
+
+function lintCodexProvider(input) {
+  const data = Buffer.isBuffer(input)
+    ? parseConfig(input, 'toml', 'Codex config.toml')
+    : typeof input === 'string'
+      ? parseConfig(Buffer.from(input, 'utf8'), 'toml', 'Codex config.toml')
+      : input;
+  if (!object(data)) return { ok: true, provider: '', baseUrl: '', issues: [], warnings: [], summary: '' };
+  const providerKey = typeof data.model_provider === 'string' ? data.model_provider.trim() : '';
+  if (!providerKey) return { ok: true, provider: '', baseUrl: '', issues: [], warnings: [], summary: '' };
+  const provider = object(data.model_providers) ? data.model_providers[providerKey] : null;
+  if (BUILTIN_CODEX_PROVIDERS.has(providerKey.toLowerCase()) && !object(provider)) {
+    return { ok: true, provider: providerKey, baseUrl: '', issues: [], warnings: [], summary: '' };
+  }
+  const issues = [];
+  let safeBaseUrl = '';
+  if (!object(provider)) {
+    issues.push({
+      code: 'missing-provider-section',
+      message: `配置指定了 model_provider = "${providerKey}"，但缺少 [model_providers.${providerKey}] 定义段`,
+    });
+  } else {
+    const rawBaseUrl = typeof provider.base_url === 'string' ? provider.base_url.trim() : '';
+    let isOfficialOpenAI = false;
+    let isLocalMagpie = false;
+    if (!rawBaseUrl) {
+      issues.push({
+        code: 'missing-base-url',
+        message: `[model_providers.${providerKey}] 缺少 base_url 地址`,
+      });
+    } else {
+      let parsed = null;
+      try { parsed = new URL(rawBaseUrl); } catch {}
+      if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+        issues.push({
+          code: 'invalid-base-url',
+          message: `[model_providers.${providerKey}].base_url 格式无效，请填写以 /v1 结尾的完整 API 地址`,
+        });
+      } else {
+        const cleanPath = parsed.pathname.replace(/\/+$/, '');
+        safeBaseUrl = `${parsed.origin}${cleanPath}`;
+        if (!/\/v1$/i.test(cleanPath)) {
+          issues.push({
+            code: 'missing-v1',
+            message: `[model_providers.${providerKey}].base_url 末尾缺少 /v1，Codex 请求会返回 404`,
+          });
+        }
+        isOfficialOpenAI = /(?:^|\.)(?:openai\.com|chatgpt\.com)$/i.test(parsed.hostname);
+        isLocalMagpie = providerKey === 'magpie' && LOCAL_PROVIDER.test(safeBaseUrl);
+      }
+    }
+    const skipExternalAuth = isLocalMagpie || isOfficialOpenAI || (providerKey === 'magpie' && !rawBaseUrl);
+    if (!skipExternalAuth) {
+      const hasEnvKey = typeof provider.env_key === 'string' && provider.env_key.trim().length > 0;
+      const hasBearer = typeof provider.experimental_bearer_token === 'string' && provider.experimental_bearer_token.trim().length > 0;
+      const hasHeader = hasAuthorizationHeader(provider.http_headers) || hasAuthorizationHeader(provider.env_http_headers);
+      if (!hasEnvKey && !hasBearer && !hasHeader) {
+        issues.push({
+          code: 'missing-auth-key',
+          message: `[model_providers.${providerKey}] 缺少 env_key 或 experimental_bearer_token，请求中转时不会携带 API Key`,
+        });
+      }
+      if (provider.requires_openai_auth !== false) {
+        issues.push({
+          code: 'missing-requires-openai-auth-false',
+          message: `[model_providers.${providerKey}] 缺少 requires_openai_auth = false，Codex 可能继续走官方登录态或报 401`,
+        });
+      }
+    }
+  }
+  const warnings = issues.map(item => item.message);
+  return {
+    ok: issues.length === 0,
+    provider: providerKey,
+    baseUrl: safeBaseUrl,
+    issues,
+    warnings,
+    summary: issues.length ? `检测到 Codex Provider「${providerKey}」配置不完整：${warnings.join('；')}。` : '',
+  };
+}
+
+module.exports = { parseConfig, formatFor, configRoot, clientHome, validateCodexReferences, localizeCodexCatalogue, inspectCodexGatewayConfig, lintCodexProvider, CODEX_CATALOGUE };
