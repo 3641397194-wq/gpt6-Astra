@@ -11,6 +11,8 @@ const {
   createCockpitServer,
   sanitizeSelfHealConfig,
   sanitizeEscalationPolicy,
+  sanitizeAdaptiveSloTuner,
+  sanitizeSloTunerMetrics,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeKernelMetrics,
@@ -23,6 +25,7 @@ const {
   V53_NAMED_EVENTS,
   V54_NAMED_EVENTS,
   V55_NAMED_EVENTS,
+  V56_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -410,10 +413,10 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(sse.frames.some(f => f.event === 'self_heal_started'), 'cockpit SSE must forward real kernel self_heal_started');
   assert.ok(sse.frames.some(f => f.event === 'self_heal_succeeded'), 'cockpit SSE must forward real kernel self_heal_succeeded');
 
-  // Verify cockpit /api/telemetry reflects real kernel v5.5.0 counters, waterfall, headroom, and recentOutcomes
+  // Verify cockpit /api/telemetry reflects real kernel v5.6.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.5.0');
+  assert.equal(KERNEL_VERSION, '5.6.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -430,10 +433,17 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.equal(tel.selfHeal.enableSchemaHealing, true);
   assert.equal(tel.selfHeal.maxSchemaRetries, 1);
   assert.equal(tel.selfHeal.escalationPolicy.enabled, false);
+  assert.equal(tel.selfHeal.enableMemoCache, true);
+  assert.equal(tel.selfHeal.enableCoalescing, true);
+  assert.equal(tel.selfHeal.enableMultimodalNormalize, true);
+  assert.equal(tel.selfHeal.adaptiveSloTuner.enabled, false);
   assert.equal(tel.selfHeal.autoCacheBreakpoints, false);
+  assert.ok(tel.metrics.sloTuner && typeof tel.metrics.sloTuner.effectiveBufferMs === 'number');
+  assert.ok(tel.metrics.sloTuner.globalGradient >= 0.5 && tel.metrics.sloTuner.globalGradient <= 1);
   assert.ok(Array.isArray(tel.circuits.routes) && tel.circuits.routes.length >= 1);
   assert.equal(tel.circuits.routes[0].routeId, 'primary');
   assert.ok(tel.circuits.routes[0].headroom && typeof tel.circuits.routes[0].headroom.status === 'string');
+  assert.ok(tel.circuits.routes[0].latencyGradient >= 0.5 && tel.circuits.routes[0].latencyGradient <= 1);
   assert.ok(Array.isArray(tel.circuits.routes[0].recentOutcomes));
   assert.ok(Array.isArray(tel.omni?.waterfall) && tel.omni.waterfall.length >= 1);
   assert.equal(tel.omni.waterfall.at(-1).routeId, 'primary');
@@ -443,13 +453,43 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok(tel.watchdog && typeof tel.watchdog.connectTimeoutMs === 'number');
   assert.ok(tel.hedging && typeof tel.hedging.enabled === 'boolean');
 
+  // Verify live v5.6 deterministic 0ms memo HIT flows end-to-end through real kernel -> cockpit SSE -> VisualGateway!
+  const memoSsePromise = readSseFrames(`${cockpitOrigin}/api/telemetry/stream`, { stopOnEvent: 'cache_memo_hit', timeoutMs: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const memoPayload = JSON.stringify({
+    model: 'gpt-6.3-astra',
+    temperature: 0,
+    messages: [{ role: 'user', content: 'Deterministic v5.6 memo check.' }],
+  });
+  const memoFirst = await fetch(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: memoPayload,
+  });
+  assert.equal(memoFirst.status, 200);
+  await memoFirst.json();
+  const memoSecond = await fetch(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: memoPayload,
+  });
+  assert.equal(memoSecond.status, 200);
+  assert.equal(memoSecond.headers.get('x-coldcoffee-cache'), 'HIT');
+  await memoSecond.json();
+  const memoSse = await memoSsePromise;
+  assert.ok(memoSse.frames.some(f => f.event === 'cache_memo_hit'), 'cockpit SSE must forward real kernel cache_memo_hit');
+  const telAfterMemo = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
+  assert.ok(telAfterMemo.metrics.memoHits >= 1);
+  assert.ok(telAfterMemo.metrics.memoEntries >= 1);
+  assert.equal(telAfterMemo.omni.waterfall.at(-1).flags.memoHit, true);
+
   // Verify live diagnostics export against real kernel
   const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
   assert.equal(diagRes.status, 200);
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.5.0');
+  assert.equal(diagJson.schemaVersion, '5.6.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
 
@@ -705,7 +745,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.5.0');
+  assert.equal(bundle.schemaVersion, '5.6.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -1110,9 +1150,9 @@ test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream nam
   assert.equal(tracesJson.routeHeadroom.length, 2);
   assert.equal(tracesJson.routeHeadroom[0].headroom.status, 'low');
 
-  // Diagnostics export includes v5.5 waterfall + headroom
+  // Diagnostics export includes v5.6 waterfall + headroom
   const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.5.0');
+  assert.equal(diag.schemaVersion, '5.6.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.waterfall.length, 3);
   assert.equal(diag.circuits.routes[0].headroom.status, 'low');
@@ -1252,8 +1292,223 @@ test('v5.5 telemetry forwarding: schema healing & cascade escalation metrics, es
   assert.equal(traces.countsByGroup.cascade, 2);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.5.0');
+  assert.equal(diag.schemaVersion, '5.6.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.schemaHealsLocal, 1);
   assert.equal(diag.metrics.escalationsTriggered, 1);
+});
+
+test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradient2 SLO tuner, base64 scrubbing, and v5.6 demos', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v56-');
+  const syntheticBase64 = `data:image/png;base64,${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='.repeat(2)}`;
+  const kernel = createFakeV51Kernel();
+  kernel.setSelfHeal({
+    enableMemoCache: true,
+    enableCoalescing: true,
+    memoTtlMs: 180000,
+    memoMaxEntries: 64,
+    memoMaxBytes: 4194304,
+    enableMultimodalNormalize: true,
+    adaptiveSloTuner: {
+      enabled: true,
+      minBufferMs: 250,
+      maxBufferMs: 900,
+      minHedgeMs: 800,
+      maxHedgeMs: 5000,
+      cleanStreakTarget: 10,
+    },
+  });
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.6.0';
+    s.metrics.memoHits = 7;
+    s.metrics.memoMisses = 3;
+    s.metrics.coalescedRequests = 4;
+    s.metrics.memoEntries = 18;
+    s.metrics.memoBytes = 65536;
+    s.metrics.multimodalRepairs = 2;
+    s.metrics.sloTuner = {
+      enabled: true,
+      effectiveBufferMs: 340,
+      effectiveHedgeMs: 1420,
+      effectiveHedgeRefillRate: 0.1,
+      cleanStreak: 14,
+      globalGradient: 0.93,
+    };
+    s.circuits = {
+      summary: { total: 2, closed: 2, halfOpen: 0, open: 0 },
+      routes: [
+        { routeId: 'coldcoffee-primary', state: 'CLOSED', ttftEwmaMs: 108, latencyEwmaMs: 250, recentOutcomes: ['ok', 'healed'] },
+        { routeId: 'coldcoffee-backup', state: 'CLOSED', ttftEwmaMs: 95, latencyEwmaMs: 220, recentOutcomes: ['ok'] },
+      ],
+    };
+    // Verify fallback merge of minTtftMs & latencyGradient from snapshot().routes[]
+    s.routes = [
+      { routeId: 'coldcoffee-primary', minTtftMs: 92.4, latencyGradient: 0.93 },
+      { routeId: 'coldcoffee-backup', minTtftMs: 86.2, latencyGradient: 0.98 },
+    ];
+    s.omni = {
+      shield: { memoHits: 7, coalescedRequests: 4, multimodalRepairs: 2, effectiveBufferMs: 340, globalGradient: 0.93 },
+      waterfall: [{
+        id: 'wf-v56-1',
+        ts: '2026-12-18T08:05:00.000Z',
+        routeId: 'coldcoffee-primary',
+        model: 'gpt-6.3-astra',
+        protocol: 'anthropic-messages',
+        status: 200,
+        totalMs: 4,
+        ttftMs: 0,
+        phases: { queueMs: 1, normalizeMs: 1, ttftMs: 0, streamMs: 2, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+        cacheHitPct: 100,
+        flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: true, coalesced: true, mediaRepaired: true },
+      }],
+    };
+    s.events = [
+      { seq: 1, type: 'multimodal_repaired', routeId: 'coldcoffee-primary', mediaType: 'image/jpeg', detectedType: 'image/png', count: 1, approxBytes: 184320, note: `never leak ${syntheticBase64}` },
+    ];
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  for (const sc of ['memo-coalesce', 'media-repair', 'slo-tuner']) assert.ok(DEMO_SCENARIOS.includes(sc));
+  for (const ev of ['cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted']) assert.ok(V56_NAMED_EVENTS.has(ev));
+  assert.ok(TRACE_FILTER_GROUPS.memo.has('cache_memo_hit'));
+  assert.ok(TRACE_FILTER_GROUPS.memo.has('request_coalesced'));
+  assert.ok(TRACE_FILTER_GROUPS.media.has('multimodal_repaired'));
+  assert.ok(TRACE_FILTER_GROUPS.slo.has('slo_tuner_adjusted'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.6.0');
+  assert.equal(tel.metrics.memoHits, 7);
+  assert.equal(tel.metrics.memoMisses, 3);
+  assert.equal(tel.metrics.coalescedRequests, 4);
+  assert.equal(tel.metrics.memoEntries, 18);
+  assert.equal(tel.metrics.memoBytes, 65536);
+  assert.equal(tel.metrics.multimodalRepairs, 2);
+  assert.equal(tel.metrics.sloTuner.enabled, true);
+  assert.equal(tel.metrics.sloTuner.effectiveBufferMs, 340);
+  assert.equal(tel.metrics.sloTuner.effectiveHedgeMs, 1420);
+  assert.equal(tel.metrics.sloTuner.cleanStreak, 14);
+  assert.equal(tel.metrics.sloTuner.globalGradient, 0.93);
+  assert.equal(tel.circuits.routes[0].minTtftMs, 92.4);
+  assert.equal(tel.circuits.routes[0].latencyGradient, 0.93);
+  assert.equal(tel.circuits.routes[1].minTtftMs, 86.2);
+  assert.equal(tel.circuits.routes[1].latencyGradient, 0.98);
+  assert.equal(tel.omni.shield.memoHits, 7);
+  assert.equal(tel.omni.shield.coalescedRequests, 4);
+  assert.equal(tel.omni.shield.multimodalRepairs, 2);
+  assert.equal(tel.omni.shield.effectiveBufferMs, 340);
+  assert.equal(tel.omni.shield.globalGradient, 0.93);
+  assert.equal(tel.omni.waterfall[0].flags.memoHit, true);
+  assert.equal(tel.omni.waterfall[0].flags.coalesced, true);
+  assert.equal(tel.omni.waterfall[0].flags.mediaRepaired, true);
+  assert.equal(tel.selfHeal.enableMemoCache, true);
+  assert.equal(tel.selfHeal.memoTtlMs, 180000);
+  assert.equal(tel.selfHeal.adaptiveSloTuner.enabled, true);
+
+  // Defense-in-depth: diagnostics export strips raw base64 data URIs
+  const diagLive = await (await fetch(`${origin}/api/diagnostics/export`)).json();
+  assert.equal(diagLive.schemaVersion, '5.6.0');
+  assert.equal(JSON.stringify(diagLive).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
+  assert.match(diagLive.recentEvents[0].note, /\[redacted-base64\]/);
+
+  // POST /api/self-heal clamps v5.6 memo & adaptiveSloTuner bounds
+  const shRes = await fetch(`${origin}/api/self-heal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enableMemoCache: false,
+      enableCoalescing: false,
+      memoTtlMs: 99999999,
+      memoMaxEntries: 2,
+      memoMaxBytes: 100,
+      enableMultimodalNormalize: false,
+      adaptiveSloTuner: { enabled: true, minBufferMs: 600, maxBufferMs: 200, minHedgeMs: 50, maxHedgeMs: 999999, cleanStreakTarget: 999 },
+    }),
+  });
+  assert.equal(shRes.status, 200);
+  const shJson = await shRes.json();
+  assert.equal(shJson.selfHeal.enableMemoCache, false);
+  assert.equal(shJson.selfHeal.enableCoalescing, false);
+  assert.equal(shJson.selfHeal.memoTtlMs, 3600000);
+  assert.equal(shJson.selfHeal.memoMaxEntries, 8);
+  assert.equal(shJson.selfHeal.memoMaxBytes, 65536);
+  assert.equal(shJson.selfHeal.enableMultimodalNormalize, false);
+  assert.equal(shJson.selfHeal.adaptiveSloTuner.enabled, true);
+  assert.equal(shJson.selfHeal.adaptiveSloTuner.minBufferMs, 600);
+  assert.equal(shJson.selfHeal.adaptiveSloTuner.maxBufferMs, 600);
+  assert.equal(shJson.selfHeal.adaptiveSloTuner.minHedgeMs, 100);
+  assert.equal(shJson.selfHeal.adaptiveSloTuner.maxHedgeMs, 30000);
+  assert.equal(shJson.selfHeal.adaptiveSloTuner.cleanStreakTarget, 100);
+
+  // Direct sanitizer helper checks
+  const cleanTuner = sanitizeAdaptiveSloTuner({ enabled: true, minBufferMs: 10, cleanStreakTarget: 0 });
+  assert.equal(cleanTuner.minBufferMs, 50);
+  assert.equal(cleanTuner.cleanStreakTarget, 1);
+  const cleanSloMetrics = sanitizeSloTunerMetrics({ enabled: true, globalGradient: 0.1, effectiveHedgeRefillRate: 9 });
+  assert.equal(cleanSloMetrics.globalGradient, 0.5);
+  assert.equal(cleanSloMetrics.effectiveHedgeRefillRate, 1);
+
+  // Standalone v5.6 demo scenarios stream named SSE frames + filter via /api/telemetry/traces?type=memo,media,slo
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const ssePromise = readSseFrames(`${standaloneOrigin}/api/telemetry/stream`, { stopOnEvent: 'slo_tuner_adjusted', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  for (const sc of ['memo-coalesce', 'media-repair', 'slo-tuner']) {
+    const r = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: sc, instant: true }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).scenario, sc);
+  }
+
+  const sse = await ssePromise;
+  const evNames = new Set(sse.frames.map(f => f.event));
+  for (const name of ['request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted']) {
+    assert.ok(evNames.has(name), `missing v5.6 SSE named event ${name}`);
+  }
+
+  const demoTel = await (await fetch(`${standaloneOrigin}/api/telemetry`)).json();
+  assert.equal(demoTel.metrics.memoHits, 1);
+  assert.equal(demoTel.metrics.memoMisses, 1);
+  assert.equal(demoTel.metrics.coalescedRequests, 1);
+  assert.equal(demoTel.metrics.memoEntries, 12);
+  assert.equal(demoTel.metrics.memoBytes, 48200);
+  assert.equal(demoTel.metrics.multimodalRepairs, 1);
+  assert.equal(demoTel.metrics.sloTuner.enabled, true);
+  assert.equal(demoTel.metrics.sloTuner.effectiveBufferMs, 320);
+  assert.equal(demoTel.metrics.sloTuner.globalGradient, 0.94);
+  assert.equal(demoTel.circuits.routes[0].minTtftMs, 92);
+  assert.equal(demoTel.circuits.routes[0].latencyGradient, 0.94);
+  assert.equal(demoTel.omni.waterfall.length, 2);
+  assert.equal(demoTel.omni.waterfall[0].flags.memoHit, true);
+  assert.equal(demoTel.omni.waterfall[0].flags.coalesced, true);
+  assert.equal(demoTel.omni.waterfall[1].flags.mediaRepaired, true);
+
+  const traces = await (await fetch(`${standaloneOrigin}/api/telemetry/traces?type=memo,media,slo`)).json();
+  assert.equal(traces.ok, true);
+  assert.equal(traces.matched, 4);
+  assert.equal(traces.countsByGroup.memo, 2);
+  assert.equal(traces.countsByGroup.media, 1);
+  assert.equal(traces.countsByGroup.slo, 1);
+
+  const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '5.6.0');
+  assert.equal(diag.sanitized, true);
+  assert.equal(diag.metrics.memoHits, 1);
+  assert.equal(diag.metrics.multimodalRepairs, 1);
+  assert.equal(diag.metrics.sloTuner.globalGradient, 0.94);
+  assert.match(diag.summaryMarkdown, /memo=1H\/1M/);
 });

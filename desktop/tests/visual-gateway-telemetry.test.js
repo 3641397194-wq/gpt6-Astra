@@ -261,11 +261,11 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(snap.telemetry.circuits.routes[0].ttftEwmaMs, 108.5);
   assert.equal(snap.telemetry.circuits.routes[0].recentOutcomes.length, 12);
 
-  // export-diagnostics IPC action returns sanitized v5.5 bundle with zero leaks
+  // export-diagnostics IPC action returns sanitized v5.6 bundle with zero leaks
   const diag = await gateway.execute('export-diagnostics');
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.5.0');
+  assert.equal(diag.schemaVersion, '5.6.0');
   assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
   assert.equal(diag.metrics.contextCompactions, 2);
   assert.equal(diag.metrics.toolJsonRepaired, 4);
@@ -283,15 +283,17 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(traces.matched, 1);
   assert.equal(traces.traces[0].type, 'tool_json_repaired');
 
-  // Regression #160: quoted POSIX and Windows paths must never corrupt JSON escape syntax
+  // Regression #160: quoted POSIX and Windows paths must never corrupt JSON escape syntax + base64 media redaction
   const quoted = gateway.scrubPayload({
     posix: 'ENOENT: no such file or directory, open "/Users/alice/config.json"',
     win: 'ENOENT: no such file or directory, open "C:\\Users\\alice\\config.json"',
+    media: `data:image/png;base64,${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='.repeat(2)}`,
   });
   assert.equal(quoted.posix, 'ENOENT: no such file or directory, open "[local-path]"');
   assert.equal(quoted.win, 'ENOENT: no such file or directory, open "[local-path]"');
+  assert.equal(quoted.media, 'data:image/png;base64,[redacted-media]');
 
-  // v5.2/v5.3/v5.4/v5.5 selfHeal toggles sync to kernel
+  // v5.2/v5.3/v5.4/v5.5/v5.6 selfHeal toggles sync to kernel
   const updated = await gateway.execute('self-heal-set', {
     enableContextCompaction: false,
     autoCacheBreakpoints: true,
@@ -301,6 +303,13 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
     enableSchemaHealing: false,
     maxSchemaRetries: 7,
     escalationPolicy: { enabled: true, fastRouteIds: ['fast-1'], frontierRouteIds: ['front-1'], maxEscalationRatio: 0.25 },
+    enableMemoCache: false,
+    enableCoalescing: false,
+    memoTtlMs: 60000,
+    memoMaxEntries: 999,
+    memoMaxBytes: 1000,
+    enableMultimodalNormalize: false,
+    adaptiveSloTuner: { enabled: true, minBufferMs: 300, maxBufferMs: 800, minHedgeMs: 900, maxHedgeMs: 4000, cleanStreakTarget: 12 },
     contextBudgetTokens: 16384,
   });
   assert.equal(updated.selfHeal.enableContextCompaction, false);
@@ -312,32 +321,47 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(updated.selfHeal.maxSchemaRetries, 2);
   assert.equal(updated.selfHeal.escalationPolicy.enabled, true);
   assert.deepEqual(updated.selfHeal.escalationPolicy.fastRouteIds, ['fast-1']);
+  assert.equal(updated.selfHeal.enableMemoCache, false);
+  assert.equal(updated.selfHeal.enableCoalescing, false);
+  assert.equal(updated.selfHeal.memoTtlMs, 60000);
+  assert.equal(updated.selfHeal.memoMaxEntries, 512);
+  assert.equal(updated.selfHeal.memoMaxBytes, 65536);
+  assert.equal(updated.selfHeal.enableMultimodalNormalize, false);
+  assert.equal(updated.selfHeal.adaptiveSloTuner.enabled, true);
+  assert.equal(updated.selfHeal.adaptiveSloTuner.cleanStreakTarget, 12);
   assert.equal(updated.selfHeal.contextBudgetTokens, 16384);
   assert.equal(kernelSelfHeal.autoCacheBreakpoints, true);
   assert.equal(kernelSelfHeal.maxContinuations, 2);
   assert.equal(kernelSelfHeal.maxSchemaRetries, 2);
+  assert.equal(kernelSelfHeal.memoMaxEntries, 512);
+  assert.equal(kernelSelfHeal.adaptiveSloTuner.enabled, true);
   assert.equal(kernelSelfHeal.contextBudgetTokens, 16384);
 
-  // v5.2/v5.3/v5.4/v5.5 demo scenarios emit v5.5 events
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'full-cycle']) {
+  // v5.2/v5.3/v5.4/v5.5/v5.6 demo scenarios emit v5.6 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'full-cycle']) {
     const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
     assert.equal(res.ok, true);
     assert.equal(res.scenario, sc);
   }
-  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn']) {
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted']) {
     assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
   }
-  const v55Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade' });
-  assert.equal(v55Traces.ok, true);
-  assert.ok(v55Traces.countsByGroup.loop >= 2);
-  assert.ok(v55Traces.countsByGroup.continue >= 1);
-  assert.ok(v55Traces.countsByGroup.headroom >= 1);
-  assert.ok(v55Traces.countsByGroup.schema >= 3);
-  assert.ok(v55Traces.countsByGroup.cascade >= 2);
-  assert.ok(Array.isArray(v55Traces.waterfall) && v55Traces.waterfall.length >= 5);
-  assert.ok(v55Traces.waterfall.some(w => w.flags.schemaHealed === true));
-  assert.ok(v55Traces.waterfall.some(w => w.flags.escalated === true));
-  assert.ok(Array.isArray(v55Traces.routeHeadroom));
+  const v56Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo' });
+  assert.equal(v56Traces.ok, true);
+  assert.ok(v56Traces.countsByGroup.loop >= 2);
+  assert.ok(v56Traces.countsByGroup.continue >= 1);
+  assert.ok(v56Traces.countsByGroup.headroom >= 1);
+  assert.ok(v56Traces.countsByGroup.schema >= 3);
+  assert.ok(v56Traces.countsByGroup.cascade >= 2);
+  assert.ok(v56Traces.countsByGroup.memo >= 2);
+  assert.ok(v56Traces.countsByGroup.media >= 1);
+  assert.ok(v56Traces.countsByGroup.slo >= 1);
+  assert.ok(Array.isArray(v56Traces.waterfall) && v56Traces.waterfall.length >= 7);
+  assert.ok(v56Traces.waterfall.some(w => w.flags.schemaHealed === true));
+  assert.ok(v56Traces.waterfall.some(w => w.flags.escalated === true));
+  assert.ok(v56Traces.waterfall.some(w => w.flags.memoHit === true && w.flags.coalesced === true));
+  assert.ok(v56Traces.waterfall.some(w => w.flags.mediaRepaired === true));
+  assert.ok(Array.isArray(v56Traces.routeHeadroom));
   const reset = await gateway.execute('demo-self-heal', { scenario: 'reset' });
   assert.equal(reset.telemetry.demoActive, false);
   assert.ok(events.some(e => e.type === 'demo_reset'));
@@ -364,7 +388,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
     getSelfHealConfig: () => ({ ...selfHeal }),
     setSelfHealConfig: (patch) => { selfHeal = { ...selfHeal, ...patch }; return { ...selfHeal }; },
     snapshot: () => ({
-      kernel: { running: true, version: '5.2.0', port: 14955 },
+      kernel: { running: true, version: '5.6.0', port: 14955 },
       selfHeal,
       circuits: {
         summary: { total: 1, closed: 1, halfOpen: 0, open: 0 },
@@ -373,6 +397,8 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
           state: 'CLOSED',
           ttftEwmaMs: 112.0,
           latencyEwmaMs: 240.0,
+          minTtftMs: 91.5,
+          latencyGradient: 0.94,
           recentOutcomes: ['ok', 'healed', 'fallback'],
         }],
       },
@@ -389,6 +415,13 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
         hedgesWon: 1,
         hedgesCancelled: 1,
         toolJsonRepaired: 2,
+        memoHits: 5,
+        memoMisses: 2,
+        coalescedRequests: 3,
+        memoEntries: 14,
+        memoBytes: 51200,
+        multimodalRepairs: 2,
+        sloTuner: { enabled: true, effectiveBufferMs: 360, effectiveHedgeMs: 1380, effectiveHedgeRefillRate: 0.1, cleanStreak: 11, globalGradient: 0.94 },
         totalPromptTokens: 40000,
         totalCachedTokens: 34000,
         totalCacheWriteTokens: 1200,
@@ -402,18 +435,50 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
         cacheHitRate: 85.4,
         throughputHistory: [{ ts: '2026-12-18T06:02:00.000Z', tps: 180.5, ttftMs: 112, activeStreams: 1, healEvents: 1 }],
       },
+      omni: {
+        waterfall: [{
+          id: 'wf-h-1',
+          routeId: 'coldcoffee-primary',
+          model: 'gpt-6.3-astra',
+          protocol: 'openai-chat',
+          status: 200,
+          totalMs: 4,
+          ttftMs: 0,
+          phases: { queueMs: 1, normalizeMs: 1, ttftMs: 0, streamMs: 2, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+          flags: { memoHit: true, coalesced: true, mediaRepaired: true },
+        }],
+      },
       events: [
         {
           seq: 1,
           type: 'context_compacted',
           routeId: 'coldcoffee-primary',
-          note: `leak ${leakedSecret} at ${home}/file; ENOENT open "/Users/alice/config.json" and open "C:\\Users\\alice\\config.json"`,
+          note: `leak ${leakedSecret} at ${home}/file; ENOENT open "/Users/alice/config.json" and open "C:\\Users\\alice\\config.json"; img data:image/png;base64,${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='.repeat(2)}`,
         },
         {
           seq: 2,
           type: 'tool_json_repaired',
           routeId: 'coldcoffee-primary',
           toolName: 'apply_patch',
+        },
+        {
+          seq: 3,
+          type: 'cache_memo_hit',
+          routeId: 'coldcoffee-primary',
+          cacheHeader: 'HIT',
+        },
+        {
+          seq: 4,
+          type: 'multimodal_repaired',
+          routeId: 'coldcoffee-primary',
+          mediaType: 'image/jpeg',
+          detectedType: 'image/png',
+        },
+        {
+          seq: 5,
+          type: 'slo_tuner_adjusted',
+          routeId: 'coldcoffee-primary',
+          globalGradient: 0.94,
         },
       ],
     }),
@@ -456,17 +521,34 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(tel.metrics.hedgesWon, 1);
   assert.equal(tel.metrics.hedgesCancelled, 1);
   assert.equal(tel.metrics.toolJsonRepaired, 2);
+  assert.equal(tel.metrics.memoHits, 5);
+  assert.equal(tel.metrics.memoMisses, 2);
+  assert.equal(tel.metrics.coalescedRequests, 3);
+  assert.equal(tel.metrics.memoEntries, 14);
+  assert.equal(tel.metrics.memoBytes, 51200);
+  assert.equal(tel.metrics.multimodalRepairs, 2);
+  assert.equal(tel.metrics.sloTuner.enabled, true);
+  assert.equal(tel.metrics.sloTuner.effectiveBufferMs, 360);
+  assert.equal(tel.metrics.sloTuner.globalGradient, 0.94);
   assert.equal(tel.metrics.estimatedTokensSaved, 28000);
   assert.equal(tel.metrics.cacheByProvider.anthropic.cacheWriteTokens, 1200);
   assert.equal(tel.metrics.p99TtftMs, 184);
+  assert.equal(tel.circuits.routes[0].minTtftMs, 91.5);
+  assert.equal(tel.circuits.routes[0].latencyGradient, 0.94);
+  assert.equal(tel.omni.waterfall[0].flags.memoHit, true);
+  assert.equal(tel.omni.waterfall[0].flags.coalesced, true);
+  assert.equal(tel.omni.waterfall[0].flags.mediaRepaired, true);
   assert.deepEqual(tel.circuits.routes[0].recentOutcomes, ['ok', 'healed', 'fallback']);
   assert.equal(tel.throughputHistory.length, 1);
 
-  const tracesRes = await fetch(`${boot.apiBase}/api/telemetry/traces?type=tool`, { headers });
+  const tracesRes = await fetch(`${boot.apiBase}/api/telemetry/traces?type=tool,memo,media,slo`, { headers });
   assert.equal(tracesRes.status, 200);
   const tracesJson = await tracesRes.json();
   assert.equal(tracesJson.ok, true);
-  assert.equal(tracesJson.matched, 1);
+  assert.equal(tracesJson.matched, 4);
+  assert.equal(tracesJson.countsByGroup.memo, 1);
+  assert.equal(tracesJson.countsByGroup.media, 1);
+  assert.equal(tracesJson.countsByGroup.slo, 1);
   assert.equal(tracesJson.traces[0].type, 'tool_json_repaired');
 
   const diagRes = await fetch(`${boot.apiBase}/api/diagnostics/export`, { headers });
@@ -474,8 +556,9 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const diag = await diagRes.json();
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.5.0');
+  assert.equal(diag.schemaVersion, '5.6.0');
   assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
+  assert.equal(JSON.stringify(diag).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.equal(JSON.stringify(diag).includes(home), false);
   assert.equal(JSON.stringify(diag).includes('/Users/alice'), false);
   assert.equal(JSON.stringify(diag).includes('C:\\\\Users\\\\alice'), false);
@@ -491,12 +574,26 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const upd = await (await fetch(`${boot.apiBase}/api/self-heal`, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode: 'aggressive', enableContextCompaction: false, autoCacheBreakpoints: true, contextBudgetTokens: 16000 }),
+    body: JSON.stringify({
+      mode: 'aggressive',
+      enableContextCompaction: false,
+      autoCacheBreakpoints: true,
+      enableMemoCache: false,
+      enableCoalescing: false,
+      enableMultimodalNormalize: false,
+      adaptiveSloTuner: { enabled: true, cleanStreakTarget: 15 },
+      contextBudgetTokens: 16000,
+    }),
   })).json();
   assert.equal(upd.ok, true);
   assert.equal(upd.selfHeal.mode, 'aggressive');
   assert.equal(upd.selfHeal.enableContextCompaction, false);
   assert.equal(upd.selfHeal.autoCacheBreakpoints, true);
+  assert.equal(upd.selfHeal.enableMemoCache, false);
+  assert.equal(upd.selfHeal.enableCoalescing, false);
+  assert.equal(upd.selfHeal.enableMultimodalNormalize, false);
+  assert.equal(upd.selfHeal.adaptiveSloTuner.enabled, true);
+  assert.equal(upd.selfHeal.adaptiveSloTuner.cleanStreakTarget, 15);
   assert.equal(upd.selfHeal.contextBudgetTokens, 16000);
   assert.equal(selfHeal.mode, 'aggressive');
 });
@@ -530,6 +627,9 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('scenario === "headroom-low"'), 'main.js must handle headroom-low demo scenario');
   assert.ok(mainSrc.includes('scenario === "schema-heal"'), 'main.js must handle schema-heal demo scenario');
   assert.ok(mainSrc.includes('scenario === "cascade-escalate"'), 'main.js must handle cascade-escalate demo scenario');
+  assert.ok(mainSrc.includes('scenario === "memo-coalesce"'), 'main.js must handle memo-coalesce demo scenario');
+  assert.ok(mainSrc.includes('scenario === "media-repair"'), 'main.js must handle media-repair demo scenario');
+  assert.ok(mainSrc.includes('scenario === "slo-tuner"'), 'main.js must handle slo-tuner demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
   assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
   assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
@@ -540,7 +640,11 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('enableSchemaHealing'), 'main.js must preserve v5.5 enableSchemaHealing');
   assert.ok(mainSrc.includes('maxSchemaRetries'), 'main.js must preserve v5.5 maxSchemaRetries');
   assert.ok(mainSrc.includes('escalationPolicy'), 'main.js must preserve v5.5 escalationPolicy');
-  assert.ok(mainSrc.includes('schemaVersion: "5.5.0"'), 'main.js diagnostics export must stamp schemaVersion 5.5.0');
+  assert.ok(mainSrc.includes('enableMemoCache'), 'main.js must preserve v5.6 enableMemoCache');
+  assert.ok(mainSrc.includes('enableCoalescing'), 'main.js must preserve v5.6 enableCoalescing');
+  assert.ok(mainSrc.includes('enableMultimodalNormalize'), 'main.js must preserve v5.6 enableMultimodalNormalize');
+  assert.ok(mainSrc.includes('adaptiveSloTuner'), 'main.js must preserve v5.6 adaptiveSloTuner');
+  assert.ok(mainSrc.includes('schemaVersion: "5.6.0"'), 'main.js diagnostics export must stamp schemaVersion 5.6.0');
   assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
   assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });
@@ -580,23 +684,43 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   assert.ok(after.metrics.cacheByProvider.gemini.hitPct > 0);
   assert.ok(after.metrics.cacheByProvider.deepseek.hitPct > 0);
 
-  // Triggering v5.4/v5.5 demos on idle kernel populates waterfall, headroom, schema, and cascade metrics cleanly
+  // Triggering v5.4/v5.5/v5.6 demos on idle kernel populates waterfall, headroom, schema, cascade, memo, media, and sloTuner metrics cleanly
   gateway.triggerDemoSelfHeal({ scenario: 'loop-break', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'headroom-low', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'schema-heal', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'cascade-escalate', instant: true });
-  const v55 = gateway.telemetry([]);
-  assert.equal(v55.metrics.loopsDetected, 1);
-  assert.equal(v55.metrics.loopsBroken, 1);
-  assert.equal(v55.metrics.headroomLowEvents, 1);
-  assert.equal(v55.metrics.schemaValidationsFailed, 1);
-  assert.equal(v55.metrics.schemaHealsLocal, 1);
-  assert.equal(v55.metrics.schemaHealsRetry, 1);
-  assert.equal(v55.metrics.escalationsTriggered, 1);
-  assert.equal(v55.metrics.escalationsSucceeded, 1);
-  assert.equal(v55.metrics.escalationRate, 0.34);
-  assert.equal(v55.omni.waterfall.length, 4);
-  assert.equal(v55.omni.waterfall[2].flags.schemaHealed, true);
-  assert.equal(v55.omni.waterfall[3].flags.escalated, true);
-  assert.equal(v55.circuits.routes[0].headroom.status, 'low');
+  gateway.triggerDemoSelfHeal({ scenario: 'memo-coalesce', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'media-repair', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'slo-tuner', instant: true });
+  const v56 = gateway.telemetry([]);
+  assert.equal(v56.metrics.loopsDetected, 1);
+  assert.equal(v56.metrics.loopsBroken, 1);
+  assert.equal(v56.metrics.headroomLowEvents, 1);
+  assert.equal(v56.metrics.schemaValidationsFailed, 1);
+  assert.equal(v56.metrics.schemaHealsLocal, 1);
+  assert.equal(v56.metrics.schemaHealsRetry, 1);
+  assert.equal(v56.metrics.escalationsTriggered, 1);
+  assert.equal(v56.metrics.escalationsSucceeded, 1);
+  assert.equal(v56.metrics.escalationRate, 0.34);
+  assert.equal(v56.metrics.memoHits, 1);
+  assert.equal(v56.metrics.memoMisses, 1);
+  assert.equal(v56.metrics.coalescedRequests, 1);
+  assert.equal(v56.metrics.multimodalRepairs, 1);
+  assert.equal(v56.metrics.sloTuner.enabled, true);
+  assert.equal(v56.metrics.sloTuner.effectiveBufferMs, 320);
+  assert.equal(v56.metrics.sloTuner.globalGradient, 0.94);
+  assert.equal(v56.omni.shield.memoHits, 1);
+  assert.equal(v56.omni.shield.coalescedRequests, 1);
+  assert.equal(v56.omni.shield.multimodalRepairs, 1);
+  assert.equal(v56.omni.shield.effectiveBufferMs, 320);
+  assert.equal(v56.omni.shield.globalGradient, 0.94);
+  assert.equal(v56.omni.waterfall.length, 6);
+  assert.equal(v56.omni.waterfall[2].flags.schemaHealed, true);
+  assert.equal(v56.omni.waterfall[3].flags.escalated, true);
+  assert.equal(v56.omni.waterfall[4].flags.memoHit, true);
+  assert.equal(v56.omni.waterfall[4].flags.coalesced, true);
+  assert.equal(v56.omni.waterfall[5].flags.mediaRepaired, true);
+  assert.equal(v56.circuits.routes[0].headroom.status, 'low');
+  assert.equal(v56.circuits.routes[0].minTtftMs, 92);
+  assert.equal(v56.circuits.routes[0].latencyGradient, 0.94);
 });

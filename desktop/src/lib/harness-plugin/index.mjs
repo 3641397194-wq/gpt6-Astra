@@ -59,6 +59,9 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   headroom: new Set(['headroom_low']),
   schema: new Set(['schema_validation_failed', 'schema_healed']),
   cascade: new Set(['cascade_escalated', 'cascade_budget_warn']),
+  memo: new Set(['cache_memo_hit', 'request_coalesced']),
+  media: new Set(['multimodal_repaired']),
+  slo: new Set(['slo_tuner_adjusted']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEFAULT_ESCALATION_POLICY = Object.freeze({
@@ -68,6 +71,14 @@ const DEFAULT_ESCALATION_POLICY = Object.freeze({
   maxEscalationRatio: 0.3,
   complexityInputTokens: 6000,
   complexityToolCount: 6,
+});
+const DEFAULT_ADAPTIVE_SLO_TUNER = Object.freeze({
+  enabled: false,
+  minBufferMs: 250,
+  maxBufferMs: 900,
+  minHedgeMs: 800,
+  maxHedgeMs: 5000,
+  cleanStreakTarget: 10,
 });
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
@@ -90,6 +101,13 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableSchemaHealing: true,
   maxSchemaRetries: 1,
   escalationPolicy: DEFAULT_ESCALATION_POLICY,
+  enableMemoCache: true,
+  enableCoalescing: true,
+  memoTtlMs: 300000,
+  memoMaxEntries: 128,
+  memoMaxBytes: 8388608,
+  enableMultimodalNormalize: true,
+  adaptiveSloTuner: DEFAULT_ADAPTIVE_SLO_TUNER,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -131,6 +149,24 @@ function sanitizeEscalationPolicy(raw, fallback = DEFAULT_ESCALATION_POLICY) {
     complexityInputTokens: clampInt(src.complexityInputTokens ?? base.complexityInputTokens, 256, 2000000, DEFAULT_ESCALATION_POLICY.complexityInputTokens),
     complexityToolCount: clampInt(src.complexityToolCount ?? base.complexityToolCount, 1, 128, DEFAULT_ESCALATION_POLICY.complexityToolCount),
   };
+}
+function sanitizeAdaptiveSloTuner(raw, fallback = DEFAULT_ADAPTIVE_SLO_TUNER) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_ADAPTIVE_SLO_TUNER, ...fallback } : { ...DEFAULT_ADAPTIVE_SLO_TUNER };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const minBufferMs = clampInt(src.minBufferMs ?? base.minBufferMs, 50, 5000, DEFAULT_ADAPTIVE_SLO_TUNER.minBufferMs);
+  const maxBufferMs = Math.max(minBufferMs, clampInt(src.maxBufferMs ?? base.maxBufferMs, 100, 10000, DEFAULT_ADAPTIVE_SLO_TUNER.maxBufferMs));
+  const minHedgeMs = clampInt(src.minHedgeMs ?? base.minHedgeMs, 100, 10000, DEFAULT_ADAPTIVE_SLO_TUNER.minHedgeMs);
+  const maxHedgeMs = Math.max(minHedgeMs, clampInt(src.maxHedgeMs ?? base.maxHedgeMs, 200, 30000, DEFAULT_ADAPTIVE_SLO_TUNER.maxHedgeMs));
+  const cleanStreakTarget = clampInt(src.cleanStreakTarget ?? base.cleanStreakTarget, 1, 100, DEFAULT_ADAPTIVE_SLO_TUNER.cleanStreakTarget);
+  return { enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled), minBufferMs, maxBufferMs, minHedgeMs, maxHedgeMs, cleanStreakTarget };
+}
+function sanitizeSloTunerMetrics(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const gradRaw = s.globalGradient;
+  const globalGradient = gradRaw !== null && gradRaw !== undefined && Number.isFinite(Number(gradRaw)) ? round4(Math.min(1, Math.max(0.5, Number(gradRaw)))) : 1;
+  const refillRaw = s.effectiveHedgeRefillRate;
+  const effectiveHedgeRefillRate = refillRaw !== null && refillRaw !== undefined && Number.isFinite(Number(refillRaw)) ? round4(Math.min(1, Math.max(0, Number(refillRaw)))) : 0.1;
+  return { enabled: Boolean(s.enabled), effectiveBufferMs: clampInt(s.effectiveBufferMs, 50, 10000, DEFAULT_SELF_HEAL.bufferMaxMs), effectiveHedgeMs: clampInt(s.effectiveHedgeMs, 100, 30000, 1200), effectiveHedgeRefillRate, cleanStreak: Math.max(0, Math.round(Number(s.cleanStreak) || 0)), globalGradient };
 }
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
@@ -185,6 +221,13 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     DEFAULT_SELF_HEAL.maxSchemaRetries
   );
   const escalationPolicy = sanitizeEscalationPolicy(src.escalationPolicy, base.escalationPolicy);
+  const enableMemoCache = typeof src.enableMemoCache === 'boolean' ? src.enableMemoCache : base.enableMemoCache !== false;
+  const enableCoalescing = typeof src.enableCoalescing === 'boolean' ? src.enableCoalescing : base.enableCoalescing !== false;
+  const memoTtlMs = clampInt(src.memoTtlMs ?? base.memoTtlMs, 1000, 3600000, DEFAULT_SELF_HEAL.memoTtlMs);
+  const memoMaxEntries = clampInt(src.memoMaxEntries ?? base.memoMaxEntries, 8, 512, DEFAULT_SELF_HEAL.memoMaxEntries);
+  const memoMaxBytes = clampInt(src.memoMaxBytes ?? base.memoMaxBytes, 65536, 67108864, DEFAULT_SELF_HEAL.memoMaxBytes);
+  const enableMultimodalNormalize = typeof src.enableMultimodalNormalize === 'boolean' ? src.enableMultimodalNormalize : base.enableMultimodalNormalize !== false;
+  const adaptiveSloTuner = sanitizeAdaptiveSloTuner(src.adaptiveSloTuner, base.adaptiveSloTuner);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -237,6 +280,13 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableSchemaHealing,
     maxSchemaRetries,
     escalationPolicy,
+    enableMemoCache,
+    enableCoalescing,
+    memoTtlMs,
+    memoMaxEntries,
+    memoMaxBytes,
+    enableMultimodalNormalize,
+    adaptiveSloTuner,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -304,6 +354,7 @@ function scrubDiagText(text, extraPaths = []) {
     .replace(/\b(sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{12,})\b/g, '[redacted]')
     .replace(/\b(ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})\b/g, '[redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[redacted-jwt]')
+    .replace(/\bdata:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,[A-Za-z0-9+/=\s]{40,}/gi, 'data:$1;base64,[redacted-media]')
     .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|mnt|private|var|tmp|opt|etc)\/)[^\s"'<>]*/g, '[local-path]');
 }
 function scrubDiagValue(value, extraPaths = [], depth = 0, seen = new WeakSet()) {
@@ -375,7 +426,7 @@ function sanitizeWaterfall(raw, extraPaths = []) {
       ttftMs: item.ttftMs !== null && item.ttftMs !== undefined && Number.isFinite(Number(item.ttftMs)) ? round1(Math.max(0, Number(item.ttftMs))) : numMs(p.ttftMs),
       phases: { queueMs: numMs(p.queueMs), normalizeMs: numMs(p.normalizeMs), ttftMs: numMs(p.ttftMs ?? item.ttftMs), streamMs: numMs(p.streamMs), healMs: numMs(p.healMs), toolRepairMs: numMs(p.toolRepairMs), continueMs: numMs(p.continueMs) },
       cacheHitPct: optPct(item.cacheHitPct),
-      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated) },
+      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated), memoHit: Boolean(f.memoHit), coalesced: Boolean(f.coalesced), mediaRepaired: Boolean(f.mediaRepaired) },
     };
   });
 }
@@ -383,11 +434,15 @@ function sanitizeCircuits(rawCircuits, extraPaths = [], fallbackRoutes = null) {
   const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
   const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
   const fallbackHeadroomById = new Map();
+  const fallbackRouteMetaById = new Map();
   if (Array.isArray(fallbackRoutes)) {
     for (const fr of fallbackRoutes) {
       if (!fr || typeof fr !== 'object') continue;
       const fid = String(fr.routeId || fr.id || '').trim();
-      if (fid && fr.headroom && typeof fr.headroom === 'object') fallbackHeadroomById.set(fid, fr.headroom);
+      if (fid) {
+        if (fr.headroom && typeof fr.headroom === 'object') fallbackHeadroomById.set(fid, fr.headroom);
+        fallbackRouteMetaById.set(fid, fr);
+      }
     }
   }
   const sourceRoutes = Array.isArray(src.routes) && src.routes.length > 0
@@ -440,6 +495,8 @@ function sanitizeCircuits(rawCircuits, extraPaths = [], fallbackRoutes = null) {
           ewmaLatencyMs: ewmaLat,
           openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
             ? Math.max(0, Math.round(Number(r.openUntil))) : null,
+          minTtftMs: (() => { const v = r.minTtftMs ?? fallbackRouteMetaById.get(routeId)?.minTtftMs; return v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null; })(),
+          latencyGradient: (() => { const v = r.latencyGradient ?? fallbackRouteMetaById.get(routeId)?.latencyGradient; return v !== null && v !== undefined && Number.isFinite(Number(v)) ? round4(Math.min(1, Math.max(0.5, Number(v)))) : 1; })(),
           headroom: sanitizeHeadroom(r.headroom || fallbackHeadroomById.get(routeId)),
           recentOutcomes,
           recentOutcomeDetails,
@@ -491,7 +548,7 @@ function eventMatchesTraceToken(ev, token) {
 }
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -566,6 +623,13 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const escalationsSucceeded = Math.max(0, Math.round(Number(m.escalationsSucceeded) || 0));
   const escalationRate = m.escalationRate !== null && m.escalationRate !== undefined && Number.isFinite(Number(m.escalationRate))
     ? round4(Math.min(1, Math.max(0, Number(m.escalationRate)))) : 0;
+  const memoHits = Math.max(0, Math.round(Number(m.memoHits) || 0));
+  const memoMisses = Math.max(0, Math.round(Number(m.memoMisses) || 0));
+  const coalescedRequests = Math.max(0, Math.round(Number(m.coalescedRequests) || 0));
+  const memoEntries = Math.max(0, Math.round(Number(m.memoEntries) || 0));
+  const memoBytes = Math.max(0, Math.round(Number(m.memoBytes) || 0));
+  const multimodalRepairs = Math.max(0, Math.round(Number(m.multimodalRepairs) || 0));
+  const sloTuner = sanitizeSloTunerMetrics(m.sloTuner);
   const healRates = normalizeRateAndPct(m.selfHealSuccessRate, m.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted);
   const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
   const totalInputTokens = Math.max(0, Math.round(Number(m.totalInputTokens) || 0));
@@ -623,6 +687,13 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     escalationsTriggered,
     escalationsSucceeded,
     escalationRate,
+    memoHits,
+    memoMisses,
+    coalescedRequests,
+    memoEntries,
+    memoBytes,
+    multimodalRepairs,
+    sloTuner,
     avgTtftMs: optNum(m.avgTtftMs),
     p50TtftMs: optNum(m.p50TtftMs),
     p95TtftMs: optNum(m.p95TtftMs),
@@ -879,7 +950,7 @@ export function createPluginRuntime(ctx, config = {}) {
       source,
       kernel: {
         running: Boolean(raw?.kernel?.running ?? raw?.running),
-        version: String(raw?.kernel?.version || '5.5.0'),
+        version: String(raw?.kernel?.version || '5.6.0'),
         port: Number(raw?.kernel?.port || 0) || 0,
       },
       selfHeal: { ...settings.selfHeal },
@@ -900,19 +971,19 @@ export function createPluginRuntime(ctx, config = {}) {
     const exportedAt = new Date().toISOString();
     const m = tel.metrics;
     const summaryMarkdown = [
-      '# ColdCoffee Harness Diagnostics (v5.5.0)',
+      '# ColdCoffee Harness Diagnostics (v5.6.0)',
       `- Exported: ${exportedAt}`,
       `- Source: ${tel.source}`,
       `- Kernel: ${tel.kernel.running ? 'RUNNING' : 'IDLE'} v${tel.kernel.version} (port ${tel.kernel.port})`,
       `- Self-Heal: ${tel.selfHeal.enabled ? 'ON' : 'OFF'} (mode=${tel.selfHeal.mode})`,
-      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered}`,
+      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} memo=${m.memoHits}H/${m.coalescedRequests}C mediaRepairs=${m.multimodalRepairs}`,
       `- Latency/Cache: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps}) | savedTokens=${m.estimatedTokensSaved}`,
       `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open}, waterfallSpans=${(tel.waterfall || []).length})`,
     ].join('\n');
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.5.0',
+      schemaVersion: '5.6.0',
       exportedAt,
       source: tel.source,
       environment: {

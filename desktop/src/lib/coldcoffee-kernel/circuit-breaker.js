@@ -311,6 +311,14 @@ function round4(value) {
   return Math.round(value * 10000) / 10000;
 }
 
+function computeMedian(values) {
+  if (!Array.isArray(values) || values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 function isRetryableStatus(status, bodySnippet = '') {
   const code = Number(status);
   if (Number.isFinite(code) && RETRYABLE_STATUS_CODES.has(code)) {
@@ -382,9 +390,37 @@ class CircuitBreaker {
     const burst = Number(options.hedgeBudgetBurst);
     const cost = Number(options.hedgeBudgetCost);
     this.hedgeBudgetRefill = Number.isFinite(refill) && refill >= 0 ? refill : 0.1;
+    this.baseHedgeBudgetRefill = this.hedgeBudgetRefill;
     this.hedgeBudgetBurst = Number.isFinite(burst) && burst > 0 ? burst : 5;
     this.hedgeBudgetCost = Number.isFinite(cost) && cost > 0 ? cost : 1.0;
     this._hedgeTokens = this.hedgeBudgetBurst;
+  }
+
+  setHedgeBudgetRefill(rate) {
+    const val = Number(rate);
+    if (!Number.isFinite(val) || val < 0) return this.hedgeBudgetRefill;
+    this.hedgeBudgetRefill = round4(Math.max(0, Math.min(1, val)));
+    return this.hedgeBudgetRefill;
+  }
+
+  getGlobalGradient(routes = []) {
+    const targetIds = new Set();
+    if (Array.isArray(routes) && routes.length > 0) {
+      for (const r of routes) {
+        if (r && r.id && r.enabled !== false) targetIds.add(String(r.id));
+      }
+    }
+    let sum = 0;
+    let count = 0;
+    for (const [id, rec] of this._records.entries()) {
+      if (targetIds.size > 0 && !targetIds.has(id)) continue;
+      if (rec.minTtftMs !== null && Number.isFinite(rec.latencyGradient)) {
+        sum += rec.latencyGradient;
+        count += 1;
+      }
+    }
+    if (count === 0) return 1.0;
+    return round4(Math.max(0.5, Math.min(1.0, sum / count)));
   }
 
   depositHedgeBudget(amount = null) {
@@ -421,6 +457,10 @@ class CircuitBreaker {
         routeId: id,
         state: STATES.CLOSED,
         ttftEwmaMs: null,
+        minTtftMs: null,
+        ttftSampleCount: 0,
+        recentTtftSamples: [],
+        latencyGradient: 1.0,
         latencyEwmaMs: null,
         successCount: 0,
         errorCount: 0,
@@ -557,6 +597,8 @@ class CircuitBreaker {
       routeId: rec.routeId,
       state: rec.state,
       ttftEwmaMs: rec.ttftEwmaMs,
+      minTtftMs: rec.minTtftMs,
+      latencyGradient: rec.latencyGradient,
       latencyEwmaMs: rec.latencyEwmaMs,
       successCount: rec.successCount,
       errorCount: rec.errorCount,
@@ -635,6 +677,27 @@ class CircuitBreaker {
       rec.ttftEwmaMs = rec.ttftEwmaMs === null
         ? round1(val)
         : round1(rec.ttftEwmaMs * (1 - this.ewmaAlpha) + val * this.ewmaAlpha);
+
+      // Envoy/Netflix Gradient2 unloaded baseline minTtftMs with gentle 1% upward decay every 100 samples
+      rec.ttftSampleCount += 1;
+      rec.recentTtftSamples.push(val);
+      if (rec.recentTtftSamples.length > 32) {
+        rec.recentTtftSamples.shift();
+      }
+      if (rec.minTtftMs === null) {
+        rec.minTtftMs = round1(val);
+      } else {
+        if (rec.ttftSampleCount % 100 === 0) {
+          rec.minTtftMs = round1(Math.max(1, rec.minTtftMs) * 1.01);
+        }
+        if (val < rec.minTtftMs) {
+          rec.minTtftMs = round1(val);
+        }
+      }
+      const routeP50 = computeMedian(rec.recentTtftSamples);
+      const baseMin = Math.max(1, rec.minTtftMs);
+      const curP50 = Math.max(1, routeP50 ?? val);
+      rec.latencyGradient = round4(Math.max(0.5, Math.min(1.0, baseMin / curP50)));
     }
 
     if (latencyMs !== null && Number.isFinite(Number(latencyMs)) && Number(latencyMs) >= 0) {
@@ -881,6 +944,49 @@ const DEFAULT_ESCALATION_POLICY = Object.freeze({
   complexityToolCount: 6,
 });
 
+const DEFAULT_ADAPTIVE_SLO_TUNER = Object.freeze({
+  enabled: false,
+  minBufferMs: 250,
+  maxBufferMs: 900,
+  minHedgeMs: 800,
+  maxHedgeMs: 5000,
+  cleanStreakTarget: 10,
+});
+
+function normalizeAdaptiveSloTuner(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_ADAPTIVE_SLO_TUNER };
+  }
+  const minBufRaw = Number(raw.minBufferMs);
+  const minBufferMs = Number.isFinite(minBufRaw)
+    ? Math.max(20, Math.min(5000, Math.floor(minBufRaw)))
+    : DEFAULT_ADAPTIVE_SLO_TUNER.minBufferMs;
+  const maxBufRaw = Number(raw.maxBufferMs);
+  const maxBufferMs = Number.isFinite(maxBufRaw)
+    ? Math.max(minBufferMs, Math.min(10000, Math.floor(maxBufRaw)))
+    : Math.max(minBufferMs, DEFAULT_ADAPTIVE_SLO_TUNER.maxBufferMs);
+  const minHedgeRaw = Number(raw.minHedgeMs);
+  const minHedgeMs = Number.isFinite(minHedgeRaw)
+    ? Math.max(20, Math.min(10000, Math.floor(minHedgeRaw)))
+    : DEFAULT_ADAPTIVE_SLO_TUNER.minHedgeMs;
+  const maxHedgeRaw = Number(raw.maxHedgeMs);
+  const maxHedgeMs = Number.isFinite(maxHedgeRaw)
+    ? Math.max(minHedgeMs, Math.min(30000, Math.floor(maxHedgeRaw)))
+    : Math.max(minHedgeMs, DEFAULT_ADAPTIVE_SLO_TUNER.maxHedgeMs);
+  const streakRaw = Number(raw.cleanStreakTarget);
+  const cleanStreakTarget = Number.isFinite(streakRaw)
+    ? Math.max(1, Math.min(100, Math.floor(streakRaw)))
+    : DEFAULT_ADAPTIVE_SLO_TUNER.cleanStreakTarget;
+  return {
+    enabled: Boolean(raw.enabled),
+    minBufferMs,
+    maxBufferMs,
+    minHedgeMs,
+    maxHedgeMs,
+    cleanStreakTarget,
+  };
+}
+
 function normalizeEscalationPolicy(raw) {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -984,6 +1090,7 @@ module.exports = {
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
   DEFAULT_ESCALATION_POLICY,
+  DEFAULT_ADAPTIVE_SLO_TUNER,
   RETRYABLE_STATUS_CODES,
   MAX_RATE_LIMIT_DELAY_MS,
   parseGoDurationMs,
@@ -991,6 +1098,7 @@ module.exports = {
   parseRetryAfterMs,
   parseRateLimitHeaders,
   normalizeEscalationPolicy,
+  normalizeAdaptiveSloTuner,
   evaluateCascadeComplexity,
   classifyFailure,
   isRetryableStatus,

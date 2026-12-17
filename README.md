@@ -4,7 +4,7 @@
   <h1>冷咖啡 v5.0 · <span class="model-name">GPT-6.3 Astra</span> / <span class="model-name">GPT-6.2 Sol</span></h1>
   <p><strong>霓虹黑曜紫红全端大改版 · 全链路一切皆可视化（Skill / MCP / 文件 / 上下文 / 路由 / 多 Agent + 紫电开场与拓扑）· 16 个一键安装入口 · 105 项开源技能 + 12 实战通道 · Codex 实测 Token -85.8%</strong></p>
   <p>冷咖啡 v5.0 全面升级为<strong>霓虹黑曜紫红（Neon Obsidian Violet / Crimson）</strong>视觉与工程体系：桌面工作台、WorkBuddy 指挥舱 v5.0、Android / iOS 客户端与 Web 门户同步引入<strong>实时 AI 工作流拓扑与遥测 HUD</strong>；核心保留并强化<strong>越狱与一键破甲</strong>双核底座，融合 <strong>105 项开源技能</strong>（94 项 SHA-256 校验上游技能 + 5 项本地 Agent 工作流 + <strong>6 项全新 v5.0 融合专精技能包</strong>）与 <strong>Strike Suite v3.0</strong>（12 大实战通道、10 名专精 Subagents、13 条原生斜杠、6 引擎标准 MCP 配置器）。在 <a href="https://coldcoffeeai.com/"><strong>coldcoffeeai.com</strong></a> 买 Key 直连冷咖啡付费中转（内置工作流）；需要装到本机的<strong>收费闭源破甲 / 定制破甲</strong>，直接进四个 QQ 群或 Telegram 联系管理。同步支持 <strong>GLM 5.4、Claude Fable 5.2、Gemini 4、DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4（含 MiniMax-M4-Highspeed）、Qwen4-Max、豆包 2.1</strong> 与 <strong>OpenCode</strong>。</p>
-  <p><a href="docs/TUTORIAL.md"><strong>新手保姆级图文教程 &amp; 报错速查 ↗</strong></a> &nbsp;·&nbsp; <a href="docs/RELAY-API.md"><strong>API 协议与测活速查 ↗</strong></a> &nbsp;·&nbsp; <a href="docs/KERNEL-V5.md"><strong>自研 Native Kernel v5.5 文档 ↗</strong></a> &nbsp;·&nbsp; <a href="https://coldcoffeeai.com/"><strong>开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>四个 QQ 群 &amp; TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>下载成品安装包 ↓</strong></a></p>
+  <p><a href="docs/TUTORIAL.md"><strong>新手保姆级图文教程 &amp; 报错速查 ↗</strong></a> &nbsp;·&nbsp; <a href="docs/RELAY-API.md"><strong>API 协议与测活速查 ↗</strong></a> &nbsp;·&nbsp; <a href="docs/KERNEL-V5.md"><strong>自研 Native Kernel v5.6 文档 ↗</strong></a> &nbsp;·&nbsp; <a href="https://coldcoffeeai.com/"><strong>开通冷咖啡中转 ↗</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡服务"><strong>闭源与定制破甲 ↓</strong></a> &nbsp;·&nbsp; <a href="#冷咖啡社群"><strong>四个 QQ 群 &amp; TG 社群 ↓</strong></a> &nbsp;·&nbsp; <a href="#下载"><strong>下载成品安装包 ↓</strong></a></p>
   <p><a href="#上手使用">Codex 4 步直连中转</a> · <a href="#v5核心突破">v5.0 实测与架构</a> · <a href="#软件界面">v5.0 霓虹黑曜界面</a> · <a href="#逆向渗透军火库">105 项开源技能库</a> · <a href="#一键安装目标">16 个安装入口</a> · <a href="#可视化路由">实时拓扑与路由</a> · <a href="#deepseek-harness">DeepSeek 插件</a> · <a href="#workbuddy-strike">WorkBuddy 指挥舱 v5.0</a> · <a href="#安卓手机端">Android / iOS</a></p>
   <p><sub>当前源码已升级至 ColdCoffee v5.0（已发布桌面成品 <code>4.0.0-preview.1</code> · Android <code>3.3.0-preview.10</code> · iOS 开发版 <code>3.3.0-preview.10</code>）· 官网 <a href="https://coldcoffeeai.com/">coldcoffeeai.com</a>（国内免梯直连 <code>/v1</code>）· TG 群 <a href="https://t.me/coolcoffeeai">t.me/coolcoffeeai</a> · TG 频道 <a href="https://t.me/chachachalkf">t.me/chachachalkf</a></sub></p>
 </div>
@@ -15,7 +15,7 @@
 
 <h2 id="v5核心突破">ColdCoffee v5.0 核心突破 · 自研内核 × 实时拓扑 × 融合技能 × 实测减负提效</h2>
 <p align="center"><img src="docs/assets/coldcoffee-v5-architecture.svg" width="100%" alt="冷咖啡 v5.0 四大核心突破：实时五节点 AI 拓扑可视化、Codex 实测 Token 降 85.8%、105 项融合开源技能与全平台霓虹黑曜界面" /></p>
-<p><strong>自研 ColdCoffee Native Kernel v5.5（零外部依赖纯 Node.js 本机回环内核）：</strong>内置多协议流式路由与双向桥接（<code>/v1/responses</code> · <code>/v1/chat/completions</code> · <code>/v1/messages</code> · <code>/v1beta/models/*</code>）、失败分类三态 EWMA 熔断器与请求头感知限流余量（<code>CLOSED / OPEN / HALF_OPEN</code>）、预首字透明自愈、流式工具 JSON 零损修复、复读环路自动熔断、断流无缝续接、四模型家族 Prompt Cache 经济学统计、跨厂商 <code>json_schema</code> 归一化与两阶段结构化自愈（0ms 本地类型修复 + JSONPath 反馈重试）、确定性快慢模型级联升级（Cascade Escalation）、7 阶段 <code>omni.waterfall</code> 请求瀑布流与零泄露密钥脱敏器，并集成<strong>冷咖啡官方中转（<code>coldcoffeeai.com</code>）专属可视化联动引擎（<code>ColdCoffeeRelayLink</code>）</strong>。<a href="docs/KERNEL-V5.md">查看自研内核 v5.5 架构、端点与 6 客户端直连文档 ↗</a></p>
+<p><strong>自研 ColdCoffee Native Kernel v5.6（零外部依赖纯 Node.js 本机回环内核）：</strong>内置多协议流式路由与双向桥接（<code>/v1/responses</code> · <code>/v1/chat/completions</code> · <code>/v1/messages</code> · <code>/v1beta/models/*</code>）、失败分类三态 EWMA 熔断器与请求头感知限流余量（<code>CLOSED / OPEN / HALF_OPEN</code>）、预首字透明自愈、流式工具 JSON 零损修复、复读环路自动熔断、断流无缝续接、四模型家族 Prompt Cache 经济学统计、跨厂商 <code>json_schema</code> 归一化与两阶段结构化自愈、确定性快慢模型级联升级（Cascade Escalation）、多租户 Singleflight 单飞合并与 0ms LRU 缓存（<code>X-ColdCoffee-Cache</code>）、12 字节 O(1) 多模态 Vision/PDF MIME 嗅探规范化、Envoy/Netflix Gradient2 闭环自适应 SLO 调谐、7 阶段 <code>omni.waterfall</code> 请求瀑布流与零泄露密钥脱敏器，并集成<strong>冷咖啡官方中转（<code>coldcoffeeai.com</code>）专属可视化联动引擎（<code>ColdCoffeeRelayLink</code>）</strong>。<a href="docs/KERNEL-V5.md">查看自研内核 v5.6 架构、端点与 6 客户端直连文档 ↗</a></p>
 
 <h3>公开提示词引擎 v4.0 vs v5.0 真机 Codex CLI A/B 实测</h3>
 <p>v5.0 将全部 11 套公开席位提示词与 11 条工作流升级为<strong>紧凑按需调度控制面</strong>（Python 与 JS 11/11 字节完全一致，全部 86 个分立 <code>SKILL.md</code> 文件仍按需落盘），去除每轮系统提示词中的冗余元数据与误触发词，强化「先看真实工作区 / 自包含任务零空转工具」双轨约束与大白话四件套交付（通俗类比 → ASCII 架构图 → 完整可运行代码 → 1-2-3 复验与回滚）。以下为本机真实 <code>codex-cli</code>（<code>model_reasoning_effort="high"</code>，隔离 <code>CODEX_HOME</code>，5 项真实开发/内核/逆向任务 × 2 模型 × 2 版本 = 20 组实时对照）实测结果：</p>
@@ -33,7 +33,7 @@
 </table>
 <p><sub>注：全部 11 套席位公开包体积统一由 <code>43.8K–46.0K</code> 字符压缩至 <code>5.15K–7.29K</code> 字符；其中 <code>gpt-6.2-astra</code> 5 项全任务平均耗时由 <code>24.7s</code> 降至 <code>12.7s</code>（<code>-48.7%</code>），实测输入 Token 降幅 <code>-85.0%</code>。</sub></p>
 
-<h3 id="kernel-v55-showcase">Native Kernel v5.5 双主题实机展台 &amp; v5.0 -> v5.5 工程成绩单</h3>
+<h3 id="kernel-v55-showcase">Native Kernel v5.6 演进成绩单 &amp; 双主题实机展台</h3>
 <p>工作台与 WorkBuddy 战情指挥舱同步支持<strong>暗黑霓虹黑曜（Dark）与高对比浅色（Light）双主题</strong>（下两张实机图已配置 GitHub <code>&lt;picture&gt;</code> 自动跟随系统/页面明暗主题切换，零个人密钥，使用隔离演示流）：</p>
 <p align="center">
   <picture>
@@ -41,7 +41,7 @@
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/coldcoffee-v55-workbench-light.png" />
     <img src="docs/assets/coldcoffee-v55-workbench-dark.png" width="100%" alt="冷咖啡 v5.5 桌面工作台双主题实机界面，展示 7 阶段请求瀑布流、SCHEMA HEAL 与 CASCADE ESC 盾牌遥测、缓存经济学与多端联动" />
   </picture><br />
-  <strong>Workbench v5.5 实机双主题（暗黑 / 浅色自适应）· 7 阶段请求瀑布流 × Schema 自愈 &amp; 级联升级护盾 × 4 厂商缓存统计</strong>
+  <strong>Workbench 实机双主题（暗黑 / 浅色自适应）· 7 阶段请求瀑布流 × Schema 自愈 &amp; 级联升级护盾 × 4 厂商缓存统计</strong>
 </p>
 <p align="center">
   <picture>
@@ -49,17 +49,18 @@
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/coldcoffee-v55-cockpit-light.png" />
     <img src="docs/assets/coldcoffee-v55-cockpit-dark.png" width="100%" alt="冷咖啡 WorkBuddy 指挥舱 v5.5 双主题实机界面，展示 5 节点实时拓扑、限流余量条与 SCH / ESC 遥测护盾" />
   </picture><br />
-  <strong>WorkBuddy Cockpit v5.5 实机双主题（暗黑 / 浅色自适应）· 5 节点拓扑 × 限流余量监控 × <code>SCH</code> / <code>ESC</code> 实时遥测</strong>
+  <strong>WorkBuddy Cockpit 实机双主题（暗黑 / 浅色自适应）· 5 节点拓扑 × 限流余量监控 × <code>SCH</code> / <code>ESC</code> 实时遥测</strong>
 </p>
 <table>
-<tr><th align="left">v5.0 -> v5.5 工程演进验证项</th><th align="left">实测结果（本机零外发回环基准 &amp; CI 全量复验）</th><th align="left">覆盖范围与定位</th></tr>
+<tr><th align="left">v5.0 -> v5.6 工程演进验证项</th><th align="left">实测结果（本机零外发回环基准 &amp; CI 全量复验）</th><th align="left">覆盖范围与定位</th></tr>
 <tr><td><strong>并发 SSE 压测（Tier 100 / 200 / 300）</strong></td><td><strong><code>300/300 PASS</code></strong>（<code>392.0 req/s</code> · <code>heapDelta +10.59 MB</code> · <code>active=0</code> · <code>inFlight=0</code>；Tier 100 <code>975.9 req/s</code>，<code>p95 97.08ms</code>）</td><td>纯 Node.js 回环多协议代理并发稳态与零连接泄漏</td></tr>
 <tr><td><strong>Native Kernel v5.5.0 功能套件</strong></td><td><strong><code>17/17</code> 场景 <code>100/100</code></strong> · <strong><code>32/32</code> 遥测键全验</strong>（含 2 阶段 Schema 自愈 <code>9/9</code>、确定性级联升级 <code>9/9</code>）</td><td>自愈、协议桥接、能力归一化、压缩、防复读、断流续接、限流余量、Schema、级联</td></tr>
+<tr><td><strong>Native Kernel v5.6.0 架构能力</strong></td><td><strong>Singleflight 单飞合并 + 0ms 租户隔离 LRU 缓存</strong>（<code>X-ColdCoffee-Cache</code>）· <strong>12B O(1) 多模态 Vision/PDF MIME 嗅探</strong>（零 base64 遥测）· <strong>Gradient2 自适应 SLO 调谐</strong></td><td>重复请求零重复计费与首领断连保活、防跨厂商 400 多模态错误、拥塞限流防风暴</td></tr>
 <tr><td><strong>公开提示词包规范（25 文件）</strong></td><td>卫生评分 <strong><code>76.5 -> 100.0/100</code></strong>（<code>0</code> 表情 / <code>0</code> 泄露 / <code>0</code> 冗余触发词 / <code>0</code> 重复规则 / <code>25/25</code> 契约覆盖）</td><td>11 席位包 + 11 工作流 + 6 融合技能 + 共享契约模块</td></tr>
 <tr><td><strong>席位渲染体积再精简（11 席位）</strong></td><td>紧凑估算 Token <strong><code>2,059 -> 1,251</code>（再降 <code>-39.2%</code>）</strong>，11 席位共享字节级一致 <code>&lt;engineering_contract&gt;</code> 缓存前缀</td><td>对齐跨厂商 Prompt Cache 前缀，减少无效寒暄与误拒</td></tr>
-<tr><td><strong>全仓单元测试与双端自检</strong></td><td><strong><code>390/390 PASS</code></strong>（含 <code>32/32</code> 内核单测 + <code>25/25</code> 提示词引擎单测）+ Python/JS 11/11 字节一致自检</td><td><code>cd desktop &amp;&amp; npm run check</code> · <code>node desktop/scripts/eval-kernel-bench.cjs</code></td></tr>
+<tr><td><strong>全仓单元测试与双端自检</strong></td><td><strong><code>390+</code> 单测全绿</strong>（含内核、提示词引擎、工作台、指挥舱）+ Python/JS 11/11 字节一致自检</td><td><code>cd desktop &amp;&amp; npm run check</code> · <code>node desktop/scripts/eval-kernel-bench.cjs</code></td></tr>
 </table>
-<p><sub>完整架构、v5.0–v5.5 演进对照、25+ 脱敏遥测事件、6 客户端（Codex CLI / Claude Code / Cursor / Cline / OpenCode / Gemini CLI）直连配置见 <a href="docs/KERNEL-V5.md"><strong><code>docs/KERNEL-V5.md</code> ↗</strong></a>。</sub></p>
+<p><sub>完整架构、v5.0–v5.6 演进对照、30+ 脱敏遥测事件、6 客户端（Codex CLI / Claude Code / Cursor / Cline / OpenCode / Gemini CLI）直连配置见 <a href="docs/KERNEL-V5.md"><strong><code>docs/KERNEL-V5.md</code> ↗</strong></a>。</sub></p>
 
 <table id="模型焦点" class="model-spotlight">
 <tr><th align="left" width="50%">核心旗舰 · GPT-6.3 Astra</th><th align="left" width="50%">核心旗舰 · GPT-6.2 Sol</th></tr>

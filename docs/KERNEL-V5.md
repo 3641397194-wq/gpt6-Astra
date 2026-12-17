@@ -1,10 +1,10 @@
-# ColdCoffee Native Kernel v5.5
+# ColdCoffee Native Kernel v5.6
 
-ColdCoffee Native Kernel v5.5.0 is a self-developed, zero-external-dependency, multi-protocol streaming AI runtime kernel written in pure Node.js standard library modules (`node:http`, `node:https`, `node:crypto`, `node:events`, `node:url`, `node:string_decoder`).
+ColdCoffee Native Kernel v5.6.0 is a self-developed, zero-external-dependency, multi-protocol streaming AI runtime kernel written in pure Node.js standard library modules (`node:http`, `node:https`, `node:crypto`, `node:events`, `node:url`, `node:string_decoder`).
 
-It binds strictly to `127.0.0.1` loopback by default, proxies OpenAI Responses (`/v1/responses`), OpenAI Chat Completions (`/v1/chat/completions`), Anthropic Messages (`/v1/messages`), and Gemini (`/v1beta/models/*`) traffic across multiple upstream routes, heals refusals/truncations/loops/schema drift transparently, accounts for prompt-cache economics across four model families, and scrubs all secrets and host paths before telemetry leaves the kernel.
+It binds strictly to `127.0.0.1` loopback by default, proxies OpenAI Responses (`/v1/responses`), OpenAI Chat Completions (`/v1/chat/completions`), Anthropic Messages (`/v1/messages`), and Gemini (`/v1beta/models/*`) traffic across multiple upstream routes, coalesces identical in-flight deterministic requests with tenant-isolated 0ms LRU memoization, normalizes multimodal vision/PDF payloads in O(1) without leaking base64, tunes buffer and hedge SLO budgets via Gradient2 feedback, heals refusals/truncations/loops/schema drift transparently, accounts for prompt-cache economics across four model families, and scrubs all secrets and host paths before telemetry leaves the kernel.
 
-## Evolution Overview (v5.0 -> v5.5.0)
+## Evolution Overview (v5.0 -> v5.6.0)
 
 | Version | Core Runtime Capabilities |
 | --- | --- |
@@ -14,6 +14,7 @@ It binds strictly to `127.0.0.1` loopback by default, proxies OpenAI Responses (
 | `v5.3.0` | Zero-corruption streaming tool-call JSON auto-repair (`repairToolCallJson` across JSON, pre-flush buffered SSE, and post-flush append-only recovery), unified 4-provider prompt-cache economics (`openai`, `anthropic`, `gemini`, `deepseek` with weighted `estimatedTokensSaved`), opt-in Anthropic auto `cache_control` breakpoints, filterable `/api/telemetry/traces` query API. |
 | `v5.4.0` | Degenerate streaming loop detection (`createStreamLoopDetector` + `createToolDoomLoopDetector` with code-fence/table/list/JSON false-positive guards) and clean auto-break, post-flush seamless mid-stream continuation with splice-boundary overlap deduplication, header-aware rate-limit headroom parsing (Go durations `650ms`/`1m30s`, ISO-8601, epoch, HTTP-date) with proactive pre-429 routing, 7-phase `omni.waterfall` request span ring (latest 20 requests). |
 | `v5.5.0` | Cross-provider `json_schema` normalization (`normalizeStructuredOutputSchema`), zero-dep 2-stage structured-output schema healing (`validateJsonSchema` + 0ms `coerceToJsonSchema` local repair + Instructor-style JSONPath feedback retry), opt-in deterministic fast-to-frontier cascade escalation (`evaluateCascadeComplexity` + pre-flush quality-gate escalation + rolling 50-request `escalationRate` budget advisory). |
+| `v5.6.0` | Multi-tenant singleflight request coalescing (leader-disconnect-surviving) and bounded 0ms exact LRU memoization (`computeTenantMemoKey`, `X-ColdCoffee-Cache: HIT|COALESCED`), 12-byte O(1) multimodal vision/PDF MIME sniffer and cross-provider normalization (`detectMediaTypeFromBase64`, `normalizeMultimodalPayload`, zero raw base64 in telemetry), and Envoy/Netflix Gradient2 closed-loop adaptive SLO buffer & hedge tuner (`minTtftMs`, `latencyGradient`, instant refusal snap-back, congestion hedge throttle). |
 
 ## Module Architecture
 
@@ -22,18 +23,19 @@ Located in `desktop/src/lib/coldcoffee-kernel/`:
 1. `model-capabilities.js` — Declarative cross-provider request & schema normalizer.
    - Normalizes Claude 5.x / Opus 4.7+ (`temperature`, adaptive `thinking`, latest-4 `cache_control` clamp, opt-in `applyAnthropicAutoCacheBreakpoints`), GPT-6.x / 5.x / o-series (`max_completion_tokens`/`max_output_tokens`, sampling guard), Gemini 3/4 (`thinkingLevel`, `thoughtSignature`, contentless `MAX_TOKENS`), and DeepSeek V4.1/R1 (`reasoning_content` active-turn preservation).
    - Normalizes structured-output `json_schema` payloads across OpenAI strict mode, Anthropic `output_config.format`, Gemini `responseJsonSchema`, and compat fallback via `extractStructuredOutputSchema`, `computeSchemaDepth`, and `normalizeStructuredOutputSchema`, and strips cross-provider opaque reasoning via `stripEncryptedReasoning`.
-2. `circuit-breaker.js` — Failure-classified 3-state circuit breaker (`CLOSED`, `OPEN`, `HALF_OPEN`), concurrency-aware EWMA router, token-bucket hedge controller, header-aware rate-limit headroom tracker, and deterministic cascade policy gate.
+   - Performs 12-byte O(1) multimodal MIME sniffing (`detectMediaTypeFromBase64`) and cross-provider image/PDF/text normalization (`normalizeMultimodalPayload`) across Anthropic, OpenAI Chat/Responses, and Gemini without fabricating missing URIs or leaking base64 into telemetry.
+2. `circuit-breaker.js` — Failure-classified 3-state circuit breaker (`CLOSED`, `OPEN`, `HALF_OPEN`), concurrency-aware EWMA router, token-bucket hedge controller, header-aware rate-limit headroom tracker, deterministic cascade policy gate, and Gradient2 adaptive SLO tuner.
    - Classifies failures into `TRANSIENT_SERVER`, `RATE_LIMIT`, `QUOTA_EXHAUSTED`, `CREDENTIAL_REJECTED`, `REGION_BLOCKED`, `CONTEXT_LENGTH`, and `ENCRYPTED_REASONING_REJECTED`.
    - Parses `retry-after`, `retry-after-ms`, `x-ratelimit-*` (Go duration `ms` before `m`), and `anthropic-ratelimit-*` (ISO-8601) on every response (including `200 OK`), proactively de-prioritizing low-headroom routes (`<15%` weighted, `<5%` shifted) before hitting HTTP `429`.
-   - Implements `<0.1ms` deterministic cascade complexity triage (`DEFAULT_ESCALATION_POLICY`, `normalizeEscalationPolicy`, `evaluateCascadeComplexity`), per-route `inFlight`, 12-slot `recentOutcomes`, `headroom` snapshot, and Envoy-style 10% hedge token bucket (`+0.10/req`, `burst=5`, `-1.0/hedge`).
+   - Implements `<0.1ms` deterministic cascade complexity triage (`DEFAULT_ESCALATION_POLICY`, `normalizeEscalationPolicy`, `evaluateCascadeComplexity`), per-route `minTtftMs` & `latencyGradient` (`0.5..1.0`), closed-loop Gradient2 buffer tightening / refusal snap-back / congestion hedge throttling, per-route `inFlight`, 12-slot `recentOutcomes`, `headroom` snapshot, and Envoy-style 10% hedge token bucket (`+0.10/req`, `burst=5`, `-1.0/hedge`).
 3. `wire-inspector.js` — Zero-delay SSE/JSON wire tap, secret scrubber, anomaly detector, JSON/schema healer, loop detector, and 4-provider cache accountant.
    - Redacts `Authorization`, `x-api-key`, `cookie`, `sk-*`, `ghp_*`, `Bearer *`, JWTs, PEM keys, and personal paths via `scrubText`, `scrubValue`, `scrubHeaders`, and `redactUrl`.
    - Exports `detectResponseAnomaly`, `createResponseAnomalyDetector`, `repairToolCallJson`, `validateJsonSchema`, `coerceToJsonSchema`, `formatSchemaErrorsCompact`, `createStreamLoopDetector`, `createToolDoomLoopDetector`, `resolveUsageProvider`, and `CACHE_SAVINGS_WEIGHTS`.
-4. `session-scheduler.js` — Bounded O(1) concurrency tracker, telemetry ring manager, and Omni-Telemetry snapshot projector.
-   - Maintains bounded session/event rings (`maxSessions = 64`, `maxEvents = 200`), 256-sample TTFT percentile ring (`avg/p50/p95/p99TtftMs`), 60-slot `throughputHistory`, 4-provider `cacheByProvider` economics, rolling 50-request `escalationRate`, and 20-request 7-phase `omni.waterfall`.
-5. `protocol-router.js` — Loopback HTTP server, pre-first-token smart buffer, transparent self-heal engine, bidirectional protocol bridge (`/v1/responses` <-> `/v1/chat/completions` <-> `/v1/messages`), 3-stage pair-aware context compaction, 4-stage stream watchdog, speculative hedging racer, post-flush seamless continuation splicer, 2-stage schema healer (`X-ColdCoffee-Schema-Healed`), and fast-to-frontier cascade escalator (`X-ColdCoffee-Cascade`).
+4. `session-scheduler.js` — Bounded O(1) concurrency tracker, tenant-isolated exact memo LRU, telemetry ring manager, and Omni-Telemetry snapshot projector.
+   - Exports `computeTenantMemoKey` (double-hashed auth fingerprint + route + protocol + endpoint + model + canonical sorted JSON body) for zero cross-tenant cache bleed, maintains bounded LRU memo state (`memoMaxEntries <= 128`, `<= 128KB/entry`, `memoMaxBytes <= 8MB`), bounded session/event rings (`maxSessions = 64`, `maxEvents = 200`), 256-sample TTFT percentile ring, 60-slot `throughputHistory`, 4-provider `cacheByProvider` economics, rolling 50-request `escalationRate`, `sloTuner` metrics, and 20-request 7-phase `omni.waterfall`.
+5. `protocol-router.js` — Loopback HTTP server, pre-first-token smart buffer, transparent self-heal engine, bidirectional protocol bridge (`/v1/responses` <-> `/v1/chat/completions` <-> `/v1/messages`), 3-stage pair-aware context compaction, 4-stage stream watchdog, speculative hedging racer, post-flush seamless continuation splicer, 2-stage schema healer (`X-ColdCoffee-Schema-Healed`), fast-to-frontier cascade escalator (`X-ColdCoffee-Cascade`), leader-disconnect-surviving singleflight coalescer & 0ms memo replayer (`X-ColdCoffee-Cache: HIT|COALESCED`), and Gradient2 adaptive SLO feedback loop.
 6. `relay-link.js` — Official ColdCoffee Relay (`coldcoffeeai.com`) visual linkage engine (`ColdCoffeeRelayLink`) with live RTT probing, 6 flagship tier grouping, and Cloud-Workflow x Local-105-Skills synergy metrics without retaining plaintext keys.
-7. `index.js` — Public `ColdCoffeeKernel` facade (`KERNEL_VERSION = '5.5.0'`), `createColdCoffeeKernel()` factory, full submodule exports, and standalone loopback CLI runner.
+7. `index.js` — Public `ColdCoffeeKernel` facade (`KERNEL_VERSION = '5.6.0'`), `createColdCoffeeKernel()` factory, full submodule exports, and standalone loopback CLI runner.
 
 ## HTTP and SSE Endpoints
 
@@ -42,15 +44,15 @@ Located in `desktop/src/lib/coldcoffee-kernel/`:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/v1/responses` | OpenAI Responses API proxy (SSE + JSON) with self-heal, schema heal, loop break, continuation, and failover |
-| `POST` | `/v1/chat/completions` | OpenAI Chat Completions proxy (SSE + JSON) with full v5.5 healing pipeline |
-| `POST` | `/v1/messages` | Anthropic Messages proxy (SSE + JSON) with auto cache breakpoints, thinking normalization, and bridge |
+| `POST` | `/v1/chat/completions` | OpenAI Chat Completions proxy (SSE + JSON) with full v5.6 healing, memo/coalesce, and multimodal pipeline |
+| `POST` | `/v1/messages` | Anthropic Messages proxy (SSE + JSON) with auto cache breakpoints, thinking/MIME normalization, and bridge |
 | `POST` | `/v1beta/models/*` | Gemini `generateContent` / `streamGenerateContent` compatibility and cache accounting |
 | `GET` | `/v1/models` | Aggregated model catalog across enabled routes |
 | `GET` | `/healthz` | Lightweight liveness probe (`version`, `uptimeMs`, healthy/total route counts) |
-| `GET` | `/v1/kernel/telemetry` | Full v5.5 telemetry JSON snapshot, or live SSE when `Accept: text/event-stream` or `?stream=1` |
+| `GET` | `/v1/kernel/telemetry` | Full v5.6 telemetry JSON snapshot, or live SSE when `Accept: text/event-stream` or `?stream=1` |
 | `GET` | `/kernel/telemetry` | Real-time SSE stream pushing `event: snapshot` followed by live `event: kernel:event` frames |
-| `GET` | `/kernel/status` | Full scrubbed kernel status, public routes (no keys), circuit/headroom states, metrics, and `relayLink` |
-| `GET` / `POST` | `/kernel/self-heal` | Read or live-update v5.5 `selfHeal` policy (`enabled`, `bufferChars`, `enableToolJsonRepair`, `autoCacheBreakpoints`, `enableLoopBreaker`, `enableAutoContinue`, `maxContinuations`, `enableSchemaHealing`, `maxSchemaRetries`, `escalationPolicy`) |
+| `GET` | `/kernel/status` | Full scrubbed kernel status, public routes (no keys), circuit/headroom/gradient states, metrics, and `relayLink` |
+| `GET` / `POST` | `/kernel/self-heal` | Read or live-update v5.6 `selfHeal` policy (`enabled`, `bufferChars`, `enableToolJsonRepair`, `autoCacheBreakpoints`, `enableLoopBreaker`, `enableAutoContinue`, `maxContinuations`, `enableSchemaHealing`, `maxSchemaRetries`, `escalationPolicy`, `enableMemoCache`, `enableCoalescing`, `memoTtlMs`, `memoMaxEntries`, `memoMaxBytes`, `enableMultimodalNormalize`, `adaptiveSloTuner`) |
 | `GET` | `/kernel/relay/status` | Scrubbed ColdCoffee Relay linkage status (`isOfficial`, `rttMs`, 6 flagship tiers, synergy metrics) |
 | `POST` | `/kernel/relay/switch` | Live active relay model/line switch emitting `relay:model_switch` over IPC and SSE |
 
@@ -58,15 +60,15 @@ Located in `desktop/src/lib/coldcoffee-kernel/`:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/status` | Combined Cockpit status, skills summary, and live v5.5 kernel telemetry |
-| `GET` | `/api/telemetry` | Scrubbed v5.5 telemetry JSON (or live SSE via `?stream=1`) |
-| `GET` | `/api/telemetry/stream` | Live SSE stream (`snapshot`, `kernel:event`, plus named v5.1-v5.5 events) |
-| `GET` | `/api/telemetry/traces` | Filterable trace query (`?type=all|heal|fallback|compact|hedge|tool|loop|continue|headroom|schema|cascade&route=...&limit=1..200&q=...`) |
-| `GET` / `POST` | `/api/self-heal` | Live v5.5 self-heal mode and toggle control synchronized with the kernel |
-| `GET` | `/api/diagnostics/export` | Guaranteed secret- and path-scrubbed diagnostic bundle (`sanitized: true`, `schemaVersion: '5.5.0'`, supports `?download=1` and `?format=markdown`) |
-| `POST` | `/api/demo/inject` | Safe local demo scenario injector (`refusal-heal`, `protocol-fallback`, `reasoning-starvation`, `context-compact`, `hedge-race`, `tool-json-repair`, `loop-break`, `stream-continue`, `headroom-low`, `schema-heal`, `cascade-escalate`, `full-cycle`, `reset`) |
+| `GET` | `/api/status` | Combined Cockpit status, skills summary, and live v5.6 kernel telemetry |
+| `GET` | `/api/telemetry` | Scrubbed v5.6 telemetry JSON (or live SSE via `?stream=1`) |
+| `GET` | `/api/telemetry/stream` | Live SSE stream (`snapshot`, `kernel:event`, plus named v5.1-v5.6 events) |
+| `GET` | `/api/telemetry/traces` | Filterable trace query (`?type=all|heal|fallback|compact|hedge|tool|loop|continue|headroom|schema|cascade|memo|media|slo&route=...&limit=1..200&q=...`) |
+| `GET` / `POST` | `/api/self-heal` | Live v5.6 self-heal mode and toggle control synchronized with the kernel |
+| `GET` | `/api/diagnostics/export` | Guaranteed secret- and path-scrubbed diagnostic bundle (`sanitized: true`, `schemaVersion: '5.6.0'`, supports `?download=1` and `?format=markdown`) |
+| `POST` | `/api/demo/inject` | Safe local demo scenario injector (`refusal-heal`, `protocol-fallback`, `reasoning-starvation`, `context-compact`, `hedge-race`, `tool-json-repair`, `loop-break`, `stream-continue`, `headroom-low`, `schema-heal`, `cascade-escalate`, `memo-coalesce`, `media-repair`, `slo-tuner`, `full-cycle`, `reset`) |
 
-## Telemetry Event Catalog (25+ Scrubbed Events)
+## Telemetry Event Catalog (30+ Scrubbed Events)
 
 | Category | Event Types |
 | --- | --- |
@@ -75,6 +77,7 @@ Located in `desktop/src/lib/coldcoffee-kernel/`:
 | Capability, Compaction & Hedging | `model_normalized`, `reasoning_starvation_healed`, `context_compacted`, `hedge_won`, `hedge_cancelled` |
 | Tool JSON, Loop, Continuation & Headroom | `tool_json_repaired`, `loop_detected`, `loop_broken`, `stream_continued`, `headroom_low` |
 | Structured Output & Cascade Escalation | `schema_validation_failed`, `schema_healed`, `cascade_escalated`, `cascade_budget_warn` |
+| Memoization, Coalescing, Multimodal & SLO | `cache_memo_hit`, `request_coalesced`, `multimodal_repaired` (metadata only, zero raw base64), `slo_tuner_adjusted` |
 | ColdCoffee Relay Linkage | `relay:linked`, `relay:probe`, `relay:model_switch` |
 
 ## 6-Client Quick-Connect Table (Local Loopback Kernel)
@@ -106,6 +109,10 @@ const kernel = createColdCoffeeKernel({
     maxContinuations: 2,
     enableSchemaHealing: true,
     maxSchemaRetries: 1,
+    enableMemoCache: true,
+    enableCoalescing: true,
+    enableMultimodalNormalize: true,
+    adaptiveSloTuner: { enabled: true, minBufferMs: 250, maxBufferMs: 900 },
     escalationPolicy: {
       enabled: true,
       fastRouteIds: ['fast'],
@@ -120,7 +127,7 @@ const kernel = createColdCoffeeKernel({
 });
 
 const unsubscribe = kernel.onEvent((event) => {
-  // Scrubbed real-time v5.5 telemetry event
+  // Scrubbed real-time v5.6 telemetry event
 });
 
 await kernel.start();

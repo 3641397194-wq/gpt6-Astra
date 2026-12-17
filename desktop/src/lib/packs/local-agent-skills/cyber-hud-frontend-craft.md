@@ -30,15 +30,15 @@ keywords:
 - **占位与零空壳**：缺失预览地址、脚本路径或截图路径用 `TARGET`、`HOST`、`TARGET_URL`、`JS_FILE`、`SHOT_PATH` 占位，严禁 `// TODO` 或不安全 `innerHTML` 拼接。
 - **视觉与回归核验**：每轮变更须通过语法检查、零 `pageerror`/CSP 报错、双主题对比度核查、零横向溢出及全窗截图复核，改动前留备份可回滚。
 
-## 1. 暗曜紫绯 / 亮色双主题令牌与 v5.5 交互组件
+## 1. 暗曜紫绯 / 亮色双主题令牌与 v5.6 交互组件
 
 ```text
 暗色底 #07060B | 面板 rgba(18,15,28,0.82) | 主/次字 #F8F7FC / #A19BB8 | 亮色正文对比度 >= 4.5:1
 霓虹紫 #A855F7 (光晕 #C084FC) | 绯红 #F43F5E | 数据青 #22D3EE | 翠绿 #10B981
 ```
 
-- **7 阶段零抖动请求瀑布 & 限流余量条**：`omni.waterfall` 最多复用 20 行（`contain: layout paint` + 吸顶时间标尺），渲染 `QUEUE -> NORMALIZE -> TTFT -> STREAM -> HEAL/LOOP -> TOOL/CONT -> CACHE` 百分比条与 `SCH`（Schema 自愈）/ `ESC`（级联升级）徽章，点击开 Replay Drawer；路由卡配 `3px` RPM/TPM 余量双条 + `RST 14s` 倒计时（`<10%` 绯红脉冲）与缓存节省读数（`tabular-nums`）。
-- **Cyber Command Palette (`Cmd/Ctrl+K`) & 过滤暂停**：零依赖 DOM 模糊命令面板支持 `ArrowUp/Down/Enter/Esc` 切换 `WAVEFORM/SCATTER`、Self-Heal 档位、v5.5 演练（`schema-heal`/`cascade-escalate`/`loop-break`/`stream-continue`/`headroom-low`）与 `[EXPORT DIAG]`；事件区配过滤胶囊与 `Space` 暂停（`+N NEW` 缓冲计数，对接 `/api/telemetry/traces`）。
+- **7 阶段零抖动请求瀑布 & 限流余量条**：`omni.waterfall` 最多复用 20 行（`contain: layout paint` + 吸顶时间标尺），渲染 `QUEUE -> NORMALIZE -> TTFT -> STREAM -> HEAL/LOOP -> TOOL/CONT -> CACHE` 百分比条与 `MEMO`（0ms 缓存）/ `COAL`（单飞合并）/ `MIME`（多模态修复）/ `SCH`（Schema 自愈）/ `ESC`（级联升级）徽章，点击开 Replay Drawer；盾牌区展示 `MEMO 0ms`、`COALESCED`、`MEDIA FIX` 与 `GRADIENT2` 自适应 SLO 胶囊（`BUF`/`G=0.xx`），路由卡配 `3px` RPM/TPM 余量双条 + `RST 14s` 倒计时（`<10%` 绯红脉冲，全用 `tabular-nums`）。
+- **Cyber Command Palette (`Cmd/Ctrl+K`) & 过滤暂停**：零依赖 DOM 模糊命令面板支持 `ArrowUp/Down/Enter/Esc` 切换 `WAVEFORM/SCATTER`、Self-Heal 档位、v5.6 演练（`memo-coalesce`/`media-repair`/`slo-tuner`/`schema-heal`/`cascade-escalate`/`loop-break`/`stream-continue`/`headroom-low`）与 `[EXPORT DIAG]`；事件区配过滤胶囊与 `Space` 暂停（`+N NEW` 缓冲计数，对接 `/api/telemetry/traces`）。
 - **严守 CSP 与 60fps 渲染**：禁内联 `<style>` 与外部 `innerHTML` 拼接（一律 `textContent`）；热绘用双遍矢量辉光替代 `shadowBlur`，`dpr <= 2` 且 1px 对齐 `Math.floor(x) + 0.5`，`document.hidden` 暂停 `rAF`，在 `1440x900`/`800x1000`/`430x932` 保持 `scrollWidth <= innerWidth`。
 
 ## 2. 安全 DOM 与 Playwright 双主题验收模板
@@ -76,5 +76,5 @@ const { chromium } = require('playwright');
 ## 3. 三步验收清单
 
 1. **语法与零报错**：执行 `node --check "${JS_FILE}"`，确认浏览器 `pageerror` 与 CSP 控制台报错均为 `0`。
-2. **交互与瀑布核验**：验证 7 阶段瀑布（`SCH`/`ESC` 徽章）点击回放、RPM/TPM 余量条、`Cmd/Ctrl+K`、过滤胶囊与窄屏缩放正常且原 DOM ID 100% 保留。
+2. **交互与瀑布核验**：验证 7 阶段瀑布（`MEMO`/`COAL`/`MIME`/`SCH`/`ESC` 徽章）点击回放、`GRADIENT2` SLO 胶囊、RPM/TPM 余量条、`Cmd/Ctrl+K`、过滤胶囊与窄屏缩放正常且原 DOM ID 100% 保留。
 3. **双主题实图复核**：检查暗色与亮色全窗截图，核对对比度、零标签截断、零数值遮挡重叠。

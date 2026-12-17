@@ -19,6 +19,14 @@ const DEFAULT_ESCALATION_POLICY = Object.freeze({
   complexityInputTokens: 6000,
   complexityToolCount: 6,
 });
+const DEFAULT_ADAPTIVE_SLO_TUNER = Object.freeze({
+  enabled: false,
+  minBufferMs: 250,
+  maxBufferMs: 900,
+  minHedgeMs: 800,
+  maxHedgeMs: 5000,
+  cleanStreakTarget: 10,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -40,6 +48,13 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableSchemaHealing: true,
   maxSchemaRetries: 1,
   escalationPolicy: DEFAULT_ESCALATION_POLICY,
+  enableMemoCache: true,
+  enableCoalescing: true,
+  memoTtlMs: 300000,
+  memoMaxEntries: 128,
+  memoMaxBytes: 8388608,
+  enableMultimodalNormalize: true,
+  adaptiveSloTuner: DEFAULT_ADAPTIVE_SLO_TUNER,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -61,6 +76,9 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   headroom: new Set(['headroom_low']),
   schema: new Set(['schema_validation_failed', 'schema_healed']),
   cascade: new Set(['cascade_escalated', 'cascade_budget_warn']),
+  memo: new Set(['cache_memo_hit', 'request_coalesced']),
+  media: new Set(['multimodal_repaired']),
+  slo: new Set(['slo_tuner_adjusted']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEMO_SCENARIOS = Object.freeze([
@@ -76,6 +94,9 @@ const DEMO_SCENARIOS = Object.freeze([
   'headroom-low',
   'schema-heal',
   'cascade-escalate',
+  'memo-coalesce',
+  'media-repair',
+  'slo-tuner',
   'full-cycle',
   'reset',
 ]);
@@ -166,6 +187,9 @@ function normalizeWaterfallEntry(raw) {
       hedged: Boolean(f.hedged),
       schemaHealed: Boolean(f.schemaHealed),
       escalated: Boolean(f.escalated),
+      memoHit: Boolean(f.memoHit),
+      coalesced: Boolean(f.coalesced),
+      mediaRepaired: Boolean(f.mediaRepaired),
     },
   };
 }
@@ -179,11 +203,15 @@ function normalizeCircuits(rawCircuits, fallbackRoutes = null) {
   const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
   const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
   const fallbackHeadroomById = new Map();
+  const fallbackRouteMetaById = new Map();
   if (Array.isArray(fallbackRoutes)) {
     for (const fr of fallbackRoutes) {
       if (!fr || typeof fr !== 'object') continue;
       const fid = String(fr.routeId || fr.id || '').trim();
-      if (fid && fr.headroom && typeof fr.headroom === 'object') fallbackHeadroomById.set(fid, fr.headroom);
+      if (fid) {
+        if (fr.headroom && typeof fr.headroom === 'object') fallbackHeadroomById.set(fid, fr.headroom);
+        fallbackRouteMetaById.set(fid, fr);
+      }
     }
   }
   const sourceRoutes = Array.isArray(src.routes) && src.routes.length > 0
@@ -236,6 +264,16 @@ function normalizeCircuits(rawCircuits, fallbackRoutes = null) {
           ewmaLatencyMs: ewmaLat,
           openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
             ? Math.max(0, Math.round(Number(r.openUntil))) : null,
+          minTtftMs: (() => {
+            const rawMin = r.minTtftMs ?? fallbackRouteMetaById.get(routeId)?.minTtftMs;
+            return rawMin !== null && rawMin !== undefined && Number.isFinite(Number(rawMin))
+              ? round1(Math.max(0, Number(rawMin))) : null;
+          })(),
+          latencyGradient: (() => {
+            const rawGrad = r.latencyGradient ?? fallbackRouteMetaById.get(routeId)?.latencyGradient;
+            return rawGrad !== null && rawGrad !== undefined && Number.isFinite(Number(rawGrad))
+              ? round4(Math.min(1, Math.max(0.5, Number(rawGrad)))) : 1;
+          })(),
           headroom: normalizeHeadroom(r.headroom || fallbackHeadroomById.get(routeId)),
           recentOutcomes,
           recentOutcomeDetails,
@@ -285,6 +323,42 @@ function normalizeEscalationPolicy(raw, fallback = DEFAULT_ESCALATION_POLICY) {
     maxEscalationRatio,
     complexityInputTokens: clampInt(src.complexityInputTokens ?? base.complexityInputTokens, 256, 2000000, DEFAULT_ESCALATION_POLICY.complexityInputTokens),
     complexityToolCount: clampInt(src.complexityToolCount ?? base.complexityToolCount, 1, 128, DEFAULT_ESCALATION_POLICY.complexityToolCount),
+  };
+}
+
+function normalizeAdaptiveSloTuner(raw, fallback = DEFAULT_ADAPTIVE_SLO_TUNER) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_ADAPTIVE_SLO_TUNER, ...fallback } : { ...DEFAULT_ADAPTIVE_SLO_TUNER };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const minBufferMs = clampInt(src.minBufferMs ?? base.minBufferMs, 50, 5000, DEFAULT_ADAPTIVE_SLO_TUNER.minBufferMs);
+  const maxBufferMs = Math.max(minBufferMs, clampInt(src.maxBufferMs ?? base.maxBufferMs, 100, 10000, DEFAULT_ADAPTIVE_SLO_TUNER.maxBufferMs));
+  const minHedgeMs = clampInt(src.minHedgeMs ?? base.minHedgeMs, 100, 10000, DEFAULT_ADAPTIVE_SLO_TUNER.minHedgeMs);
+  const maxHedgeMs = Math.max(minHedgeMs, clampInt(src.maxHedgeMs ?? base.maxHedgeMs, 200, 30000, DEFAULT_ADAPTIVE_SLO_TUNER.maxHedgeMs));
+  const cleanStreakTarget = clampInt(src.cleanStreakTarget ?? base.cleanStreakTarget, 1, 100, DEFAULT_ADAPTIVE_SLO_TUNER.cleanStreakTarget);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    minBufferMs,
+    maxBufferMs,
+    minHedgeMs,
+    maxHedgeMs,
+    cleanStreakTarget,
+  };
+}
+
+function normalizeSloTunerMetrics(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const gradRaw = s.globalGradient;
+  const globalGradient = gradRaw !== null && gradRaw !== undefined && Number.isFinite(Number(gradRaw))
+    ? round4(Math.min(1, Math.max(0.5, Number(gradRaw)))) : 1;
+  const refillRaw = s.effectiveHedgeRefillRate;
+  const effectiveHedgeRefillRate = refillRaw !== null && refillRaw !== undefined && Number.isFinite(Number(refillRaw))
+    ? round4(Math.min(1, Math.max(0, Number(refillRaw)))) : 0.1;
+  return {
+    enabled: Boolean(s.enabled),
+    effectiveBufferMs: clampInt(s.effectiveBufferMs, 50, 10000, DEFAULT_SELF_HEAL.bufferMaxMs),
+    effectiveHedgeMs: clampInt(s.effectiveHedgeMs, 100, 30000, 1200),
+    effectiveHedgeRefillRate,
+    cleanStreak: Math.max(0, Math.round(Number(s.cleanStreak) || 0)),
+    globalGradient,
   };
 }
 
@@ -341,6 +415,19 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     DEFAULT_SELF_HEAL.maxSchemaRetries
   );
   const escalationPolicy = normalizeEscalationPolicy(src.escalationPolicy, base.escalationPolicy);
+  const enableMemoCache = typeof src.enableMemoCache === 'boolean'
+    ? src.enableMemoCache
+    : base.enableMemoCache !== false;
+  const enableCoalescing = typeof src.enableCoalescing === 'boolean'
+    ? src.enableCoalescing
+    : base.enableCoalescing !== false;
+  const memoTtlMs = clampInt(src.memoTtlMs ?? base.memoTtlMs, 1000, 3600000, DEFAULT_SELF_HEAL.memoTtlMs);
+  const memoMaxEntries = clampInt(src.memoMaxEntries ?? base.memoMaxEntries, 8, 512, DEFAULT_SELF_HEAL.memoMaxEntries);
+  const memoMaxBytes = clampInt(src.memoMaxBytes ?? base.memoMaxBytes, 65536, 67108864, DEFAULT_SELF_HEAL.memoMaxBytes);
+  const enableMultimodalNormalize = typeof src.enableMultimodalNormalize === 'boolean'
+    ? src.enableMultimodalNormalize
+    : base.enableMultimodalNormalize !== false;
+  const adaptiveSloTuner = normalizeAdaptiveSloTuner(src.adaptiveSloTuner, base.adaptiveSloTuner);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -402,6 +489,13 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableSchemaHealing,
     maxSchemaRetries,
     escalationPolicy,
+    enableMemoCache,
+    enableCoalescing,
+    memoTtlMs,
+    memoMaxEntries,
+    memoMaxBytes,
+    enableMultimodalNormalize,
+    adaptiveSloTuner,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -447,7 +541,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -670,6 +764,7 @@ class VisualGateway {
       .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
       .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]')
       .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
+      .replace(/\bdata:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,[A-Za-z0-9+/=\s]{40,}/gi, 'data:$1;base64,[redacted-media]')
       .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt|opt|etc)\/)[^\s"'<>]+/g, '[local-path]');
   }
   scrubPayload(value) {
@@ -726,6 +821,16 @@ class VisualGateway {
     const escalationRate = (km && Number(km.totalRequests) > 0 && liveEscRate > 0)
       ? liveEscRate
       : (demo?.escalationRate !== null && demo?.escalationRate !== undefined ? demo.escalationRate : liveEscRate);
+    const memoHits = Math.max(0, Math.round(Number(km?.memoHits || 0))) + (demo?.memoHits || 0);
+    const memoMisses = Math.max(0, Math.round(Number(km?.memoMisses || 0))) + (demo?.memoMisses || 0);
+    const coalescedRequests = Math.max(0, Math.round(Number(km?.coalescedRequests || 0))) + (demo?.coalescedRequests || 0);
+    const memoEntries = Math.max(Math.max(0, Math.round(Number(km?.memoEntries || 0))), demo?.memoEntries || 0);
+    const memoBytes = Math.max(Math.max(0, Math.round(Number(km?.memoBytes || 0))), demo?.memoBytes || 0);
+    const multimodalRepairs = Math.max(0, Math.round(Number(km?.multimodalRepairs || 0))) + (demo?.multimodalRepairs || 0);
+    const liveSloTuner = normalizeSloTunerMetrics(km?.sloTuner);
+    const sloTuner = (km && Number(km.totalRequests) > 0 && liveSloTuner.enabled)
+      ? liveSloTuner
+      : (demo?.sloTuner ? normalizeSloTunerMetrics(demo.sloTuner) : liveSloTuner);
     const totalInputTokens = Math.max(0, Math.round(Number(km?.totalInputTokens) || 0));
     const livePromptTokens = Math.max(0, Math.round(Number(km?.totalPromptTokens ?? km?.totalInputTokens) || 0));
     const hasLivePromptTokens = livePromptTokens > 0;
@@ -810,6 +915,8 @@ class VisualGateway {
             selfHealCount: demo.selfHealsSucceeded + demo.reasoningStarvationsHealed,
             ewmaTtftMs: demo.avgTtftMs || 114,
             ewmaLatencyMs: 280,
+            minTtftMs: 92,
+            latencyGradient: demo.sloTuner?.globalGradient ?? 0.94,
             headroom: demo.routeHeadroom?.['coldcoffee-primary'],
             recentOutcomes: demo.routeOutcomes?.['coldcoffee-primary'] || ['ok', 'healed'],
           },
@@ -823,6 +930,8 @@ class VisualGateway {
             selfHealCount: demo.protocolFallbacks + demo.hedgesWon,
             ewmaTtftMs: 98,
             ewmaLatencyMs: 244,
+            minTtftMs: 88,
+            latencyGradient: 0.97,
             headroom: demo.routeHeadroom?.['coldcoffee-backup'],
             recentOutcomes: demo.routeOutcomes?.['coldcoffee-backup'] || ['ok', 'fallback'],
           },
@@ -858,6 +967,11 @@ class VisualGateway {
             escalationsTriggered: Math.max(Number(baseOmni?.shield?.escalationsTriggered) || 0, escalationsTriggered),
             escalationsSucceeded: Math.max(Number(baseOmni?.shield?.escalationsSucceeded) || 0, escalationsSucceeded),
             escalationRate: Math.max(Number(baseOmni?.shield?.escalationRate) || 0, Number(escalationRate) || 0),
+            memoHits: Math.max(Number(baseOmni?.shield?.memoHits) || 0, memoHits),
+            coalescedRequests: Math.max(Number(baseOmni?.shield?.coalescedRequests) || 0, coalescedRequests),
+            multimodalRepairs: Math.max(Number(baseOmni?.shield?.multimodalRepairs) || 0, multimodalRepairs),
+            effectiveBufferMs: sloTuner.effectiveBufferMs,
+            globalGradient: sloTuner.globalGradient,
           },
           waterfall,
         }
@@ -868,7 +982,7 @@ class VisualGateway {
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.5.0'),
+        version: String(kernelMeta.version || '5.6.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
@@ -917,6 +1031,13 @@ class VisualGateway {
         escalationsTriggered,
         escalationsSucceeded,
         escalationRate,
+        memoHits,
+        memoMisses,
+        coalescedRequests,
+        memoEntries,
+        memoBytes,
+        multimodalRepairs,
+        sloTuner,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
@@ -940,7 +1061,7 @@ class VisualGateway {
     return this.scrubPayload({
       ok: true,
       sanitized: true,
-      schemaVersion: '5.5.0',
+      schemaVersion: '5.6.0',
       exportedAt: new Date().toISOString(),
       source: tel.source,
       environment: {
@@ -994,6 +1115,7 @@ class VisualGateway {
         reasoningStarvationsHealed: 0, contextCompactions: 0, modelNormalizations: 0, hedgesWon: 0, hedgesCancelled: 0, toolJsonRepaired: 0,
         loopsDetected: 0, loopsBroken: 0, streamContinuations: 0, continuationOverlapTrimmedChars: 0, headroomLowEvents: 0,
         schemaValidationsFailed: 0, schemaHealsLocal: 0, schemaHealsRetry: 0, escalationsTriggered: 0, escalationsSucceeded: 0, escalationRate: null,
+        memoHits: 0, memoMisses: 0, coalescedRequests: 0, memoEntries: 0, memoBytes: 0, multimodalRepairs: 0, sloTuner: null,
         ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
         cacheHitRate: 86.4, throughputHistory: [],
         routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
@@ -1057,6 +1179,16 @@ class VisualGateway {
       { type: 'cascade_escalated', fromRouteId: 'coldcoffee-primary', toRouteId: 'coldcoffee-backup', routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', trigger: 'soft_refusal', complexityBypass: false, escalationRate: 0.34, latencyMs: 286, counters: { escalationsTriggered: 1, escalationsSucceeded: 1, selfHealsAttempted: 1, selfHealsSucceeded: 1 }, routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-backup', model, protocol: 'openai-responses', status: 200, totalMs: 398, ttftMs: 102, phases: { queueMs: 5, normalizeMs: 7, ttftMs: 102, streamMs: 192, healMs: 92, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89.0, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true } }, ttftMs: 102, tps: 194.2 },
       { type: 'cascade_budget_warn', routeId: 'coldcoffee-backup', model, escalationRate: 0.34, maxEscalationRatio: 0.3, windowRequests: 50, ttftMs: 102, tps: 194.2 },
     ];
+    const memoCoalesceSteps = [
+      { type: 'request_coalesced', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', waiters: 2, leaderSurvivedDisconnect: true, cacheHeader: 'COALESCED', counters: { coalescedRequests: 1, memoMisses: 1, memoEntries: 12, memoBytes: 48200 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, ttftMs: 18, tps: 214.0 },
+      { type: 'cache_memo_hit', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', cacheHeader: 'HIT', memoEntries: 12, memoBytes: 48200, latencyMs: 2, counters: { memoHits: 1, memoEntries: 12, memoBytes: 48200 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, waterfall: { routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', status: 200, totalMs: 4, ttftMs: 0, phases: { queueMs: 1, normalizeMs: 1, ttftMs: 0, streamMs: 2, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: true, coalesced: true, mediaRepaired: false } }, ttftMs: 0, tps: 248.0 },
+    ];
+    const mediaRepairSteps = [
+      { type: 'multimodal_repaired', routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', mediaType: 'image/jpeg', detectedType: 'image/png', count: 1, approxBytes: 184320, adjustments: ['fix_mismatched_media_type:image/jpeg->image/png', 'strip_data_uri_prefix'], counters: { multimodalRepairs: 1 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-primary', model, protocol: 'anthropic-messages', status: 200, totalMs: 312, ttftMs: 104, phases: { queueMs: 4, normalizeMs: 12, ttftMs: 104, streamMs: 192, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 87.5, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: true } }, ttftMs: 104, tps: 182.6 },
+    ];
+    const sloTunerSteps = [
+      { type: 'slo_tuner_adjusted', routeId: 'coldcoffee-primary', model, enabled: true, effectiveBufferMs: 320, effectiveHedgeMs: 1450, effectiveHedgeRefillRate: 0.1, cleanStreak: 12, globalGradient: 0.94, reason: 'clean_streak_tighten', sloTuner: { enabled: true, effectiveBufferMs: 320, effectiveHedgeMs: 1450, effectiveHedgeRefillRate: 0.1, cleanStreak: 12, globalGradient: 0.94 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, ttftMs: 98, tps: 196.4 },
+    ];
     const allSteps = scenario === 'protocol-fallback'
       ? fallbackSteps
       : scenario === 'reasoning-starvation'
@@ -1077,15 +1209,21 @@ class VisualGateway {
                       ? schemaHealSteps
                       : scenario === 'cascade-escalate'
                         ? cascadeEscalateSteps
-                        : scenario === 'latency-spike'
-                          ? [
-                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-                            ]
-                          : scenario === 'full-cycle'
-                            ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps]
-                            : refusalSteps;
+                        : scenario === 'memo-coalesce'
+                          ? memoCoalesceSteps
+                          : scenario === 'media-repair'
+                            ? mediaRepairSteps
+                            : scenario === 'slo-tuner'
+                              ? sloTunerSteps
+                              : scenario === 'latency-spike'
+                                ? [
+                                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                                    { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                                  ]
+                                : scenario === 'full-cycle'
+                                  ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps]
+                                  : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -1111,6 +1249,15 @@ class VisualGateway {
       this._demoTelemetry.schemaHealsRetry += c.schemaHealsRetry || 0;
       this._demoTelemetry.escalationsTriggered += c.escalationsTriggered || 0;
       this._demoTelemetry.escalationsSucceeded += c.escalationsSucceeded || 0;
+      this._demoTelemetry.memoHits += c.memoHits || 0;
+      this._demoTelemetry.memoMisses += c.memoMisses || 0;
+      this._demoTelemetry.coalescedRequests += c.coalescedRequests || 0;
+      this._demoTelemetry.multimodalRepairs += c.multimodalRepairs || 0;
+      if (c.memoEntries) this._demoTelemetry.memoEntries = Math.max(this._demoTelemetry.memoEntries, c.memoEntries);
+      if (c.memoBytes) this._demoTelemetry.memoBytes = Math.max(this._demoTelemetry.memoBytes, c.memoBytes);
+      if (step.sloTuner && typeof step.sloTuner === 'object') {
+        this._demoTelemetry.sloTuner = normalizeSloTunerMetrics(step.sloTuner);
+      }
       if (Number.isFinite(step.escalationRate)) {
         this._demoTelemetry.escalationRate = round4(Math.min(1, Math.max(0, Number(step.escalationRate))));
       }
@@ -1150,7 +1297,7 @@ class VisualGateway {
         healEvents: step.type === 'telemetry:update' ? 0 : 1,
       });
       if (this._demoTelemetry.throughputHistory.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.throughputHistory.shift();
-      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, ...rest } = step;
+      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, sloTuner: _ignoredSlo, ...rest } = step;
       const event = this.scrubPayload({ seq: this._demoSeq, ts, demo: true, ...rest });
       this._demoTelemetry.events.push(event);
       if (this._demoTelemetry.events.length > MAX_RECENT_EVENTS) this._demoTelemetry.events.shift();
@@ -1447,4 +1594,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEFAULT_ADAPTIVE_SLO_TUNER, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeAdaptiveSloTuner, normalizeSloTunerMetrics, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };

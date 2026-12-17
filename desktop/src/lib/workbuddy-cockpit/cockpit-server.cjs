@@ -31,6 +31,14 @@ const DEFAULT_ESCALATION_POLICY = Object.freeze({
   complexityInputTokens: 6000,
   complexityToolCount: 6,
 });
+const DEFAULT_ADAPTIVE_SLO_TUNER = Object.freeze({
+  enabled: false,
+  minBufferMs: 250,
+  maxBufferMs: 900,
+  minHedgeMs: 800,
+  maxHedgeMs: 5000,
+  cleanStreakTarget: 10,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -52,6 +60,13 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   enableSchemaHealing: true,
   maxSchemaRetries: 1,
   escalationPolicy: DEFAULT_ESCALATION_POLICY,
+  enableMemoCache: true,
+  enableCoalescing: true,
+  memoTtlMs: 300000,
+  memoMaxEntries: 128,
+  memoMaxBytes: 8388608,
+  enableMultimodalNormalize: true,
+  adaptiveSloTuner: DEFAULT_ADAPTIVE_SLO_TUNER,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -76,6 +91,10 @@ const V52_NAMED_EVENTS = new Set([
   'schema_healed',
   'cascade_escalated',
   'cascade_budget_warn',
+  'cache_memo_hit',
+  'request_coalesced',
+  'multimodal_repaired',
+  'slo_tuner_adjusted',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
@@ -83,6 +102,7 @@ const V52_NAMED_EVENTS = new Set([
 const V53_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V54_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V55_NAMED_EVENTS = V52_NAMED_EVENTS;
+const V56_NAMED_EVENTS = V52_NAMED_EVENTS;
 
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -97,6 +117,9 @@ const DEMO_SCENARIOS = Object.freeze([
   'headroom-low',
   'schema-heal',
   'cascade-escalate',
+  'memo-coalesce',
+  'media-repair',
+  'slo-tuner',
   'full-cycle',
   'reset',
 ]);
@@ -115,6 +138,9 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   headroom: new Set(['headroom_low']),
   schema: new Set(['schema_validation_failed', 'schema_healed']),
   cascade: new Set(['cascade_escalated', 'cascade_budget_warn']),
+  memo: new Set(['cache_memo_hit', 'request_coalesced']),
+  media: new Set(['multimodal_repaired']),
+  slo: new Set(['slo_tuner_adjusted']),
 });
 
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
@@ -226,6 +252,7 @@ function scrubText(input, extraPaths = []) {
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
+    .replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]{40,}/gi, '[redacted-base64]')
     .replace(/([?&](?:key|token|api_key|secret|password)=)[^\s&#"<>]+/gi, '$1[redacted]')
     .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt)\/)[^\s"'<>]+/g, '[local-path]');
 }
@@ -287,6 +314,42 @@ function sanitizeEscalationPolicy(raw, fallback = DEFAULT_ESCALATION_POLICY) {
   };
 }
 
+function sanitizeAdaptiveSloTuner(raw, fallback = DEFAULT_ADAPTIVE_SLO_TUNER) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_ADAPTIVE_SLO_TUNER, ...fallback } : { ...DEFAULT_ADAPTIVE_SLO_TUNER };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const minBufferMs = clampInt(src.minBufferMs ?? base.minBufferMs, 50, 5000, DEFAULT_ADAPTIVE_SLO_TUNER.minBufferMs);
+  const maxBufferMs = Math.max(minBufferMs, clampInt(src.maxBufferMs ?? base.maxBufferMs, 100, 10000, DEFAULT_ADAPTIVE_SLO_TUNER.maxBufferMs));
+  const minHedgeMs = clampInt(src.minHedgeMs ?? base.minHedgeMs, 100, 10000, DEFAULT_ADAPTIVE_SLO_TUNER.minHedgeMs);
+  const maxHedgeMs = Math.max(minHedgeMs, clampInt(src.maxHedgeMs ?? base.maxHedgeMs, 200, 30000, DEFAULT_ADAPTIVE_SLO_TUNER.maxHedgeMs));
+  const cleanStreakTarget = clampInt(src.cleanStreakTarget ?? base.cleanStreakTarget, 1, 100, DEFAULT_ADAPTIVE_SLO_TUNER.cleanStreakTarget);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    minBufferMs,
+    maxBufferMs,
+    minHedgeMs,
+    maxHedgeMs,
+    cleanStreakTarget,
+  };
+}
+
+function sanitizeSloTunerMetrics(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const gradRaw = s.globalGradient;
+  const globalGradient = gradRaw !== null && gradRaw !== undefined && Number.isFinite(Number(gradRaw))
+    ? round4(Math.min(1, Math.max(0.5, Number(gradRaw)))) : 1;
+  const refillRaw = s.effectiveHedgeRefillRate;
+  const effectiveHedgeRefillRate = refillRaw !== null && refillRaw !== undefined && Number.isFinite(Number(refillRaw))
+    ? round4(Math.min(1, Math.max(0, Number(refillRaw)))) : 0.1;
+  return {
+    enabled: Boolean(s.enabled),
+    effectiveBufferMs: clampInt(s.effectiveBufferMs, 50, 10000, DEFAULT_SELF_HEAL.bufferMaxMs),
+    effectiveHedgeMs: clampInt(s.effectiveHedgeMs, 100, 30000, 1200),
+    effectiveHedgeRefillRate,
+    cleanStreak: Math.max(0, Math.round(Number(s.cleanStreak) || 0)),
+    globalGradient,
+  };
+}
+
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -341,6 +404,34 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     DEFAULT_SELF_HEAL.maxSchemaRetries
   );
   const escalationPolicy = sanitizeEscalationPolicy(src.escalationPolicy, base.escalationPolicy);
+  const enableMemoCache = typeof src.enableMemoCache === 'boolean'
+    ? src.enableMemoCache
+    : base.enableMemoCache !== false;
+  const enableCoalescing = typeof src.enableCoalescing === 'boolean'
+    ? src.enableCoalescing
+    : base.enableCoalescing !== false;
+  const memoTtlMs = clampInt(
+    src.memoTtlMs ?? base.memoTtlMs,
+    1000,
+    3600000,
+    DEFAULT_SELF_HEAL.memoTtlMs
+  );
+  const memoMaxEntries = clampInt(
+    src.memoMaxEntries ?? base.memoMaxEntries,
+    8,
+    512,
+    DEFAULT_SELF_HEAL.memoMaxEntries
+  );
+  const memoMaxBytes = clampInt(
+    src.memoMaxBytes ?? base.memoMaxBytes,
+    65536,
+    67108864,
+    DEFAULT_SELF_HEAL.memoMaxBytes
+  );
+  const enableMultimodalNormalize = typeof src.enableMultimodalNormalize === 'boolean'
+    ? src.enableMultimodalNormalize
+    : base.enableMultimodalNormalize !== false;
+  const adaptiveSloTuner = sanitizeAdaptiveSloTuner(src.adaptiveSloTuner, base.adaptiveSloTuner);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -402,6 +493,13 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     enableSchemaHealing,
     maxSchemaRetries,
     escalationPolicy,
+    enableMemoCache,
+    enableCoalescing,
+    memoTtlMs,
+    memoMaxEntries,
+    memoMaxBytes,
+    enableMultimodalNormalize,
+    adaptiveSloTuner,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -536,6 +634,9 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
       hedged: Boolean(f.hedged),
       schemaHealed: Boolean(f.schemaHealed),
       escalated: Boolean(f.escalated),
+      memoHit: Boolean(f.memoHit),
+      coalesced: Boolean(f.coalesced),
+      mediaRepaired: Boolean(f.mediaRepaired),
     },
   };
 }
@@ -554,12 +655,16 @@ function sanitizeCircuits(rawCircuits, extraPaths = [], fallbackRoutes = null) {
   const src = rawCircuits && typeof rawCircuits === 'object' ? rawCircuits : {};
   const summarySrc = src.summary && typeof src.summary === 'object' ? src.summary : {};
   const fallbackHeadroomById = new Map();
+  const fallbackRouteMetaById = new Map();
   if (Array.isArray(fallbackRoutes)) {
     for (const fr of fallbackRoutes) {
       if (!fr || typeof fr !== 'object') continue;
       const fid = String(fr.routeId || fr.id || '').trim();
-      if (fid && fr.headroom && typeof fr.headroom === 'object') {
-        fallbackHeadroomById.set(fid, fr.headroom);
+      if (fid) {
+        if (fr.headroom && typeof fr.headroom === 'object') {
+          fallbackHeadroomById.set(fid, fr.headroom);
+        }
+        fallbackRouteMetaById.set(fid, fr);
       }
     }
   }
@@ -617,6 +722,18 @@ function sanitizeCircuits(rawCircuits, extraPaths = [], fallbackRoutes = null) {
           openUntil: r.openUntil !== null && r.openUntil !== undefined && Number.isFinite(Number(r.openUntil))
             ? Math.max(0, Math.round(Number(r.openUntil)))
             : null,
+          minTtftMs: (() => {
+            const rawMin = r.minTtftMs ?? fallbackRouteMetaById.get(routeId)?.minTtftMs;
+            return rawMin !== null && rawMin !== undefined && Number.isFinite(Number(rawMin))
+              ? round1(Math.max(0, Number(rawMin)))
+              : null;
+          })(),
+          latencyGradient: (() => {
+            const rawGrad = r.latencyGradient ?? fallbackRouteMetaById.get(routeId)?.latencyGradient;
+            return rawGrad !== null && rawGrad !== undefined && Number.isFinite(Number(rawGrad))
+              ? round4(Math.min(1, Math.max(0.5, Number(rawGrad))))
+              : 1;
+          })(),
           headroom: sanitizeHeadroom(r.headroom || fallbackHeadroomById.get(routeId)),
           recentOutcomes,
           recentOutcomeDetails,
@@ -685,7 +802,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -778,6 +895,13 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const escalationRate = m.escalationRate !== null && m.escalationRate !== undefined && Number.isFinite(Number(m.escalationRate))
     ? round4(Math.min(1, Math.max(0, Number(m.escalationRate))))
     : 0;
+  const memoHits = Math.max(0, Math.round(Number(m.memoHits) || 0));
+  const memoMisses = Math.max(0, Math.round(Number(m.memoMisses) || 0));
+  const coalescedRequests = Math.max(0, Math.round(Number(m.coalescedRequests) || 0));
+  const memoEntries = Math.max(0, Math.round(Number(m.memoEntries) || 0));
+  const memoBytes = Math.max(0, Math.round(Number(m.memoBytes) || 0));
+  const multimodalRepairs = Math.max(0, Math.round(Number(m.multimodalRepairs) || 0));
+  const sloTuner = sanitizeSloTunerMetrics(m.sloTuner);
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -859,6 +983,13 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     escalationsTriggered,
     escalationsSucceeded,
     escalationRate,
+    memoHits,
+    memoMisses,
+    coalescedRequests,
+    memoEntries,
+    memoBytes,
+    multimodalRepairs,
+    sloTuner,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
@@ -874,7 +1005,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.5.0',
+      version: '5.6.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
@@ -894,7 +1025,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.5.0', extraPaths),
+    version: scrubText(meta.version || '5.6.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
@@ -1209,6 +1340,13 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     escalationsTriggered: 0,
     escalationsSucceeded: 0,
     escalationRate: null,
+    memoHits: 0,
+    memoMisses: 0,
+    coalescedRequests: 0,
+    memoEntries: 0,
+    memoBytes: 0,
+    multimodalRepairs: 0,
+    sloTuner: null,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
@@ -1255,6 +1393,13 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       escalationsTriggered: 0,
       escalationsSucceeded: 0,
       escalationRate: null,
+      memoHits: 0,
+      memoMisses: 0,
+      coalescedRequests: 0,
+      memoEntries: 0,
+      memoBytes: 0,
+      multimodalRepairs: 0,
+      sloTuner: null,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
@@ -1424,6 +1569,15 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const escalationRate = hasLiveTraffic && baseMetrics.escalationRate > 0
       ? baseMetrics.escalationRate
       : (demoOverlay.escalationRate !== null ? demoOverlay.escalationRate : baseMetrics.escalationRate);
+    const memoHits = baseMetrics.memoHits + demoOverlay.memoHits;
+    const memoMisses = baseMetrics.memoMisses + demoOverlay.memoMisses;
+    const coalescedRequests = baseMetrics.coalescedRequests + demoOverlay.coalescedRequests;
+    const memoEntries = Math.max(baseMetrics.memoEntries, demoOverlay.memoEntries);
+    const memoBytes = Math.max(baseMetrics.memoBytes, demoOverlay.memoBytes);
+    const multimodalRepairs = baseMetrics.multimodalRepairs + demoOverlay.multimodalRepairs;
+    const sloTuner = hasLiveTraffic && baseMetrics.sloTuner?.enabled
+      ? baseMetrics.sloTuner
+      : (demoOverlay.sloTuner ? sanitizeSloTunerMetrics(demoOverlay.sloTuner) : baseMetrics.sloTuner);
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -1484,6 +1638,13 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       escalationsTriggered,
       escalationsSucceeded,
       escalationRate,
+      memoHits,
+      memoMisses,
+      coalescedRequests,
+      memoEntries,
+      memoBytes,
+      multimodalRepairs,
+      sloTuner,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
       p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
@@ -1535,6 +1696,8 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         latencyEwmaMs: 286,
         ewmaLatencyMs: 286,
         openUntil: null,
+        minTtftMs: 92,
+        latencyGradient: demoOverlay.sloTuner?.globalGradient ?? 0.94,
         headroom: sanitizeHeadroom(demoOverlay.routeHeadroom['coldcoffee-primary']),
         recentOutcomes: primaryOutcomes,
         recentOutcomeDetails: primaryOutcomes.map(outcome => ({ outcome, ttftMs: primaryTtft, ts: nowIso })),
@@ -1558,6 +1721,8 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         latencyEwmaMs: 244,
         ewmaLatencyMs: 244,
         openUntil: null,
+        minTtftMs: 88,
+        latencyGradient: 0.97,
         headroom: sanitizeHeadroom(demoOverlay.routeHeadroom['coldcoffee-backup']),
         recentOutcomes: backupOutcomes,
         recentOutcomeDetails: backupOutcomes.map(outcome => ({ outcome, ttftMs: 98, ts: nowIso })),
@@ -1599,6 +1764,11 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       escalationsTriggered: Math.max(Number(baseShield.escalationsTriggered) || 0, mergedMetrics.escalationsTriggered),
       escalationsSucceeded: Math.max(Number(baseShield.escalationsSucceeded) || 0, mergedMetrics.escalationsSucceeded),
       escalationRate: Math.max(Number(baseShield.escalationRate) || 0, Number(mergedMetrics.escalationRate) || 0),
+      memoHits: Math.max(Number(baseShield.memoHits) || 0, mergedMetrics.memoHits),
+      coalescedRequests: Math.max(Number(baseShield.coalescedRequests) || 0, mergedMetrics.coalescedRequests),
+      multimodalRepairs: Math.max(Number(baseShield.multimodalRepairs) || 0, mergedMetrics.multimodalRepairs),
+      effectiveBufferMs: mergedMetrics.sloTuner?.effectiveBufferMs ?? (Number(baseShield.effectiveBufferMs) || DEFAULT_SELF_HEAL.bufferMaxMs),
+      globalGradient: mergedMetrics.sloTuner?.globalGradient ?? (Number.isFinite(Number(baseShield.globalGradient)) ? Number(baseShield.globalGradient) : 1),
     };
     if (!baseOmni && !demoOverlay.active && waterfall.length === 0) return null;
     return { ...base, shield, waterfall };
@@ -1686,6 +1856,15 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       demoOverlay.schemaHealsRetry += step.counters.schemaHealsRetry || 0;
       demoOverlay.escalationsTriggered += step.counters.escalationsTriggered || 0;
       demoOverlay.escalationsSucceeded += step.counters.escalationsSucceeded || 0;
+      demoOverlay.memoHits += step.counters.memoHits || 0;
+      demoOverlay.memoMisses += step.counters.memoMisses || 0;
+      demoOverlay.coalescedRequests += step.counters.coalescedRequests || 0;
+      demoOverlay.multimodalRepairs += step.counters.multimodalRepairs || 0;
+      if (step.counters.memoEntries) demoOverlay.memoEntries = Math.max(demoOverlay.memoEntries, step.counters.memoEntries);
+      if (step.counters.memoBytes) demoOverlay.memoBytes = Math.max(demoOverlay.memoBytes, step.counters.memoBytes);
+    }
+    if (step.sloTuner && typeof step.sloTuner === 'object') {
+      demoOverlay.sloTuner = sanitizeSloTunerMetrics(step.sloTuner);
     }
     if (Number.isFinite(step.escalationRate)) {
       demoOverlay.escalationRate = round4(Math.min(1, Math.max(0, Number(step.escalationRate))));
@@ -2124,6 +2303,117 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         },
       ];
     }
+    if (scenario === 'memo-coalesce') {
+      return [
+        {
+          event: {
+            type: 'request_coalesced',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            waiters: 2,
+            leaderSurvivedDisconnect: true,
+            cacheHeader: 'COALESCED',
+            memoEntries: 12,
+            memoBytes: 48200,
+          },
+          counters: { coalescedRequests: 1, memoMisses: 1, memoEntries: 12, memoBytes: 48200 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          ttftMs: 18, tps: 214.0, cacheHitRate: 92.4,
+          sample: { tps: 214.0, ttftMs: 18, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'cache_memo_hit',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            cacheHeader: 'HIT',
+            memoEntries: 12,
+            memoBytes: 48200,
+            latencyMs: 2,
+            ttftMs: 0,
+            tps: 248.0,
+          },
+          counters: { memoHits: 1, memoEntries: 12, memoBytes: 48200 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            status: 200,
+            totalMs: 4,
+            ttftMs: 0,
+            phases: { queueMs: 1, normalizeMs: 1, ttftMs: 0, streamMs: 2, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 100,
+            flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: true, coalesced: true, mediaRepaired: false },
+          },
+          ttftMs: 0, tps: 248.0, cacheHitRate: 96.0,
+          sample: { tps: 248.0, ttftMs: 0, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'media-repair') {
+      return [
+        {
+          event: {
+            type: 'multimodal_repaired',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'anthropic-messages',
+            mediaType: 'image/jpeg',
+            detectedType: 'image/png',
+            count: 1,
+            approxBytes: 184320,
+            adjustments: ['fix_mismatched_media_type:image/jpeg->image/png', 'strip_data_uri_prefix'],
+          },
+          counters: { multimodalRepairs: 1 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'anthropic-messages',
+            status: 200,
+            totalMs: 312,
+            ttftMs: 104,
+            phases: { queueMs: 4, normalizeMs: 12, ttftMs: 104, streamMs: 192, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 87.5,
+            flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: true },
+          },
+          ttftMs: 104, tps: 182.6, cacheHitRate: 87.5,
+          sample: { tps: 182.6, ttftMs: 104, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'slo-tuner') {
+      return [
+        {
+          event: {
+            type: 'slo_tuner_adjusted',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            enabled: true,
+            effectiveBufferMs: 320,
+            effectiveHedgeMs: 1450,
+            effectiveHedgeRefillRate: 0.1,
+            cleanStreak: 12,
+            globalGradient: 0.94,
+            reason: 'clean_streak_tighten',
+          },
+          sloTuner: {
+            enabled: true,
+            effectiveBufferMs: 320,
+            effectiveHedgeMs: 1450,
+            effectiveHedgeRefillRate: 0.1,
+            cleanStreak: 12,
+            globalGradient: 0.94,
+          },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          ttftMs: 98, tps: 196.4, cacheHitRate: 89.2,
+          sample: { tps: 196.4, ttftMs: 98, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
     if (scenario === 'latency-spike') {
       const wave = [
         { tps: 142.4, ttftMs: 112, activeStreams: 2, healEvents: 0 },
@@ -2155,6 +2445,9 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         ...buildDemoSteps('headroom-low', safeModel),
         ...buildDemoSteps('schema-heal', safeModel),
         ...buildDemoSteps('cascade-escalate', safeModel),
+        ...buildDemoSteps('memo-coalesce', safeModel),
+        ...buildDemoSteps('media-repair', safeModel),
+        ...buildDemoSteps('slo-tuner', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -2193,7 +2486,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
       `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
       `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
-      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate})`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'})`,
       `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}, estimatedTokensSaved=${m.estimatedTokensSaved}`,
       `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}, waterfallSpans=${(telemetry.waterfall || []).length}`,
     ].join('\n');
@@ -2201,7 +2494,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.5.0',
+      schemaVersion: '5.6.0',
       exportedAt,
       source,
       demoActive: telemetry.demoActive,
@@ -2585,6 +2878,8 @@ module.exports = {
   createCockpitServer,
   sanitizeSelfHealConfig,
   sanitizeEscalationPolicy,
+  sanitizeAdaptiveSloTuner,
+  sanitizeSloTunerMetrics,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeCircuits,
@@ -2594,6 +2889,7 @@ module.exports = {
   filterTraces,
   DEFAULT_SELF_HEAL,
   DEFAULT_ESCALATION_POLICY,
+  DEFAULT_ADAPTIVE_SLO_TUNER,
   SELF_HEAL_MODES,
   DEMO_SCENARIOS,
   TRACE_FILTER_GROUPS,
@@ -2601,4 +2897,5 @@ module.exports = {
   V53_NAMED_EVENTS,
   V54_NAMED_EVENTS,
   V55_NAMED_EVENTS,
+  V56_NAMED_EVENTS,
 };

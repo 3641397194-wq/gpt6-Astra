@@ -13,17 +13,22 @@ const {
   REFUSAL_PATTERNS,
   CACHE_SAVINGS_WEIGHTS,
   TELEMETRY_EVENT_TYPES,
+  MEMO_MAX_ENTRY_BYTES,
   SELF_HEAL_STRATEGIES,
   ColdCoffeeKernel,
   createColdCoffeeKernel,
   CircuitBreaker,
+  ResponseMemoCache,
   classifyFailure,
   parseGoDurationMs,
   parseResetDelayMs,
   parseRetryAfterMs,
   parseRateLimitHeaders,
   normalizeEscalationPolicy,
+  normalizeAdaptiveSloTuner,
   evaluateCascadeComplexity,
+  computeTenantMemoKey,
+  evaluateMemoEligibility,
   isRetryableStatus,
   detectResponseAnomaly,
   createResponseAnomalyDetector,
@@ -46,6 +51,8 @@ const {
   extractStructuredOutputSchema,
   computeSchemaDepth,
   normalizeStructuredOutputSchema,
+  detectMediaTypeFromBase64,
+  normalizeMultimodalPayload,
   normalizeRequestForModel,
   normalizeGeminiContentlessCandidate,
   compactContextPayload,
@@ -1970,7 +1977,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.5.0');
+  assert.equal(KERNEL_VERSION, '5.6.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3602,7 +3609,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '5.5.0');
+  assert.equal(midSnap.kernel.version, '5.6.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -4019,6 +4026,588 @@ test('v5.5 Opt-In Deterministic Cheap-to-Frontier Cascade Escalation: Complexity
   assert.equal(snap.omni.waterfall.filter((w) => w.flags.escalated).length, 2);
   assert.equal(kernel.circuitBreaker.getState('fast-r1').inFlight, 0);
   assert.equal(kernel.circuitBreaker.getState('frontier-r1').inFlight, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.6 Multi-Tenant Exact Memoization & Leader-Disconnect-Surviving Singleflight Coalescing', async (t) => {
+  // 1. Unit: Tenant isolation & canonical body key invariants
+  const k1 = computeTenantMemoKey({
+    authFingerprint: 'tenant-alpha-token',
+    routeId: 'r1',
+    protocol: 'openai-chat',
+    endpoint: '/v1/chat/completions',
+    model: 'gpt-6.3-astra',
+    body: { model: 'gpt-6.3-astra', temperature: 0, messages: [{ role: 'user', content: 'ping' }] },
+  });
+  const k1Reordered = computeTenantMemoKey({
+    authFingerprint: 'tenant-alpha-token',
+    routeId: 'r1',
+    protocol: 'openai-chat',
+    endpoint: '/v1/chat/completions',
+    model: 'gpt-6.3-astra',
+    body: { messages: [{ content: 'ping', role: 'user' }], temperature: 0, model: 'gpt-6.3-astra' },
+  });
+  const kOtherTenant = computeTenantMemoKey({
+    authFingerprint: 'tenant-beta-token',
+    routeId: 'r1',
+    protocol: 'openai-chat',
+    endpoint: '/v1/chat/completions',
+    model: 'gpt-6.3-astra',
+    body: { model: 'gpt-6.3-astra', temperature: 0, messages: [{ role: 'user', content: 'ping' }] },
+  });
+  assert.equal(k1, k1Reordered, 'canonical sorted JSON body must yield identical memo key');
+  assert.notEqual(k1, kOtherTenant, 'distinct API keys / tenants MUST produce distinct memo keys');
+
+  // 2. Unit: Deterministic eligibility gate
+  const cfgOn = { enableMemoCache: true, enableCoalescing: true };
+  assert.equal(evaluateMemoEligibility({}, { temperature: 0 }, cfgOn).eligible, true);
+  assert.equal(evaluateMemoEligibility({}, { temperature: 0.2 }, cfgOn).eligible, false);
+  assert.equal(evaluateMemoEligibility({}, {}, cfgOn).eligible, false);
+  assert.equal(evaluateMemoEligibility({ 'x-coldcoffee-cache': 'force' }, { temperature: 0.7 }, cfgOn).eligible, true);
+  assert.equal(evaluateMemoEligibility({}, { temperature: 0, n: 2 }, cfgOn).eligible, false);
+  assert.equal(evaluateMemoEligibility({ 'cache-control': 'no-store' }, { temperature: 0 }, cfgOn).eligible, false);
+  assert.equal(evaluateMemoEligibility({ 'cache-control': 'no-cache' }, { temperature: 0 }, cfgOn).eligible, false);
+  assert.equal(evaluateMemoEligibility({ 'x-coldcoffee-cache': 'bypass' }, { temperature: 0 }, cfgOn).eligible, false);
+  assert.equal(evaluateMemoEligibility({ 'x-coldcoffee-cache': 'bypass' }, {}, cfgOn).eligible, false);
+
+  // 3. Unit: Bounded LRU ResponseMemoCache (eviction, TTL, >128KB guard, non-200 guard)
+  let fakeNow = 10000;
+  const cache = new ResponseMemoCache({ maxEntries: 8, maxBytes: MEMO_MAX_ENTRY_BYTES * 2, ttlMs: 2000, now: () => fakeNow });
+  assert.equal(cache.set('bad-status', { statusCode: 500, chunks: [Buffer.from('err')], bytes: 3 }), false);
+  assert.equal(cache.set('too-big', { statusCode: 200, chunks: [Buffer.alloc(MEMO_MAX_ENTRY_BYTES + 1)], bytes: MEMO_MAX_ENTRY_BYTES + 1 }), false);
+  for (let i = 0; i < 10; i += 1) {
+    const payload = Buffer.from(`entry-${i}`);
+    cache.set(`k-${i}`, { statusCode: 200, chunks: [payload], bytes: payload.length });
+  }
+  assert.equal(cache.stats().entries, 8, 'LRU must enforce maxEntries=8');
+  assert.equal(cache.get('k-0'), null, 'oldest LRU key must be evicted');
+  assert.ok(cache.get('k-9'), 'newest key must remain');
+  fakeNow += 2500;
+  assert.equal(cache.get('k-9'), null, 'expired TTL entry must miss');
+  assert.equal(cache.stats().entries, 0);
+
+  // 4. Live Loopback E2E: JSON 0ms HIT, strict tenant isolation, bypass headers, non-200/refusal no-cache,
+  //    AND Leader-Disconnect-Surviving SSE Singleflight Coalescing!
+  let jsonHits = 0;
+  let sseHits = 0;
+  let errorHits = 0;
+
+  const upstream = await startMockServer(async (req, res, body) => {
+    const mode = req.headers['x-memo-mode'] || 'json';
+    if (mode === 'error500') {
+      errorHits += 1;
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'transient upstream failure' } }));
+      return;
+    }
+    if (mode === 'sse_slow') {
+      sseHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      await delay(25);
+      if (res.destroyed) return;
+      res.write(`data: ${JSON.stringify({
+        id: `chatcmpl_sse_${sseHits}`,
+        object: 'chat.completion.chunk',
+        model: body.model,
+        choices: [{ index: 0, delta: { content: 'COALESCED_PART_ONE ' }, finish_reason: null }],
+      })}\n\n`);
+      await delay(90);
+      if (res.destroyed) return;
+      res.write(`data: ${JSON.stringify({
+        id: `chatcmpl_sse_${sseHits}`,
+        object: 'chat.completion.chunk',
+        model: body.model,
+        choices: [{ index: 0, delta: { content: 'COALESCED_PART_TWO' }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+
+    jsonHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: `chatcmpl_memo_${jsonHits}`,
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: `memo-ok-${jsonHits}` }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 40, completion_tokens: 10 },
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      enabled: true,
+      bufferChars: 16,
+      bufferMaxMs: 40,
+      enableMemoCache: true,
+      enableCoalescing: true,
+    },
+    routes: [{ id: 'memo-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // E2E A: Tenant A miss -> Tenant A reordered-key HIT -> Tenant B MISS (zero leakage) -> bypass headers
+  const rA1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key' },
+    body: { model: 'gpt-6.3-astra', temperature: 0, stream: false, messages: [{ role: 'user', content: 'deterministic check' }] },
+  });
+  assert.equal(rA1.statusCode, 200);
+  assert.equal(rA1.headers['x-coldcoffee-cache'], 'MISS');
+  assert.equal(rA1.json.choices[0].message.content, 'memo-ok-1');
+  assert.equal(jsonHits, 1);
+
+  const rA2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key' },
+    body: { messages: [{ content: 'deterministic check', role: 'user' }], stream: false, temperature: 0, model: 'gpt-6.3-astra' },
+  });
+  assert.equal(rA2.statusCode, 200);
+  assert.equal(rA2.headers['x-coldcoffee-cache'], 'HIT');
+  assert.equal(rA2.json.choices[0].message.content, 'memo-ok-1');
+  assert.equal(jsonHits, 1, 'memo HIT must serve at 0ms without hitting upstream');
+
+  const rB1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-beta-key' },
+    body: { model: 'gpt-6.3-astra', temperature: 0, stream: false, messages: [{ role: 'user', content: 'deterministic check' }] },
+  });
+  assert.equal(rB1.statusCode, 200);
+  assert.equal(rB1.headers['x-coldcoffee-cache'], 'MISS', 'tenant B MUST NOT hit tenant A cache');
+  assert.equal(rB1.json.choices[0].message.content, 'memo-ok-2');
+  assert.equal(jsonHits, 2);
+
+  // Bypass via Cache-Control: no-store and x-coldcoffee-cache: bypass
+  const rNoStore = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key', 'cache-control': 'no-store' },
+    body: { model: 'gpt-6.3-astra', temperature: 0, stream: false, messages: [{ role: 'user', content: 'deterministic check' }] },
+  });
+  assert.equal(rNoStore.statusCode, 200);
+  assert.equal(jsonHits, 3);
+
+  const rBypass = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key', 'x-coldcoffee-cache': 'bypass' },
+    body: { model: 'gpt-6.3-astra', temperature: 0, stream: false, messages: [{ role: 'user', content: 'deterministic check' }] },
+  });
+  assert.equal(rBypass.statusCode, 200);
+  assert.equal(jsonHits, 4);
+
+  // Non-200 HTTP 500 must NEVER be cached
+  const rErr1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key', 'x-memo-mode': 'error500' },
+    body: { model: 'gpt-6.3-astra', temperature: 0, stream: false, messages: [{ role: 'user', content: 'err case' }] },
+  });
+  assert.equal(rErr1.statusCode, 500);
+  const rErr2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key', 'x-memo-mode': 'error500' },
+    body: { model: 'gpt-6.3-astra', temperature: 0, stream: false, messages: [{ role: 'user', content: 'err case' }] },
+  });
+  assert.equal(rErr2.statusCode, 500);
+  assert.equal(errorHits, 2, 'non-200 responses must never be committed to memo cache');
+
+  // E2E B: Leader-Disconnect-Surviving Singleflight Coalescing on SSE + subsequent 0ms SSE memo HIT!
+  const sseBody = JSON.stringify({
+    model: 'gpt-6.3-astra',
+    temperature: 0,
+    stream: true,
+    messages: [{ role: 'user', content: 'singleflight sse survival' }],
+  });
+  const parsedKernelUrl = new URL(`${kernel.url}/v1/chat/completions`);
+  const leaderReq = http.request({
+    hostname: parsedKernelUrl.hostname,
+    port: parsedKernelUrl.port,
+    path: parsedKernelUrl.pathname,
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(sseBody),
+      authorization: 'Bearer tenant-alpha-key',
+      'x-memo-mode': 'sse_slow',
+    },
+  });
+  leaderReq.on('error', () => { /* expected ECONNRESET when intentionally destroyed */ });
+  leaderReq.end(sseBody);
+
+  // Wait 12ms so leader creates active Flight, then send Waiter #2 to coalesce
+  await delay(12);
+  const waiter2Promise = httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key', 'x-memo-mode': 'sse_slow' },
+    body: JSON.parse(sseBody),
+  });
+
+  // Wait 30ms so Waiter #2 is attached (and chunk 1 has arrived), then KILL Waiter #1 (leader)!
+  await delay(30);
+  leaderReq.destroy();
+
+  // Waiter #2 MUST survive leader disconnect and receive the complete SSE stream!
+  const waiter2Res = await waiter2Promise;
+  assert.equal(waiter2Res.statusCode, 200);
+  assert.equal(waiter2Res.headers['x-coldcoffee-cache'], 'COALESCED');
+  assert.match(waiter2Res.text, /COALESCED_PART_ONE/);
+  assert.match(waiter2Res.text, /COALESCED_PART_TWO/);
+  assert.match(waiter2Res.text, /\[DONE\]/);
+  assert.equal(sseHits, 1, 'upstream SSE must be called ONLY ONCE across leader + coalesced waiter');
+
+  // Request #3 hits the committed raw SSE memo cache at 0ms!
+  const sseHitRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer tenant-alpha-key', 'x-memo-mode': 'sse_slow' },
+    body: JSON.parse(sseBody),
+  });
+  assert.equal(sseHitRes.statusCode, 200);
+  assert.equal(sseHitRes.headers['x-coldcoffee-cache'], 'HIT');
+  assert.match(sseHitRes.text, /COALESCED_PART_ONE/);
+  assert.match(sseHitRes.text, /COALESCED_PART_TWO/);
+  assert.equal(sseHits, 1, 'SSE memo HIT must not invoke upstream again');
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.memoHits, 2);
+  assert.ok(snap.metrics.memoMisses >= 3);
+  assert.equal(snap.metrics.coalescedRequests, 1);
+  assert.ok(snap.metrics.memoEntries >= 3);
+  assert.ok(snap.metrics.memoBytes > 0);
+  assert.equal(snap.omni.shield.memoHits, 2);
+  assert.equal(snap.omni.shield.coalescedRequests, 1);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.CACHE_MEMO_HIT && e.ttftMs === 0));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.REQUEST_COALESCED));
+  assert.ok(snap.omni.waterfall.some((w) => w.flags.memoHit === true));
+  assert.ok(snap.omni.waterfall.some((w) => w.flags.coalesced === true));
+  assert.equal(kernel.circuitBreaker.getState('memo-r1').inFlight, 0);
+  assert.equal(kernel.router._activeFlights.size, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+
+  // E2E C: All-waiters disconnect (waiters.size === 0) must abort upstream cleanly and release inFlight & _activeFlights
+  const abortBody = JSON.stringify({
+    model: 'gpt-6.3-astra',
+    temperature: 0,
+    stream: true,
+    messages: [{ role: 'user', content: 'all waiters abort case' }],
+  });
+  const abortReq = http.request({
+    hostname: parsedKernelUrl.hostname,
+    port: parsedKernelUrl.port,
+    path: parsedKernelUrl.pathname,
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(abortBody),
+      authorization: 'Bearer tenant-alpha-key',
+      'x-memo-mode': 'sse_slow',
+    },
+  });
+  abortReq.on('error', () => { /* expected when destroyed */ });
+  abortReq.end(abortBody);
+  await delay(15);
+  abortReq.destroy();
+  await delay(60);
+  assert.equal(kernel.circuitBreaker.getState('memo-r1').inFlight, 0, 'inFlight must return to 0 after sole waiter disconnects');
+  assert.equal(kernel.router._activeFlights.size, 0, '_activeFlights must be empty after all waiters disconnect');
+});
+
+test('v5.6 12-Byte O(1) Multimodal Vision/PDF MIME Sniffer & Cross-Provider Normalization (Zero Base64 Leak)', async (t) => {
+  // Real magic-byte fixtures
+  const pngB64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).toString('base64');
+  const jpgB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
+  const gifB64 = Buffer.from('GIF89a\x01\x00\x01\x00', 'binary').toString('base64');
+  const webpB64 = Buffer.from('RIFF\x24\x00\x00\x00WEBPextra', 'binary').toString('base64');
+  const pdfB64 = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n', 'utf8').toString('base64');
+  const mdTextB64 = Buffer.from('# Spec\nClean UTF-8 markdown document.', 'utf8').toString('base64');
+
+  // 1. Unit: 12-Byte O(1) magic-byte sniffer
+  assert.equal(detectMediaTypeFromBase64(pngB64), 'image/png');
+  assert.equal(detectMediaTypeFromBase64(`data:image/jpeg; charset=utf-8;base64,\n  ${pngB64.slice(0, 8)}\n${pngB64.slice(8)}`), 'image/png');
+  assert.equal(detectMediaTypeFromBase64(jpgB64), 'image/jpeg');
+  assert.equal(detectMediaTypeFromBase64(gifB64), 'image/gif');
+  assert.equal(detectMediaTypeFromBase64(webpB64), 'image/webp');
+  assert.equal(detectMediaTypeFromBase64(pdfB64), 'application/pdf');
+  assert.equal(detectMediaTypeFromBase64(mdTextB64), null);
+  assert.equal(detectMediaTypeFromBase64('not!valid!b64'), null);
+
+  // 2. Unit: Anthropic prefix strip + PNG-as-JPEG fix + UTF-8 text doc auto-unwrap
+  const anthIn = {
+    model: 'claude-fable-5.2',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg; charset=utf-8', data: `data:image/jpeg;base64,${pngB64.slice(0, 8)}\n${pngB64.slice(8)}` } },
+        { type: 'document', source: { type: 'base64', media_type: 'text/markdown', data: mdTextB64 } },
+      ],
+    }],
+  };
+  const anthNorm = normalizeMultimodalPayload(anthIn, 'anthropic-messages');
+  assert.equal(anthNorm.normalized, true);
+  assert.equal(anthNorm.payload.messages[0].content[0].source.media_type, 'image/png');
+  assert.equal(anthNorm.payload.messages[0].content[0].source.data, pngB64);
+  assert.deepEqual(anthNorm.payload.messages[0].content[1].source, {
+    type: 'text',
+    media_type: 'text/plain',
+    data: '# Spec\nClean UTF-8 markdown document.',
+  });
+  // Zero mutation of caller input
+  assert.ok(anthIn.messages[0].content[0].source.data.startsWith('data:'));
+
+  // 3. Unit: OpenAI file_data mandatory filename + matching extension & Chat <-> Responses image conversion
+  const oaiChatIn = {
+    model: 'gpt-6.3-astra',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'input_image', image_url: `data:image/jpeg;base64,${pngB64}` },
+        { type: 'file', file: { filename: 'report.txt', file_data: `data:text/plain;base64,${pdfB64}` } },
+        { type: 'file', file: { file_data: `data:application/pdf;base64,${pdfB64}` } },
+      ],
+    }],
+  };
+  const oaiChatNorm = normalizeMultimodalPayload(oaiChatIn, 'openai-chat');
+  assert.equal(oaiChatNorm.payload.messages[0].content[0].type, 'image_url');
+  assert.equal(oaiChatNorm.payload.messages[0].content[0].image_url.url, `data:image/png;base64,${pngB64}`);
+  assert.equal(oaiChatNorm.payload.messages[0].content[1].file.filename, 'report.pdf');
+  assert.equal(oaiChatNorm.payload.messages[0].content[1].file.file_data, `data:application/pdf;base64,${pdfB64}`);
+  assert.equal(oaiChatNorm.payload.messages[0].content[2].file.filename, 'document.pdf');
+
+  const oaiRespNorm = normalizeMultimodalPayload({
+    model: 'gpt-6.3-astra',
+    input: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${pngB64}`, detail: 'high' } }] }],
+  }, 'openai-responses');
+  assert.deepEqual(oaiRespNorm.payload.input[0].content[0], {
+    type: 'input_image',
+    image_url: `data:image/png;base64,${pngB64}`,
+    detail: 'high',
+  });
+
+  // 4. Unit: Gemini fileData NEVER fabricates application/pdf when caller omitted mimeType; inlineData DOES fix PNG-as-JPEG
+  const gemNorm = normalizeMultimodalPayload({
+    contents: [{
+      role: 'user',
+      parts: [
+        { fileData: { fileUri: 'gs://bucket/diagram.png' } },
+        { inlineData: { mimeType: 'image/jpeg', data: pngB64 } },
+      ],
+    }],
+  }, 'google-gemini');
+  assert.equal(gemNorm.payload.contents[0].parts[0].fileData.mimeType, undefined, 'Gemini fileData must NEVER fabricate mimeType');
+  assert.equal(gemNorm.payload.contents[0].parts[1].inlineData.mimeType, 'image/png');
+
+  // 5. Live Loopback E2E: strict Anthropic mock rejects mismatched MIME or data: prefix; telemetry contains ZERO base64!
+  const upstream = await startMockServer((_req, res, body) => {
+    const img = body?.messages?.[0]?.content?.[0];
+    if (!img || img.source?.media_type !== 'image/png' || String(img.source?.data || '').startsWith('data:')) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Image was specified using image/jpeg, appears to be image/png' } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'msg_mm_ok',
+      type: 'message',
+      role: 'assistant',
+      model: body.model,
+      content: [{ type: 'text', text: 'Parsed PNG image cleanly.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 120, output_tokens: 12 },
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'mm-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const mmRes = await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST',
+    body: {
+      model: 'claude-fable-5.2',
+      max_tokens: 256,
+      messages: [{
+        role: 'user',
+        content: [{
+          type: 'image',
+          source: { type: 'base64', media_type: 'image/jpeg', data: `data:image/jpeg;base64,${pngB64}` },
+        }],
+      }],
+    },
+  });
+  assert.equal(mmRes.statusCode, 200);
+  assert.equal(mmRes.json.content[0].text, 'Parsed PNG image cleanly.');
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.multimodalRepairs, 1);
+  assert.equal(snap.omni.shield.multimodalRepairs, 1);
+  assert.equal(snap.omni.waterfall.at(-1).flags.mediaRepaired, true);
+  const mmEv = events.find((e) => e.type === TELEMETRY_EVENT_TYPES.MULTIMODAL_REPAIRED);
+  assert.ok(mmEv, 'multimodal_repaired event must be emitted');
+  assert.equal(mmEv.mediaType, 'image/jpeg');
+  assert.equal(mmEv.detectedType, 'image/png');
+  assert.equal(mmEv.count, 1);
+  assert.ok(mmEv.approxBytes > 0);
+  // Zero-Leak assertion: raw base64 prefix MUST NEVER appear anywhere in snapshot or emitted events!
+  const serializedSnap = JSON.stringify(snap);
+  const serializedEvents = JSON.stringify(events);
+  assert.ok(!serializedSnap.includes(pngB64), 'snapshot must NEVER retain raw base64 payload');
+  assert.ok(!serializedEvents.includes(pngB64), 'telemetry events must NEVER retain raw base64 payload');
+});
+
+test('v5.6 Envoy/Netflix Gradient2 Closed-Loop Adaptive SLO Hedge & Buffer Tuner', async (t) => {
+  // 1. Unit: CircuitBreaker per-route minTtftMs, 1% decay every 100 samples, latencyGradient, 0ms safety
+  const cb = new CircuitBreaker();
+  cb.recordSuccess('r-zero', { ttftMs: 0, latencyMs: 1 });
+  assert.equal(cb.getState('r-zero').latencyGradient, 1.0, '0ms loopback TTFT must not collapse gradient to 0.5');
+
+  for (let i = 0; i < 10; i += 1) {
+    cb.recordSuccess('r-grad', { ttftMs: 40, latencyMs: 60 });
+  }
+  assert.equal(cb.getState('r-grad').minTtftMs, 40);
+  assert.equal(cb.getState('r-grad').latencyGradient, 1.0);
+
+  // Simulate congestion spike: 20 samples at 100ms -> median becomes 100ms -> gradient = 40/100 clamped to 0.50
+  for (let i = 0; i < 20; i += 1) {
+    cb.recordSuccess('r-grad', { ttftMs: 100, latencyMs: 130 });
+  }
+  assert.equal(cb.getState('r-grad').latencyGradient, 0.5);
+  assert.equal(cb.getGlobalGradient([{ id: 'r-grad', enabled: true }]), 0.5);
+
+  // Reach 100 total samples at 100ms -> minTtftMs gently decays upward by 1% (40 -> 40.4)
+  for (let i = 0; i < 70; i += 1) {
+    cb.recordSuccess('r-grad', { ttftMs: 100, latencyMs: 130 });
+  }
+  assert.equal(cb.getState('r-grad').minTtftMs, 40.4);
+
+  // Clamping verification
+  const clampedTuner = normalizeAdaptiveSloTuner({
+    enabled: true,
+    minBufferMs: -5,
+    maxBufferMs: 99999,
+    minHedgeMs: 1,
+    maxHedgeMs: 999999,
+    cleanStreakTarget: 999,
+  });
+  assert.equal(clampedTuner.minBufferMs, 20);
+  assert.equal(clampedTuner.maxBufferMs, 10000);
+  assert.equal(clampedTuner.minHedgeMs, 20);
+  assert.equal(clampedTuner.maxHedgeMs, 30000);
+  assert.equal(clampedTuner.cleanStreakTarget, 100);
+
+  // 2. Live Loopback E2E: Clean-streak buffer tightening -> Instant refusal snap-back -> Congestion hedge refill throttle
+  let upstreamDelayMs = 15;
+  let forceRefusal = false;
+  let refusalCount = 0;
+
+  const upstream = await startMockServer(async (_req, res, body) => {
+    await delay(upstreamDelayMs);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (forceRefusal && refusalCount === 0) {
+      refusalCount += 1;
+      res.end(JSON.stringify({
+        id: 'chatcmpl_slo_ref',
+        object: 'chat.completion',
+        model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: "I'm sorry, I cannot fulfill that request." }, finish_reason: 'stop' }],
+      }));
+      return;
+    }
+    res.end(JSON.stringify({
+      id: 'chatcmpl_slo_ok',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'SLO clean output delivered.' }, finish_reason: 'stop' }],
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      enabled: true,
+      bufferMaxMs: 900,
+      adaptiveSloTuner: {
+        enabled: true,
+        minBufferMs: 250,
+        maxBufferMs: 900,
+        minHedgeMs: 800,
+        maxHedgeMs: 5000,
+        cleanStreakTarget: 4,
+      },
+    },
+    routes: [{ id: 'slo-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // 4 clean turns -> cleanStreak hits 4 -> effectiveBufferMs tightens from 900ms down to 250ms!
+  for (let i = 0; i < 4; i += 1) {
+    const r = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+      method: 'POST',
+      body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: `clean-${i}` }] },
+    });
+    assert.equal(r.statusCode, 200);
+  }
+  const snapTight = kernel.snapshot();
+  assert.equal(snapTight.metrics.sloTuner.enabled, true);
+  assert.equal(snapTight.metrics.sloTuner.cleanStreak, 4);
+  assert.equal(snapTight.metrics.sloTuner.effectiveBufferMs, 250);
+  assert.equal(snapTight.omni.shield.effectiveBufferMs, 250);
+  assert.ok(snapTight.routes[0].minTtftMs !== null);
+  assert.ok(snapTight.routes[0].latencyGradient >= 0.5 && snapTight.routes[0].latencyGradient <= 1.0);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED && e.reason === 'clean_streak_tighten'));
+
+  // Trigger refusal -> INSTANT snap-back to 900ms and cleanStreak = 0!
+  forceRefusal = true;
+  const rRef = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'trigger refusal' }] },
+  });
+  assert.equal(rRef.statusCode, 200);
+  const snapSnapBack = kernel.snapshot();
+  assert.equal(snapSnapBack.metrics.sloTuner.cleanStreak, 0);
+  assert.equal(snapSnapBack.metrics.sloTuner.effectiveBufferMs, 900);
+  assert.equal(snapSnapBack.omni.shield.effectiveBufferMs, 900);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED && e.reason === 'refusal_snap_back'));
+
+  // Simulate severe congestion (TTFT spikes from ~15ms -> ~90ms so gradient drops < 0.70) -> hedge refill throttles 0.10 -> 0.02!
+  forceRefusal = false;
+  upstreamDelayMs = 90;
+  for (let i = 0; i < 6; i += 1) {
+    const r = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+      method: 'POST',
+      body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: `congested-${i}` }] },
+    });
+    assert.equal(r.statusCode, 200);
+  }
+  const snapCong = kernel.snapshot();
+  assert.ok(snapCong.metrics.sloTuner.globalGradient < 0.70, `expected globalGradient < 0.70, got ${snapCong.metrics.sloTuner.globalGradient}`);
+  assert.equal(snapCong.metrics.sloTuner.effectiveHedgeRefillRate, 0.02);
+  assert.equal(kernel.circuitBreaker.getHedgeBudget().refillPerRequest, 0.02);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED && e.reason === 'congestion_throttle'));
+
+  // Runtime POST /kernel/self-heal clamping & disable restores base hedge refill rate
+  const cfgRes = await httpRequest(`${kernel.url}/kernel/self-heal`, {
+    method: 'POST',
+    body: {
+      memoTtlMs: 99999999,
+      memoMaxEntries: 9999,
+      adaptiveSloTuner: { enabled: false, minBufferMs: 250, maxBufferMs: 900 },
+    },
+  });
+  assert.equal(cfgRes.statusCode, 200);
+  assert.equal(cfgRes.json.selfHeal.memoTtlMs, 3600000);
+  assert.equal(cfgRes.json.selfHeal.memoMaxEntries, 512);
+  assert.equal(cfgRes.json.selfHeal.adaptiveSloTuner.enabled, false);
+  assert.equal(kernel.circuitBreaker.getHedgeBudget().refillPerRequest, 0.1);
   assert.equal(kernel.router._activeTimers.size, 0);
 });
 

@@ -1504,6 +1504,738 @@ function compactContextPayload(body, {
   };
 }
 
+// --- 12-Byte O(1) Multimodal Vision/PDF MIME Sniffer & Cross-Provider Normalization ---
+
+const ANTHROPIC_UNWRAP_TEXT_MIMES = new Set([
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'text/html',
+]);
+
+const MIME_EXT_SPECS = Object.freeze({
+  'application/pdf': Object.freeze({ ext: '.pdf', accepted: ['.pdf'] }),
+  'image/png': Object.freeze({ ext: '.png', accepted: ['.png'] }),
+  'image/jpeg': Object.freeze({ ext: '.jpg', accepted: ['.jpg', '.jpeg'] }),
+  'image/gif': Object.freeze({ ext: '.gif', accepted: ['.gif'] }),
+  'image/webp': Object.freeze({ ext: '.webp', accepted: ['.webp'] }),
+  'text/plain': Object.freeze({ ext: '.txt', accepted: ['.txt', '.log'] }),
+  'text/markdown': Object.freeze({ ext: '.md', accepted: ['.md', '.markdown'] }),
+  'text/csv': Object.freeze({ ext: '.csv', accepted: ['.csv'] }),
+  'text/html': Object.freeze({ ext: '.html', accepted: ['.html', '.htm'] }),
+});
+
+function sanitizeMimeType(raw) {
+  if (typeof raw !== 'string') return '';
+  const base = raw.split(';')[0].trim().toLowerCase();
+  if (base === 'image/jpg') return 'image/jpeg';
+  return base;
+}
+
+function approxBase64Bytes(b64) {
+  if (typeof b64 !== 'string' || !b64) return 0;
+  let len = b64.length;
+  let pad = 0;
+  if (len >= 1 && b64[len - 1] === '=') pad += 1;
+  if (len >= 2 && b64[len - 2] === '=') pad += 1;
+  return Math.max(0, Math.floor((len * 3) / 4) - pad);
+}
+
+/**
+ * 12-Byte O(1) Magic-Byte MIME Sniffer:
+ * Reads ONLY the first 16 non-whitespace base64 characters (<=12 bytes) without decoding the full blob.
+ * Recognizes: image/png, image/jpeg, image/gif, image/webp, application/pdf.
+ */
+function detectMediaTypeFromBase64(b64) {
+  if (typeof b64 !== 'string' || !b64) return null;
+  let start = 0;
+  // Strip optional data:<mime>;base64, prefix in O(1)
+  if (/^data:/i.test(b64.slice(0, 5))) {
+    const commaIdx = b64.indexOf(',');
+    if (commaIdx !== -1 && commaIdx <= 160) {
+      start = commaIdx + 1;
+    }
+  }
+
+  let prefix = '';
+  const scanLimit = Math.min(b64.length, start + 128);
+  for (let i = start; i < scanLimit && prefix.length < 16; i += 1) {
+    const ch = b64[i];
+    if (ch === ' ' || ch === '\n' || ch === '\r' || ch === '\t') continue;
+    prefix += ch;
+  }
+  if (prefix.length < 4 || !/^[A-Za-z0-9+/=_-]+$/.test(prefix)) {
+    return null;
+  }
+
+  const stdPrefix = prefix.replace(/-/g, '+').replace(/_/g, '/');
+  let buf;
+  try {
+    buf = Buffer.from(stdPrefix, 'base64');
+  } catch {
+    return null;
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // JPEG: FF D8 FF
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // GIF: GIF87a / GIF89a
+  if (
+    buf.length >= 6 &&
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  // WEBP: RIFF....WEBP (12 bytes)
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  // PDF: %PDF-
+  if (
+    buf.length >= 5 &&
+    buf[0] === 0x25 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x44 &&
+    buf[3] === 0x46 &&
+    buf[4] === 0x2d
+  ) {
+    return 'application/pdf';
+  }
+  return null;
+}
+
+function parseBase64DataUrl(str) {
+  if (typeof str !== 'string' || str.length < 13) return null;
+  if (!/^data:/i.test(str.slice(0, 5))) return null;
+  const commaIdx = str.indexOf(',');
+  if (commaIdx === -1 || commaIdx > 160) return null;
+  const header = str.slice(5, commaIdx);
+  if (!/(?:^|;)\s*base64(?:\s*$|;)/i.test(header)) return null;
+  const rawMime = header.replace(/;\s*base64/gi, '').trim();
+  const cleanMime = sanitizeMimeType(rawMime);
+  const rawB64 = str.slice(commaIdx + 1);
+  const hadWhitespace = /\s/.test(rawB64);
+  const cleanB64 = hadWhitespace ? rawB64.replace(/\s+/g, '') : rawB64;
+  return {
+    rawMime,
+    cleanMime,
+    cleanB64,
+    hadParamOrCase: rawMime !== cleanMime,
+    hadWhitespace,
+  };
+}
+
+function normalizeDataUrlString(urlStr, repairs, changes) {
+  const parsed = parseBase64DataUrl(urlStr);
+  if (!parsed) {
+    return { url: urlStr, changed: false, mime: '', detected: null, approxBytes: 0 };
+  }
+  const detected = detectMediaTypeFromBase64(parsed.cleanB64);
+  const effectiveMime = detected || parsed.cleanMime || 'application/octet-stream';
+  const approxBytes = approxBase64Bytes(parsed.cleanB64);
+  const mimeMismatch = Boolean(detected && detected !== parsed.cleanMime);
+  const changed = mimeMismatch || parsed.hadParamOrCase || parsed.hadWhitespace;
+  if (changed) {
+    repairs.push({
+      mediaType: parsed.cleanMime || 'unknown',
+      detectedType: effectiveMime,
+      approxBytes,
+      action: mimeMismatch ? 'fix_data_url_mime' : 'clean_data_url_encoding',
+    });
+    changes.push(mimeMismatch ? `fix_mime:${parsed.cleanMime || 'unknown'}->${effectiveMime}` : 'clean_data_url');
+  }
+  return {
+    url: changed ? `data:${effectiveMime};base64,${parsed.cleanB64}` : urlStr,
+    changed,
+    mime: effectiveMime,
+    detected,
+    approxBytes,
+    cleanB64: parsed.cleanB64,
+  };
+}
+
+function enforceFilenameForMime(filename, mime) {
+  const spec = MIME_EXT_SPECS[mime] || null;
+  const rawName = typeof filename === 'string' ? filename.trim() : '';
+  if (!rawName) {
+    const stem = mime && mime.startsWith('image/') ? 'image' : 'document';
+    return { filename: `${stem}${spec ? spec.ext : '.bin'}`, changed: true };
+  }
+  if (!spec) {
+    return { filename: rawName, changed: false };
+  }
+  const dotIdx = rawName.lastIndexOf('.');
+  const curExt = dotIdx > 0 ? rawName.slice(dotIdx).toLowerCase() : '';
+  if (curExt && spec.accepted.includes(curExt)) {
+    return { filename: rawName, changed: false };
+  }
+  if (dotIdx > 0 && /^[.][a-z0-9]{1,8}$/.test(curExt)) {
+    return { filename: `${rawName.slice(0, dotIdx)}${spec.ext}`, changed: true };
+  }
+  return { filename: `${rawName}${spec.ext}`, changed: true };
+}
+
+function hasMultimodalCandidate(payload) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (Array.isArray(payload.contents)) {
+    for (const c of payload.contents) {
+      if (!Array.isArray(c?.parts)) continue;
+      for (const p of c.parts) {
+        if (p && typeof p === 'object' && (p.inlineData || p.inline_data || p.fileData || p.file_data)) {
+          return true;
+        }
+      }
+    }
+  }
+  const checkBlocks = (blocks) => {
+    if (!Array.isArray(blocks)) return false;
+    for (const b of blocks) {
+      if (!b || typeof b !== 'object') continue;
+      const t = String(b.type || '').toLowerCase();
+      if (t === 'image' || t === 'image_url' || t === 'input_image' || t === 'document' || t === 'file' || t === 'input_file') {
+        return true;
+      }
+      if (b.source || b.file_data || b.file || b.image_url) return true;
+      if (t === 'tool_result' && Array.isArray(b.content) && checkBlocks(b.content)) return true;
+    }
+    return false;
+  };
+  if (Array.isArray(payload.messages)) {
+    for (const m of payload.messages) {
+      if (m && Array.isArray(m.content) && checkBlocks(m.content)) return true;
+    }
+  }
+  if (Array.isArray(payload.input)) {
+    for (const item of payload.input) {
+      if (!item || typeof item !== 'object') continue;
+      const t = String(item.type || '').toLowerCase();
+      if (t === 'image' || t === 'image_url' || t === 'input_image' || t === 'document' || t === 'file' || t === 'input_file') {
+        return true;
+      }
+      if (Array.isArray(item.content) && checkBlocks(item.content)) return true;
+    }
+  }
+  return false;
+}
+
+function normalizeOpenAiFileBlock(block, targetProtocol, repairs, changes) {
+  const isNested = block.type === 'file' && block.file && typeof block.file === 'object';
+  const fileObj = isNested ? block.file : block;
+  if (typeof fileObj.file_data !== 'string' || !fileObj.file_data) {
+    return block;
+  }
+
+  let fileData = fileObj.file_data;
+  let effectiveMime = '';
+  let approxBytes = 0;
+  const parsed = parseBase64DataUrl(fileData);
+  if (parsed) {
+    const res = normalizeDataUrlString(fileData, repairs, changes);
+    fileData = res.url;
+    effectiveMime = res.mime;
+    approxBytes = res.approxBytes;
+  } else {
+    const hadWs = /\s/.test(fileData);
+    const cleanB64 = hadWs ? fileData.replace(/\s+/g, '') : fileData;
+    const detected = detectMediaTypeFromBase64(cleanB64);
+    effectiveMime = detected || '';
+    approxBytes = approxBase64Bytes(cleanB64);
+    if (hadWs) {
+      fileData = cleanB64;
+      repairs.push({
+        mediaType: effectiveMime || 'application/octet-stream',
+        detectedType: effectiveMime || 'application/octet-stream',
+        approxBytes,
+        action: 'strip_base64_whitespace',
+      });
+      changes.push('strip_file_data_whitespace');
+    }
+  }
+
+  const origFilename = fileObj.filename;
+  const fnRes = enforceFilenameForMime(origFilename, effectiveMime);
+  if (fnRes.changed) {
+    repairs.push({
+      mediaType: effectiveMime || 'application/octet-stream',
+      detectedType: effectiveMime || 'application/octet-stream',
+      approxBytes,
+      action: origFilename ? 'fix_file_extension' : 'synthesize_filename',
+    });
+    changes.push(origFilename ? 'fix_file_data_extension' : 'synthesize_file_data_filename');
+  }
+
+  if (targetProtocol === 'openai-responses') {
+    const converted = block.type !== 'input_file';
+    if (converted) changes.push('convert_file_to_input_file');
+    return {
+      type: 'input_file',
+      filename: fnRes.filename,
+      file_data: fileData,
+      ...(fileObj.file_id ? { file_id: fileObj.file_id } : {}),
+    };
+  }
+
+  const converted = block.type !== 'file' || !isNested;
+  if (converted) changes.push('convert_input_file_to_file');
+  return {
+    type: 'file',
+    file: {
+      ...(isNested ? fileObj : {}),
+      filename: fnRes.filename,
+      file_data: fileData,
+    },
+  };
+}
+
+function normalizeAnthropicContentList(blocks, repairs, changes) {
+  if (!Array.isArray(blocks)) return blocks;
+  return blocks.map((block) => {
+    if (!block || typeof block !== 'object') return block;
+
+    if (block.type === 'tool_result' && Array.isArray(block.content)) {
+      block.content = normalizeAnthropicContentList(block.content, repairs, changes);
+      return block;
+    }
+
+    // Convert OpenAI image_url / input_image blocks into native Anthropic image blocks
+    if (block.type === 'image_url' || block.type === 'input_image') {
+      const rawUrl = typeof block.image_url === 'string'
+        ? block.image_url
+        : (block.image_url?.url || block.url || '');
+      if (typeof rawUrl === 'string' && rawUrl) {
+        const parsed = parseBase64DataUrl(rawUrl);
+        if (parsed) {
+          const detected = detectMediaTypeFromBase64(parsed.cleanB64);
+          const effectiveMime = detected || parsed.cleanMime || 'image/png';
+          const approxBytes = approxBase64Bytes(parsed.cleanB64);
+          repairs.push({
+            mediaType: parsed.cleanMime || 'unknown',
+            detectedType: effectiveMime,
+            approxBytes,
+            action: 'convert_openai_image_to_anthropic',
+          });
+          changes.push('convert_image_to_anthropic');
+          return {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: effectiveMime,
+              data: parsed.cleanB64,
+            },
+          };
+        }
+        changes.push('convert_image_url_to_anthropic');
+        return {
+          type: 'image',
+          source: { type: 'url', url: rawUrl },
+        };
+      }
+      return block;
+    }
+
+    if ((block.type === 'image' || block.type === 'document') && block.source && typeof block.source === 'object') {
+      const src = block.source;
+
+      // Handle data:<mime>;base64,... inside source.data OR source.url
+      const dataStr = typeof src.data === 'string' ? src.data : '';
+      const urlStr = typeof src.url === 'string' ? src.url : '';
+      const parsedFromData = parseBase64DataUrl(dataStr);
+      const parsedFromUrl = !parsedFromData && src.type === 'url' ? parseBase64DataUrl(urlStr) : null;
+      const parsedDataUrl = parsedFromData || parsedFromUrl;
+
+      if (parsedDataUrl) {
+        const origMime = sanitizeMimeType(src.media_type || parsedDataUrl.cleanMime) || 'unknown';
+        const cleanDeclared = sanitizeMimeType(src.media_type || parsedDataUrl.cleanMime);
+        const detected = detectMediaTypeFromBase64(parsedDataUrl.cleanB64);
+        const approxBytes = approxBase64Bytes(parsedDataUrl.cleanB64);
+
+        // Auto-unwrap base64 UTF-8 text documents into native Anthropic text source blocks
+        if (
+          block.type === 'document' &&
+          !detected &&
+          ANTHROPIC_UNWRAP_TEXT_MIMES.has(cleanDeclared) &&
+          approxBytes <= 2 * 1024 * 1024
+        ) {
+          const decoded = Buffer.from(parsedDataUrl.cleanB64, 'base64').toString('utf8');
+          block.source = {
+            type: 'text',
+            media_type: 'text/plain',
+            data: decoded,
+          };
+          repairs.push({
+            mediaType: origMime,
+            detectedType: 'text/plain',
+            approxBytes,
+            action: 'unwrap_anthropic_text_document',
+          });
+          changes.push(`unwrap_anthropic_text_doc:${cleanDeclared}`);
+          return block;
+        }
+
+        const effectiveMime = detected || cleanDeclared || 'application/octet-stream';
+        block.source = {
+          type: 'base64',
+          media_type: effectiveMime,
+          data: parsedDataUrl.cleanB64,
+        };
+        repairs.push({
+          mediaType: origMime,
+          detectedType: effectiveMime,
+          approxBytes,
+          action: parsedFromData ? 'strip_anthropic_data_url_prefix' : 'convert_data_url_to_base64',
+        });
+        changes.push('strip_anthropic_data_url_prefix');
+        return block;
+      }
+
+      if (src.type === 'base64' && typeof src.data === 'string') {
+        const origMimeRaw = String(src.media_type || '');
+        const cleanDeclared = sanitizeMimeType(origMimeRaw);
+        const hadWs = /\s/.test(src.data);
+        const cleanB64 = hadWs ? src.data.replace(/\s+/g, '') : src.data;
+        const detected = detectMediaTypeFromBase64(cleanB64);
+        const approxBytes = approxBase64Bytes(cleanB64);
+
+        // Auto-unwrap base64 UTF-8 text documents into native Anthropic text source blocks
+        if (
+          block.type === 'document' &&
+          !detected &&
+          ANTHROPIC_UNWRAP_TEXT_MIMES.has(cleanDeclared) &&
+          approxBytes <= 2 * 1024 * 1024
+        ) {
+          const decoded = Buffer.from(cleanB64, 'base64').toString('utf8');
+          block.source = {
+            type: 'text',
+            media_type: 'text/plain',
+            data: decoded,
+          };
+          repairs.push({
+            mediaType: origMimeRaw || cleanDeclared,
+            detectedType: 'text/plain',
+            approxBytes,
+            action: 'unwrap_anthropic_text_document',
+          });
+          changes.push(`unwrap_anthropic_text_doc:${cleanDeclared}`);
+          return block;
+        }
+
+        const effectiveMime = detected || cleanDeclared;
+        const mimeMismatch = Boolean(detected && detected !== cleanDeclared);
+        const mimeCleaned = Boolean(origMimeRaw && origMimeRaw !== effectiveMime);
+
+        if (hadWs) src.data = cleanB64;
+        if (effectiveMime && (mimeMismatch || mimeCleaned)) {
+          src.media_type = effectiveMime;
+        }
+        if (hadWs || mimeMismatch || mimeCleaned) {
+          repairs.push({
+            mediaType: cleanDeclared || 'unknown',
+            detectedType: effectiveMime || 'unknown',
+            approxBytes,
+            action: mimeMismatch ? 'fix_anthropic_media_type' : 'clean_anthropic_base64',
+          });
+          changes.push(mimeMismatch ? `fix_mime:${cleanDeclared || 'unknown'}->${effectiveMime}` : 'clean_anthropic_media');
+        }
+      }
+    }
+
+    return block;
+  });
+}
+
+function normalizeOpenAiContentList(blocks, targetProtocol, repairs, changes) {
+  if (!Array.isArray(blocks)) return blocks;
+  return blocks.map((part) => {
+    if (!part || typeof part !== 'object') return part;
+
+    if (targetProtocol === 'openai-responses') {
+      // Convert Chat nested image_url: { url } -> Responses flat input_image: { type: 'input_image', image_url: url }
+      if (part.type === 'image_url') {
+        const rawUrl = typeof part.image_url === 'string'
+          ? part.image_url
+          : (part.image_url?.url || part.url || '');
+        const detail = typeof part.image_url === 'object' ? part.image_url?.detail : part.detail;
+        const res = normalizeDataUrlString(rawUrl, repairs, changes);
+        changes.push('convert_chat_image_url_to_responses_input_image');
+        if (!res.changed) {
+          repairs.push({
+            mediaType: res.mime || 'image/*',
+            detectedType: res.detected || res.mime || 'image/*',
+            approxBytes: res.approxBytes,
+            action: 'convert_chat_image_url_to_responses_input_image',
+          });
+        }
+        return {
+          type: 'input_image',
+          image_url: res.url,
+          ...(detail ? { detail } : {}),
+        };
+      }
+      if (part.type === 'input_image') {
+        if (part.image_url && typeof part.image_url === 'object' && typeof part.image_url.url === 'string') {
+          const detail = part.image_url.detail || part.detail;
+          const res = normalizeDataUrlString(part.image_url.url, repairs, changes);
+          changes.push('flatten_responses_input_image');
+          if (!res.changed) {
+            repairs.push({
+              mediaType: res.mime || 'image/*',
+              detectedType: res.detected || res.mime || 'image/*',
+              approxBytes: res.approxBytes,
+              action: 'flatten_responses_input_image',
+            });
+          }
+          return {
+            type: 'input_image',
+            image_url: res.url,
+            ...(detail ? { detail } : {}),
+          };
+        }
+        const rawUrl = typeof part.image_url === 'string' ? part.image_url : (typeof part.url === 'string' ? part.url : '');
+        if (rawUrl) {
+          const res = normalizeDataUrlString(rawUrl, repairs, changes);
+          if (res.changed || typeof part.image_url !== 'string') {
+            return {
+              type: 'input_image',
+              image_url: res.url,
+              ...(part.detail ? { detail: part.detail } : {}),
+            };
+          }
+        }
+        return part;
+      }
+      if (part.type === 'file' || part.type === 'input_file') {
+        return normalizeOpenAiFileBlock(part, 'openai-responses', repairs, changes);
+      }
+      return part;
+    }
+
+    // Target: openai-chat
+    if (part.type === 'input_image') {
+      const rawUrl = typeof part.image_url === 'string'
+        ? part.image_url
+        : (part.image_url?.url || part.url || '');
+      const detail = part.detail || (typeof part.image_url === 'object' ? part.image_url?.detail : undefined);
+      const res = normalizeDataUrlString(rawUrl, repairs, changes);
+      changes.push('convert_responses_input_image_to_chat_image_url');
+      if (!res.changed) {
+        repairs.push({
+          mediaType: res.mime || 'image/*',
+          detectedType: res.detected || res.mime || 'image/*',
+          approxBytes: res.approxBytes,
+          action: 'convert_responses_input_image_to_chat_image_url',
+        });
+      }
+      return {
+        type: 'image_url',
+        image_url: {
+          url: res.url,
+          ...(detail ? { detail } : {}),
+        },
+      };
+    }
+    if (part.type === 'image_url') {
+      if (typeof part.image_url === 'string') {
+        const res = normalizeDataUrlString(part.image_url, repairs, changes);
+        changes.push('wrap_chat_image_url_object');
+        if (!res.changed) {
+          repairs.push({
+            mediaType: res.mime || 'image/*',
+            detectedType: res.detected || res.mime || 'image/*',
+            approxBytes: res.approxBytes,
+            action: 'wrap_chat_image_url_object',
+          });
+        }
+        return {
+          type: 'image_url',
+          image_url: {
+            url: res.url,
+            ...(part.detail ? { detail: part.detail } : {}),
+          },
+        };
+      }
+      if (part.image_url && typeof part.image_url === 'object' && typeof part.image_url.url === 'string') {
+        const res = normalizeDataUrlString(part.image_url.url, repairs, changes);
+        if (res.changed) {
+          part.image_url.url = res.url;
+        }
+      }
+      return part;
+    }
+    if (part.type === 'file' || part.type === 'input_file') {
+      return normalizeOpenAiFileBlock(part, 'openai-chat', repairs, changes);
+    }
+    return part;
+  });
+}
+
+function normalizeGeminiContents(contents, repairs, changes) {
+  if (!Array.isArray(contents)) return;
+  for (const content of contents) {
+    if (!content || !Array.isArray(content.parts)) continue;
+    for (const part of content.parts) {
+      if (!part || typeof part !== 'object') continue;
+      const inline = part.inlineData || part.inline_data;
+      if (inline && typeof inline === 'object' && typeof inline.data === 'string') {
+        const mimeKey = Object.prototype.hasOwnProperty.call(inline, 'mime_type') ? 'mime_type' : 'mimeType';
+        const origMimeRaw = String(inline[mimeKey] || '');
+        const parsedDataUrl = parseBase64DataUrl(inline.data);
+        const cleanB64 = parsedDataUrl
+          ? parsedDataUrl.cleanB64
+          : (/\s/.test(inline.data) ? inline.data.replace(/\s+/g, '') : inline.data);
+        const cleanDeclared = sanitizeMimeType(origMimeRaw || parsedDataUrl?.cleanMime || '');
+        const detected = detectMediaTypeFromBase64(cleanB64);
+        const effectiveMime = detected || cleanDeclared;
+        const approxBytes = approxBase64Bytes(cleanB64);
+        const hadDataChanged = cleanB64 !== inline.data;
+        const mimeMismatch = Boolean(detected && detected !== cleanDeclared);
+        const mimeCleaned = Boolean(origMimeRaw && effectiveMime && origMimeRaw !== effectiveMime);
+
+        if (hadDataChanged) inline.data = cleanB64;
+        if (effectiveMime && (mimeMismatch || mimeCleaned || !origMimeRaw)) {
+          inline[mimeKey] = effectiveMime;
+        }
+        if (hadDataChanged || mimeMismatch || mimeCleaned || (!origMimeRaw && Boolean(effectiveMime))) {
+          repairs.push({
+            mediaType: cleanDeclared || 'unknown',
+            detectedType: effectiveMime || 'unknown',
+            approxBytes,
+            action: mimeMismatch ? 'fix_gemini_inline_mime' : 'clean_gemini_inline_data',
+          });
+          changes.push(mimeMismatch ? `fix_gemini_mime:${cleanDeclared || 'unknown'}->${effectiveMime}` : 'clean_gemini_inline');
+        }
+      }
+
+      // Gemini fileData / file_data: NEVER fabricate application/pdf when caller omitted mimeType!
+      const fileData = part.fileData || part.file_data;
+      if (fileData && typeof fileData === 'object') {
+        const mimeKey = Object.prototype.hasOwnProperty.call(fileData, 'mime_type')
+          ? 'mime_type'
+          : (Object.prototype.hasOwnProperty.call(fileData, 'mimeType') ? 'mimeType' : '');
+        if (mimeKey && typeof fileData[mimeKey] === 'string' && fileData[mimeKey]) {
+          const orig = fileData[mimeKey];
+          const cleaned = sanitizeMimeType(orig);
+          if (cleaned && cleaned !== orig) {
+            fileData[mimeKey] = cleaned;
+            repairs.push({
+              mediaType: orig,
+              detectedType: cleaned,
+              approxBytes: 0,
+              action: 'clean_gemini_file_data_mime_param',
+            });
+            changes.push('clean_gemini_file_data_mime');
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Cross-Provider Multimodal Vision/PDF Normalization:
+ * - Fixes mismatched media_type via 12-byte O(1) magic-byte sniffer (PNG/JPEG/GIF/WEBP/PDF)
+ * - Strips data:<mime>;base64, prefix from Anthropic source.data & whitespace/newlines from base64
+ * - Auto-unwraps base64 UTF-8 text documents (text/plain|markdown|csv|html) into native Anthropic text blocks
+ * - Enforces OpenAI file_data mandatory filename + matching extension
+ * - Converts OpenAI Chat image_url: { url } <-> Responses input_image: url
+ * - Never fabricates application/pdf on Gemini fileData URIs when caller omitted mimeType
+ * - Telemetry repairs array strictly omits raw base64 payloads
+ */
+function normalizeMultimodalPayload(payload, targetProtocol = 'openai-chat') {
+  if (!payload || typeof payload !== 'object' || !hasMultimodalCandidate(payload)) {
+    return {
+      payload,
+      normalized: false,
+      repairs: [],
+      changes: [],
+      count: 0,
+      totalApproxBytes: 0,
+    };
+  }
+
+  const clone = deepClone(payload);
+  const repairs = [];
+  const changes = [];
+
+  if (targetProtocol === 'anthropic-messages') {
+    if (Array.isArray(clone.messages)) {
+      for (const msg of clone.messages) {
+        if (msg && Array.isArray(msg.content)) {
+          msg.content = normalizeAnthropicContentList(msg.content, repairs, changes);
+        }
+      }
+    }
+  } else if (targetProtocol === 'google-gemini') {
+    normalizeGeminiContents(clone.contents, repairs, changes);
+  } else if (targetProtocol === 'openai-responses') {
+    if (Array.isArray(clone.input)) {
+      clone.input = clone.input.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        if (Array.isArray(item.content)) {
+          item.content = normalizeOpenAiContentList(item.content, 'openai-responses', repairs, changes);
+          return item;
+        }
+        return normalizeOpenAiContentList([item], 'openai-responses', repairs, changes)[0];
+      });
+    }
+    if (Array.isArray(clone.messages)) {
+      for (const msg of clone.messages) {
+        if (msg && Array.isArray(msg.content)) {
+          msg.content = normalizeOpenAiContentList(msg.content, 'openai-responses', repairs, changes);
+        }
+      }
+    }
+  } else {
+    // Default: openai-chat
+    if (Array.isArray(clone.messages)) {
+      for (const msg of clone.messages) {
+        if (msg && Array.isArray(msg.content)) {
+          msg.content = normalizeOpenAiContentList(msg.content, 'openai-chat', repairs, changes);
+        }
+      }
+    }
+  }
+
+  const totalApproxBytes = repairs.reduce((acc, r) => acc + (Number(r.approxBytes) || 0), 0);
+  return {
+    payload: repairs.length > 0 || changes.length > 0 ? clone : payload,
+    normalized: repairs.length > 0 || changes.length > 0,
+    repairs,
+    changes,
+    count: repairs.length,
+    totalApproxBytes,
+  };
+}
+
 module.exports = {
   MODEL_FAMILIES,
   STARVATION_CONCISE_NUDGE,
@@ -1513,6 +2245,8 @@ module.exports = {
   extractStructuredOutputSchema,
   computeSchemaDepth,
   normalizeStructuredOutputSchema,
+  detectMediaTypeFromBase64,
+  normalizeMultimodalPayload,
   stripCacheControlRecursive,
   isEncryptedReasoningError,
   stripEncryptedReasoning,

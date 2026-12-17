@@ -8,13 +8,20 @@ const {
   STATES,
   FAILURE_CLASSES,
   DEFAULT_ESCALATION_POLICY,
+  DEFAULT_ADAPTIVE_SLO_TUNER,
   parseRetryAfterMs,
   normalizeEscalationPolicy,
+  normalizeAdaptiveSloTuner,
   evaluateCascadeComplexity,
   classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,
 } = require('./circuit-breaker');
+const {
+  MEMO_MAX_ENTRY_BYTES,
+  computeTenantMemoKey,
+  ResponseMemoCache,
+} = require('./session-scheduler');
 const {
   scrubText,
   scrubValue,
@@ -36,6 +43,7 @@ const {
   resolveModelCapabilities,
   extractStructuredOutputSchema,
   normalizeStructuredOutputSchema,
+  normalizeMultimodalPayload,
   stripCacheControlRecursive,
   stripEncryptedReasoning,
   normalizeGeminiContentlessCandidate,
@@ -46,7 +54,7 @@ const {
 } = require('./model-capabilities');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.5.0';
+const KERNEL_VERSION = '5.6.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -69,6 +77,13 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enableSchemaHealing: true,
   maxSchemaRetries: 1,
   escalationPolicy: DEFAULT_ESCALATION_POLICY,
+  enableMemoCache: true,
+  enableCoalescing: true,
+  memoTtlMs: 300000,
+  memoMaxEntries: 128,
+  memoMaxBytes: 8388608,
+  enableMultimodalNormalize: true,
+  adaptiveSloTuner: DEFAULT_ADAPTIVE_SLO_TUNER,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -214,11 +229,34 @@ function buildUpstreamUrl(baseUrl, reqUrl) {
 
 function normalizeSelfHealOptions(raw) {
   if (raw === false) {
-    return { ...DEFAULT_SELF_HEAL_OPTIONS, enabled: false };
+    return {
+      ...DEFAULT_SELF_HEAL_OPTIONS,
+      enabled: false,
+      enableMemoCache: false,
+      enableCoalescing: false,
+      escalationPolicy: normalizeEscalationPolicy(null),
+      adaptiveSloTuner: normalizeAdaptiveSloTuner(null),
+    };
   }
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_SELF_HEAL_OPTIONS };
+    return {
+      ...DEFAULT_SELF_HEAL_OPTIONS,
+      escalationPolicy: normalizeEscalationPolicy(null),
+      adaptiveSloTuner: normalizeAdaptiveSloTuner(null),
+    };
   }
+  const memoTtlRaw = Number(raw.memoTtlMs);
+  const memoTtlMs = raw.memoTtlMs !== undefined && Number.isFinite(memoTtlRaw)
+    ? Math.max(1000, Math.min(3600000, Math.floor(memoTtlRaw)))
+    : DEFAULT_SELF_HEAL_OPTIONS.memoTtlMs;
+  const memoMaxEntriesRaw = Number(raw.memoMaxEntries);
+  const memoMaxEntries = raw.memoMaxEntries !== undefined && Number.isFinite(memoMaxEntriesRaw)
+    ? Math.max(8, Math.min(512, Math.floor(memoMaxEntriesRaw)))
+    : DEFAULT_SELF_HEAL_OPTIONS.memoMaxEntries;
+  const memoMaxBytesRaw = Number(raw.memoMaxBytes);
+  const memoMaxBytes = raw.memoMaxBytes !== undefined && Number.isFinite(memoMaxBytesRaw)
+    ? Math.max(MEMO_MAX_ENTRY_BYTES, Math.min(64 * 1024 * 1024, Math.floor(memoMaxBytesRaw)))
+    : DEFAULT_SELF_HEAL_OPTIONS.memoMaxBytes;
   return {
     enabled: raw.enabled !== false,
     bufferChars: Math.max(16, Number(raw.bufferChars) || DEFAULT_SELF_HEAL_OPTIONS.bufferChars),
@@ -244,8 +282,60 @@ function normalizeSelfHealOptions(raw) {
       ? Math.max(0, Math.min(2, Math.floor(Number(raw.maxSchemaRetries))))
       : DEFAULT_SELF_HEAL_OPTIONS.maxSchemaRetries,
     escalationPolicy: normalizeEscalationPolicy(raw.escalationPolicy),
+    enableMemoCache: raw.enableMemoCache !== false,
+    enableCoalescing: raw.enableCoalescing !== false,
+    memoTtlMs,
+    memoMaxEntries,
+    memoMaxBytes,
+    enableMultimodalNormalize: raw.enableMultimodalNormalize !== false,
+    adaptiveSloTuner: normalizeAdaptiveSloTuner(raw.adaptiveSloTuner),
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
+  };
+}
+
+/**
+ * Deterministic Singleflight & Exact Memoization Gate:
+ * Active ONLY when (temperature === 0 || x-coldcoffee-cache === 'force') && (n <= 1)
+ * AND NEVER when Cache-Control: no-store / no-cache or x-coldcoffee-cache: bypass.
+ */
+function evaluateMemoEligibility(reqHeaders = {}, body = {}, selfHeal = {}) {
+  const cacheHdr = String(reqHeaders['x-coldcoffee-cache'] || '').trim().toLowerCase();
+  const cacheControl = String(reqHeaders['cache-control'] || '').trim().toLowerCase();
+  if (
+    cacheHdr === 'bypass' ||
+    cacheHdr === 'off' ||
+    cacheHdr === '0' ||
+    cacheHdr === 'false' ||
+    cacheHdr === 'no-store' ||
+    /\b(?:no-store|no-cache)\b/.test(cacheControl)
+  ) {
+    return { eligible: false, allowMemo: false, allowCoalesce: false, forced: false, reason: 'bypass_header' };
+  }
+  const nVal = body?.n !== undefined ? Number(body.n) : 1;
+  if (Number.isFinite(nVal) && nVal > 1) {
+    return { eligible: false, allowMemo: false, allowCoalesce: false, forced: false, reason: 'multi_choice_n' };
+  }
+  const hasTempZero =
+    body?.temperature !== undefined &&
+    body?.temperature !== null &&
+    body?.temperature !== '' &&
+    Number(body.temperature) === 0;
+  const hasGemTempZero =
+    body?.generationConfig?.temperature !== undefined &&
+    body?.generationConfig?.temperature !== null &&
+    body?.generationConfig?.temperature !== '' &&
+    Number(body.generationConfig.temperature) === 0;
+  const forced = cacheHdr === 'force';
+  if (!hasTempZero && !hasGemTempZero && !forced) {
+    return { eligible: false, allowMemo: false, allowCoalesce: false, forced: false, reason: 'non_deterministic' };
+  }
+  return {
+    eligible: true,
+    allowMemo: Boolean(selfHeal?.enableMemoCache),
+    allowCoalesce: Boolean(selfHeal?.enableCoalescing),
+    forced,
+    reason: forced ? 'force_header' : 'temperature_zero',
   };
 }
 
@@ -301,6 +391,15 @@ function normalizeContentForChat(content) {
       if ((part.type === 'input_text' || part.type === 'output_text' || part.type === 'text') && typeof part.text === 'string') {
         texts.push(part.text);
         parts.push({ type: 'text', text: part.text });
+      } else if (part.type === 'input_image') {
+        onlyText = false;
+        const imgUrl = typeof part.image_url === 'string'
+          ? part.image_url
+          : (part.image_url?.url || part.url || '');
+        parts.push({
+          type: 'image_url',
+          image_url: { url: imgUrl, ...(part.detail ? { detail: part.detail } : {}) },
+        });
       } else {
         onlyText = false;
         parts.push({ ...part });
@@ -2496,6 +2595,17 @@ class ProtocolRouter {
     this._heartbeatTimer = null;
     this._httpAgent = null;
     this._httpsAgent = null;
+    this._activeFlights = new Map();
+    this.memoCache = new ResponseMemoCache({
+      maxEntries: this.selfHeal.memoMaxEntries,
+      maxBytes: this.selfHeal.memoMaxBytes,
+      ttlMs: this.selfHeal.memoTtlMs,
+      now: this.now,
+    });
+    if (typeof this.scheduler.setMemoStatsProvider === 'function') {
+      this.scheduler.setMemoStatsProvider(() => this.memoCache.stats());
+    }
+    this._syncSloTunerConfig();
 
     this._onSchedulerEvent = (event) => {
       this._broadcastTelemetry('kernel:event', event);
@@ -2578,21 +2688,81 @@ class ProtocolRouter {
         timeoutMs: route.timeoutMs,
         enabled: route.enabled,
         hasApiKey: Boolean(route.apiKey),
+        minTtftMs: circuit.minTtftMs ?? null,
+        latencyGradient: circuit.latencyGradient ?? 1.0,
         headroom: circuit.headroom,
         circuit,
       };
     });
   }
 
+  _syncSloTunerConfig() {
+    if (typeof this.scheduler.configureSloTuner !== 'function') return;
+    const globalGradient = typeof this.circuitBreaker.getGlobalGradient === 'function'
+      ? this.circuitBreaker.getGlobalGradient(this._routes)
+      : 1.0;
+    const baseRefill = this.circuitBreaker.baseHedgeBudgetRefill ?? this.circuitBreaker.hedgeBudgetRefill ?? 0.1;
+    const st = this.scheduler.configureSloTuner(this.selfHeal.adaptiveSloTuner, {
+      baseBufferMs: this.selfHeal.bufferMaxMs,
+      baseHedgeMs: this.hedging.minHedgeMs,
+      baseRefillRate: baseRefill,
+      globalGradient,
+    });
+    if (typeof this.circuitBreaker.setHedgeBudgetRefill === 'function') {
+      this.circuitBreaker.setHedgeBudgetRefill(st.effectiveHedgeRefillRate);
+    }
+  }
+
+  _reconcileSloTunerOnSuccess({ countCleanTurn = true } = {}) {
+    if (typeof this.scheduler.reconcileSloTuner !== 'function') return;
+    const globalGradient = typeof this.circuitBreaker.getGlobalGradient === 'function'
+      ? this.circuitBreaker.getGlobalGradient(this._routes)
+      : 1.0;
+    const st = this.scheduler.reconcileSloTuner({
+      reason: 'clean_completion',
+      globalGradient,
+      countCleanTurn,
+    });
+    if (typeof this.circuitBreaker.setHedgeBudgetRefill === 'function') {
+      this.circuitBreaker.setHedgeBudgetRefill(st.effectiveHedgeRefillRate);
+    }
+  }
+
+  _getEffectiveBufferMaxMs() {
+    if (this.selfHeal.adaptiveSloTuner?.enabled && typeof this.scheduler.getSloTunerState === 'function') {
+      return this.scheduler.getSloTunerState().effectiveBufferMs;
+    }
+    return this.selfHeal.bufferMaxMs;
+  }
+
+  _getEffectiveHedgeDelayMs(primaryRoute) {
+    if (this.selfHeal.adaptiveSloTuner?.enabled && typeof this.scheduler.getSloTunerState === 'function') {
+      return this.scheduler.getSloTunerState().effectiveHedgeMs;
+    }
+    const pState = this.circuitBreaker.getState(primaryRoute.id);
+    const rawDelay = (pState.ttftEwmaMs ? pState.ttftEwmaMs * 1.8 : 1800) * this.hedging.p95Multiplier;
+    return Math.max(this.hedging.minHedgeMs, Math.min(this.hedging.maxHedgeMs, Math.round(rawDelay)));
+  }
+
   getSelfHeal() {
-    return { ...this.selfHeal };
+    return {
+      ...this.selfHeal,
+      escalationPolicy: {
+        ...(this.selfHeal.escalationPolicy || DEFAULT_ESCALATION_POLICY),
+        fastRouteIds: [...(this.selfHeal.escalationPolicy?.fastRouteIds || [])],
+        frontierRouteIds: [...(this.selfHeal.escalationPolicy?.frontierRouteIds || [])],
+      },
+      adaptiveSloTuner: {
+        ...(this.selfHeal.adaptiveSloTuner || DEFAULT_ADAPTIVE_SLO_TUNER),
+      },
+    };
   }
 
   setSelfHeal(patch = {}) {
     if (patch === false) {
-      this.selfHeal = { ...this.selfHeal, enabled: false };
+      this.selfHeal = normalizeSelfHealOptions(false);
     } else if (patch === true) {
-      this.selfHeal = { ...this.selfHeal, enabled: true };
+      this.selfHeal = normalizeSelfHealOptions({ ...this.selfHeal, enabled: true });
     } else if (patch && typeof patch === 'object') {
       const merged = { ...this.selfHeal, ...patch };
       if (patch.escalationPolicy && typeof patch.escalationPolicy === 'object') {
@@ -2601,8 +2771,22 @@ class ProtocolRouter {
           ...patch.escalationPolicy,
         };
       }
+      if (patch.adaptiveSloTuner && typeof patch.adaptiveSloTuner === 'object') {
+        merged.adaptiveSloTuner = {
+          ...(this.selfHeal.adaptiveSloTuner || DEFAULT_ADAPTIVE_SLO_TUNER),
+          ...patch.adaptiveSloTuner,
+        };
+      }
       this.selfHeal = normalizeSelfHealOptions(merged);
     }
+    if (this.memoCache) {
+      this.memoCache.configure({
+        maxEntries: this.selfHeal.memoMaxEntries,
+        maxBytes: this.selfHeal.memoMaxBytes,
+        ttlMs: this.selfHeal.memoTtlMs,
+      });
+    }
+    this._syncSloTunerConfig();
     const cfg = this.getSelfHeal();
     this.scheduler.emitKernelEvent('kernel:self_heal_config', { selfHeal: cfg });
     return cfg;
@@ -2611,6 +2795,9 @@ class ProtocolRouter {
   getStatus() {
     const meta = this.getKernelMeta();
     const circuits = this.circuitBreaker.snapshot(this._routes);
+    if (this.scheduler._sloTuner && typeof this.circuitBreaker.getGlobalGradient === 'function') {
+      this.scheduler._sloTuner.globalGradient = this.circuitBreaker.getGlobalGradient(this._routes);
+    }
     const snap = this.scheduler.snapshot({ kernelMeta: meta, circuitSnapshot: circuits });
     return scrubValue({
       ok: true,
@@ -2620,7 +2807,7 @@ class ProtocolRouter {
       metrics: snap.metrics,
       throughputHistory: snap.throughputHistory,
       activeSessions: snap.metrics.activeSessions,
-      selfHeal: { ...this.selfHeal },
+      selfHeal: this.getSelfHeal(),
       watchdog: { ...this.watchdog },
       hedging: { ...this.hedging, budget: this.circuitBreaker.getHedgeBudget ? this.circuitBreaker.getHedgeBudget() : null },
       omni: snap.omni,
@@ -2632,9 +2819,12 @@ class ProtocolRouter {
   getSnapshot() {
     const meta = this.getKernelMeta();
     const circuits = this.circuitBreaker.snapshot(this._routes);
+    if (this.scheduler._sloTuner && typeof this.circuitBreaker.getGlobalGradient === 'function') {
+      this.scheduler._sloTuner.globalGradient = this.circuitBreaker.getGlobalGradient(this._routes);
+    }
     const snap = this.scheduler.snapshot({ kernelMeta: meta, circuitSnapshot: circuits });
     snap.routes = this.getPublicRoutes();
-    snap.selfHeal = { ...this.selfHeal };
+    snap.selfHeal = this.getSelfHeal();
     snap.watchdog = { ...this.watchdog };
     snap.hedging = { ...this.hedging, budget: this.circuitBreaker.getHedgeBudget ? this.circuitBreaker.getHedgeBudget() : null };
     if (this.relayLink) {
@@ -2761,6 +2951,15 @@ class ProtocolRouter {
     }
     this._telemetryClients.clear();
 
+    for (const flight of [...this._activeFlights.values()]) {
+      try {
+        flight.dispose();
+      } catch {
+        // ignore
+      }
+    }
+    this._activeFlights.clear();
+
     for (const upstreamReq of this._inFlightUpstream) {
       try {
         upstreamReq.destroy();
@@ -2827,7 +3026,7 @@ class ProtocolRouter {
       headers['Access-Control-Allow-Origin'] = origin;
       headers['Vary'] = 'Origin';
       headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
-      headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-API-Key, Anthropic-Version, X-ColdCoffee-Client';
+      headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-API-Key, Anthropic-Version, X-ColdCoffee-Client, X-ColdCoffee-Cache, Cache-Control';
     }
   }
 
@@ -3466,9 +3665,7 @@ class ProtocolRouter {
       let lastUpstreamFailure = null;
       let handoffToLoop = false;
 
-      const pState = this.circuitBreaker.getState(primaryRoute.id);
-      const rawDelay = (pState.ttftEwmaMs ? pState.ttftEwmaMs * 1.8 : 1800) * this.hedging.p95Multiplier;
-      const hedgeDelayMs = Math.max(this.hedging.minHedgeMs, Math.min(this.hedging.maxHedgeMs, Math.round(rawDelay)));
+      const hedgeDelayMs = this._getEffectiveHedgeDelayMs(primaryRoute);
 
       const clearHedgeTimer = () => {
         if (hedgeTimer) {
@@ -3869,6 +4066,9 @@ class ProtocolRouter {
             if (isEventStream && typeof res.flushHeaders === 'function') res.flushHeaders();
           }
           if (finalJsonBuf) {
+            if (res._flight) {
+              res._flight.setMeta({ routeId: branchRoute.id, metrics: finalJsonMetrics, cacheable: statusCode === 200 });
+            }
             if (!res.writableEnded && !res.destroyed) res.end(finalJsonBuf);
             inFlightReleased = true;
             this.circuitBreaker.recordSuccess(branchRoute.id, {
@@ -3883,6 +4083,7 @@ class ProtocolRouter {
               latencyMs: this.now() - startTimeMs,
               routeId: branchRoute.id,
             });
+            this._reconcileSloTunerOnSuccess({ countCleanTurn: true });
             finishRace({ handled: true, winner: branchKind });
             return true;
           }
@@ -3945,7 +4146,7 @@ class ProtocolRouter {
                 this._activeTimers.delete(branchBufferTimer);
                 branchBufferTimer = null;
                 evaluateBranchBuffer();
-              }, this.selfHeal.bufferMaxMs);
+              }, this._getEffectiveBufferMaxMs());
               if (typeof branchBufferTimer.unref === 'function') branchBufferTimer.unref();
               this._activeTimers.add(branchBufferTimer);
             }
@@ -4071,6 +4272,9 @@ class ProtocolRouter {
             }
             finalMetrics = tap.getMetrics();
           }
+          if (res._flight) {
+            res._flight.setMeta({ routeId: branchRoute.id, metrics: finalMetrics, cacheable: statusCode === 200 });
+          }
           if (!res.writableEnded && !res.destroyed) res.end();
           inFlightReleased = true;
           this.circuitBreaker.recordSuccess(branchRoute.id, {
@@ -4085,6 +4289,7 @@ class ProtocolRouter {
             latencyMs: this.now() - startTimeMs,
             routeId: branchRoute.id,
           });
+          this._reconcileSloTunerOnSuccess({ countCleanTurn: true });
           finishRace({ handled: true, winner: branchKind });
         });
 
@@ -4145,6 +4350,363 @@ class ProtocolRouter {
       if (typeof hedgeTimer.unref === 'function') hedgeTimer.unref();
       this._activeTimers.add(hedgeTimer);
     });
+  }
+
+  _replayMemoEntry({ req, res, session, inspection, memoKey, entry }) {
+    const nowMs = this.now();
+    const ageMs = Math.max(0, Math.round(nowMs - (entry.createdAtMs || nowMs)));
+    const outHeaders = {};
+    for (const [k, v] of Object.entries(entry.headers || {})) {
+      const lower = k.toLowerCase();
+      if (
+        lower === 'x-coldcoffee-session' ||
+        lower === 'x-coldcoffee-cache' ||
+        lower === 'vary' ||
+        lower.startsWith('access-control-')
+      ) {
+        continue;
+      }
+      outHeaders[lower] = v;
+    }
+    outHeaders['x-coldcoffee-kernel'] = KERNEL_VERSION;
+    outHeaders['x-coldcoffee-route'] = entry.routeId || 'memo-cache';
+    outHeaders['x-coldcoffee-session'] = session.sessionId;
+    outHeaders['x-coldcoffee-cache'] = 'HIT';
+    if (!entry.isEventStream) {
+      outHeaders['content-length'] = String(entry.bytes);
+    } else {
+      delete outHeaders['content-length'];
+    }
+    this._applyLoopbackCors(req, outHeaders);
+
+    this.scheduler.recordMemoHit(session.sessionId, {
+      routeId: entry.routeId,
+      protocol: inspection.protocol,
+      keyPrefix: memoKey.slice(0, 12),
+      bytes: entry.bytes,
+      isEventStream: entry.isEventStream,
+      ageMs,
+    });
+
+    if (!res.headersSent && !res.destroyed) {
+      res.writeHead(entry.statusCode || 200, outHeaders);
+      if (entry.isEventStream && typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
+      }
+    }
+    for (const chunk of entry.chunks || []) {
+      if (chunk && chunk.length > 0 && !res.writableEnded && !res.destroyed) {
+        res.write(chunk);
+      }
+    }
+    if (!res.writableEnded && !res.destroyed) {
+      res.end();
+    }
+
+    const replayMetrics = entry.metrics
+      ? { ...entry.metrics, ttftMs: 0 }
+      : { ttftMs: 0, bytes: entry.bytes };
+    this.scheduler.completeSession(session.sessionId, {
+      statusCode: entry.statusCode || 200,
+      metrics: replayMetrics,
+      latencyMs: 0,
+      routeId: entry.routeId || 'memo-cache',
+    });
+  }
+
+  _createFlightHub({ memoKey, allowMemo, protocol, leaderSession }) {
+    const waiters = new Set();
+    const closeListeners = [];
+    const flight = {
+      memoKey,
+      allowMemo: Boolean(allowMemo),
+      protocol,
+      leaderSessionId: leaderSession?.sessionId || '',
+      waiters,
+      headersCommitted: false,
+      statusCode: 200,
+      headers: {},
+      isEventStream: false,
+      chunks: [],
+      totalBytes: 0,
+      replayable: true,
+      finished: false,
+      meta: { routeId: '', metrics: null, cacheable: false },
+      hubRes: null,
+      setMeta: null,
+      attachWaiter: null,
+      dispose: null,
+    };
+
+    const buildWaiterHeaders = (baseHeaders, waiter) => {
+      const out = {};
+      for (const [k, v] of Object.entries(baseHeaders || {})) {
+        const lower = k.toLowerCase();
+        if (lower === 'vary' || lower.startsWith('access-control-')) continue;
+        out[lower] = v;
+      }
+      out['x-coldcoffee-session'] = waiter.session.sessionId;
+      out['x-coldcoffee-cache'] = waiter.isLeader ? 'MISS' : 'COALESCED';
+      this._applyLoopbackCors(waiter.req, out);
+      return out;
+    };
+
+    const writeHeadersToWaiter = (waiter) => {
+      if (waiter.closed || waiter.headersSent || waiter.res.headersSent || waiter.res.destroyed) return;
+      waiter.headersSent = true;
+      const hdrs = buildWaiterHeaders(flight.headers, waiter);
+      try {
+        waiter.res.writeHead(flight.statusCode, hdrs);
+        if (flight.isEventStream && typeof waiter.res.flushHeaders === 'function') {
+          waiter.res.flushHeaders();
+        }
+      } catch {
+        waiter.closed = true;
+      }
+    };
+
+    const hubRes = {
+      _flight: flight,
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      writeHead: (status, hdrs = {}) => {
+        if (flight.headersCommitted) return hubRes;
+        flight.headersCommitted = true;
+        hubRes.headersSent = true;
+        flight.statusCode = Number(status) || 200;
+        const lowerHdrs = {};
+        for (const [k, v] of Object.entries(hdrs || {})) {
+          if (v !== undefined) lowerHdrs[String(k).toLowerCase()] = v;
+        }
+        flight.headers = lowerHdrs;
+        flight.isEventStream = /text\/event-stream/i.test(String(lowerHdrs['content-type'] || ''));
+        if (lowerHdrs['x-coldcoffee-route'] && !flight.meta.routeId) {
+          flight.meta.routeId = String(lowerHdrs['x-coldcoffee-route']);
+        }
+        if (String(lowerHdrs['x-coldcoffee-self-heal'] || '').startsWith('exhausted')) {
+          flight.meta.cacheable = false;
+        }
+        for (const waiter of [...flight.waiters]) {
+          writeHeadersToWaiter(waiter);
+        }
+        return hubRes;
+      },
+      flushHeaders: () => {},
+      write: (chunk) => {
+        if (hubRes.writableEnded || hubRes.destroyed) return false;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+        if (buf.length === 0) return true;
+        flight.totalBytes += buf.length;
+        if (flight.replayable) {
+          if (flight.totalBytes <= MEMO_MAX_ENTRY_BYTES) {
+            flight.chunks.push(Buffer.from(buf));
+          } else {
+            flight.replayable = false;
+            flight.meta.cacheable = false;
+            flight.chunks.length = 0;
+            this._activeFlights.delete(memoKey);
+          }
+        }
+        for (const waiter of [...flight.waiters]) {
+          if (!waiter.closed && !waiter.res.writableEnded && !waiter.res.destroyed) {
+            try {
+              waiter.res.write(buf);
+            } catch {
+              waiter.closed = true;
+            }
+          }
+        }
+        return true;
+      },
+      end: (finalChunk) => {
+        if (flight.finished) return hubRes;
+        if (finalChunk !== undefined && finalChunk !== null) {
+          hubRes.write(finalChunk);
+        }
+        flight.finished = true;
+        hubRes.writableEnded = true;
+        this._activeFlights.delete(memoKey);
+
+        const exhausted = String(flight.headers['x-coldcoffee-self-heal'] || '').startsWith('exhausted');
+        if (
+          flight.allowMemo &&
+          flight.statusCode === 200 &&
+          flight.meta.cacheable &&
+          !exhausted &&
+          flight.replayable &&
+          flight.totalBytes > 0 &&
+          flight.totalBytes <= MEMO_MAX_ENTRY_BYTES
+        ) {
+          const cleanHeaders = {};
+          for (const [k, v] of Object.entries(flight.headers)) {
+            if (
+              k === 'x-coldcoffee-session' ||
+              k === 'x-coldcoffee-cache' ||
+              k === 'vary' ||
+              k.startsWith('access-control-')
+            ) {
+              continue;
+            }
+            cleanHeaders[k] = v;
+          }
+          this.memoCache.set(memoKey, {
+            statusCode: 200,
+            headers: cleanHeaders,
+            chunks: flight.chunks,
+            bytes: flight.totalBytes,
+            isEventStream: flight.isEventStream,
+            routeId: flight.meta.routeId || '',
+            metrics: flight.meta.metrics,
+          });
+        }
+
+        for (const waiter of [...flight.waiters]) {
+          waiter.cleanupListeners?.();
+          if (!waiter.closed && !waiter.res.writableEnded && !waiter.res.destroyed) {
+            try {
+              waiter.res.end();
+            } catch {
+              // ignore close race
+            }
+          }
+          if (!waiter.isLeader && !waiter.closed) {
+            if (flight.statusCode >= 400) {
+              this.scheduler.failSession(waiter.session.sessionId, {
+                statusCode: flight.statusCode,
+                error: `Coalesced upstream HTTP ${flight.statusCode}`,
+                latencyMs: this.now() - waiter.startedAtMs,
+              });
+            } else {
+              this.scheduler.completeSession(waiter.session.sessionId, {
+                statusCode: flight.statusCode,
+                metrics: flight.meta.metrics,
+                latencyMs: this.now() - waiter.startedAtMs,
+                routeId: flight.meta.routeId || '',
+              });
+            }
+          }
+          waiter.resolveDone();
+        }
+        flight.waiters.clear();
+        return hubRes;
+      },
+      once: (ev, fn) => {
+        if (ev === 'close' && typeof fn === 'function') {
+          closeListeners.push(fn);
+        }
+        return hubRes;
+      },
+      removeListener: (ev, fn) => {
+        if (ev === 'close') {
+          const idx = closeListeners.indexOf(fn);
+          if (idx !== -1) closeListeners.splice(idx, 1);
+        }
+        return hubRes;
+      },
+    };
+
+    flight.hubRes = hubRes;
+
+    flight.setMeta = ({ routeId = '', metrics = null, cacheable = false } = {}) => {
+      if (routeId) flight.meta.routeId = routeId;
+      if (metrics) flight.meta.metrics = metrics;
+      flight.meta.cacheable = Boolean(cacheable);
+    };
+
+    flight.attachWaiter = ({ req, res, session, isLeader = false, startedAtMs = this.now() }) => {
+      let resolveDone;
+      const donePromise = new Promise((r) => { resolveDone = r; });
+      const waiter = {
+        req,
+        res,
+        session,
+        isLeader: Boolean(isLeader),
+        startedAtMs,
+        headersSent: false,
+        closed: false,
+        resolveDone,
+        cleanupListeners: null,
+      };
+      flight.waiters.add(waiter);
+
+      const onDisconnect = () => {
+        if (waiter.closed || res.writableEnded) return;
+        waiter.closed = true;
+        flight.waiters.delete(waiter);
+        waiter.cleanupListeners?.();
+        this.scheduler.failSession(session.sessionId, {
+          statusCode: 499,
+          error: isLeader ? 'Leader client disconnected from flight' : 'Coalesced client disconnected from flight',
+          latencyMs: this.now() - startedAtMs,
+        });
+        waiter.resolveDone();
+        // Leader-Disconnect Survival: keep upstream alive until ALL waiters disconnect
+        if (flight.waiters.size === 0 && !flight.finished) {
+          this._activeFlights.delete(memoKey);
+          hubRes.destroyed = true;
+          for (const fn of [...closeListeners]) {
+            try { fn(); } catch { /* ignore */ }
+          }
+          closeListeners.length = 0;
+        }
+      };
+      res.once('close', onDisconnect);
+      res.once('error', onDisconnect);
+      waiter.cleanupListeners = () => {
+        res.removeListener('close', onDisconnect);
+        res.removeListener('error', onDisconnect);
+      };
+
+      if (!isLeader) {
+        this.scheduler.recordRequestCoalesced(session.sessionId, {
+          routeId: flight.meta.routeId || '',
+          protocol: flight.protocol,
+          keyPrefix: memoKey.slice(0, 12),
+          leaderSessionId: flight.leaderSessionId,
+          waitersCount: flight.waiters.size,
+        });
+        if (flight.headersCommitted) {
+          writeHeadersToWaiter(waiter);
+          for (const chunk of flight.chunks) {
+            if (chunk && chunk.length > 0 && !waiter.closed && !res.writableEnded && !res.destroyed) {
+              try { res.write(chunk); } catch { waiter.closed = true; break; }
+            }
+          }
+        }
+      }
+      return { waiter, donePromise };
+    };
+
+    flight.dispose = () => {
+      this._activeFlights.delete(memoKey);
+      if (flight.finished) return;
+      flight.finished = true;
+      hubRes.writableEnded = true;
+      for (const waiter of [...flight.waiters]) {
+        waiter.cleanupListeners?.();
+        if (!waiter.closed && !waiter.res.writableEnded && !waiter.res.destroyed) {
+          if (!waiter.res.headersSent) {
+            this._sendJson(waiter.res, 502, {
+              error: { type: 'flight_aborted', message: 'Upstream flight terminated before completion' },
+            }, waiter.req);
+          } else {
+            try { waiter.res.end(); } catch { /* ignore */ }
+          }
+        }
+        if (!waiter.isLeader && !waiter.closed) {
+          this.scheduler.failSession(waiter.session.sessionId, {
+            statusCode: 502,
+            error: 'Upstream flight terminated before completion',
+            latencyMs: this.now() - waiter.startedAtMs,
+          });
+        }
+        waiter.resolveDone();
+      }
+      flight.waiters.clear();
+    };
+
+    return flight;
   }
 
   async _handleProxyRequest(req, res, pathname) {
@@ -4219,9 +4781,112 @@ class ProtocolRouter {
       selfHealHeader !== '0' &&
       selfHealHeader !== 'false';
 
-    // Deposit +0.10 into 10% token-bucket hedge budget on every incoming request
+    // Deposit into token-bucket hedge budget on every incoming request
     if (typeof this.circuitBreaker.depositHedgeBudget === 'function') {
       this.circuitBreaker.depositHedgeBudget();
+    }
+
+    // Opt-in Deterministic Cheap-to-Frontier Cascade Complexity Gate (<0.1ms)
+    const escPolicy = this.selfHeal.escalationPolicy || DEFAULT_ESCALATION_POLICY;
+    let initialRoute = initialCandidates[0];
+    const cascadeState = {
+      active: false,
+      onFastRoute: false,
+      escalated: false,
+      fastRouteId: '',
+      tier: 'default',
+    };
+    if (
+      selfHealActive &&
+      escPolicy.enabled &&
+      escPolicy.fastRouteIds.length > 0 &&
+      escPolicy.frontierRouteIds.length > 0
+    ) {
+      const fastSet = new Set(escPolicy.fastRouteIds);
+      const frontierSet = new Set(escPolicy.frontierRouteIds);
+      const fastCandidates = initialCandidates.filter((r) => fastSet.has(r.id));
+      const frontierCandidates = initialCandidates.filter((r) => frontierSet.has(r.id));
+      const complexity = evaluateCascadeComplexity(parsedBody, escPolicy, inspection);
+      cascadeState.active = true;
+      cascadeState.tier = complexity.tier;
+      if (complexity.tier === 'frontier' && frontierCandidates.length > 0) {
+        initialRoute = frontierCandidates[0];
+        cascadeState.onFastRoute = false;
+      } else if (fastCandidates.length > 0) {
+        initialRoute = fastCandidates[0];
+        cascadeState.onFastRoute = true;
+        cascadeState.fastRouteId = fastCandidates[0].id;
+      } else if (frontierCandidates.length > 0) {
+        initialRoute = frontierCandidates[0];
+        cascadeState.onFastRoute = false;
+      }
+    }
+
+    // Multi-Tenant Exact Memoization & Leader-Disconnect-Surviving Singleflight Coalescing
+    // Evaluate deterministic gate BEFORE model normalization can strip temperature: 0
+    const memoEligibility = evaluateMemoEligibility(req.headers, parsedBody, this.selfHeal);
+    let activeFlight = null;
+    if (memoEligibility.eligible && (memoEligibility.allowMemo || memoEligibility.allowCoalesce)) {
+      const authParts = [
+        req.headers['authorization'] ? `auth:${String(req.headers['authorization']).trim()}` : '',
+        req.headers['x-api-key'] ? `xak:${String(req.headers['x-api-key']).trim()}` : '',
+        req.headers['api-key'] ? `ak:${String(req.headers['api-key']).trim()}` : '',
+      ].filter(Boolean).join('\x1f');
+      const authFingerprint = authParts
+        ? `${authParts}\x1f${initialRoute.id}`
+        : (initialRoute.apiKey ? `${initialRoute.id}\x1f${initialRoute.apiKey}` : initialRoute.id);
+      const memoKey = computeTenantMemoKey({
+        authFingerprint,
+        routeId: initialRoute.id,
+        protocol: inspection.protocol,
+        endpoint: inspection.endpoint,
+        model: inspection.model,
+        body: parsedBody,
+      });
+
+      if (memoEligibility.allowMemo) {
+        const cached = this.memoCache.get(memoKey);
+        if (cached) {
+          this._replayMemoEntry({ req, res, session, inspection, memoKey, entry: cached });
+          return;
+        }
+      }
+
+      if (memoEligibility.allowCoalesce) {
+        const existingFlight = this._activeFlights.get(memoKey);
+        if (existingFlight && !existingFlight.finished && existingFlight.replayable) {
+          const { donePromise } = existingFlight.attachWaiter({
+            req,
+            res,
+            session,
+            isLeader: false,
+            startedAtMs: startTimeMs,
+          });
+          await donePromise;
+          return;
+        }
+      }
+
+      if (memoEligibility.allowMemo) {
+        this.scheduler.recordMemoMiss();
+      }
+      activeFlight = this._createFlightHub({
+        memoKey,
+        allowMemo: memoEligibility.allowMemo,
+        protocol: inspection.protocol,
+        leaderSession: session,
+      });
+      if (memoEligibility.allowCoalesce) {
+        this._activeFlights.set(memoKey, activeFlight);
+      }
+      activeFlight.attachWaiter({
+        req,
+        res,
+        session,
+        isLeader: true,
+        startedAtMs: startTimeMs,
+      });
+      res = activeFlight.hubRes;
     }
 
     // Declarative Model Capability Normalization (Claude 5.x, GPT-6.x, Gemini 4, DeepSeek V4.1)
@@ -4239,7 +4904,7 @@ class ProtocolRouter {
         activeBaseBody = norm.payload;
         activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
         this.scheduler.recordModelNormalized(session.sessionId, {
-          routeId: initialCandidates[0].id,
+          routeId: initialRoute.id,
           protocol: inspection.protocol,
           model: inspection.model,
           family: norm.capabilities.family,
@@ -4248,8 +4913,29 @@ class ProtocolRouter {
       }
     }
 
+    // 12-Byte O(1) Multimodal Vision/PDF MIME Sniffer & Cross-Provider Normalization
+    if (selfHealActive && this.selfHeal.enableMultimodalNormalize && !noNormalize) {
+      const mmNorm = normalizeMultimodalPayload(activeBaseBody, inspection.protocol);
+      if (mmNorm.normalized) {
+        activeBaseBody = mmNorm.payload;
+        activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
+        if (mmNorm.repairs.length > 0) {
+          const primaryRepair = mmNorm.repairs[0];
+          this.scheduler.recordMultimodalRepaired(session.sessionId, {
+            routeId: initialRoute.id,
+            protocol: inspection.protocol,
+            model: inspection.model,
+            mediaType: primaryRepair.mediaType,
+            detectedType: primaryRepair.detectedType,
+            count: mmNorm.count,
+            approxBytes: mmNorm.totalApproxBytes,
+          });
+        }
+      }
+    }
+
     // Pre-Flight 3-Stage Context Compaction if route declares contextBudgetTokens and request exceeds 92%
-    const initialBudget = initialCandidates[0].contextBudgetTokens || 0;
+    const initialBudget = initialRoute.contextBudgetTokens || 0;
     if (
       selfHealActive &&
       this.selfHeal.enableContextCompaction &&
@@ -4264,7 +4950,7 @@ class ProtocolRouter {
         activeBaseBody = preCompact.payload;
         activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
         this.scheduler.recordContextCompacted(session.sessionId, {
-          routeId: initialCandidates[0].id,
+          routeId: initialRoute.id,
           protocol: inspection.protocol,
           beforeTokens: preCompact.beforeTokens,
           afterTokens: preCompact.afterTokens,
@@ -4300,42 +4986,6 @@ class ProtocolRouter {
     let schemaRetriesDone = 0;
     let attemptIndex = 0;
     let lastAnomalyFallback = null;
-
-    // Opt-in Deterministic Cheap-to-Frontier Cascade Complexity Gate (<0.1ms)
-    const escPolicy = this.selfHeal.escalationPolicy || DEFAULT_ESCALATION_POLICY;
-    let initialRoute = initialCandidates[0];
-    const cascadeState = {
-      active: false,
-      onFastRoute: false,
-      escalated: false,
-      fastRouteId: '',
-      tier: 'default',
-    };
-    if (
-      selfHealActive &&
-      escPolicy.enabled &&
-      escPolicy.fastRouteIds.length > 0 &&
-      escPolicy.frontierRouteIds.length > 0
-    ) {
-      const fastSet = new Set(escPolicy.fastRouteIds);
-      const frontierSet = new Set(escPolicy.frontierRouteIds);
-      const fastCandidates = initialCandidates.filter((r) => fastSet.has(r.id));
-      const frontierCandidates = initialCandidates.filter((r) => frontierSet.has(r.id));
-      const complexity = evaluateCascadeComplexity(activeBaseBody, escPolicy, inspection);
-      cascadeState.active = true;
-      cascadeState.tier = complexity.tier;
-      if (complexity.tier === 'frontier' && frontierCandidates.length > 0) {
-        initialRoute = frontierCandidates[0];
-        cascadeState.onFastRoute = false;
-      } else if (fastCandidates.length > 0) {
-        initialRoute = fastCandidates[0];
-        cascadeState.onFastRoute = true;
-        cascadeState.fastRouteId = fastCandidates[0].id;
-      } else if (frontierCandidates.length > 0) {
-        initialRoute = frontierCandidates[0];
-        cascadeState.onFastRoute = false;
-      }
-    }
 
     const tryEscalateToFrontier = (trigger, reason) => {
       if (!cascadeState.active || !cascadeState.onFastRoute || cascadeState.escalated) {
@@ -5549,6 +6199,9 @@ class ProtocolRouter {
       }
     } finally {
       res.removeListener('close', onClientClose);
+      if (activeFlight) {
+        activeFlight.dispose();
+      }
     }
   }
 
@@ -6340,7 +6993,7 @@ class ProtocolRouter {
               evaluateBufferWindow();
             }
           }
-        }, this.selfHeal.bufferMaxMs);
+        }, this._getEffectiveBufferMaxMs());
         if (typeof bufferTimer.unref === 'function') {
           bufferTimer.unref();
         }
@@ -6591,6 +7244,13 @@ class ProtocolRouter {
           flushHeldTerminalFrames();
         }
 
+        if (clientRes._flight) {
+          clientRes._flight.setMeta({
+            routeId: route.id,
+            metrics: finalMetrics,
+            cacheable: statusCode === 200 && !finalDetectedAnomaly && !loopBroken,
+          });
+        }
         if (!clientRes.writableEnded && !clientRes.destroyed) {
           clientRes.end();
         }
@@ -6611,6 +7271,9 @@ class ProtocolRouter {
           latencyMs: totalLatency,
           routeId: route.id,
         });
+        if (!finalDetectedAnomaly) {
+          this._reconcileSloTunerOnSuccess({ countCleanTurn: !healTriggered && !loopBroken });
+        }
         finish({ outcome: 'completed', metrics: finalMetrics, statusCode, anomaly: finalDetectedAnomaly });
       };
 
@@ -7054,6 +7717,13 @@ class ProtocolRouter {
           return;
         }
 
+        if (clientRes._flight) {
+          clientRes._flight.setMeta({
+            routeId: route.id,
+            metrics,
+            cacheable: statusCode === 200 && !anomaly.detected && !schemaFailure,
+          });
+        }
         if (!clientRes.headersSent && !clientRes.destroyed) {
           clientRes.writeHead(statusCode, outHeaders);
         }
@@ -7078,6 +7748,9 @@ class ProtocolRouter {
           latencyMs: totalLatency,
           routeId: route.id,
         });
+        if (!anomaly.detected) {
+          this._reconcileSloTunerOnSuccess({ countCleanTurn: !healTriggered });
+        }
         finish({
           outcome: 'completed',
           metrics,
@@ -7209,6 +7882,13 @@ class ProtocolRouter {
 
       upstreamRes.once('end', () => {
         const finalMetrics = tap.finalize();
+        if (clientRes._flight) {
+          clientRes._flight.setMeta({
+            routeId: route.id,
+            metrics: finalMetrics,
+            cacheable: statusCode === 200 && !tap.checkAnomaly(true).detected,
+          });
+        }
         if (!clientRes.writableEnded && !clientRes.destroyed) {
           clientRes.end();
         }
@@ -7226,6 +7906,7 @@ class ProtocolRouter {
           latencyMs: totalLatency,
           routeId: route.id,
         });
+        this._reconcileSloTunerOnSuccess({ countCleanTurn: true });
         finish();
       });
 
@@ -7342,9 +8023,6 @@ class ProtocolRouter {
       });
 
       upstreamRes.once('end', () => {
-        if (!clientRes.writableEnded && !clientRes.destroyed) {
-          clientRes.end();
-        }
         let parsed = null;
         if (capturedBytes > 0) {
           try {
@@ -7361,6 +8039,16 @@ class ProtocolRouter {
           initialContext: inspection,
           now: this.now,
         });
+        if (clientRes._flight) {
+          clientRes._flight.setMeta({
+            routeId: route.id,
+            metrics,
+            cacheable: statusCode === 200 && !(metrics.anomaly && metrics.anomaly.detected),
+          });
+        }
+        if (!clientRes.writableEnded && !clientRes.destroyed) {
+          clientRes.end();
+        }
         const totalLatency = this.now() - startTimeMs;
         const attemptLatency = this.now() - attemptStartMs;
         this.circuitBreaker.recordSuccess(route.id, {
@@ -7374,6 +8062,7 @@ class ProtocolRouter {
           latencyMs: totalLatency,
           routeId: route.id,
         });
+        this._reconcileSloTunerOnSuccess({ countCleanTurn: true });
         finish();
       });
 
@@ -7443,6 +8132,8 @@ module.exports = {
   normalizeSelfHealOptions,
   normalizeWatchdogOptions,
   normalizeHedgingOptions,
+  evaluateMemoEligibility,
+  computeTenantMemoKey,
   buildUpstreamUrl,
   translateRequestPayload,
   translateJsonResponsePayload,

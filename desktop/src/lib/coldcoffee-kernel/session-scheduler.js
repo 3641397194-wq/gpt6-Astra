@@ -46,7 +46,185 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   SCHEMA_HEALED: 'schema_healed',
   CASCADE_ESCALATED: 'cascade_escalated',
   CASCADE_BUDGET_WARN: 'cascade_budget_warn',
+  CACHE_MEMO_HIT: 'cache_memo_hit',
+  REQUEST_COALESCED: 'request_coalesced',
+  MULTIMODAL_REPAIRED: 'multimodal_repaired',
+  SLO_TUNER_ADJUSTED: 'slo_tuner_adjusted',
 });
+
+const MEMO_MAX_ENTRY_BYTES = 128 * 1024;
+
+function canonicalJsonForMemo(val, depth = 0) {
+  if (depth > 32) return 'null';
+  if (val === null || val === undefined) return 'null';
+  if (typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) {
+    return `[${val.map((item) => canonicalJsonForMemo(item, depth + 1)).join(',')}]`;
+  }
+  const keys = Object.keys(val).sort();
+  const parts = [];
+  for (const k of keys) {
+    if (val[k] === undefined) continue;
+    parts.push(`${JSON.stringify(k)}:${canonicalJsonForMemo(val[k], depth + 1)}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+
+/**
+ * Multi-Tenant Composite Exact-Memo Key:
+ * sha256(sha256(authFingerprint || apiKey || authHeader || routeId) + protocol + endpoint + model + canonicalSortedJsonBody)
+ * Strictly isolates tenants/API keys so zero cross-tenant cache leakage can occur.
+ */
+function computeTenantMemoKey({
+  authFingerprint = '',
+  apiKey = '',
+  authHeader = '',
+  routeId = '',
+  protocol = '',
+  endpoint = '',
+  model = '',
+  body = {},
+} = {}) {
+  const rawTenant = String(authFingerprint || apiKey || authHeader || routeId || 'default-tenant').trim();
+  const tenantHash = crypto.createHash('sha256').update(rawTenant).digest('hex');
+  const canonicalBody = typeof body === 'string' ? body : canonicalJsonForMemo(body);
+  const composite = [
+    tenantHash,
+    String(protocol || '').trim().toLowerCase(),
+    String(endpoint || '').trim(),
+    String(model || '').trim().toLowerCase(),
+    canonicalBody,
+  ].join('\x1f');
+  return crypto.createHash('sha256').update(composite).digest('hex');
+}
+
+class ResponseMemoCache {
+  constructor(options = {}) {
+    this.maxEntries = Math.max(8, Math.min(512, Math.floor(Number(options.maxEntries) || 128)));
+    this.maxBytes = Math.max(MEMO_MAX_ENTRY_BYTES, Math.min(64 * 1024 * 1024, Math.floor(Number(options.maxBytes) || 8 * 1024 * 1024)));
+    this.maxEntryBytes = Math.max(1024, Math.min(MEMO_MAX_ENTRY_BYTES, Math.floor(Number(options.maxEntryBytes) || MEMO_MAX_ENTRY_BYTES)));
+    this.ttlMs = Math.max(1000, Math.min(3600000, Math.floor(Number(options.ttlMs) || 300000)));
+    this.now = typeof options.now === 'function' ? options.now : () => Date.now();
+    this._map = new Map();
+    this._totalBytes = 0;
+  }
+
+  configure({ maxEntries, maxBytes, ttlMs } = {}) {
+    if (maxEntries !== undefined && Number.isFinite(Number(maxEntries))) {
+      this.maxEntries = Math.max(8, Math.min(512, Math.floor(Number(maxEntries))));
+    }
+    if (maxBytes !== undefined && Number.isFinite(Number(maxBytes))) {
+      this.maxBytes = Math.max(MEMO_MAX_ENTRY_BYTES, Math.min(64 * 1024 * 1024, Math.floor(Number(maxBytes))));
+    }
+    if (ttlMs !== undefined && Number.isFinite(Number(ttlMs))) {
+      this.ttlMs = Math.max(1000, Math.min(3600000, Math.floor(Number(ttlMs))));
+    }
+    this.pruneExpired();
+    this._enforceBounds(0);
+  }
+
+  pruneExpired() {
+    const nowMs = this.now();
+    for (const [key, entry] of this._map.entries()) {
+      if (nowMs >= entry.expiresAtMs) {
+        this._totalBytes = Math.max(0, this._totalBytes - entry.bytes);
+        this._map.delete(key);
+      }
+    }
+  }
+
+  _enforceBounds(incomingBytes = 0) {
+    while (
+      this._map.size > 0 &&
+      (this._map.size > this.maxEntries || this._totalBytes + incomingBytes > this.maxBytes)
+    ) {
+      const oldestKey = this._map.keys().next().value;
+      const oldest = this._map.get(oldestKey);
+      this._map.delete(oldestKey);
+      if (oldest) {
+        this._totalBytes = Math.max(0, this._totalBytes - oldest.bytes);
+      }
+    }
+  }
+
+  get(key) {
+    if (!key) return null;
+    const entry = this._map.get(key);
+    if (!entry) return null;
+    const nowMs = this.now();
+    if (nowMs >= entry.expiresAtMs) {
+      this._map.delete(key);
+      this._totalBytes = Math.max(0, this._totalBytes - entry.bytes);
+      return null;
+    }
+    // Promote to MRU
+    this._map.delete(key);
+    this._map.set(key, entry);
+    return entry;
+  }
+
+  set(key, entry) {
+    if (!key || !entry || typeof entry !== 'object') return false;
+    if (entry.statusCode !== 200) return false;
+    const bytes = Math.max(0, Math.floor(Number(entry.bytes) || 0));
+    if (bytes <= 0 || bytes > this.maxEntryBytes) return false;
+
+    this.pruneExpired();
+    const existing = this._map.get(key);
+    if (existing) {
+      this._totalBytes = Math.max(0, this._totalBytes - existing.bytes);
+      this._map.delete(key);
+    }
+
+    while (
+      this._map.size > 0 &&
+      (this._map.size >= this.maxEntries || this._totalBytes + bytes > this.maxBytes)
+    ) {
+      const oldestKey = this._map.keys().next().value;
+      const oldest = this._map.get(oldestKey);
+      this._map.delete(oldestKey);
+      if (oldest) {
+        this._totalBytes = Math.max(0, this._totalBytes - oldest.bytes);
+      }
+    }
+
+    const nowMs = this.now();
+    const stored = {
+      statusCode: 200,
+      headers: entry.headers ? { ...entry.headers } : {},
+      chunks: Array.isArray(entry.chunks) ? entry.chunks.map((c) => (Buffer.isBuffer(c) ? Buffer.from(c) : Buffer.from(String(c), 'utf8'))) : [],
+      bytes,
+      isEventStream: Boolean(entry.isEventStream),
+      routeId: String(entry.routeId || ''),
+      metrics: entry.metrics ? { ...entry.metrics } : null,
+      createdAtMs: nowMs,
+      expiresAtMs: nowMs + this.ttlMs,
+    };
+    this._map.set(key, stored);
+    this._totalBytes += bytes;
+    return true;
+  }
+
+  delete(key) {
+    const existing = this._map.get(key);
+    if (!existing) return false;
+    this._totalBytes = Math.max(0, this._totalBytes - existing.bytes);
+    return this._map.delete(key);
+  }
+
+  clear() {
+    this._map.clear();
+    this._totalBytes = 0;
+  }
+
+  stats() {
+    this.pruneExpired();
+    return {
+      entries: this._map.size,
+      bytes: this._totalBytes,
+    };
+  }
+}
 
 function round1(value) {
   return Math.round(value * 10) / 10;
@@ -115,6 +293,10 @@ class SessionScheduler extends EventEmitter {
       schemaHealsRetry: 0,
       escalationsTriggered: 0,
       escalationsSucceeded: 0,
+      memoHits: 0,
+      memoMisses: 0,
+      coalescedRequests: 0,
+      multimodalRepairs: 0,
       totalInputTokens: 0,
       totalPromptTokens: 0,
       totalCachedTokens: 0,
@@ -135,6 +317,164 @@ class SessionScheduler extends EventEmitter {
       gemini: { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, estimatedTokensSaved: 0 },
       deepseek: { requests: 0, promptTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, estimatedTokensSaved: 0 },
     };
+
+    this._memoStatsProvider = null;
+    this._sloTuner = {
+      enabled: false,
+      minBufferMs: 250,
+      maxBufferMs: 900,
+      minHedgeMs: 800,
+      maxHedgeMs: 5000,
+      cleanStreakTarget: 10,
+      baseBufferMs: 900,
+      baseHedgeMs: 1200,
+      baseRefillRate: 0.1,
+      effectiveBufferMs: 900,
+      effectiveHedgeMs: 1200,
+      effectiveHedgeRefillRate: 0.1,
+      cleanStreak: 0,
+      globalGradient: 1.0,
+    };
+  }
+
+  setMemoStatsProvider(fn) {
+    this._memoStatsProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  getMemoStats() {
+    if (!this._memoStatsProvider) return { entries: 0, bytes: 0 };
+    try {
+      const st = this._memoStatsProvider();
+      return {
+        entries: Math.max(0, Math.floor(Number(st?.entries) || 0)),
+        bytes: Math.max(0, Math.floor(Number(st?.bytes) || 0)),
+      };
+    } catch {
+      return { entries: 0, bytes: 0 };
+    }
+  }
+
+  getSloTunerState() {
+    const s = this._sloTuner;
+    return {
+      enabled: Boolean(s.enabled),
+      effectiveBufferMs: s.effectiveBufferMs,
+      effectiveHedgeMs: s.effectiveHedgeMs,
+      effectiveHedgeRefillRate: s.effectiveHedgeRefillRate,
+      cleanStreak: s.cleanStreak,
+      globalGradient: s.globalGradient,
+    };
+  }
+
+  configureSloTuner(cfg = {}, { baseBufferMs = null, baseHedgeMs = null, baseRefillRate = null, globalGradient = null } = {}) {
+    const s = this._sloTuner;
+    if (baseBufferMs !== null && Number.isFinite(Number(baseBufferMs))) {
+      s.baseBufferMs = Math.max(20, Math.round(Number(baseBufferMs)));
+    }
+    if (baseHedgeMs !== null && Number.isFinite(Number(baseHedgeMs))) {
+      s.baseHedgeMs = Math.max(20, Math.round(Number(baseHedgeMs)));
+    }
+    if (baseRefillRate !== null && Number.isFinite(Number(baseRefillRate))) {
+      s.baseRefillRate = round4(Math.max(0, Math.min(1, Number(baseRefillRate))));
+    }
+    if (globalGradient !== null && Number.isFinite(Number(globalGradient))) {
+      s.globalGradient = round4(Math.max(0.5, Math.min(1.0, Number(globalGradient))));
+    }
+    if (cfg && typeof cfg === 'object') {
+      s.enabled = Boolean(cfg.enabled);
+      if (Number.isFinite(Number(cfg.minBufferMs))) s.minBufferMs = Math.max(20, Math.floor(Number(cfg.minBufferMs)));
+      if (Number.isFinite(Number(cfg.maxBufferMs))) s.maxBufferMs = Math.max(s.minBufferMs, Math.floor(Number(cfg.maxBufferMs)));
+      if (Number.isFinite(Number(cfg.minHedgeMs))) s.minHedgeMs = Math.max(20, Math.floor(Number(cfg.minHedgeMs)));
+      if (Number.isFinite(Number(cfg.maxHedgeMs))) s.maxHedgeMs = Math.max(s.minHedgeMs, Math.floor(Number(cfg.maxHedgeMs)));
+      if (Number.isFinite(Number(cfg.cleanStreakTarget))) s.cleanStreakTarget = Math.max(1, Math.floor(Number(cfg.cleanStreakTarget)));
+    }
+    if (!s.enabled) {
+      s.effectiveBufferMs = s.baseBufferMs;
+      s.effectiveHedgeMs = s.baseHedgeMs;
+      s.effectiveHedgeRefillRate = s.baseRefillRate;
+    } else {
+      s.effectiveBufferMs = Math.max(s.minBufferMs, Math.min(s.maxBufferMs, s.cleanStreak >= s.cleanStreakTarget ? s.effectiveBufferMs : s.maxBufferMs));
+      s.effectiveHedgeMs = Math.max(s.minHedgeMs, Math.min(s.maxHedgeMs, s.effectiveHedgeMs));
+      s.effectiveHedgeRefillRate = s.globalGradient < 0.70 ? 0.02 : s.baseRefillRate;
+    }
+    return this.getSloTunerState();
+  }
+
+  reconcileSloTuner({ reason = 'clean_completion', globalGradient = null, forceRefusalSnapBack = false, countCleanTurn = true } = {}) {
+    const s = this._sloTuner;
+    if (globalGradient !== null && Number.isFinite(Number(globalGradient))) {
+      s.globalGradient = round4(Math.max(0.5, Math.min(1.0, Number(globalGradient))));
+    }
+
+    if (forceRefusalSnapBack) {
+      const prevBuffer = s.effectiveBufferMs;
+      const prevStreak = s.cleanStreak;
+      s.cleanStreak = 0;
+      if (s.enabled) {
+        s.effectiveBufferMs = s.maxBufferMs;
+        if (prevBuffer !== s.maxBufferMs || prevStreak >= s.cleanStreakTarget) {
+          this._pushEvent(TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED, {
+            reason: 'refusal_snap_back',
+            previousBufferMs: prevBuffer,
+            effectiveBufferMs: s.effectiveBufferMs,
+            effectiveHedgeMs: s.effectiveHedgeMs,
+            effectiveHedgeRefillRate: s.effectiveHedgeRefillRate,
+            cleanStreak: s.cleanStreak,
+            globalGradient: s.globalGradient,
+          });
+        }
+      }
+      return this.getSloTunerState();
+    }
+
+    if (countCleanTurn) {
+      s.cleanStreak += 1;
+    }
+    if (!s.enabled) {
+      return this.getSloTunerState();
+    }
+
+    const p50 = computePercentile(this._ttftSamples, 50);
+    const p95 = computePercentile(this._ttftSamples, 95);
+    const prevBuffer = s.effectiveBufferMs;
+    const prevHedge = s.effectiveHedgeMs;
+    const prevRefill = s.effectiveHedgeRefillRate;
+
+    const nextBuffer = s.cleanStreak >= s.cleanStreakTarget && p50 !== null
+      ? Math.round(Math.max(s.minBufferMs, Math.min(s.maxBufferMs, p50 * 0.45)))
+      : s.maxBufferMs;
+    const nextHedge = p95 !== null
+      ? Math.round(Math.max(s.minHedgeMs, Math.min(s.maxHedgeMs, p95 * 1.25)))
+      : s.effectiveHedgeMs;
+    const nextRefill = s.globalGradient < 0.70 ? 0.02 : s.baseRefillRate;
+
+    const bufferChanged = Math.abs(nextBuffer - prevBuffer) >= 10 || (prevBuffer === s.maxBufferMs && nextBuffer !== prevBuffer);
+    const hedgeChanged = Math.abs(nextHedge - prevHedge) >= 25;
+    const refillChanged = Math.abs(nextRefill - prevRefill) >= 0.005;
+
+    if (bufferChanged) s.effectiveBufferMs = nextBuffer;
+    if (hedgeChanged) s.effectiveHedgeMs = nextHedge;
+    s.effectiveHedgeRefillRate = nextRefill;
+
+    if (bufferChanged || hedgeChanged || refillChanged) {
+      let adjReason = reason;
+      if (refillChanged && nextRefill < prevRefill) adjReason = 'congestion_throttle';
+      else if (refillChanged && nextRefill > prevRefill) adjReason = 'congestion_recovered';
+      else if (bufferChanged && nextBuffer < prevBuffer) adjReason = 'clean_streak_tighten';
+      this._pushEvent(TELEMETRY_EVENT_TYPES.SLO_TUNER_ADJUSTED, {
+        reason: scrubText(adjReason).slice(0, 48),
+        previousBufferMs: prevBuffer,
+        effectiveBufferMs: s.effectiveBufferMs,
+        effectiveHedgeMs: s.effectiveHedgeMs,
+        effectiveHedgeRefillRate: s.effectiveHedgeRefillRate,
+        cleanStreak: s.cleanStreak,
+        globalGradient: s.globalGradient,
+        p50TtftMs: p50,
+        p95TtftMs: p95,
+      });
+    }
+
+    return this.getSloTunerState();
   }
 
   _accumulateCacheEconomics({ usage = null, protocol = '', model = '' } = {}) {
@@ -243,6 +583,9 @@ class SessionScheduler extends EventEmitter {
       streamContinuations: session.streamContinuations,
       schemaHealed: session.schemaHealed,
       escalated: session.escalated,
+      memoHit: session.memoHit,
+      coalesced: session.coalesced,
+      mediaRepaired: session.mediaRepaired,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -324,6 +667,9 @@ class SessionScheduler extends EventEmitter {
       hedgedWon: false,
       schemaHealed: false,
       escalated: false,
+      memoHit: false,
+      coalesced: false,
+      mediaRepaired: false,
       _cascadeRecorded: false,
       _phases: {
         queueMs: 0,
@@ -607,7 +953,7 @@ class SessionScheduler extends EventEmitter {
       session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
     }
     this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
-    return this._pushEvent(TELEMETRY_EVENT_TYPES.REFUSAL_DETECTED, {
+    const ev = this._pushEvent(TELEMETRY_EVENT_TYPES.REFUSAL_DETECTED, {
       sessionId: sessionId || '',
       client: session?.client || 'AI Client',
       model: session?.actualModel || session?.model || '',
@@ -619,6 +965,9 @@ class SessionScheduler extends EventEmitter {
       snippet: scrubText(snippet).slice(0, 140),
       reason: scrubText(reason).slice(0, 200),
     });
+    // Immediate Gradient2 Adaptive SLO snap-back to maxBufferMs on any refusal
+    this.reconcileSloTuner({ forceRefusalSnapBack: true });
+    return ev;
   }
 
   recordSelfHealStarted(sessionId, {
@@ -1251,6 +1600,120 @@ class SessionScheduler extends EventEmitter {
     this._pushCascadeWindow(false);
   }
 
+  recordMemoMiss() {
+    this._totals.memoMisses += 1;
+    return this._totals.memoMisses;
+  }
+
+  recordMemoHit(sessionId, {
+    routeId = '',
+    protocol = '',
+    keyPrefix = '',
+    bytes = 0,
+    isEventStream = false,
+    ageMs = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.memoHits += 1;
+    if (session) {
+      session.memoHit = true;
+      session.ttftMs = 0;
+      if (routeId) session.routeId = scrubText(routeId).slice(0, 64);
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.memoHit = true;
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.CACHE_MEMO_HIT, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      keyPrefix: scrubText(keyPrefix).slice(0, 16),
+      bytes: Math.max(0, Math.round(Number(bytes) || 0)),
+      isEventStream: Boolean(isEventStream),
+      ageMs: Math.max(0, Math.round(Number(ageMs) || 0)),
+      ttftMs: 0,
+    });
+  }
+
+  recordRequestCoalesced(sessionId, {
+    routeId = '',
+    protocol = '',
+    keyPrefix = '',
+    leaderSessionId = '',
+    waitersCount = 2,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._totals.coalescedRequests += 1;
+    if (session) {
+      session.coalesced = true;
+      if (routeId) session.routeId = scrubText(routeId).slice(0, 64);
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.coalesced = true;
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.REQUEST_COALESCED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: session?.actualModel || session?.model || '',
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      keyPrefix: scrubText(keyPrefix).slice(0, 16),
+      leaderSessionId: scrubText(leaderSessionId).slice(0, 48),
+      waitersCount: Math.max(2, Math.round(Number(waitersCount) || 2)),
+    });
+  }
+
+  recordMultimodalRepaired(sessionId, {
+    routeId = '',
+    protocol = '',
+    model = '',
+    mediaType = '',
+    detectedType = '',
+    count = 1,
+    approxBytes = 0,
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const repairCount = Math.max(1, Math.round(Number(count) || 1));
+    this._totals.multimodalRepairs += repairCount;
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.mediaRepaired = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.mediaRepaired = true;
+        break;
+      }
+    }
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    // Strictly zero raw base64 payloads in telemetry events
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.MULTIMODAL_REPAIRED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+      protocol: scrubText(protocol || session?.protocol || '').slice(0, 32),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      mediaType: scrubText(mediaType).slice(0, 64),
+      detectedType: scrubText(detectedType).slice(0, 64),
+      count: repairCount,
+      approxBytes: Math.max(0, Math.round(Number(approxBytes) || 0)),
+    });
+  }
+
   _pushWaterfallEntry(session) {
     if (!session) return;
     const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
@@ -1296,6 +1759,9 @@ class SessionScheduler extends EventEmitter {
         hedged: Boolean(session.hedgedWon),
         schemaHealed: Boolean(session.schemaHealed),
         escalated: Boolean(session.escalated),
+        memoHit: Boolean(session.memoHit),
+        coalesced: Boolean(session.coalesced),
+        mediaRepaired: Boolean(session.mediaRepaired),
       },
     };
     this._waterfall.push(entry);
@@ -1382,7 +1848,7 @@ class SessionScheduler extends EventEmitter {
     });
     this._totals.totalReasoningTokens += session.usage.reasoningTokens || 0;
     this._totals.totalOutputTokens += session.usage.outputTokens || 0;
-    if (session.ttftMs !== null) {
+    if (session.ttftMs !== null && !session.memoHit) {
       this._totals.ttftSumMs += session.ttftMs;
       this._totals.ttftCount += 1;
       this._ttftSamples.push(session.ttftMs);
@@ -1590,6 +2056,11 @@ class SessionScheduler extends EventEmitter {
       escalationsTriggered: this._totals.escalationsTriggered,
       escalationsSucceeded: this._totals.escalationsSucceeded,
       escalationRate: this._getEscalationRate(),
+      memoHits: this._totals.memoHits,
+      coalescedRequests: this._totals.coalescedRequests,
+      multimodalRepairs: this._totals.multimodalRepairs,
+      effectiveBufferMs: this._sloTuner.effectiveBufferMs,
+      globalGradient: this._sloTuner.globalGradient,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -1677,10 +2148,13 @@ class SessionScheduler extends EventEmitter {
       flags: { ...w.flags },
     }));
 
+    const memoStats = this.getMemoStats();
+    const sloTuner = this.getSloTunerState();
+
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.5.0',
+        version: kernelMeta.version || '5.6.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -1717,6 +2191,13 @@ class SessionScheduler extends EventEmitter {
         escalationsTriggered: this._totals.escalationsTriggered,
         escalationsSucceeded: this._totals.escalationsSucceeded,
         escalationRate: this._getEscalationRate(),
+        memoHits: this._totals.memoHits,
+        memoMisses: this._totals.memoMisses,
+        coalescedRequests: this._totals.coalescedRequests,
+        memoEntries: memoStats.entries,
+        memoBytes: memoStats.bytes,
+        multimodalRepairs: this._totals.multimodalRepairs,
+        sloTuner,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,
@@ -1754,5 +2235,8 @@ module.exports = {
   PHASES,
   DEFAULT_MCP_SERVERS,
   TELEMETRY_EVENT_TYPES,
+  MEMO_MAX_ENTRY_BYTES,
+  computeTenantMemoKey,
+  ResponseMemoCache,
   SessionScheduler,
 };

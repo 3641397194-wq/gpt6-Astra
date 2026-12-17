@@ -479,7 +479,7 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v5.5',
+    schema: 'coldcoffee-telemetry-v5.6',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
@@ -612,6 +612,9 @@ function waterfallView(rawWaterfall, routes = []) {
           hedged: Boolean(f.hedged),
           schemaHealed: Boolean(f.schemaHealed),
           escalated: Boolean(f.escalated),
+          memoHit: Boolean(f.memoHit),
+          coalesced: Boolean(f.coalesced),
+          mediaRepaired: Boolean(f.mediaRepaired),
         },
       };
     });
@@ -633,7 +636,7 @@ function waterfallView(rawWaterfall, routes = []) {
       ttftMs,
       phases: { queueMs: Math.round(count(r?.queued || 6)), normalizeMs: 4, ttftMs, streamMs, healMs: healed ? 28 : 0, toolRepairMs: 0, continueMs: 0 },
       cacheHitPct: cachePct,
-      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false },
+      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false },
     };
   });
 }
@@ -646,6 +649,8 @@ function routeHealthView(circuitsSnapshot) {
     inFlight: Math.round(count(r?.inFlight)),
     maxInFlight: Math.max(1, Math.round(count(r?.maxInFlight || r?.concurrencyLimit || 8))),
     ewmaMs: Math.round(count(r?.ewmaMs ?? r?.ewmaLatencyMs ?? r?.avgLatencyMs)),
+    minTtftMs: Number.isFinite(Number(r?.minTtftMs)) ? Math.round(count(r.minTtftMs)) : null,
+    latencyGradient: Number.isFinite(Number(r?.latencyGradient)) ? Math.round(Math.min(1, Math.max(0.5, Number(r.latencyGradient))) * 100) / 100 : null,
     recentOutcomes: normalizeRecentOutcomes(r?.recentOutcomes),
     headroom: normalizeHeadroom(r?.headroom),
   }));
@@ -657,7 +662,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -794,6 +799,21 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const escalationRate = Number.isFinite(rawEscRate)
     ? Math.round(Math.min(1, Math.max(0, rawEscRate > 1 ? rawEscRate / 100 : rawEscRate)) * 1000) / 1000
     : 0;
+  const memoHits = count(km?.memoHits);
+  const memoMisses = count(km?.memoMisses);
+  const coalescedRequests = count(km?.coalescedRequests);
+  const memoEntries = count(km?.memoEntries);
+  const memoBytes = count(km?.memoBytes);
+  const multimodalRepairs = count(km?.multimodalRepairs);
+  const rawSlo = km?.sloTuner && typeof km.sloTuner === 'object' ? km.sloTuner : {};
+  const sloTuner = {
+    enabled: Boolean(rawSlo.enabled),
+    effectiveBufferMs: Math.round(count(rawSlo.effectiveBufferMs ?? 900)),
+    effectiveHedgeMs: Math.round(count(rawSlo.effectiveHedgeMs ?? 1200)),
+    effectiveHedgeRefillRate: Number.isFinite(Number(rawSlo.effectiveHedgeRefillRate)) ? Math.round(Number(rawSlo.effectiveHedgeRefillRate) * 1000) / 1000 : 0.1,
+    cleanStreak: Math.round(count(rawSlo.cleanStreak)),
+    globalGradient: Number.isFinite(Number(rawSlo.globalGradient)) ? Math.round(Math.min(1, Math.max(0.5, Number(rawSlo.globalGradient))) * 100) / 100 : 1,
+  };
   const waterfall = waterfallView(km?.waterfall || km?.omni?.waterfall, recent);
   const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
   const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
@@ -857,6 +877,11 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     escalationsTriggered,
     escalationsSucceeded,
     escalationRate,
+    memoHits,
+    coalescedRequests,
+    multimodalRepairs,
+    effectiveBufferMs: sloTuner.effectiveBufferMs,
+    globalGradient: sloTuner.globalGradient,
     shieldState,
   };
   return {
@@ -902,6 +927,13 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     escalationsTriggered,
     escalationsSucceeded,
     escalationRate,
+    memoHits,
+    memoMisses,
+    coalescedRequests,
+    memoEntries,
+    memoBytes,
+    multimodalRepairs,
+    sloTuner,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
     waterfall,
