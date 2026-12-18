@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld("coldbrew", {
     setRoutes: (routes) => ipcRenderer.invoke("coldbrew:kernel-routes", routes),
     getSelfHeal: () => ipcRenderer.invoke("coldbrew:kernel-self-heal"),
     setSelfHeal: (config) => ipcRenderer.invoke("coldbrew:kernel-self-heal", config),
+    getBudget: () => ipcRenderer.invoke("coldbrew:kernel-budget"),
+    setBudget: (patch) => ipcRenderer.invoke("coldbrew:kernel-budget", patch),
     injectDemo: (options) => ipcRenderer.invoke("coldbrew:kernel-demo-inject", options),
     exportDiagnostics: (options) => ipcRenderer.invoke("coldbrew:kernel-diagnostics-export", options),
     exportOtlp: (options) => ipcRenderer.invoke("coldbrew:kernel-otlp", options),

@@ -595,7 +595,9 @@ function scrubValue(value, { maxDepth = 14, _depth = 0, _seen = new WeakSet() } 
   if (Array.isArray(value)) {
     if (_seen.has(value)) return '[CIRCULAR]';
     _seen.add(value);
-    return value.map((item) => scrubValue(item, { maxDepth, _depth: _depth + 1, _seen }));
+    const out = value.map((item) => scrubValue(item, { maxDepth, _depth: _depth + 1, _seen }));
+    _seen.delete(value);
+    return out;
   }
 
   if (typeof value === 'object') {
@@ -610,6 +612,7 @@ function scrubValue(value, { maxDepth = 14, _depth = 0, _seen = new WeakSet() } 
         out[k] = scrubValue(v, { maxDepth, _depth: _depth + 1, _seen });
       }
     }
+    _seen.delete(value);
     return out;
   }
 

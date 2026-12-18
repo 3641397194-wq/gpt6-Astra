@@ -64,9 +64,24 @@ const {
   resolveTraceContext,
   OtlpTraceExporter,
 } = require('./otlp-exporter');
+const {
+  BUDGET_EXCEED_ACTIONS,
+  DEFAULT_BUDGET_GUARD_OPTIONS,
+  normalizeBudgetGuardOptions,
+  applyBudgetDowngradeToPayload,
+  SessionBudgetGovernor,
+} = require('./budget-guard');
+const {
+  EGRESS_MODES,
+  DEFAULT_EGRESS_GUARD_OPTIONS,
+  normalizeEgressGuardOptions,
+  inspectAndGuardEgressPayload,
+  createStreamingUnmasker,
+  createSseStreamingUnmasker,
+} = require('./egress-guard');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.7.0';
+const KERNEL_VERSION = '5.8.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -99,6 +114,8 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   toolSchemaMinifier: DEFAULT_TOOL_SCHEMA_MINIFIER,
   reasoningGuard: DEFAULT_REASONING_GUARD,
   otlpExporter: DEFAULT_OTLP_EXPORTER_OPTIONS,
+  budgetGuard: DEFAULT_BUDGET_GUARD_OPTIONS,
+  egressGuard: DEFAULT_EGRESS_GUARD_OPTIONS,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -255,6 +272,8 @@ function normalizeSelfHealOptions(raw) {
       toolSchemaMinifier: normalizeToolSchemaMinifier(null),
       reasoningGuard: normalizeReasoningGuard({ enabled: false }),
       otlpExporter: normalizeOtlpExporterOptions(null),
+      budgetGuard: normalizeBudgetGuardOptions(null),
+      egressGuard: normalizeEgressGuardOptions(null),
     };
   }
   if (!raw || typeof raw !== 'object') {
@@ -265,6 +284,8 @@ function normalizeSelfHealOptions(raw) {
       toolSchemaMinifier: normalizeToolSchemaMinifier(null),
       reasoningGuard: normalizeReasoningGuard(null),
       otlpExporter: normalizeOtlpExporterOptions(null),
+      budgetGuard: normalizeBudgetGuardOptions(null),
+      egressGuard: normalizeEgressGuardOptions(null),
     };
   }
   const memoTtlRaw = Number(raw.memoTtlMs);
@@ -314,6 +335,8 @@ function normalizeSelfHealOptions(raw) {
     toolSchemaMinifier: normalizeToolSchemaMinifier(raw.toolSchemaMinifier),
     reasoningGuard: normalizeReasoningGuard(raw.reasoningGuard),
     otlpExporter: normalizeOtlpExporterOptions(raw.otlpExporter),
+    budgetGuard: normalizeBudgetGuardOptions(raw.budgetGuard),
+    egressGuard: normalizeEgressGuardOptions(raw.egressGuard),
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
@@ -386,6 +409,148 @@ function normalizeHedgingOptions(raw) {
     maxHedgeMs,
     p95Multiplier: Number.isFinite(mult) && mult > 0 ? mult : DEFAULT_HEDGING_OPTIONS.p95Multiplier,
   };
+}
+
+function countCacheBreakpoints(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 12) return 0;
+  let total = 0;
+  if (Array.isArray(node)) {
+    for (const item of node) total += countCacheBreakpoints(item, depth + 1);
+    return total;
+  }
+  if (node.cache_control && typeof node.cache_control === 'object') {
+    total += 1;
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      total += countCacheBreakpoints(val, depth + 1);
+    }
+  }
+  return total;
+}
+
+function extractDeclaredMediaTypes(node, out = [], depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 12 || out.length >= 16) return out;
+  if (Array.isArray(node)) {
+    for (const item of node) extractDeclaredMediaTypes(item, out, depth + 1);
+    return out;
+  }
+  if (node.source && typeof node.source === 'object' && typeof node.source.media_type === 'string') {
+    out.push(scrubText(node.source.media_type).slice(0, 48));
+  }
+  if (node.inlineData && typeof node.inlineData === 'object' && typeof node.inlineData.mimeType === 'string') {
+    out.push(scrubText(node.inlineData.mimeType).slice(0, 48));
+  }
+  if (node.inline_data && typeof node.inline_data === 'object' && typeof node.inline_data.mime_type === 'string') {
+    out.push(scrubText(node.inline_data.mime_type).slice(0, 48));
+  }
+  if (node.image_url && typeof node.image_url === 'object' && typeof node.image_url.url === 'string') {
+    const m = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,/i.exec(node.image_url.url);
+    if (m) out.push(scrubText(m[1]).slice(0, 48));
+  }
+  if (typeof node.image_url === 'string') {
+    const m = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,/i.exec(node.image_url);
+    if (m) out.push(scrubText(m[1]).slice(0, 48));
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'data' || k === 'url') continue;
+    if (v && typeof v === 'object') {
+      extractDeclaredMediaTypes(v, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+/**
+ * Captures strictly scrubbed structural metadata (ZERO raw prompts, secrets, or base64)
+ * for computing live [TRANSFORM DIFF] views on omni.waterfall[].
+ */
+function captureRequestMetadataSnapshot(body, protocol = '', extras = {}) {
+  const b = body && typeof body === 'object' ? body : {};
+  const meta = {};
+  const model = scrubText(String(b.model || '')).slice(0, 96);
+  if (model) meta.model = model;
+  if (protocol) meta.protocol = String(protocol);
+  if (extras.routeId) meta.routeId = scrubText(String(extras.routeId)).slice(0, 64);
+
+  if (b.temperature !== undefined && b.temperature !== null) {
+    meta.temperature = Number(b.temperature);
+  } else if (b.generationConfig?.temperature !== undefined && b.generationConfig?.temperature !== null) {
+    meta.temperature = Number(b.generationConfig.temperature);
+  }
+  if (b.top_p !== undefined && b.top_p !== null) meta.top_p = Number(b.top_p);
+  if (b.top_k !== undefined && b.top_k !== null) meta.top_k = Number(b.top_k);
+
+  const eff = b.reasoning?.effort || b.reasoning_effort || b.output_config?.effort || '';
+  if (eff) meta.reasoningEffort = scrubText(String(eff)).slice(0, 24);
+
+  if (b.thinking && typeof b.thinking === 'object') {
+    if (b.thinking.type) meta.thinkingMode = scrubText(String(b.thinking.type)).slice(0, 24);
+    if (b.thinking.budget_tokens !== undefined) meta.thinkingBudget = Number(b.thinking.budget_tokens);
+  } else if (b.generationConfig?.thinkingConfig?.thinkingBudget !== undefined) {
+    meta.thinkingBudget = Number(b.generationConfig.thinkingConfig.thinkingBudget);
+  }
+
+  const maxTok = b.max_output_tokens ?? b.max_tokens ?? b.max_completion_tokens;
+  if (maxTok !== undefined && maxTok !== null && Number.isFinite(Number(maxTok))) {
+    meta.maxTokens = Number(maxTok);
+  }
+
+  if (Array.isArray(b.tools) && b.tools.length > 0) {
+    meta.toolCount = b.tools.length;
+    try {
+      meta.toolSchemaBytes = Buffer.byteLength(JSON.stringify(b.tools), 'utf8');
+    } catch {
+      // ignore
+    }
+  }
+  const cacheBp = countCacheBreakpoints(b);
+  if (cacheBp > 0) meta.cacheBreakpoints = cacheBp;
+
+  const mediaTypes = extractDeclaredMediaTypes(b);
+  if (mediaTypes.length > 0) meta.mediaTypes = mediaTypes;
+
+  if (Array.isArray(b.messages)) meta.messageCount = b.messages.length;
+  else if (Array.isArray(b.input)) meta.messageCount = b.input.length;
+  else if (Array.isArray(b.contents)) meta.messageCount = b.contents.length;
+
+  if (extras.dlpRedactedCount > 0) meta.dlpRedactedCount = Math.round(Number(extras.dlpRedactedCount));
+  if (Array.isArray(extras.dlpCategories) && extras.dlpCategories.length > 0) {
+    meta.dlpCategories = extras.dlpCategories.slice(0, 12);
+  }
+  if (extras.dlpBlocked) meta.dlpBlocked = true;
+  if (extras.budgetAction) meta.budgetAction = scrubText(String(extras.budgetAction)).slice(0, 24);
+  if (extras.escalated) meta.escalated = true;
+  if (extras.compactedTokensSaved > 0) meta.compactedTokensSaved = Math.round(Number(extras.compactedTokensSaved));
+
+  return meta;
+}
+
+function buildScrubbedTransformDiff(beforeMeta, afterMeta) {
+  const b = beforeMeta && typeof beforeMeta === 'object' ? beforeMeta : {};
+  const a = afterMeta && typeof afterMeta === 'object' ? afterMeta : {};
+  const cloneVal = (v) => (Array.isArray(v) ? [...v] : (v && typeof v === 'object' ? { ...v } : v));
+  const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])];
+  const changes = [];
+  for (const key of keys) {
+    if (changes.length >= 16) break;
+    const hasB = b[key] !== undefined;
+    const hasA = a[key] !== undefined;
+    if (!hasB && !hasA) continue;
+    if (!hasB && hasA) {
+      changes.push({ path: key, kind: 'added', after: cloneVal(a[key]) });
+    } else if (hasB && !hasA) {
+      changes.push({ path: key, kind: 'removed', before: cloneVal(b[key]) });
+    } else if (JSON.stringify(b[key]) !== JSON.stringify(a[key])) {
+      changes.push({ path: key, kind: 'changed', before: cloneVal(b[key]), after: cloneVal(a[key]) });
+    }
+  }
+  if (changes.length === 0) return null;
+  return scrubValue({
+    before: b,
+    after: a,
+    changes,
+  });
 }
 
 function canCrossProtocolFallback(protocol) {
@@ -2636,15 +2801,31 @@ class ProtocolRouter {
         }
       },
     });
+    this.budgetGovernor = new SessionBudgetGovernor({
+      config: this.selfHeal.budgetGuard,
+      now: this.now,
+    });
     if (typeof this.scheduler.setMemoStatsProvider === 'function') {
       this.scheduler.setMemoStatsProvider(() => this.memoCache.stats());
     }
     if (typeof this.scheduler.setOtlpStatsProvider === 'function') {
       this.scheduler.setOtlpStatsProvider(() => this.otlpExporter.stats());
     }
+    if (typeof this.scheduler.setBudgetStateProvider === 'function') {
+      this.scheduler.setBudgetStateProvider(() => this.budgetGovernor.getState());
+    }
     if (typeof this.scheduler.setSpanFinishedListener === 'function') {
       this.scheduler.setSpanFinishedListener(
-        (sess) => this.otlpExporter.recordSessionSpan(sess),
+        (sess) => {
+          if (sess && !sess.memoHit && sess.statusCode > 0 && sess.statusCode < 400 && sess.usage) {
+            this.budgetGovernor.recordUsage({
+              model: sess.actualModel || sess.model,
+              usage: sess.usage,
+              routeId: sess.routeId,
+            });
+          }
+          this.otlpExporter.recordSessionSpan(sess);
+        },
         (sess) => this.otlpExporter.updateRecentSpan(sess)
       );
     }
@@ -2807,6 +2988,42 @@ class ProtocolRouter {
       otlpExporter: {
         ...(this.selfHeal.otlpExporter || DEFAULT_OTLP_EXPORTER_OPTIONS),
       },
+      budgetGuard: {
+        ...(this.selfHeal.budgetGuard || DEFAULT_BUDGET_GUARD_OPTIONS),
+      },
+      egressGuard: {
+        ...(this.selfHeal.egressGuard || DEFAULT_EGRESS_GUARD_OPTIONS),
+      },
+    };
+  }
+
+  getBudget() {
+    return {
+      ok: true,
+      budget: this.budgetGovernor.getState(),
+      config: this.budgetGovernor.getConfig(),
+    };
+  }
+
+  setBudget(patch = {}) {
+    const cleanPatch = patch && typeof patch === 'object' ? patch : {};
+    const resetRequested = Boolean(cleanPatch.reset);
+    const budget = this.budgetGovernor.configure(cleanPatch);
+    const config = this.budgetGovernor.getConfig();
+    this.selfHeal = {
+      ...this.selfHeal,
+      budgetGuard: config,
+    };
+    this.scheduler.emitKernelEvent('kernel:budget_config', {
+      reset: resetRequested,
+      budget,
+      config,
+    });
+    return {
+      ok: true,
+      reset: resetRequested,
+      budget,
+      config,
     };
   }
 
@@ -2855,6 +3072,18 @@ class ProtocolRouter {
           ...patch.otlpExporter,
         };
       }
+      if (patch.budgetGuard && typeof patch.budgetGuard === 'object') {
+        merged.budgetGuard = {
+          ...(this.selfHeal.budgetGuard || DEFAULT_BUDGET_GUARD_OPTIONS),
+          ...patch.budgetGuard,
+        };
+      }
+      if (patch.egressGuard && typeof patch.egressGuard === 'object') {
+        merged.egressGuard = {
+          ...(this.selfHeal.egressGuard || DEFAULT_EGRESS_GUARD_OPTIONS),
+          ...patch.egressGuard,
+        };
+      }
       this.selfHeal = normalizeSelfHealOptions(merged);
     }
     if (this.memoCache) {
@@ -2866,6 +3095,13 @@ class ProtocolRouter {
     }
     if (this.otlpExporter) {
       this.otlpExporter.configure(this.selfHeal.otlpExporter);
+    }
+    if (this.budgetGovernor) {
+      const budgetPatch = { ...this.selfHeal.budgetGuard };
+      if (patch && typeof patch === 'object' && patch.budgetGuard?.reset) {
+        budgetPatch.reset = true;
+      }
+      this.budgetGovernor.configure(budgetPatch);
     }
     this._syncSloTunerConfig();
     const cfg = this.getSelfHeal();
@@ -3115,17 +3351,126 @@ class ProtocolRouter {
     }
   }
 
-  _sendJson(res, statusCode, payload, req = null) {
+  _sendJson(res, statusCode, payload, req = null, extraHeaders = null) {
     const headers = {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-ColdCoffee-Kernel': KERNEL_VERSION,
     };
+    if (extraHeaders && typeof extraHeaders === 'object') {
+      for (const [k, v] of Object.entries(extraHeaders)) {
+        if (v !== undefined && v !== null) headers[k] = String(v);
+      }
+    }
     if (req) this._applyLoopbackCors(req, headers);
     const body = JSON.stringify(scrubValue(payload));
     headers['Content-Length'] = Buffer.byteLength(body);
     res.writeHead(statusCode, headers);
     res.end(body);
+  }
+
+  _wrapClientResponse(rawRes, { extraHeaders = null, unmaskMap = null } = {}) {
+    const hasExtra = Boolean(extraHeaders && Object.keys(extraHeaders).length > 0);
+    const hasUnmask = Boolean(unmaskMap instanceof Map && unmaskMap.size > 0);
+    if (!hasExtra && !hasUnmask) {
+      return { res: rawRes, dispose: () => {} };
+    }
+    let unmasker = null;
+    let disposed = false;
+    const ensureUnmasker = (isSse = false) => {
+      if (!hasUnmask || disposed) return null;
+      if (!unmasker) {
+        unmasker = isSse
+          ? createSseStreamingUnmasker(unmaskMap)
+          : createStreamingUnmasker(unmaskMap, { jsonEscape: true });
+      }
+      return unmasker;
+    };
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      if (unmasker) {
+        unmasker.dispose();
+        unmasker = null;
+      }
+    };
+
+    const wrapped = {
+      get headersSent() { return rawRes.headersSent; },
+      get writableEnded() { return rawRes.writableEnded; },
+      get destroyed() { return rawRes.destroyed; },
+      get _flight() { return rawRes._flight; },
+      writeHead(statusCode, statusMsgOrHeaders, maybeHeaders) {
+        let headersObj = typeof statusMsgOrHeaders === 'object' && statusMsgOrHeaders !== null
+          ? { ...statusMsgOrHeaders }
+          : (maybeHeaders && typeof maybeHeaders === 'object' ? { ...maybeHeaders } : {});
+        if (hasUnmask) {
+          let contentType = '';
+          for (const k of Object.keys(headersObj)) {
+            const lower = k.toLowerCase();
+            if (lower === 'content-type') contentType = String(headersObj[k] || '');
+            if (lower === 'content-length') delete headersObj[k];
+          }
+          ensureUnmasker(/text\/event-stream/i.test(contentType));
+        }
+        if (hasExtra) {
+          const existingLower = new Set(Object.keys(headersObj).map((k) => k.toLowerCase()));
+          for (const [k, v] of Object.entries(extraHeaders)) {
+            if (v !== undefined && v !== null && !existingLower.has(k.toLowerCase())) {
+              headersObj[k] = String(v);
+            }
+          }
+        }
+        if (typeof statusMsgOrHeaders === 'string') {
+          return rawRes.writeHead(statusCode, statusMsgOrHeaders, headersObj);
+        }
+        return rawRes.writeHead(statusCode, headersObj);
+      },
+      write(chunk, encoding, cb) {
+        if (!hasUnmask) {
+          return rawRes.write(chunk, encoding, cb);
+        }
+        const active = ensureUnmasker(false);
+        if (!active) return rawRes.write(chunk, encoding, cb);
+        const outBuf = active.push(chunk);
+        if (outBuf && outBuf.length > 0) {
+          return rawRes.write(outBuf, cb);
+        }
+        if (typeof encoding === 'function') encoding();
+        else if (typeof cb === 'function') cb();
+        return true;
+      },
+      end(chunk, encoding, cb) {
+        if (!hasUnmask) {
+          return rawRes.end(chunk, encoding, cb);
+        }
+        const active = ensureUnmasker(false);
+        if (!active) {
+          dispose();
+          return rawRes.end(chunk, encoding, cb);
+        }
+        if (chunk !== undefined && chunk !== null && typeof chunk !== 'function') {
+          const pushed = active.push(chunk);
+          if (pushed && pushed.length > 0 && !rawRes.writableEnded && !rawRes.destroyed) {
+            rawRes.write(pushed);
+          }
+        }
+        const tail = active.flush();
+        dispose();
+        if (tail && tail.length > 0 && !rawRes.writableEnded && !rawRes.destroyed) {
+          return rawRes.end(tail, typeof chunk === 'function' ? chunk : (typeof encoding === 'function' ? encoding : cb));
+        }
+        return rawRes.end(typeof chunk === 'function' ? chunk : (typeof encoding === 'function' ? encoding : cb));
+      },
+      on(ev, fn) { return rawRes.on(ev, fn); },
+      once(ev, fn) { return rawRes.once(ev, fn); },
+      off(ev, fn) { return typeof rawRes.off === 'function' ? rawRes.off(ev, fn) : rawRes.removeListener(ev, fn); },
+      removeListener(ev, fn) { return rawRes.removeListener(ev, fn); },
+      destroy(err) { dispose(); return rawRes.destroy(err); },
+      setHeader(k, v) { return typeof rawRes.setHeader === 'function' ? rawRes.setHeader(k, v) : undefined; },
+      getHeader(k) { return typeof rawRes.getHeader === 'function' ? rawRes.getHeader(k) : undefined; },
+    };
+    return { res: wrapped, dispose };
   }
 
   _broadcastTelemetry(eventName, payload) {
@@ -3280,6 +3625,25 @@ class ProtocolRouter {
       } catch (err) {
         this._sendJson(res, 400, {
           error: { type: 'invalid_self_heal_config', message: scrubText(err?.message || 'Invalid self-heal config') },
+        }, req);
+      }
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/kernel/budget') {
+      this._sendJson(res, 200, this.getBudget(), req);
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/kernel/budget') {
+      try {
+        const raw = await readRequestBody(req, 16384);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const next = this.setBudget(body?.budgetGuard !== undefined ? body.budgetGuard : body);
+        this._sendJson(res, 200, next, req);
+      } catch (err) {
+        this._sendJson(res, 400, {
+          error: { type: 'invalid_budget_config', message: scrubText(err?.message || 'Invalid budget config') },
         }, req);
       }
       return;
@@ -4931,9 +5295,176 @@ class ProtocolRouter {
       }
     }
 
+    // Capture scrubbed pre-transform structural metadata snapshot for live [TRANSFORM DIFF]
+    const beforeMeta = captureRequestMetadataSnapshot(parsedBody, inspection.protocol, {
+      routeId: initialRoute.id,
+    });
+
+    let workingBody = parsedBody;
+    let workingBuffer = rawBody;
+    let effectiveModel = inspection.model;
+    let dlpResult = null;
+    let egressUnmaskMap = null;
+    let budgetDecision = null;
+    let compactedTokensSaved = 0;
+
+    // 1. Pre-Upstream Outbound Secret / PII Egress DLP Guard (opt-in)
+    if (selfHealActive && this.selfHeal.egressGuard?.enabled) {
+      dlpResult = inspectAndGuardEgressPayload(workingBody, this.selfHeal.egressGuard);
+      if (dlpResult.detected) {
+        this.scheduler.recordEgressSecretDetected(session.sessionId, {
+          mode: dlpResult.mode,
+          count: dlpResult.count,
+          redactedCount: dlpResult.redactedCount,
+          blocked: dlpResult.blocked,
+          categories: dlpResult.categories,
+          fieldPaths: dlpResult.fieldPaths,
+          routeId: initialRoute.id,
+          model: effectiveModel,
+        });
+        if (dlpResult.blocked) {
+          const blockedMeta = captureRequestMetadataSnapshot(workingBody, inspection.protocol, {
+            routeId: initialRoute.id,
+            dlpCategories: dlpResult.categories,
+            dlpBlocked: true,
+          });
+          this.scheduler.setSessionTransformDiff(
+            session.sessionId,
+            buildScrubbedTransformDiff(beforeMeta, blockedMeta)
+          );
+          const blockMsg = `Outbound request blocked by ColdCoffee Egress DLP Guard (${dlpResult.count} sensitive pattern(s) detected in ${dlpResult.categories.join(', ')})`;
+          this.scheduler.failSession(session.sessionId, {
+            statusCode: 400,
+            error: blockMsg,
+            latencyMs: this.now() - startTimeMs,
+          });
+          this._sendJson(res, 400, {
+            error: {
+              type: 'egress_secret_blocked',
+              message: blockMsg,
+              categories: dlpResult.categories,
+              count: dlpResult.count,
+            },
+          }, req, {
+            'X-ColdCoffee-Egress-DLP': 'blocked',
+            'X-ColdCoffee-Trace-Id': traceCtx.traceId,
+          });
+          return;
+        }
+        if (dlpResult.mode === EGRESS_MODES.REDACT && dlpResult.redactedCount > 0) {
+          workingBody = dlpResult.payload;
+          workingBuffer = Buffer.from(JSON.stringify(workingBody), 'utf8');
+          egressUnmaskMap = dlpResult.unmaskMap;
+        }
+      }
+    }
+
+    // 2. Pre-Upstream Session Cost & Token Budget Governor (opt-in)
+    if (selfHealActive && this.selfHeal.budgetGuard?.enabled) {
+      budgetDecision = this.budgetGovernor.evaluatePreRequest({
+        model: effectiveModel,
+        fastRouteIds: escPolicy.fastRouteIds,
+      });
+      if (budgetDecision.action === 'block') {
+        if (egressUnmaskMap) {
+          egressUnmaskMap.clear();
+          egressUnmaskMap = null;
+        }
+        const bMeta = captureRequestMetadataSnapshot(workingBody, inspection.protocol, {
+          routeId: initialRoute.id,
+          budgetAction: 'blocked',
+        });
+        this.scheduler.setSessionTransformDiff(
+          session.sessionId,
+          buildScrubbedTransformDiff(beforeMeta, bMeta)
+        );
+        this.scheduler.recordBudgetExceeded(session.sessionId, {
+          estimatedUsd: budgetDecision.state.estimatedUsd,
+          maxUsd: budgetDecision.state.maxUsd,
+          totalTokens: budgetDecision.state.totalTokens,
+          maxTokens: budgetDecision.state.maxTokens,
+          ratio: budgetDecision.ratio,
+          routeId: initialRoute.id,
+          model: effectiveModel,
+          reason: budgetDecision.reason,
+        });
+        this.scheduler.failSession(session.sessionId, {
+          statusCode: 429,
+          error: budgetDecision.reason || 'Local session budget exceeded',
+          latencyMs: this.now() - startTimeMs,
+        });
+        this._sendJson(res, 429, {
+          error: {
+            type: 'local_budget_exceeded',
+            message: budgetDecision.reason || 'Session cost or token budget exceeded in ColdCoffee Native Kernel',
+            budget: budgetDecision.state,
+          },
+        }, req, {
+          'X-ColdCoffee-Budget-Status': 'blocked',
+          'X-ColdCoffee-Trace-Id': traceCtx.traceId,
+          'Retry-After': '60',
+        });
+        return;
+      }
+      if (budgetDecision.action === 'warn') {
+        this.scheduler.recordBudgetWarning(session.sessionId, {
+          estimatedUsd: budgetDecision.state.estimatedUsd,
+          maxUsd: budgetDecision.state.maxUsd,
+          totalTokens: budgetDecision.state.totalTokens,
+          maxTokens: budgetDecision.state.maxTokens,
+          ratio: budgetDecision.ratio,
+          routeId: initialRoute.id,
+          model: effectiveModel,
+          reason: budgetDecision.reason,
+        });
+      } else if (budgetDecision.action === 'downgrade') {
+        const fromRouteId = initialRoute.id;
+        const fromModel = effectiveModel;
+        const dg = applyBudgetDowngradeToPayload(workingBody, inspection.protocol, {
+          downgradeModel: budgetDecision.downgradeModel,
+          downgradeEffort: budgetDecision.downgradeEffort,
+        });
+        if (dg.changed) {
+          workingBody = dg.payload;
+          workingBuffer = Buffer.from(JSON.stringify(workingBody), 'utf8');
+        }
+        if (budgetDecision.downgradeModel) {
+          effectiveModel = budgetDecision.downgradeModel;
+        }
+        if (budgetDecision.preferredRouteId) {
+          const fastCandidate = initialCandidates.find((r) => r.id === budgetDecision.preferredRouteId);
+          if (fastCandidate) {
+            initialRoute = fastCandidate;
+          }
+        } else if (budgetDecision.downgradeModel) {
+          const downgradedCandidates = this.circuitBreaker.selectCandidates(this._routes, effectiveModel);
+          if (downgradedCandidates.length > 0) {
+            initialRoute = downgradedCandidates[0];
+          }
+        }
+        this.scheduler.recordBudgetDowngraded(session.sessionId, {
+          estimatedUsd: budgetDecision.state.estimatedUsd,
+          maxUsd: budgetDecision.state.maxUsd,
+          totalTokens: budgetDecision.state.totalTokens,
+          maxTokens: budgetDecision.state.maxTokens,
+          ratio: budgetDecision.ratio,
+          fromModel,
+          toModel: effectiveModel,
+          fromRouteId,
+          toRouteId: initialRoute.id,
+          effort: dg.toEffort,
+          reason: budgetDecision.reason,
+        });
+      }
+    }
+
     // Multi-Tenant Exact Memoization & Leader-Disconnect-Surviving Singleflight Coalescing
-    // Evaluate deterministic gate BEFORE model normalization can strip temperature: 0
-    const memoEligibility = evaluateMemoEligibility(req.headers, parsedBody, this.selfHeal);
+    // Evaluate deterministic gate BEFORE model normalization can strip temperature: 0.
+    // Bypass memo/coalesce when DLP detected secrets or budget downgraded to avoid caching sensitive/rewritten turns.
+    const skipMemoForGuards = Boolean(dlpResult?.detected || budgetDecision?.action === 'downgrade');
+    const memoEligibility = skipMemoForGuards
+      ? { eligible: false, allowMemo: false, allowCoalesce: false, forced: false, reason: 'guard_bypass' }
+      : evaluateMemoEligibility(req.headers, workingBody, this.selfHeal);
     let activeFlight = null;
     if (memoEligibility.eligible && (memoEligibility.allowMemo || memoEligibility.allowCoalesce)) {
       const authParts = [
@@ -4949,8 +5480,8 @@ class ProtocolRouter {
         routeId: initialRoute.id,
         protocol: inspection.protocol,
         endpoint: inspection.endpoint,
-        model: inspection.model,
-        body: parsedBody,
+        model: effectiveModel,
+        body: workingBody,
       });
 
       if (memoEligibility.allowMemo) {
@@ -4999,14 +5530,14 @@ class ProtocolRouter {
     }
 
     // Declarative Model Capability Normalization (Claude 5.x, GPT-6.x, Gemini 4, DeepSeek V4.1)
-    let activeBaseBody = parsedBody;
-    let activeBaseBuffer = rawBody;
+    let activeBaseBody = workingBody;
+    let activeBaseBuffer = workingBuffer;
     const normStartMs = this.now();
     const noNormalize = String(req.headers['x-coldcoffee-no-normalize'] || '').trim() === '1';
     if (selfHealActive && this.selfHeal.enableModelNormalization && !noNormalize) {
-      const norm = normalizeRequestForModel(parsedBody, {
+      const norm = normalizeRequestForModel(activeBaseBody, {
         protocol: inspection.protocol,
-        model: inspection.model,
+        model: effectiveModel,
         autoCacheBreakpoints: Boolean(this.selfHeal.autoCacheBreakpoints),
       });
       if (norm.normalized) {
@@ -5015,7 +5546,7 @@ class ProtocolRouter {
         this.scheduler.recordModelNormalized(session.sessionId, {
           routeId: initialRoute.id,
           protocol: inspection.protocol,
-          model: inspection.model,
+          model: effectiveModel,
           family: norm.capabilities.family,
           changes: norm.changes,
         });
@@ -5031,7 +5562,7 @@ class ProtocolRouter {
         this.scheduler.recordToolSchemaMinified(session.sessionId, {
           routeId: initialRoute.id,
           protocol: inspection.protocol,
-          model: inspection.model,
+          model: effectiveModel,
           toolCount: minRes.toolCount,
           beforeBytes: minRes.beforeBytes,
           afterBytes: minRes.afterBytes,
@@ -5052,7 +5583,7 @@ class ProtocolRouter {
           this.scheduler.recordMultimodalRepaired(session.sessionId, {
             routeId: initialRoute.id,
             protocol: inspection.protocol,
-            model: inspection.model,
+            model: effectiveModel,
             mediaType: primaryRepair.mediaType,
             detectedType: primaryRepair.detectedType,
             count: mmNorm.count,
@@ -5077,6 +5608,7 @@ class ProtocolRouter {
       if (preCompact.compacted) {
         activeBaseBody = preCompact.payload;
         activeBaseBuffer = Buffer.from(JSON.stringify(activeBaseBody), 'utf8');
+        compactedTokensSaved += preCompact.savedTokens || 0;
         this.scheduler.recordContextCompacted(session.sessionId, {
           routeId: initialRoute.id,
           protocol: inspection.protocol,
@@ -5092,6 +5624,33 @@ class ProtocolRouter {
       }
     }
     this.scheduler.recordPhaseTiming(session.sessionId, { normalizeMs: Math.max(0, this.now() - normStartMs) });
+
+    // Record compact scrubbed [TRANSFORM DIFF] on session/waterfall (ZERO raw secrets/prompts/base64)
+    const afterMeta = captureRequestMetadataSnapshot(activeBaseBody, inspection.protocol, {
+      routeId: initialRoute.id,
+      dlpRedactedCount: dlpResult?.redactedCount || 0,
+      dlpCategories: dlpResult?.categories || [],
+      budgetAction: budgetDecision && budgetDecision.action !== 'allow' ? budgetDecision.status : null,
+      compactedTokensSaved,
+    });
+    this.scheduler.setSessionTransformDiff(
+      session.sessionId,
+      buildScrubbedTransformDiff(beforeMeta, afterMeta)
+    );
+
+    // Wrap response for budget/DLP headers & optional ephemeral in-memory reversible unmasking
+    const extraRespHeaders = {};
+    if (budgetDecision && this.selfHeal.budgetGuard?.enabled) {
+      extraRespHeaders['X-ColdCoffee-Budget-Status'] = budgetDecision.headerStatus;
+    }
+    if (dlpResult?.detected) {
+      extraRespHeaders['X-ColdCoffee-Egress-DLP'] = dlpResult.mode === EGRESS_MODES.REDACT ? 'redacted' : 'audited';
+    }
+    const wrappedClientRes = this._wrapClientResponse(res, {
+      extraHeaders: extraRespHeaders,
+      unmaskMap: egressUnmaskMap,
+    });
+    res = wrappedClientRes.res;
 
     let clientAborted = false;
     let activeAbortFn = null;
@@ -5148,6 +5707,18 @@ class ProtocolRouter {
         maxAttempts: this.selfHeal.maxHealAttempts,
         reason: `Cascade escalated ${currentAttempt.route.id} -> ${targetRoute.id}: ${reason}`,
       });
+      const escMeta = captureRequestMetadataSnapshot(currentAttempt.bodyObj, currentAttempt.protocol, {
+        routeId: targetRoute.id,
+        dlpRedactedCount: dlpResult?.redactedCount || 0,
+        dlpCategories: dlpResult?.categories || [],
+        budgetAction: budgetDecision && budgetDecision.action !== 'allow' ? budgetDecision.status : null,
+        escalated: true,
+        compactedTokensSaved,
+      });
+      this.scheduler.setSessionTransformDiff(
+        session.sessionId,
+        buildScrubbedTransformDiff(beforeMeta, escMeta)
+      );
       return {
         ...currentAttempt,
         route: targetRoute,
@@ -6395,6 +6966,11 @@ class ProtocolRouter {
       }
     } finally {
       res.removeListener('close', onClientClose);
+      wrappedClientRes.dispose();
+      if (egressUnmaskMap) {
+        egressUnmaskMap.clear();
+        egressUnmaskMap = null;
+      }
       if (activeFlight) {
         activeFlight.dispose();
       }
@@ -8421,5 +8997,7 @@ module.exports = {
   buildContinuationRequestPayload,
   supportsSamplingParams,
   repairJsonResponseToolCalls,
+  captureRequestMetadataSnapshot,
+  buildScrubbedTransformDiff,
   ProtocolRouter,
 };

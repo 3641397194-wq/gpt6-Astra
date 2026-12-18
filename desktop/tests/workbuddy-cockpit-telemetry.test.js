@@ -16,6 +16,10 @@ const {
   sanitizeToolSchemaMinifier,
   sanitizeReasoningGuard,
   sanitizeOtlpExporter,
+  sanitizeBudgetGuard,
+  sanitizeEgressGuard,
+  sanitizeBudgetMetrics,
+  sanitizeTransformDiff,
   buildOtlpPayloadFromWaterfall,
   sanitizeHeadroom,
   sanitizeWaterfall,
@@ -31,6 +35,7 @@ const {
   V55_NAMED_EVENTS,
   V56_NAMED_EVENTS,
   V57_NAMED_EVENTS,
+  V58_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -421,7 +426,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   // Verify cockpit /api/telemetry reflects real kernel v5.6.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.7.0');
+  assert.equal(KERNEL_VERSION, '5.8.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -501,13 +506,32 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.ok((gwOtlp.resourceSpans?.[0]?.scopeSpans?.[0]?.spans || []).length >= 2);
   assert.equal(JSON.stringify(gwOtlp).includes('[truncated]'), false);
 
+  // Verify live v5.8 GET/POST /api/budget flows through real cockpit -> real kernel /kernel/budget -> VisualGateway!
+  const liveBudgetGet = await (await fetch(`${cockpitOrigin}/api/budget`)).json();
+  assert.equal(liveBudgetGet.ok, true);
+  assert.equal(liveBudgetGet.source, 'remote-kernel');
+  assert.equal(liveBudgetGet.budget.estimated, true);
+  const liveBudgetSet = await (await fetch(`${cockpitOrigin}/api/budget`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true, maxUsdPerSession: 4.5, onExceed: 'downgrade', reset: true }),
+  })).json();
+  assert.equal(liveBudgetSet.ok, true);
+  assert.equal(liveBudgetSet.source, 'remote-kernel');
+  assert.equal(liveBudgetSet.reset, true);
+  assert.equal(liveBudgetSet.config.maxUsdPerSession, 4.5);
+  assert.equal(liveBudgetSet.budget.estimatedUsd, 0);
+  const gwBudget = await gateway.execute('budget-get');
+  assert.equal(gwBudget.ok, true);
+  assert.equal(gwBudget.config.maxUsdPerSession, 4.5);
+
   // Verify live diagnostics export against real kernel
   const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
   assert.equal(diagRes.status, 200);
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.7.0');
+  assert.equal(diagJson.schemaVersion, '5.8.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
 
@@ -763,7 +787,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.7.0');
+  assert.equal(bundle.schemaVersion, '5.8.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -1168,9 +1192,9 @@ test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream nam
   assert.equal(tracesJson.routeHeadroom.length, 2);
   assert.equal(tracesJson.routeHeadroom[0].headroom.status, 'low');
 
-  // Diagnostics export includes v5.7 waterfall + headroom
+  // Diagnostics export includes v5.8 waterfall + headroom
   const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.schemaVersion, '5.8.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.waterfall.length, 3);
   assert.equal(diag.circuits.routes[0].headroom.status, 'low');
@@ -1310,7 +1334,7 @@ test('v5.5 telemetry forwarding: schema healing & cascade escalation metrics, es
   assert.equal(traces.countsByGroup.cascade, 2);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.schemaVersion, '5.8.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.schemaHealsLocal, 1);
   assert.equal(diag.metrics.escalationsTriggered, 1);
@@ -1432,7 +1456,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
 
   // Defense-in-depth: diagnostics export strips raw base64 data URIs
   const diagLive = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diagLive.schemaVersion, '5.7.0');
+  assert.equal(diagLive.schemaVersion, '5.8.0');
   assert.equal(JSON.stringify(diagLive).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.match(diagLive.recentEvents[0].note, /\[redacted-base64\]/);
 
@@ -1523,7 +1547,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
   assert.equal(traces.countsByGroup.slo, 1);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.schemaVersion, '5.8.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.memoHits, 1);
   assert.equal(diag.metrics.multimodalRepairs, 1);
@@ -1742,8 +1766,215 @@ test('v5.7 telemetry forwarding: OTLP/JSON GenAI export, MCP tool-schema minifie
   assert.equal(demoOtlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.schemaVersion, '5.8.0');
   assert.equal(diag.sanitized, true);
   assert.match(diag.summaryMarkdown, /thinkingRunaways=1/);
   assert.match(diag.summaryMarkdown, /otlp=4exp/);
+});
+
+test('v5.8 telemetry forwarding: session budget governor, GET/POST /api/budget, egress DLP guard, scrubbed transformDiff, and v5.8 demos', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v58-');
+  const secretSk = ['sk', 'proj', 'diffSecretShouldNeverLeak98765'].join('-');
+  const kernel = createFakeV51Kernel();
+  let budgetState = {
+    enabled: true,
+    estimatedUsd: 1.24,
+    maxUsd: 2.0,
+    totalTokens: 155000,
+    maxTokens: 250000,
+    ratio: 0.62,
+    status: 'ok',
+    warnings: 0,
+    downgrades: 0,
+    blocks: 0,
+    estimated: true,
+  };
+  let budgetConfig = {
+    enabled: true,
+    maxUsdPerSession: 2.0,
+    maxTokensPerSession: 250000,
+    warnAtRatio: 0.8,
+    onExceed: 'downgrade',
+    downgradeModel: 'gpt-6.2-sol',
+    downgradeEffort: 'low',
+    windowMs: 3600000,
+  };
+  kernel.setSelfHeal({
+    budgetGuard: budgetConfig,
+    egressGuard: { enabled: true, mode: 'redact', entropyThreshold: 4.3, reversibleUnmask: false },
+  });
+  kernel.getBudget = () => ({ budget: { ...budgetState }, config: { ...budgetConfig } });
+  kernel.setBudget = (patch = {}) => {
+    budgetConfig = { ...budgetConfig, ...patch };
+    delete budgetConfig.reset;
+    if (patch.reset === true) {
+      budgetState = { ...budgetState, estimatedUsd: 0, totalTokens: 0, ratio: 0, status: 'ok', warnings: 0, downgrades: 0, blocks: 0 };
+    }
+    budgetState.enabled = budgetConfig.enabled;
+    budgetState.maxUsd = budgetConfig.maxUsdPerSession;
+    budgetState.maxTokens = budgetConfig.maxTokensPerSession;
+    return { budget: { ...budgetState }, config: { ...budgetConfig } };
+  };
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.8.0';
+    s.metrics.budget = { ...budgetState };
+    s.metrics.egressSecretsDetected = 3;
+    s.metrics.egressSecretsRedacted = 2;
+    s.metrics.egressRequestsBlocked = 1;
+    s.omni = {
+      shield: { budgetUsd: budgetState.estimatedUsd, budgetMaxUsd: budgetState.maxUsd, budgetRatio: budgetState.ratio, budgetStatus: budgetState.status, egressSecretsDetected: 3, egressSecretsRedacted: 2, egressRequestsBlocked: 1 },
+      waterfall: [{
+        id: 'wf-v58-1',
+        traceId: 'd4e5f60718293a4b5c6d7e8f90a1b2c3',
+        ts: '2026-12-18T08:50:00.000Z',
+        routeId: 'coldcoffee-primary',
+        model: 'gpt-6.3-astra',
+        protocol: 'openai-chat',
+        status: 200,
+        totalMs: 280,
+        ttftMs: 96,
+        phases: { queueMs: 4, normalizeMs: 10, ttftMs: 96, streamMs: 170, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+        cacheHitPct: 89,
+        flags: { healed: true, dlpRedacted: true, budgetAction: 'warning', cacheHit: true },
+        transformDiff: {
+          before: { temperature: 0.7, note: `never leak ${secretSk}` },
+          after: { thinking: 'adaptive', dlpMode: 'redact' },
+          changes: Array.from({ length: 20 }, (_, i) => ({ path: `field_${i}`, kind: i % 2 === 0 ? 'changed' : 'removed', before: `val_${i} ${secretSk}`, after: 'safe' })),
+        },
+      }],
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  for (const sc of ['egress-dlp', 'budget-guard']) assert.ok(DEMO_SCENARIOS.includes(sc));
+  for (const ev of ['budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected']) assert.ok(V58_NAMED_EVENTS.has(ev));
+  assert.ok(TRACE_FILTER_GROUPS.dlp.has('egress_secret_detected'));
+  assert.ok(TRACE_FILTER_GROUPS.budget.has('budget_downgraded'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.8.0');
+  assert.equal(tel.metrics.budget.estimatedUsd, 1.24);
+  assert.equal(tel.metrics.budget.maxUsd, 2.0);
+  assert.equal(tel.metrics.budget.ratio, 0.62);
+  assert.equal(tel.metrics.budget.status, 'ok');
+  assert.equal(tel.metrics.budget.estimated, true);
+  assert.equal(tel.metrics.egressSecretsDetected, 3);
+  assert.equal(tel.metrics.egressSecretsRedacted, 2);
+  assert.equal(tel.metrics.egressRequestsBlocked, 1);
+  assert.equal(tel.omni.shield.budgetUsd, 1.24);
+  assert.equal(tel.omni.shield.egressSecretsRedacted, 2);
+  assert.equal(tel.omni.waterfall[0].flags.dlpRedacted, true);
+  assert.equal(tel.omni.waterfall[0].flags.budgetAction, 'warning');
+  assert.equal(tel.omni.waterfall[0].transformDiff.changes.length, 16, 'transformDiff changes must cap at 16');
+  assert.equal(JSON.stringify(tel.omni.waterfall[0].transformDiff).includes(secretSk), false, 'transformDiff must scrub secret values');
+
+  // GET /api/budget & POST /api/budget (live cap patch + reset + validation + Origin/Host security guards)
+  const bGet = await (await fetch(`${origin}/api/budget`)).json();
+  assert.equal(bGet.ok, true);
+  assert.equal(bGet.budget.estimatedUsd, 1.24);
+  assert.equal(bGet.config.onExceed, 'downgrade');
+
+  const bBad = await fetch(`${origin}/api/budget`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ onExceed: 'explode' }),
+  });
+  assert.equal(bBad.status, 400);
+
+  const bSet = await fetch(`${origin}/api/budget`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true, maxUsdPerSession: 5.5, onExceed: 'block', reset: true }),
+  });
+  assert.equal(bSet.status, 200);
+  const bSetJson = await bSet.json();
+  assert.equal(bSetJson.ok, true);
+  assert.equal(bSetJson.reset, true);
+  assert.equal(bSetJson.budget.estimatedUsd, 0);
+  assert.equal(bSetJson.budget.maxUsd, 5.5);
+  assert.equal(bSetJson.config.onExceed, 'block');
+
+  const nullOriginBudget = await fetch(`${origin}/api/budget`, { headers: { Origin: 'null' } });
+  assert.equal(nullOriginBudget.status, 403);
+  assert.equal(nullOriginBudget.headers.get('access-control-allow-origin'), null);
+  const badHostBudget = await new Promise((resolve, reject) => {
+    const req = http.get(`${origin}/api/budget`, { headers: { Host: 'attacker.evil:4318' } }, (r) => {
+      r.resume();
+      resolve(r.statusCode);
+    });
+    req.on('error', reject);
+  });
+  assert.equal(badHostBudget, 403);
+
+  // Direct sanitizer checks
+  assert.equal(sanitizeBudgetGuard({ maxUsdPerSession: 999999, warnAtRatio: 0.01 }).maxUsdPerSession, 10000);
+  assert.equal(sanitizeBudgetGuard({ warnAtRatio: 0.01 }).warnAtRatio, 0.1);
+  assert.equal(sanitizeEgressGuard({ mode: 'redact', entropyThreshold: 99 }).entropyThreshold, 6);
+  assert.equal(sanitizeBudgetMetrics({ estimatedUsd: 1, maxUsd: 2 }).ratio, 0.5);
+  assert.equal(sanitizeTransformDiff({ before: {}, after: {}, changes: [{ path: 'a', kind: 'removed', before: 1 }] }).changes[0].kind, 'removed');
+
+  // Standalone v5.8 demos stream named SSE frames, populate transformDiff + budget, filter via /api/telemetry/traces?type=dlp,budget, and reset budget
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const ssePromise = readSseFrames(`${standaloneOrigin}/api/telemetry/stream`, { stopOnEvent: 'budget_downgraded', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  for (const sc of ['egress-dlp', 'budget-guard']) {
+    const r = await fetch(`${standaloneOrigin}/api/demo/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: sc, instant: true }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).scenario, sc);
+  }
+
+  const sse = await ssePromise;
+  const evNames = new Set(sse.frames.map(f => f.event));
+  for (const name of ['egress_secret_detected', 'budget_warning', 'budget_downgraded']) {
+    assert.ok(evNames.has(name), `missing v5.8 SSE named event ${name}`);
+  }
+
+  const demoTel = await (await fetch(`${standaloneOrigin}/api/telemetry`)).json();
+  assert.equal(demoTel.metrics.egressSecretsDetected, 2);
+  assert.equal(demoTel.metrics.egressSecretsRedacted, 2);
+  assert.equal(demoTel.metrics.budget.status, 'downgraded');
+  assert.equal(demoTel.metrics.budget.estimatedUsd, 2.08);
+  assert.equal(demoTel.omni.waterfall.length, 2);
+  assert.equal(demoTel.omni.waterfall[0].flags.dlpRedacted, true);
+  assert.ok(demoTel.omni.waterfall[0].transformDiff.changes.length >= 3);
+  assert.equal(demoTel.omni.waterfall[1].flags.budgetAction, 'downgraded');
+  assert.ok(demoTel.omni.waterfall[1].transformDiff.changes.some(c => c.path === 'model' && c.after === 'gpt-6.2-sol'));
+
+  const traces = await (await fetch(`${standaloneOrigin}/api/telemetry/traces?type=dlp,budget`)).json();
+  assert.equal(traces.ok, true);
+  assert.equal(traces.matched, 3);
+  assert.equal(traces.countsByGroup.dlp, 1);
+  assert.equal(traces.countsByGroup.budget, 2);
+
+  // POST /api/budget { reset: true } resets standalone demo budget cleanly
+  const resetDemoBudget = await (await fetch(`${standaloneOrigin}/api/budget`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reset: true }),
+  })).json();
+  assert.equal(resetDemoBudget.ok, true);
+  assert.equal(resetDemoBudget.budget.estimatedUsd, 0);
+  assert.equal(resetDemoBudget.budget.status, 'ok');
+
+  const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '5.8.0');
+  assert.equal(diag.sanitized, true);
+  assert.match(diag.summaryMarkdown, /dlp=2det\/2red/);
 });

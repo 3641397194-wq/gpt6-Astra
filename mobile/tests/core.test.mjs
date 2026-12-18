@@ -337,3 +337,65 @@ test('formatHttpError produces actionable Chinese guidance for 400, 401, 403, 40
   const redacted = core.formatHttpError(401, json(`Bearer leaked-val ${fake} https://relay.example/v1`));
   assert.doesNotMatch(redacted, /leaked-val|abcdef123456|relay\.example/);
 });
+
+test('detectDataUrlMime sniffs 12-byte magic headers in O(1) and never confuses WAV with WEBP', () => {
+  const pngB64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
+  const jpgB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
+  const gifB64 = Buffer.from('GIF89a\x01\x00\x01\x00', 'binary').toString('base64');
+  const webpB64 = Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'binary').toString('base64');
+  const wavB64 = Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ', 'binary').toString('base64');
+  const pdfB64 = Buffer.from('%PDF-1.7\n1 0 obj\n', 'utf8').toString('base64');
+
+  assert.equal(core.detectDataUrlMime(`data:image/jpeg;base64,${pngB64}`), 'image/png');
+  assert.equal(core.detectDataUrlMime(`data:image/png;base64,${jpgB64}`), 'image/jpeg');
+  assert.equal(core.detectDataUrlMime(`data:application/octet-stream;base64,${gifB64}`), 'image/gif');
+  assert.equal(core.detectDataUrlMime(`data:image/jpeg;base64,${webpB64}`), 'image/webp');
+  assert.equal(core.detectDataUrlMime(`data:audio/wav;base64,${wavB64}`), null);
+  assert.equal(core.detectDataUrlMime(`data:application/octet-stream;base64,${pdfB64}`), 'application/pdf');
+  assert.equal(core.detectDataUrlMime('data:text/plain,hello'), null);
+  assert.equal(core.detectDataUrlMime('not valid base64 !!!'), null);
+
+  // Repair mislabelled PNG-as-JPEG in both chat & responses requestBody and fileContentPart
+  const badImgUrl = `data:image/jpeg;base64,${pngB64}`;
+  const messages = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: badImgUrl } }] }];
+  const chat = core.requestBody({ model: 'claude-fable-5-2', protocol: 'chat', messages });
+  assert.equal(chat.messages[0].content[0].image_url.url, `data:image/png;base64,${pngB64}`);
+  const resp = core.requestBody({ model: 'gpt-6.3-astra', protocol: 'responses', messages });
+  assert.equal(resp.input[0].content[0].image_url, `data:image/png;base64,${pngB64}`);
+
+  const pdfFile = { name: 'doc.bin', mime: 'application/octet-stream', size: 16, dataUrl: `data:application/octet-stream;base64,${pdfB64}` };
+  assert.equal(core.fileContentPart(pdfFile, 'chat').file.file_data, `data:application/pdf;base64,${pdfB64}`);
+
+  // Mislabelled PNG with .txt extension must stay opaque file, never decoded as UTF-8 text
+  const fakeTxtPng = { name: 'misnamed.txt', mime: 'text/plain', size: 12, dataUrl: `data:text/plain;base64,${pngB64}` };
+  const part = core.fileContentPart(fakeTxtPng, 'chat');
+  assert.equal(part.type, 'file');
+  assert.equal(part.file.file_data, `data:image/png;base64,${pngB64}`);
+});
+
+test('consumeChatStream normalizes OpenAI Responses, Anthropic, and Gemini cached token counters', async () => {
+  // OpenAI Responses input_tokens_details.cached_tokens
+  let respUsage;
+  await core.consumeChatStream(streamOf(
+    event({ type: 'response.output_text.delta', delta: 'ok' }) +
+    event({ type: 'response.completed', response: { usage: { input_tokens: 500, output_tokens: 20, input_tokens_details: { cached_tokens: 320 } } } }),
+  ).stream, { protocol: 'responses', onUsage: u => { respUsage = u; } });
+  assert.equal(respUsage.prompt_tokens_details.cached_tokens, 320);
+
+  // Anthropic cache_read_input_tokens
+  let claudeUsage;
+  await core.consumeChatStream(streamOf(
+    delta('hi') + event({ choices: [], usage: { input_tokens: 400, output_tokens: 15, cache_read_input_tokens: 280 } }) + finish + 'data: [DONE]\n\n',
+  ).stream, { onUsage: u => { claudeUsage = u; } });
+  assert.equal(claudeUsage.prompt_tokens_details.cached_tokens, 280);
+
+  // Gemini cachedContentTokenCount (in usageMetadata)
+  let geminiUsage;
+  await core.consumeChatStream(streamOf(
+    delta('yo') + event({ choices: [], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 10, cachedContentTokenCount: 450 } }) + finish + 'data: [DONE]\n\n',
+  ).stream, { onUsage: u => { geminiUsage = u; } });
+  assert.equal(geminiUsage.prompt_tokens_details.cached_tokens, 450);
+
+  // Unrelated usage without cache keys remains untouched
+  assert.deepEqual(core.normalizeStreamUsage({ input_tokens: 10, output_tokens: 5 }), { input_tokens: 10, output_tokens: 5 });
+});

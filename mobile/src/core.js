@@ -126,24 +126,83 @@ export function attachmentMime(name, type) {
   return (Object.hasOwn(mimeByExtension, extension) ? mimeByExtension[extension] : '') ||
     (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) ? mime : 'application/octet-stream');
 }
+
+export function detectDataUrlMime(input) {
+  if (typeof input !== 'string' || !input) return null;
+  let b64 = input;
+  if (/^data:/i.test(b64)) {
+    const comma = b64.indexOf(',');
+    if (comma < 0) return null;
+    if (!/;base64$/i.test(b64.slice(0, comma).trim())) return null;
+    b64 = b64.slice(comma + 1);
+  }
+  const head = b64.replace(/\s+/g, '').slice(0, 16);
+  if (head.length < 4 || !/^[A-Za-z0-9+/=]+$/.test(head)) return null;
+  const padded = head.length % 4 === 0 ? head : head.padEnd(head.length + (4 - (head.length % 4)), '=');
+  let raw;
+  try {
+    raw = atob(padded);
+  } catch {
+    return null;
+  }
+  if (raw.length < 3) return null;
+  const b = [];
+  for (let i = 0; i < raw.length && i < 12; i++) b.push(raw.charCodeAt(i));
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47
+      && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38
+      && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) return 'image/gif';
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46
+      && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  if (b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46
+      && b[4] === 0x2d) return 'application/pdf';
+  return null;
+}
+
+export function repairDataUrlMime(dataUrl) {
+  if (typeof dataUrl !== 'string') return dataUrl;
+  const match = /^data:([^;,]*);base64,([\s\S]*)$/i.exec(dataUrl);
+  if (!match) return dataUrl;
+  const declared = match[1].trim().toLowerCase();
+  const detected = detectDataUrlMime(dataUrl);
+  if (!detected || detected === declared) return dataUrl;
+  return `data:${detected};base64,${match[2]}`;
+}
+
 export function fileContentPart(file, protocol) {
   const { name, mime, dataUrl, size } = file;
+  const fixedDataUrl = repairDataUrlMime(dataUrl);
+  const detectedMime = detectDataUrlMime(fixedDataUrl);
+  const effectiveMime = detectedMime || mime;
   // Chat Completions implementations often accept PDF only. Short, valid UTF-8
   // documents still work as user text; never decode or transform opaque files.
-  if (protocol !== 'responses' && size <= TEXT_ATTACHMENT_BYTES && /^(?:text\/(?:plain|markdown|csv|tab-separated-values|yaml|xml)|application\/(?:json|xml|yaml))$/.test(mime)) {
+  if (protocol !== 'responses' && size <= TEXT_ATTACHMENT_BYTES && /^(?:text\/(?:plain|markdown|csv|tab-separated-values|yaml|xml)|application\/(?:json|xml|yaml))$/.test(effectiveMime)) {
     try {
-      const raw = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+      const raw = atob(fixedDataUrl.slice(fixedDataUrl.indexOf(',') + 1));
       const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(raw, ch => ch.charCodeAt(0)));
       if (decoded.trim() && !decoded.includes('\0')) return { type: 'text', text: '文本附件（' + name + '）：\n' + decoded };
     } catch { /* Preserve the original bytes if the selected file is not UTF-8. */ }
   }
-  return { type: 'file', file: { filename: name, file_data: dataUrl } };
+  return { type: 'file', file: { filename: name, file_data: fixedDataUrl } };
 }
 
 export function requestBody({ protocol, model, messages, system = '' }) {
   if (!String(model || '').trim()) throw new Error('请选择或填写模型 ID');
+  const normalizePart = part => {
+    if (!part || typeof part !== 'object') return part;
+    if (part.type === 'image_url' && typeof part.image_url?.url === 'string') {
+      const url = repairDataUrlMime(part.image_url.url);
+      return url === part.image_url.url ? part : { ...part, image_url: { ...part.image_url, url } };
+    }
+    if (part.type === 'file' && typeof part.file?.file_data === 'string') {
+      const fileData = repairDataUrlMime(part.file.file_data);
+      return fileData === part.file.file_data ? part : { ...part, file: { ...part.file, file_data: fileData } };
+    }
+    return part;
+  };
   const clean = messages.filter(item => ['user', 'assistant'].includes(item.role))
-    .map(({ role, content }) => ({ role, content }));
+    .map(({ role, content }) => ({ role, content: Array.isArray(content) ? content.map(normalizePart) : content }));
   if (protocol === 'responses') {
     const input = clean.map(({ role, content }) => ({
       role, content: Array.isArray(content) ? content.map(part => {
@@ -169,6 +228,27 @@ export function extractResponse(value, protocol = 'chat') {
   }
   const content = value?.choices?.[0]?.message?.content;
   return Array.isArray(content) ? content.filter(item => item.type === 'text').map(item => item.text || '').join('') : content || '';
+}
+
+export function normalizeStreamUsage(usage) {
+  if (!usage || typeof usage !== 'object') return usage;
+  const existing = usage.prompt_tokens_details?.cached_tokens;
+  if (typeof existing === 'number' && Number.isFinite(existing) && existing >= 0) return usage;
+  const candidates = [
+    usage.input_tokens_details?.cached_tokens,
+    usage.cache_read_input_tokens,
+    usage.cachedContentTokenCount,
+    usage.prompt_cache_hit_tokens,
+  ];
+  const cached = candidates.find(v => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+  if (cached === undefined) return usage;
+  return {
+    ...usage,
+    prompt_tokens_details: {
+      ...(usage.prompt_tokens_details && typeof usage.prompt_tokens_details === 'object' ? usage.prompt_tokens_details : {}),
+      cached_tokens: cached,
+    },
+  };
 }
 
 // The production OpenAI-compatible stream wrapper is reused unmodified from Chatbox.
@@ -208,7 +288,10 @@ export async function consumeChatStream(stream, { protocol = 'chat', onText, onR
       const error = value.error || value.response?.error || {};
       throw new Error(typeof error === 'string' ? error : error.message || value.message || '模型生成失败');
     }
-    if (value.type === 'response.completed') { complete = true; onUsage?.(value.response?.usage); }
+    if (value.type === 'response.completed') {
+      complete = true;
+      if (value.response?.usage) onUsage?.(normalizeStreamUsage(value.response.usage));
+    }
     if (value.type === 'response.incomplete') throw new Error('模型输出未完成，可减少上下文后重试');
     if (protocol === 'responses') {
       if (value.type === 'response.output_text.delta') { received = true; onText?.(value.delta || ''); }
@@ -218,7 +301,8 @@ export async function consumeChatStream(stream, { protocol = 'chat', onText, onR
       if (typeof choice?.delta?.content === 'string') { received = true; onText?.(choice.delta.content); }
       if (typeof choice?.delta?.reasoning_content === 'string') onReasoning?.(choice.delta.reasoning_content);
       if (choice?.finish_reason) complete = true;
-      if (value.usage) onUsage?.(value.usage);
+      const rawUsage = value.usage || value.usageMetadata;
+      if (rawUsage) onUsage?.(normalizeStreamUsage(rawUsage));
     }
   };
   try {

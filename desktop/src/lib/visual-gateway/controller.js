@@ -47,6 +47,26 @@ const DEFAULT_OTLP_EXPORTER = Object.freeze({
   timeoutMs: 3000,
   allowRemoteEndpoint: false,
 });
+const BUDGET_EXCEED_ACTIONS = Object.freeze(['warn', 'downgrade', 'block']);
+const BUDGET_STATUSES = new Set(['ok', 'warning', 'downgraded', 'blocked']);
+const EGRESS_MODES = Object.freeze(['audit', 'redact', 'block']);
+const DIFF_KINDS = new Set(['added', 'removed', 'changed']);
+const DEFAULT_BUDGET_GUARD = Object.freeze({
+  enabled: false,
+  maxUsdPerSession: 2.0,
+  maxTokensPerSession: 250000,
+  warnAtRatio: 0.8,
+  onExceed: 'warn',
+  downgradeModel: '',
+  downgradeEffort: 'low',
+  windowMs: 3600000,
+});
+const DEFAULT_EGRESS_GUARD = Object.freeze({
+  enabled: false,
+  mode: 'audit',
+  entropyThreshold: 4.2,
+  reversibleUnmask: false,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -78,6 +98,8 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   toolSchemaMinifier: DEFAULT_TOOL_SCHEMA_MINIFIER,
   reasoningGuard: DEFAULT_REASONING_GUARD,
   otlpExporter: DEFAULT_OTLP_EXPORTER,
+  budgetGuard: DEFAULT_BUDGET_GUARD,
+  egressGuard: DEFAULT_EGRESS_GUARD,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -105,6 +127,8 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   otlp: new Set(['otlp_batch_exported']),
   thinking: new Set(['thinking_runaway_stopped']),
   minify: new Set(['tool_schema_minified']),
+  dlp: new Set(['egress_secret_detected']),
+  budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEMO_SCENARIOS = Object.freeze([
@@ -126,6 +150,8 @@ const DEMO_SCENARIOS = Object.freeze([
   'thinking-guard',
   'tool-minify',
   'otlp-export',
+  'egress-dlp',
+  'budget-guard',
   'full-cycle',
   'reset',
 ]);
@@ -180,6 +206,22 @@ function normalizeHeadroom(raw) {
   return { ratio, pct, remainingRequests, limitRequests, remainingTokens, limitTokens, resetInMs, status };
 }
 
+function normalizeTransformDiff(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const before = raw.before && typeof raw.before === 'object' && !Array.isArray(raw.before) ? { ...raw.before } : {};
+  const after = raw.after && typeof raw.after === 'object' && !Array.isArray(raw.after) ? { ...raw.after } : {};
+  const changes = Array.isArray(raw.changes)
+    ? raw.changes.slice(0, 16).filter(c => c && typeof c === 'object').map(c => {
+        const kind = String(c.kind || 'changed').trim().toLowerCase();
+        const row = { path: String(c.path || '').slice(0, 96), kind: DIFF_KINDS.has(kind) ? kind : 'changed' };
+        if (c.before !== undefined) row.before = c.before;
+        if (c.after !== undefined) row.after = c.after;
+        return row;
+      })
+    : [];
+  return { before, after, changes };
+}
+
 function normalizeWaterfallEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw.phases && typeof raw.phases === 'object' ? raw.phases : {};
@@ -226,7 +268,10 @@ function normalizeWaterfallEntry(raw) {
       mediaRepaired: Boolean(f.mediaRepaired),
       thinkingRunaway: Boolean(f.thinkingRunaway),
       toolsMinified: Boolean(f.toolsMinified),
+      dlpRedacted: Boolean(f.dlpRedacted),
+      budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim() ? f.budgetAction.trim().slice(0, 24) : null,
     },
+    transformDiff: normalizeTransformDiff(raw.transformDiff),
   };
 }
 
@@ -450,7 +495,75 @@ function normalizeOtlpExporter(raw, fallback = DEFAULT_OTLP_EXPORTER) {
   };
 }
 
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.7.0', limit = 64 } = {}) {
+function normalizeBudgetGuard(raw, fallback = DEFAULT_BUDGET_GUARD) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_BUDGET_GUARD, ...fallback } : { ...DEFAULT_BUDGET_GUARD };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const usdRaw = src.maxUsdPerSession ?? src.maxUsd ?? base.maxUsdPerSession;
+  const maxUsdPerSession = Number.isFinite(Number(usdRaw)) ? round4(Math.min(10000, Math.max(0.01, Number(usdRaw)))) : DEFAULT_BUDGET_GUARD.maxUsdPerSession;
+  const maxTokensPerSession = clampInt(src.maxTokensPerSession ?? src.maxTokens ?? base.maxTokensPerSession, 1000, 100000000, DEFAULT_BUDGET_GUARD.maxTokensPerSession);
+  const warnRaw = src.warnAtRatio ?? base.warnAtRatio;
+  const warnAtRatio = Number.isFinite(Number(warnRaw)) ? round4(Math.min(0.99, Math.max(0.1, Number(warnRaw)))) : DEFAULT_BUDGET_GUARD.warnAtRatio;
+  const rawAction = String(src.onExceed ?? base.onExceed ?? DEFAULT_BUDGET_GUARD.onExceed).trim().toLowerCase();
+  const onExceed = BUDGET_EXCEED_ACTIONS.includes(rawAction) ? rawAction : DEFAULT_BUDGET_GUARD.onExceed;
+  const downgradeModel = typeof (src.downgradeModel ?? base.downgradeModel) === 'string' ? String(src.downgradeModel ?? base.downgradeModel).trim().slice(0, 64) : '';
+  const downgradeEffort = typeof (src.downgradeEffort ?? base.downgradeEffort) === 'string' ? (String(src.downgradeEffort ?? base.downgradeEffort).trim().toLowerCase().slice(0, 16) || 'low') : 'low';
+  const windowMs = clampInt(src.windowMs ?? base.windowMs, 60000, 86400000, DEFAULT_BUDGET_GUARD.windowMs);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    maxUsdPerSession,
+    maxTokensPerSession,
+    warnAtRatio,
+    onExceed,
+    downgradeModel,
+    downgradeEffort,
+    windowMs,
+  };
+}
+
+function normalizeEgressGuard(raw, fallback = DEFAULT_EGRESS_GUARD) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_EGRESS_GUARD, ...fallback } : { ...DEFAULT_EGRESS_GUARD };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawMode = String(src.mode ?? base.mode ?? DEFAULT_EGRESS_GUARD.mode).trim().toLowerCase();
+  const mode = EGRESS_MODES.includes(rawMode) ? rawMode : DEFAULT_EGRESS_GUARD.mode;
+  const entRaw = src.entropyThreshold ?? base.entropyThreshold;
+  const entropyThreshold = Number.isFinite(Number(entRaw)) ? round4(Math.min(6, Math.max(3, Number(entRaw)))) : DEFAULT_EGRESS_GUARD.entropyThreshold;
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    mode,
+    entropyThreshold,
+    reversibleUnmask: typeof src.reversibleUnmask === 'boolean' ? src.reversibleUnmask : Boolean(base.reversibleUnmask),
+  };
+}
+
+function normalizeBudgetMetrics(raw, fallbackConfig = DEFAULT_BUDGET_GUARD) {
+  const b = raw && typeof raw === 'object' ? raw : {};
+  const cfg = fallbackConfig && typeof fallbackConfig === 'object' ? fallbackConfig : DEFAULT_BUDGET_GUARD;
+  const estimatedUsd = round4(Math.max(0, Number(b.estimatedUsd) || 0));
+  const maxUsd = round4(Math.max(0.01, Number(b.maxUsd ?? b.maxUsdPerSession ?? cfg.maxUsdPerSession) || DEFAULT_BUDGET_GUARD.maxUsdPerSession));
+  const totalTokens = Math.max(0, Math.round(Number(b.totalTokens) || 0));
+  const maxTokens = Math.max(1000, Math.round(Number(b.maxTokens ?? b.maxTokensPerSession ?? cfg.maxTokensPerSession) || DEFAULT_BUDGET_GUARD.maxTokensPerSession));
+  const computedRatio = Math.max(maxUsd > 0 ? estimatedUsd / maxUsd : 0, maxTokens > 0 ? totalTokens / maxTokens : 0);
+  const ratio = b.ratio !== null && b.ratio !== undefined && Number.isFinite(Number(b.ratio))
+    ? round4(Math.min(10, Math.max(0, Number(b.ratio))))
+    : round4(Math.min(10, Math.max(0, computedRatio)));
+  const rawStatus = String(b.status || '').trim().toLowerCase();
+  const status = BUDGET_STATUSES.has(rawStatus) ? rawStatus : 'ok';
+  return {
+    enabled: typeof b.enabled === 'boolean' ? b.enabled : Boolean(cfg.enabled),
+    estimatedUsd,
+    maxUsd,
+    totalTokens,
+    maxTokens,
+    ratio,
+    status,
+    warnings: Math.max(0, Math.round(Number(b.warnings) || 0)),
+    downgrades: Math.max(0, Math.round(Number(b.downgrades) || 0)),
+    blocks: Math.max(0, Math.round(Number(b.blocks) || 0)),
+    estimated: true,
+  };
+}
+
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.8.0', limit = 64 } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -506,7 +619,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.7.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = String(kernelVersion || '5.7.0');
+  const version = String(kernelVersion || '5.8.0');
   return {
     resourceSpans: [
       {
@@ -596,6 +709,8 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const toolSchemaMinifier = normalizeToolSchemaMinifier(src.toolSchemaMinifier, base.toolSchemaMinifier);
   const reasoningGuard = normalizeReasoningGuard(src.reasoningGuard, base.reasoningGuard);
   const otlpExporter = normalizeOtlpExporter(src.otlpExporter, base.otlpExporter);
+  const budgetGuard = normalizeBudgetGuard(src.budgetGuard, base.budgetGuard);
+  const egressGuard = normalizeEgressGuard(src.egressGuard, base.egressGuard);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -667,6 +782,8 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     toolSchemaMinifier,
     reasoningGuard,
     otlpExporter,
+    budgetGuard,
+    egressGuard,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -712,7 +829,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -1011,6 +1128,14 @@ class VisualGateway {
     const thinkingRunawaysStopped = Math.max(0, Math.round(Number(km?.thinkingRunawaysStopped || 0))) + (demo?.thinkingRunawaysStopped || 0);
     const totalThinkingTokens = Math.max(0, Math.round(Number(km?.totalThinkingTokens || 0))) + (demo?.totalThinkingTokens || 0);
     const activeThinkingSessions = Math.max(Math.max(0, Math.round(Number(km?.activeThinkingSessions || 0))), demo?.activeThinkingSessions || 0);
+    const liveBudget = normalizeBudgetMetrics(km?.budget, this.getSelfHealConfig().budgetGuard);
+    const hasLiveBudget = Boolean(km && Number(km.totalRequests) > 0 && liveBudget.enabled && (liveBudget.estimatedUsd > 0 || liveBudget.totalTokens > 0));
+    const budget = hasLiveBudget
+      ? liveBudget
+      : (demo?.budget ? normalizeBudgetMetrics(demo.budget, this.getSelfHealConfig().budgetGuard) : liveBudget);
+    const egressSecretsDetected = Math.max(0, Math.round(Number(km?.egressSecretsDetected || 0))) + (demo?.egressSecretsDetected || 0);
+    const egressSecretsRedacted = Math.max(0, Math.round(Number(km?.egressSecretsRedacted || 0))) + (demo?.egressSecretsRedacted || 0);
+    const egressRequestsBlocked = Math.max(0, Math.round(Number(km?.egressRequestsBlocked || 0))) + (demo?.egressRequestsBlocked || 0);
     const totalInputTokens = Math.max(0, Math.round(Number(km?.totalInputTokens) || 0));
     const livePromptTokens = Math.max(0, Math.round(Number(km?.totalPromptTokens ?? km?.totalInputTokens) || 0));
     const hasLivePromptTokens = livePromptTokens > 0;
@@ -1158,6 +1283,13 @@ class VisualGateway {
             thinkingRunawaysStopped: Math.max(Number(baseOmni?.shield?.thinkingRunawaysStopped) || 0, thinkingRunawaysStopped),
             totalThinkingTokens: Math.max(Number(baseOmni?.shield?.totalThinkingTokens) || 0, totalThinkingTokens),
             activeThinkingSessions: Math.max(Number(baseOmni?.shield?.activeThinkingSessions) || 0, activeThinkingSessions),
+            budgetUsd: budget.estimatedUsd,
+            budgetMaxUsd: budget.maxUsd,
+            budgetRatio: budget.ratio,
+            budgetStatus: budget.status,
+            egressSecretsDetected: Math.max(Number(baseOmni?.shield?.egressSecretsDetected) || 0, egressSecretsDetected),
+            egressSecretsRedacted: Math.max(Number(baseOmni?.shield?.egressSecretsRedacted) || 0, egressSecretsRedacted),
+            egressRequestsBlocked: Math.max(Number(baseOmni?.shield?.egressRequestsBlocked) || 0, egressRequestsBlocked),
           },
           waterfall,
         }
@@ -1168,7 +1300,7 @@ class VisualGateway {
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.7.0'),
+        version: String(kernelMeta.version || '5.8.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
@@ -1233,6 +1365,10 @@ class VisualGateway {
         thinkingRunawaysStopped,
         totalThinkingTokens,
         activeThinkingSessions,
+        budget,
+        egressSecretsDetected,
+        egressSecretsRedacted,
+        egressRequestsBlocked,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
@@ -1256,7 +1392,7 @@ class VisualGateway {
     return this.scrubPayload({
       ok: true,
       sanitized: true,
-      schemaVersion: '5.7.0',
+      schemaVersion: '5.8.0',
       exportedAt: new Date().toISOString(),
       source: tel.source,
       environment: {
@@ -1310,9 +1446,62 @@ class VisualGateway {
     }
     const tel = this.telemetry([]);
     return this.scrubPayload(buildOtlpPayloadFromWaterfall(tel.waterfall || [], {
-      kernelVersion: tel.kernel?.version || '5.7.0',
+      kernelVersion: tel.kernel?.version || '5.8.0',
       limit,
     }));
+  }
+  getBudget() {
+    const kernel = this.activeKernel();
+    const selfHeal = this.getSelfHealConfig();
+    let live = null;
+    if (kernel) {
+      try {
+        if (typeof kernel.getBudget === 'function') live = kernel.getBudget();
+        else if (typeof kernel.router?.getBudget === 'function') live = kernel.router.getBudget();
+      } catch {}
+    }
+    const config = normalizeBudgetGuard(live?.config || selfHeal.budgetGuard, selfHeal.budgetGuard);
+    const rawBudget = live?.budget || (live && typeof live.estimatedUsd === 'number' ? live : null);
+    const tel = this.telemetry([]);
+    const budget = (rawBudget && (!this._demoTelemetry || rawBudget.estimatedUsd > 0 || rawBudget.totalTokens > 0))
+      ? normalizeBudgetMetrics(rawBudget, config)
+      : normalizeBudgetMetrics(tel.metrics.budget, config);
+    return this.scrubPayload({ ok: true, budget, config, source: kernel ? 'kernel' : 'local' });
+  }
+  setBudget(input = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('预算配置必须是对象');
+    if (input.onExceed !== undefined && (typeof input.onExceed !== 'string' || !BUDGET_EXCEED_ACTIONS.includes(input.onExceed.trim().toLowerCase()))) {
+      throw new Error(`超限动作应为 ${BUDGET_EXCEED_ACTIONS.join(' / ')} 之一`);
+    }
+    if (input.enabled !== undefined && typeof input.enabled !== 'boolean') {
+      throw new Error('预算开关必须是布尔值');
+    }
+    const wantsReset = input.reset === true;
+    const current = this.getSelfHealConfig();
+    const nextConfig = normalizeBudgetGuard(input, current.budgetGuard);
+    this._selfHeal = normalizeSelfHealConfig({ ...current, budgetGuard: nextConfig }, current);
+    if (wantsReset && this._demoTelemetry) {
+      this._demoTelemetry.budget = normalizeBudgetMetrics({ enabled: nextConfig.enabled, estimatedUsd: 0, totalTokens: 0, ratio: 0, status: 'ok', warnings: 0, downgrades: 0, blocks: 0 }, nextConfig);
+    } else if (this._demoTelemetry?.budget) {
+      this._demoTelemetry.budget = normalizeBudgetMetrics({ ...this._demoTelemetry.budget, enabled: nextConfig.enabled, maxUsd: nextConfig.maxUsdPerSession, maxTokens: nextConfig.maxTokensPerSession }, nextConfig);
+    }
+    const kernel = this.activeKernel();
+    let live = null;
+    const kernelPatch = { ...nextConfig, ...(wantsReset ? { reset: true } : {}) };
+    if (kernel) {
+      try {
+        if (typeof kernel.setBudget === 'function') live = kernel.setBudget(kernelPatch);
+        else if (typeof kernel.router?.setBudget === 'function') live = kernel.router.setBudget(kernelPatch);
+        else applyKernelSelfHeal(kernel, this._selfHeal);
+      } catch {}
+    }
+    const finalConfig = normalizeBudgetGuard(live?.config || nextConfig, nextConfig);
+    this._selfHeal = normalizeSelfHealConfig({ ...this._selfHeal, budgetGuard: finalConfig }, this._selfHeal);
+    const rawBudget = live?.budget || (live && typeof live.estimatedUsd === 'number' ? live : null);
+    const budget = rawBudget
+      ? normalizeBudgetMetrics(rawBudget, finalConfig)
+      : normalizeBudgetMetrics(this._demoTelemetry?.budget, finalConfig);
+    return this.scrubPayload({ ok: true, budget, config: finalConfig, reset: wantsReset, source: kernel ? 'kernel' : 'local' });
   }
   clearDemoTimers() {
     for (const timer of this._demoTimers) clearTimeout(timer);
@@ -1340,6 +1529,7 @@ class VisualGateway {
         memoHits: 0, memoMisses: 0, coalescedRequests: 0, memoEntries: 0, memoBytes: 0, multimodalRepairs: 0, sloTuner: null,
         otlpSpansQueued: 0, otlpSpansExported: 0, otlpExportFailures: 0, toolSchemasMinified: 0, toolSchemaBytesSaved: 0, toolSchemaTokensSavedEst: 0,
         thinkingRunawaysStopped: 0, totalThinkingTokens: 0, activeThinkingSessions: 0,
+        budget: null, egressSecretsDetected: 0, egressSecretsRedacted: 0, egressRequestsBlocked: 0,
         ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
         cacheHitRate: 86.4, throughputHistory: [],
         routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
@@ -1423,6 +1613,108 @@ class VisualGateway {
     const otlpExportSteps = [
       { type: 'otlp_batch_exported', routeId: 'coldcoffee-primary', model, protocol: 'openai-responses', traceId: 'c3d4e5f60718293a4b5c6d7e8f90a1b2', endpoint: 'http://127.0.0.1:4318/v1/traces', spanCount: 4, latencyMs: 14, counters: { otlpSpansExported: 4 }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' }, waterfall: { routeId: 'coldcoffee-primary', traceId: 'c3d4e5f60718293a4b5c6d7e8f90a1b2', model, protocol: 'openai-responses', status: 200, totalMs: 248, ttftMs: 92, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 3, normalizeMs: 5, ttftMs: 92, streamMs: 148, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 90.0, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false } }, ttftMs: 92, tps: 208.0 },
     ];
+    const egressDlpSteps = [
+      {
+        type: 'egress_secret_detected',
+        routeId: 'coldcoffee-primary',
+        model,
+        protocol: 'openai-chat',
+        traceId: 'd4e5f60718293a4b5c6d7e8f90a1b2c3',
+        mode: 'redact',
+        count: 2,
+        categories: ['aws_access_key', 'github_pat'],
+        fieldPaths: ['messages[1].content', 'messages[2].content'],
+        counters: { egressSecretsDetected: 2, egressSecretsRedacted: 2 },
+        routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+        waterfall: {
+          routeId: 'coldcoffee-primary',
+          traceId: 'd4e5f60718293a4b5c6d7e8f90a1b2c3',
+          model,
+          protocol: 'openai-chat',
+          status: 200,
+          totalMs: 284,
+          ttftMs: 98,
+          thinkingMs: 0,
+          thinkingTokensEst: 0,
+          phases: { queueMs: 4, normalizeMs: 11, ttftMs: 98, streamMs: 171, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+          cacheHitPct: 88.6,
+          flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: true, budgetAction: null },
+          transformDiff: {
+            before: { model, temperature: 0.7, toolSchemaBytes: 51200, egressSecrets: 2 },
+            after: { model, thinking: 'adaptive', toolSchemaBytes: 32780, egressSecrets: 0, dlpMode: 'redact' },
+            changes: [
+              { path: 'temperature', kind: 'removed', before: 0.7 },
+              { path: 'thinking', kind: 'added', after: 'adaptive' },
+              { path: 'messages[1].content', kind: 'changed', before: '[2 secret patterns]', after: '__CC_REDACTED_AWS_1__, __CC_REDACTED_GITHUB_2__' },
+              { path: 'tools.bytes', kind: 'changed', before: 51200, after: 32780 },
+            ],
+          },
+        },
+        ttftMs: 98,
+        tps: 194.2,
+      },
+    ];
+    const budgetGuardSteps = [
+      {
+        type: 'budget_warning',
+        routeId: 'coldcoffee-primary',
+        model,
+        protocol: 'openai-responses',
+        traceId: 'e5f60718293a4b5c6d7e8f90a1b2c3d4',
+        estimatedUsd: 1.68,
+        maxUsd: 2.0,
+        totalTokens: 210000,
+        maxTokens: 250000,
+        ratio: 0.84,
+        status: 'warning',
+        budget: { enabled: true, estimatedUsd: 1.68, maxUsd: 2.0, totalTokens: 210000, maxTokens: 250000, ratio: 0.84, status: 'warning', warnings: 1, downgrades: 0, blocks: 0, estimated: true },
+        ttftMs: 110,
+        tps: 176.0,
+      },
+      {
+        type: 'budget_downgraded',
+        routeId: 'coldcoffee-backup',
+        fromModel: model,
+        toModel: 'gpt-6.2-sol',
+        model: 'gpt-6.2-sol',
+        downgradeEffort: 'low',
+        protocol: 'openai-responses',
+        traceId: 'e5f60718293a4b5c6d7e8f90a1b2c3d4',
+        estimatedUsd: 2.08,
+        maxUsd: 2.0,
+        totalTokens: 260000,
+        maxTokens: 250000,
+        ratio: 1.04,
+        status: 'downgraded',
+        budget: { enabled: true, estimatedUsd: 2.08, maxUsd: 2.0, totalTokens: 260000, maxTokens: 250000, ratio: 1.04, status: 'downgraded', warnings: 1, downgrades: 1, blocks: 0, estimated: true },
+        routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' },
+        waterfall: {
+          routeId: 'coldcoffee-backup',
+          traceId: 'e5f60718293a4b5c6d7e8f90a1b2c3d4',
+          model: 'gpt-6.2-sol',
+          protocol: 'openai-responses',
+          status: 200,
+          totalMs: 226,
+          ttftMs: 84,
+          thinkingMs: 0,
+          thinkingTokensEst: 0,
+          phases: { queueMs: 3, normalizeMs: 6, ttftMs: 84, streamMs: 133, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+          cacheHitPct: 89.2,
+          flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: 'downgraded' },
+          transformDiff: {
+            before: { model, reasoningEffort: 'high', budgetRatio: 1.04 },
+            after: { model: 'gpt-6.2-sol', reasoningEffort: 'low', budgetAction: 'downgraded' },
+            changes: [
+              { path: 'model', kind: 'changed', before: model, after: 'gpt-6.2-sol' },
+              { path: 'reasoning.effort', kind: 'changed', before: 'high', after: 'low' },
+              { path: 'x-coldcoffee-budget-status', kind: 'added', after: 'downgraded' },
+            ],
+          },
+        },
+        ttftMs: 84,
+        tps: 218.4,
+      },
+    ];
     const allSteps = scenario === 'protocol-fallback'
       ? fallbackSteps
       : scenario === 'reasoning-starvation'
@@ -1455,15 +1747,19 @@ class VisualGateway {
                                   ? toolMinifySteps
                                   : scenario === 'otlp-export'
                                     ? otlpExportSteps
-                                    : scenario === 'latency-spike'
-                                      ? [
-                                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-                                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-                                          { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-                                        ]
-                                      : scenario === 'full-cycle'
-                                        ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps, ...thinkingGuardSteps, ...toolMinifySteps, ...otlpExportSteps]
-                                        : refusalSteps;
+                                    : scenario === 'egress-dlp'
+                                      ? egressDlpSteps
+                                      : scenario === 'budget-guard'
+                                        ? budgetGuardSteps
+                                        : scenario === 'latency-spike'
+                                          ? [
+                                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                                            ]
+                                          : scenario === 'full-cycle'
+                                            ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps, ...thinkingGuardSteps, ...toolMinifySteps, ...otlpExportSteps, ...egressDlpSteps, ...budgetGuardSteps]
+                                            : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -1501,6 +1797,9 @@ class VisualGateway {
       this._demoTelemetry.toolSchemaTokensSavedEst += c.toolSchemaTokensSavedEst || 0;
       this._demoTelemetry.thinkingRunawaysStopped += c.thinkingRunawaysStopped || 0;
       this._demoTelemetry.totalThinkingTokens += c.totalThinkingTokens || 0;
+      this._demoTelemetry.egressSecretsDetected += c.egressSecretsDetected || 0;
+      this._demoTelemetry.egressSecretsRedacted += c.egressSecretsRedacted || 0;
+      this._demoTelemetry.egressRequestsBlocked += c.egressRequestsBlocked || 0;
       if (c.activeThinkingSessions !== undefined) {
         this._demoTelemetry.activeThinkingSessions = Math.max(0, Math.round(Number(c.activeThinkingSessions) || 0));
       }
@@ -1508,6 +1807,9 @@ class VisualGateway {
       if (c.memoBytes) this._demoTelemetry.memoBytes = Math.max(this._demoTelemetry.memoBytes, c.memoBytes);
       if (step.sloTuner && typeof step.sloTuner === 'object') {
         this._demoTelemetry.sloTuner = normalizeSloTunerMetrics(step.sloTuner);
+      }
+      if (step.budget && typeof step.budget === 'object') {
+        this._demoTelemetry.budget = normalizeBudgetMetrics(step.budget, this.getSelfHealConfig().budgetGuard);
       }
       if (Number.isFinite(step.escalationRate)) {
         this._demoTelemetry.escalationRate = round4(Math.min(1, Math.max(0, Number(step.escalationRate))));
@@ -1548,7 +1850,7 @@ class VisualGateway {
         healEvents: step.type === 'telemetry:update' ? 0 : 1,
       });
       if (this._demoTelemetry.throughputHistory.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.throughputHistory.shift();
-      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, sloTuner: _ignoredSlo, ...rest } = step;
+      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, sloTuner: _ignoredSlo, budget: _ignoredBudget, ...rest } = step;
       const event = this.scrubPayload({ seq: this._demoSeq, ts, demo: true, ...rest });
       this._demoTelemetry.events.push(event);
       if (this._demoTelemetry.events.length > MAX_RECENT_EVENTS) this._demoTelemetry.events.shift();
@@ -1833,6 +2135,8 @@ class VisualGateway {
       if (action === 'telemetry') return this.telemetry();
       if (action === 'self-heal-get') return { ok: true, selfHeal: this.getSelfHealConfig() };
       if (action === 'self-heal-set') return this.setSelfHealConfig(input);
+      if (action === 'budget-get') return this.getBudget();
+      if (action === 'budget-set') return this.setBudget(input);
       if (action === 'demo-self-heal') return this.triggerDemoSelfHeal(input);
       if (action === 'export-diagnostics') return this.exportDiagnostics();
       if (action === 'export-otlp') return this.exportOtlp(input);
@@ -1846,4 +2150,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEFAULT_ADAPTIVE_SLO_TUNER, DEFAULT_TOOL_SCHEMA_MINIFIER, DEFAULT_REASONING_GUARD, DEFAULT_OTLP_EXPORTER, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeAdaptiveSloTuner, normalizeSloTunerMetrics, normalizeToolSchemaMinifier, normalizeReasoningGuard, normalizeOtlpExporter, buildOtlpPayloadFromWaterfall, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEFAULT_ADAPTIVE_SLO_TUNER, DEFAULT_TOOL_SCHEMA_MINIFIER, DEFAULT_REASONING_GUARD, DEFAULT_OTLP_EXPORTER, DEFAULT_BUDGET_GUARD, DEFAULT_EGRESS_GUARD, BUDGET_EXCEED_ACTIONS, EGRESS_MODES, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeAdaptiveSloTuner, normalizeSloTunerMetrics, normalizeToolSchemaMinifier, normalizeReasoningGuard, normalizeOtlpExporter, normalizeBudgetGuard, normalizeEgressGuard, normalizeBudgetMetrics, normalizeTransformDiff, buildOtlpPayloadFromWaterfall, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };

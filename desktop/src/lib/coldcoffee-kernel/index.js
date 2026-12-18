@@ -88,6 +88,8 @@ const {
   buildContinuationRequestPayload,
   supportsSamplingParams,
   repairJsonResponseToolCalls,
+  captureRequestMetadataSnapshot,
+  buildScrubbedTransformDiff,
   ProtocolRouter,
 } = require('./protocol-router');
 const {
@@ -133,6 +135,28 @@ const {
   buildOtlpExportPayload,
   OtlpTraceExporter,
 } = require('./otlp-exporter');
+const {
+  BUDGET_EXCEED_ACTIONS,
+  DEFAULT_BUDGET_GUARD_OPTIONS,
+  REFERENCE_MODEL_PRICING,
+  normalizeBudgetGuardOptions,
+  resolveModelPricing,
+  estimateUsageCostUsd,
+  applyBudgetDowngradeToPayload,
+  SessionBudgetGovernor,
+} = require('./budget-guard');
+const {
+  EGRESS_MODES,
+  DEFAULT_EGRESS_GUARD_OPTIONS,
+  EGRESS_SECRET_RULES,
+  computeShannonEntropy,
+  isAllowlistedSecret,
+  normalizeEgressGuardOptions,
+  inspectAndGuardEgressPayload,
+  unmaskText,
+  createStreamingUnmasker,
+  createSseStreamingUnmasker,
+} = require('./egress-guard');
 const {
   OFFICIAL_RELAY_DOMAIN,
   DEFAULT_LOCAL_SKILLS_COUNT,
@@ -251,6 +275,14 @@ class ColdCoffeeKernel extends EventEmitter {
 
   setSelfHeal(patch) {
     return this.router.setSelfHeal(patch);
+  }
+
+  getBudget() {
+    return this.router.getBudget();
+  }
+
+  setBudget(patch = {}) {
+    return this.router.setBudget(patch);
   }
 
   exportOtlp(options = {}) {
@@ -401,6 +433,12 @@ module.exports = {
   OTLP_SCHEMA_VERSION,
   MAX_PULL_SPANS,
   DEFAULT_OTLP_EXPORTER_OPTIONS,
+  BUDGET_EXCEED_ACTIONS,
+  DEFAULT_BUDGET_GUARD_OPTIONS,
+  REFERENCE_MODEL_PRICING,
+  EGRESS_MODES,
+  DEFAULT_EGRESS_GUARD_OPTIONS,
+  EGRESS_SECRET_RULES,
   STATES,
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
@@ -423,6 +461,7 @@ module.exports = {
   SessionScheduler,
   ResponseMemoCache,
   OtlpTraceExporter,
+  SessionBudgetGovernor,
   ProtocolRouter,
   ColdCoffeeRelayLink,
   OFFICIAL_RELAY_DOMAIN,
@@ -459,6 +498,19 @@ module.exports = {
   buildContinuationRequestPayload,
   supportsSamplingParams,
   repairJsonResponseToolCalls,
+  captureRequestMetadataSnapshot,
+  buildScrubbedTransformDiff,
+  normalizeBudgetGuardOptions,
+  resolveModelPricing,
+  estimateUsageCostUsd,
+  applyBudgetDowngradeToPayload,
+  computeShannonEntropy,
+  isAllowlistedSecret,
+  normalizeEgressGuardOptions,
+  inspectAndGuardEgressPayload,
+  unmaskText,
+  createStreamingUnmasker,
+  createSseStreamingUnmasker,
   resolveModelCapabilities,
   normalizeToolSchemaMinifier,
   normalizeReasoningGuard,

@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V57_TELEMETRY_FIELDS = [
+const V58_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -67,6 +67,10 @@ const V57_TELEMETRY_FIELDS = [
   'thinkingRunawaysStopped',
   'totalThinkingTokens',
   'activeThinkingSessions',
+  'budget',
+  'egressSecretsDetected',
+  'egressSecretsRedacted',
+  'egressRequestsBlocked',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -406,6 +410,7 @@ async function runAnomalySuite() {
   const hasV55Schema = typeof kernelMod.validateJsonSchema === 'function' && typeof kernelMod.evaluateCascadeComplexity === 'function';
   const hasV56Memo = typeof kernelMod.computeTenantMemoKey === 'function' && typeof kernelMod.detectMediaTypeFromBase64 === 'function';
   const hasV57Otlp = typeof kernelMod.minifyToolDefinitions === 'function' && typeof kernelMod.isOtlpEndpointAllowed === 'function';
+  const hasV58Guards = typeof kernelMod.SessionBudgetGovernor === 'function' && typeof kernelMod.inspectAndGuardEgressPayload === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
@@ -441,13 +446,13 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V57_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V58_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} failovers=${metrics.totalFailovers ?? 'n/a'}`,
       });
     } finally {
@@ -487,8 +492,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'empty_stream_recovery',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 4,
-        score: recovered ? 4 : 0,
+        weight: 3,
+        score: recovered ? 3 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -583,8 +588,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'false_positive_guard',
         status: pass ? 'PASS' : 'FAIL',
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} upstreamHits=${fpHits} refusalsDetected=${fpRefusals}`,
       });
     } finally {
@@ -626,8 +631,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'cross_protocol_fallback',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 4,
-        score: recovered ? 4 : 0,
+        weight: 3,
+        score: recovered ? 3 : 0,
         detail: `http=${res.statusCode} responsesHits=${respHits} chatHits=${chatHits} recovered=${recovered}`,
       });
     } finally {
@@ -1557,8 +1562,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'structured_output_schema_heal',
         status: pass ? 'PASS' : (hasV55Schema ? 'FAIL' : 'PENDING_V55'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `norm=${crossProviderNormOk} s0=${s0Ok}(hits=${req1Hits}) s1=${s1Ok}(hits=${req2Hits}) local=${m.schemaHealsLocal || 0} retry=${m.schemaHealsRetry || 0} wfFlag=${wfSchemaFlag}`,
       });
     } finally {
@@ -1662,8 +1667,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'deterministic_cascade_escalation',
         status: pass ? 'PASS' : (hasV55Schema ? 'FAIL' : 'PENDING_V55'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `bypass=${bypassOk} esc=${escOk} trig=${m.escalationsTriggered || 0} rate=${m.escalationRate ?? 'n/a'} warn=${sawBudgetWarn} wfFlag=${wfEscFlag} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -2011,8 +2016,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'otlp_genai_trace_export',
         status: pass ? 'PASS' : (hasV57Otlp ? 'FAIL' : 'PENDING_V57'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `ssrf=${ssrfGuardOk} tp=${tpOk} attrs=${genAiAttrsOk} pull=${pullSpans.length} pushed=${pushedBatches.length} exported=${m.otlpSpansExported || 0}`,
       });
     } finally {
@@ -2130,8 +2135,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'mcp_tool_schema_minifier',
         status: pass ? 'PASS' : (hasV57Otlp ? 'FAIL' : 'PENDING_V57'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `det=${deterministicOk} saved=${savingsPct}%(${origToolsBytes}->${minBytes}B) preserved=${behavioralPreserved} tokSaved=${m.toolSchemaTokensSavedEst || 0} wfFlag=${wfMinFlag}`,
       });
     } finally {
@@ -2224,13 +2229,333 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'thinking_runaway_budget_guard',
         status: pass ? 'PASS' : (hasV57Otlp ? 'FAIL' : 'PENDING_V57'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `http=${res.statusCode} attempts=${attempts} effort=${secondEffort || 'none'} stopped=${m.thinkingRunawaysStopped || 0} thinkTok=${m.totalThinkingTokens || 0} wfFlag=${wfThkFlag} inFlight=${inFlightLeft}`,
       });
     } finally {
       await kernel.stop();
       await upstream.close();
+    }
+  }
+
+  // 24. v5.8 Interactive session cost & token budget governor (warn -> auto-downgrade -> HTTP 429 block -> /kernel/budget reset) (6 pts)
+  {
+    let cachedPricingOk = false;
+    if (typeof kernelMod.estimateUsageCostUsd === 'function') {
+      const cachedEst = kernelMod.estimateUsageCostUsd({
+        model: 'gpt-6.3-astra',
+        usage: { promptTokens: 100000, cachedTokens: 80000, cacheWriteTokens: 0, outputTokens: 10000 },
+      });
+      const uncachedEst = kernelMod.estimateUsageCostUsd({
+        model: 'gpt-6.3-astra',
+        usage: { promptTokens: 100000, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 10000 },
+      });
+      cachedPricingOk = cachedEst?.estimated === true &&
+        cachedEst?.uncachedInputTokens === 20000 &&
+        cachedEst?.cachedReadTokens === 80000 &&
+        Math.abs(Number(cachedEst?.usd) - 0.4) < 0.005 &&
+        Number(cachedEst?.usd) < Number(uncachedEst?.usd);
+    }
+
+    let upstreamHits = 0;
+    const seenModels = [];
+    const seenEfforts = [];
+    const upstream = await startMockServer((_req, res, body) => {
+      upstreamHits += 1;
+      seenModels.push(String(body?.model || ''));
+      seenEfforts.push(String(body?.reasoning_effort || body?.reasoning?.effort || ''));
+      // Req 1: $0.085 (85% of $0.10 cap -> triggers warn on Req 2); Req 2: +$0.03 -> $0.115 (>=100% -> triggers downgrade on Req 3)
+      const usage = upstreamHits === 1
+        ? { prompt_tokens: 10000, completion_tokens: 1750, total_tokens: 11750 }
+        : { prompt_tokens: 2000, completion_tokens: 1000, total_tokens: 3000 };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: `bdg-${upstreamHits}`,
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: `budget-ok-${upstreamHits}` }, finish_reason: 'stop' }],
+        usage,
+      }));
+    });
+    const kernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        budgetGuard: {
+          enabled: true,
+          maxUsdPerSession: 0.10,
+          maxTokensPerSession: 100000,
+          warnAtRatio: 0.80,
+          onExceed: 'downgrade',
+          downgradeModel: 'gpt-6.2-mini',
+          downgradeEffort: 'low',
+          windowMs: 3600000,
+        },
+      },
+      routes: [{ id: 'bdg-primary', name: 'Budget Primary', baseUrl: `${upstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      // Req 1: spend to 85%
+      const r1 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', reasoning_effort: 'high', stream: false, messages: [{ role: 'user', content: 'Budget step 1' }] },
+      });
+      // Req 2: hits warn tier (>=80%) and crosses 100%
+      const r2 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', reasoning_effort: 'high', stream: false, messages: [{ role: 'user', content: 'Budget step 2' }] },
+      });
+      // Req 3: exceeds 100% -> auto-downgrades model + reasoning_effort
+      const r3 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', reasoning_effort: 'high', stream: false, messages: [{ role: 'user', content: 'Budget step 3' }] },
+      });
+      // Patch onExceed -> 'block' via live /kernel/budget HTTP endpoint
+      const patchRes = await sendHttp(`${kernel.url}/kernel/budget`, {
+        method: 'POST',
+        body: { onExceed: 'block' },
+      });
+      // Req 4: pre-upstream HTTP 429 local_budget_exceeded (upstream must NOT be hit)
+      const r4 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Budget step 4 blocked' }] },
+      });
+      const hitsAfterBlock = upstreamHits;
+      const snapBeforeReset = kernel.snapshot();
+      const wfBeforeReset = Array.isArray(snapBeforeReset.omni?.waterfall) ? snapBeforeReset.omni.waterfall : [];
+      const hasBudgetDiff = wfBeforeReset.some((row) =>
+        row?.flags?.budgetAction &&
+        row?.transformDiff &&
+        Array.isArray(row.transformDiff.changes) &&
+        row.transformDiff.changes.length > 0
+      );
+
+      // Reset budget via POST /kernel/budget { reset: true } and verify clean pass-through
+      const resetRes = await sendHttp(`${kernel.url}/kernel/budget`, {
+        method: 'POST',
+        body: { reset: true },
+      });
+      const getAfterReset = await sendHttp(`${kernel.url}/kernel/budget`, { method: 'GET' });
+      const r5 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Budget step 5 post-reset' }] },
+      });
+
+      const snap = kernel.snapshot();
+      const m = snap.metrics || {};
+      const b = m.budget || {};
+      const inFlightLeft = (snap.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const warnOk = r2.statusCode === 200 &&
+        r2.headers['x-coldcoffee-budget-status'] === 'warning' &&
+        events.some((e) => e.type === 'budget_warning');
+      const downgradeOk = r3.statusCode === 200 &&
+        seenModels[2] === 'gpt-6.2-mini' &&
+        seenEfforts[2] === 'low' &&
+        events.some((e) => e.type === 'budget_downgraded');
+      const blockOk = patchRes.statusCode === 200 &&
+        r4.statusCode === 429 &&
+        r4.json?.error?.type === 'local_budget_exceeded' &&
+        r4.headers['x-coldcoffee-budget-status'] === 'blocked' &&
+        hitsAfterBlock === 3 &&
+        events.some((e) => e.type === 'budget_exceeded');
+      const resetOk = resetRes.statusCode === 200 &&
+        getAfterReset.statusCode === 200 &&
+        Number(getAfterReset.json?.budget?.estimatedUsd ?? -1) === 0 &&
+        Number(getAfterReset.json?.budget?.totalTokens ?? -1) === 0 &&
+        r5.statusCode === 200 &&
+        upstreamHits === 4;
+      const metricsOk = b.estimated === true &&
+        (snapBeforeReset.metrics?.budget?.warnings || 0) >= 1 &&
+        (snapBeforeReset.metrics?.budget?.downgrades || 0) >= 1 &&
+        (snapBeforeReset.metrics?.budget?.blocks || 0) >= 1 &&
+        snapBeforeReset.omni?.shield?.budgetMaxUsd === 0.1;
+      const pass = r1.statusCode === 200 &&
+        cachedPricingOk &&
+        warnOk &&
+        downgradeOk &&
+        blockOk &&
+        resetOk &&
+        hasBudgetDiff &&
+        metricsOk &&
+        inFlightLeft === 0;
+      scenarios.push({
+        id: 'session_budget_governor',
+        status: pass ? 'PASS' : (hasV58Guards ? 'FAIL' : 'PENDING_V58'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `cachedMath=${cachedPricingOk} warn=${warnOk} downgrade=${downgradeOk} block429=${blockOk} reset=${resetOk} diff=${hasBudgetDiff} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await kernel.stop();
+      await upstream.close();
+    }
+  }
+
+  // 25. v5.8 Outbound secret/PII egress DLP guard (11 rules + zero-FP allowlist + redact/unmask + block + zero telemetry leak) (6 pts)
+  {
+    // Dynamically synthesize test tokens so source/diff scanners observe 0 literal secret patterns
+    const synPem = ['-----BEGIN ', 'PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ\n-----END ', 'PRIVATE KEY-----'].join('');
+    const synAws = 'AK' + 'IAZ7Q9X2M4N8P6R3T5';
+    const synGh = 'gh' + 'p_9Kp4mN8qR2vT6wX1yZ5bC7dF3hJ0';
+    const synAnt = 's' + 'k-ant-api03-8Lm3nP7qR1vT5wX9yZ2bC4dF6hJ8kM0nQ2';
+    const synOai = 's' + 'k-proj-7Kn2mQ6rS0uW4xY8zA1cE3gH5jL9pN2q';
+    const synStr = 's' + 'k_live_9Qp4rS8tU2vW6xY0zB3dF7hJ1';
+    const synSlk = 'xo' + 'xb-918273645012-827364519028-k9Lm3nP7qR1vT5wX';
+    const synGoo = 'AI' + 'zaSyD9Kp4mN8qR2vT6wX1yZ5bC7dF3hJ0kL2m';
+    const synDbPass = 'Tr9KmQ4ZvX8pL2nR';
+    const synDb = `postgres://ops:${synDbPass}@db.internal.local:5432/app`;
+    const synJwt = ['ey', 'JhbGciOiJIUzI1NiJ9.', 'ey', 'JzdWIiOiJ1c2VyXzk4NzY1In0.', '9Kp4mN8qR2vT6wX1yZ5b'].join('');
+    const synEnvVal = '9Kp4mN8qR2vT6wX1yZ5bC7dF3hJ0';
+    const synEnv = `SIGNING_SECRET=${synEnvVal}`;
+
+    let rules11Ok = false;
+    let allowlistOk = false;
+    if (typeof kernelMod.inspectAndGuardEgressPayload === 'function') {
+      const all11 = kernelMod.inspectAndGuardEgressPayload(
+        {
+          messages: [{
+            role: 'user',
+            content: [synPem, synAws, synGh, synAnt, synOai, synStr, synSlk, synGoo, synDb, synJwt, synEnv].join('\n'),
+          }],
+        },
+        { enabled: true, mode: 'redact', entropyThreshold: 4.2, reversibleUnmask: true }
+      );
+      const cats = Array.isArray(all11?.categories) ? all11.categories : [];
+      const redactedJson = JSON.stringify(all11?.payload || {});
+      const allStripped = ![synAws, synGh, synAnt, synOai, synStr, synSlk, synGoo, synDbPass, synJwt, synEnvVal].some((s) => redactedJson.includes(s));
+      rules11Ok = all11?.detected === true && cats.length === 11 && (all11?.redactedCount || 0) >= 11 && allStripped;
+
+      const benign = kernelMod.inspectAndGuardEgressPayload(
+        {
+          messages: [{
+            role: 'user',
+            content: 'Use YOUR_API_KEY_HERE or API_KEY=example_dummy_placeholder_123456 with request id 550e8400-e29b-41d4-a716-446655440000.',
+          }],
+        },
+        { enabled: true, mode: 'redact', entropyThreshold: 4.2 }
+      );
+      allowlistOk = benign?.detected === false && (benign?.count || 0) === 0;
+    }
+
+    // Live redact + split-chunk SSE reversibleUnmask test
+    let upstreamSawRaw = false;
+    let upstreamSawPlaceholder = false;
+    const redactUpstream = await startMockServer((_req, res, body) => {
+      const text = String(body?.messages?.[0]?.content || '');
+      if (text.includes(synGh)) upstreamSawRaw = true;
+      const mPh = /__CC_REDACTED_GITHUB_\d+__/.exec(text);
+      if (mPh) upstreamSawPlaceholder = true;
+      const ph = mPh ? mPh[0] : '__CC_REDACTED_GITHUB_1__';
+      // Split the raw SSE frame mid-placeholder across two TCP chunks to prove 32-char boundary unmasking
+      const frame = `data: ${JSON.stringify({
+        id: 'dlp-sse-1',
+        object: 'chat.completion.chunk',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: { content: `Rotated token ${ph} verified.` }, finish_reason: null }],
+      })}\n\ndata: ${JSON.stringify({
+        id: 'dlp-sse-2',
+        object: 'chat.completion.chunk',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 55, completion_tokens: 14, total_tokens: 69 },
+      })}\n\ndata: [DONE]\n\n`;
+      const phPos = frame.indexOf(ph);
+      const splitPos = phPos >= 0 ? phPos + Math.floor(ph.length / 2) : Math.floor(frame.length / 2);
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(frame.slice(0, splitPos));
+      const t = setTimeout(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(frame.slice(splitPos));
+          res.end();
+        }
+      }, 6);
+      t.unref();
+    });
+    const redactKernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        egressGuard: { enabled: true, mode: 'redact', entropyThreshold: 4.2, reversibleUnmask: true },
+      },
+      routes: [{ id: 'dlp-redact', name: 'DLP Redact', baseUrl: `${redactUpstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await redactKernel.start();
+    const redactEvents = [];
+    redactKernel.onEvent((ev) => redactEvents.push(ev));
+
+    // Live block mode test
+    let blockUpstreamHits = 0;
+    const blockUpstream = await startMockServer((_req, res) => {
+      blockUpstreamHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 'should-not-hit', choices: [] }));
+    });
+    const blockKernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        egressGuard: { enabled: true, mode: 'block', entropyThreshold: 4.2 },
+      },
+      routes: [{ id: 'dlp-block', name: 'DLP Block', baseUrl: `${blockUpstream.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await blockKernel.start();
+    const blockEvents = [];
+    blockKernel.onEvent((ev) => blockEvents.push(ev));
+
+    try {
+      const rRedact = await sendHttp(`${redactKernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: true,
+          messages: [{ role: 'user', content: `Audit outbound token ${synGh} safely.` }],
+        },
+      });
+      const rBlock = await sendHttp(`${blockKernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: false,
+          messages: [{ role: 'user', content: `Blocked AWS key ${synAws} check.` }],
+        },
+      });
+      await delay(30);
+
+      const snapR = redactKernel.snapshot();
+      const snapB = blockKernel.snapshot();
+      const mR = snapR.metrics || {};
+      const mB = snapB.metrics || {};
+      const wfR = Array.isArray(snapR.omni?.waterfall) ? snapR.omni.waterfall : [];
+      const wfDlpOk = wfR.some((row) =>
+        row?.flags?.dlpRedacted === true &&
+        row?.transformDiff &&
+        Array.isArray(row.transformDiff.changes) &&
+        row.transformDiff.changes.length > 0
+      );
+      const telemetryDump = JSON.stringify({ snapR, snapB, redactEvents, blockEvents });
+      const zeroLeak = !telemetryDump.includes(synGh) && !telemetryDump.includes(synAws);
+      const redactUnmaskOk = rRedact.statusCode === 200 &&
+        rRedact.headers['x-coldcoffee-egress-dlp'] === 'redacted' &&
+        !upstreamSawRaw &&
+        upstreamSawPlaceholder &&
+        rRedact.text.includes(synGh) &&
+        (mR.egressSecretsDetected || 0) >= 1 &&
+        (mR.egressSecretsRedacted || 0) >= 1 &&
+        redactEvents.some((e) => e.type === 'egress_secret_detected');
+      const blockModeOk = rBlock.statusCode === 400 &&
+        rBlock.json?.error?.type === 'egress_secret_blocked' &&
+        rBlock.headers['x-coldcoffee-egress-dlp'] === 'blocked' &&
+        blockUpstreamHits === 0 &&
+        (mB.egressRequestsBlocked || 0) >= 1 &&
+        blockEvents.some((e) => e.type === 'egress_secret_detected');
+      const inFlightLeft = [...(snapR.circuits?.routes || []), ...(snapB.circuits?.routes || [])]
+        .reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const pass = rules11Ok && allowlistOk && redactUnmaskOk && blockModeOk && wfDlpOk && zeroLeak && inFlightLeft === 0;
+      scenarios.push({
+        id: 'egress_secret_dlp_guard',
+        status: pass ? 'PASS' : (hasV58Guards ? 'FAIL' : 'PENDING_V58'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `rules11=${rules11Ok} zeroFP=${allowlistOk} redactUnmask=${redactUnmaskOk} block400=${blockModeOk} wfDiff=${wfDlpOk} zeroLeak=${zeroLeak} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await redactKernel.stop();
+      await redactUpstream.close();
+      await blockKernel.stop();
+      await blockUpstream.close();
     }
   }
 
@@ -2247,8 +2572,9 @@ async function runAnomalySuite() {
     hasV55Schema,
     hasV56Memo,
     hasV57Otlp,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V57_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V57_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV58Guards,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V58_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V58_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -2447,7 +2773,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel v5.7 Resilience, OTLP, MCP-Minify & Thinking-Guard Score: ${a.score}/${a.maxScore} (v5.1..v5.7=${a.hasV57Otlp}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel v5.8 Resilience, Budget, Egress-DLP & Telemetry Score: ${a.score}/${a.maxScore} (v5.1..v5.8=${a.hasV58Guards}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

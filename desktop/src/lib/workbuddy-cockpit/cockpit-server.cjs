@@ -59,6 +59,26 @@ const DEFAULT_OTLP_EXPORTER = Object.freeze({
   timeoutMs: 3000,
   allowRemoteEndpoint: false,
 });
+const BUDGET_EXCEED_ACTIONS = Object.freeze(['warn', 'downgrade', 'block']);
+const BUDGET_STATUSES = new Set(['ok', 'warning', 'downgraded', 'blocked']);
+const EGRESS_MODES = Object.freeze(['audit', 'redact', 'block']);
+const DIFF_KINDS = new Set(['added', 'removed', 'changed']);
+const DEFAULT_BUDGET_GUARD = Object.freeze({
+  enabled: false,
+  maxUsdPerSession: 2.0,
+  maxTokensPerSession: 250000,
+  warnAtRatio: 0.8,
+  onExceed: 'warn',
+  downgradeModel: '',
+  downgradeEffort: 'low',
+  windowMs: 3600000,
+});
+const DEFAULT_EGRESS_GUARD = Object.freeze({
+  enabled: false,
+  mode: 'audit',
+  entropyThreshold: 4.2,
+  reversibleUnmask: false,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -90,6 +110,8 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   toolSchemaMinifier: DEFAULT_TOOL_SCHEMA_MINIFIER,
   reasoningGuard: DEFAULT_REASONING_GUARD,
   otlpExporter: DEFAULT_OTLP_EXPORTER,
+  budgetGuard: DEFAULT_BUDGET_GUARD,
+  egressGuard: DEFAULT_EGRESS_GUARD,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -121,6 +143,10 @@ const V52_NAMED_EVENTS = new Set([
   'tool_schema_minified',
   'thinking_runaway_stopped',
   'otlp_batch_exported',
+  'budget_warning',
+  'budget_downgraded',
+  'budget_exceeded',
+  'egress_secret_detected',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
@@ -130,6 +156,7 @@ const V54_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V55_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V56_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V57_NAMED_EVENTS = V52_NAMED_EVENTS;
+const V58_NAMED_EVENTS = V52_NAMED_EVENTS;
 
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -150,6 +177,8 @@ const DEMO_SCENARIOS = Object.freeze([
   'thinking-guard',
   'tool-minify',
   'otlp-export',
+  'egress-dlp',
+  'budget-guard',
   'full-cycle',
   'reset',
 ]);
@@ -174,6 +203,8 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   otlp: new Set(['otlp_batch_exported']),
   thinking: new Set(['thinking_runaway_stopped']),
   minify: new Set(['tool_schema_minified']),
+  dlp: new Set(['egress_secret_detected']),
+  budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
 });
 
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
@@ -434,6 +465,106 @@ function sanitizeOtlpExporter(raw, fallback = DEFAULT_OTLP_EXPORTER) {
   };
 }
 
+function sanitizeBudgetGuard(raw, fallback = DEFAULT_BUDGET_GUARD) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_BUDGET_GUARD, ...fallback } : { ...DEFAULT_BUDGET_GUARD };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const usdRaw = src.maxUsdPerSession ?? src.maxUsd ?? base.maxUsdPerSession;
+  const maxUsdPerSession = Number.isFinite(Number(usdRaw))
+    ? round4(Math.min(10000, Math.max(0.01, Number(usdRaw))))
+    : DEFAULT_BUDGET_GUARD.maxUsdPerSession;
+  const maxTokensPerSession = clampInt(src.maxTokensPerSession ?? src.maxTokens ?? base.maxTokensPerSession, 1000, 100000000, DEFAULT_BUDGET_GUARD.maxTokensPerSession);
+  const warnRaw = src.warnAtRatio ?? base.warnAtRatio;
+  const warnAtRatio = Number.isFinite(Number(warnRaw))
+    ? round4(Math.min(0.99, Math.max(0.1, Number(warnRaw))))
+    : DEFAULT_BUDGET_GUARD.warnAtRatio;
+  const rawAction = String(src.onExceed ?? base.onExceed ?? DEFAULT_BUDGET_GUARD.onExceed).trim().toLowerCase();
+  const onExceed = BUDGET_EXCEED_ACTIONS.includes(rawAction) ? rawAction : DEFAULT_BUDGET_GUARD.onExceed;
+  const downgradeModel = typeof (src.downgradeModel ?? base.downgradeModel) === 'string'
+    ? scrubText(String(src.downgradeModel ?? base.downgradeModel).trim()).slice(0, 64)
+    : '';
+  const downgradeEffort = typeof (src.downgradeEffort ?? base.downgradeEffort) === 'string'
+    ? String(src.downgradeEffort ?? base.downgradeEffort).trim().toLowerCase().slice(0, 16) || 'low'
+    : 'low';
+  const windowMs = clampInt(src.windowMs ?? base.windowMs, 60000, 86400000, DEFAULT_BUDGET_GUARD.windowMs);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    maxUsdPerSession,
+    maxTokensPerSession,
+    warnAtRatio,
+    onExceed,
+    downgradeModel,
+    downgradeEffort,
+    windowMs,
+  };
+}
+
+function sanitizeEgressGuard(raw, fallback = DEFAULT_EGRESS_GUARD) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_EGRESS_GUARD, ...fallback } : { ...DEFAULT_EGRESS_GUARD };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawMode = String(src.mode ?? base.mode ?? DEFAULT_EGRESS_GUARD.mode).trim().toLowerCase();
+  const mode = EGRESS_MODES.includes(rawMode) ? rawMode : DEFAULT_EGRESS_GUARD.mode;
+  const entRaw = src.entropyThreshold ?? base.entropyThreshold;
+  const entropyThreshold = Number.isFinite(Number(entRaw))
+    ? round4(Math.min(6, Math.max(3, Number(entRaw))))
+    : DEFAULT_EGRESS_GUARD.entropyThreshold;
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    mode,
+    entropyThreshold,
+    reversibleUnmask: typeof src.reversibleUnmask === 'boolean' ? src.reversibleUnmask : Boolean(base.reversibleUnmask),
+  };
+}
+
+function sanitizeBudgetMetrics(raw, fallbackConfig = DEFAULT_BUDGET_GUARD) {
+  const b = raw && typeof raw === 'object' ? raw : {};
+  const cfg = fallbackConfig && typeof fallbackConfig === 'object' ? fallbackConfig : DEFAULT_BUDGET_GUARD;
+  const estimatedUsd = round4(Math.max(0, Number(b.estimatedUsd) || 0));
+  const maxUsd = round4(Math.max(0.01, Number(b.maxUsd ?? b.maxUsdPerSession ?? cfg.maxUsdPerSession) || DEFAULT_BUDGET_GUARD.maxUsdPerSession));
+  const totalTokens = Math.max(0, Math.round(Number(b.totalTokens) || 0));
+  const maxTokens = Math.max(1000, Math.round(Number(b.maxTokens ?? b.maxTokensPerSession ?? cfg.maxTokensPerSession) || DEFAULT_BUDGET_GUARD.maxTokensPerSession));
+  const computedRatio = Math.max(maxUsd > 0 ? estimatedUsd / maxUsd : 0, maxTokens > 0 ? totalTokens / maxTokens : 0);
+  const ratio = b.ratio !== null && b.ratio !== undefined && Number.isFinite(Number(b.ratio))
+    ? round4(Math.min(10, Math.max(0, Number(b.ratio))))
+    : round4(Math.min(10, Math.max(0, computedRatio)));
+  const rawStatus = String(b.status || '').trim().toLowerCase();
+  const status = BUDGET_STATUSES.has(rawStatus) ? rawStatus : 'ok';
+  return {
+    enabled: typeof b.enabled === 'boolean' ? b.enabled : Boolean(cfg.enabled),
+    estimatedUsd,
+    maxUsd,
+    totalTokens,
+    maxTokens,
+    ratio,
+    status,
+    warnings: Math.max(0, Math.round(Number(b.warnings) || 0)),
+    downgrades: Math.max(0, Math.round(Number(b.downgrades) || 0)),
+    blocks: Math.max(0, Math.round(Number(b.blocks) || 0)),
+    estimated: true,
+  };
+}
+
+function sanitizeTransformDiff(raw, extraPaths = []) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const before = raw.before && typeof raw.before === 'object' && !Array.isArray(raw.before)
+    ? scrubValue(raw.before, extraPaths)
+    : {};
+  const after = raw.after && typeof raw.after === 'object' && !Array.isArray(raw.after)
+    ? scrubValue(raw.after, extraPaths)
+    : {};
+  const rawChanges = Array.isArray(raw.changes) ? raw.changes : [];
+  const changes = rawChanges.slice(0, 16).filter(c => c && typeof c === 'object').map((c) => {
+    const kind = String(c.kind || 'changed').trim().toLowerCase();
+    const row = {
+      path: scrubText(c.path || '', extraPaths).slice(0, 96),
+      kind: DIFF_KINDS.has(kind) ? kind : 'changed',
+    };
+    if (c.before !== undefined) row.before = scrubValue(c.before, extraPaths);
+    if (c.after !== undefined) row.after = scrubValue(c.after, extraPaths);
+    return row;
+  });
+  return { before, after, changes };
+}
+
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -519,6 +650,8 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const toolSchemaMinifier = sanitizeToolSchemaMinifier(src.toolSchemaMinifier, base.toolSchemaMinifier);
   const reasoningGuard = sanitizeReasoningGuard(src.reasoningGuard, base.reasoningGuard);
   const otlpExporter = sanitizeOtlpExporter(src.otlpExporter, base.otlpExporter);
+  const budgetGuard = sanitizeBudgetGuard(src.budgetGuard, base.budgetGuard);
+  const egressGuard = sanitizeEgressGuard(src.egressGuard, base.egressGuard);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -590,6 +723,8 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     toolSchemaMinifier,
     reasoningGuard,
     otlpExporter,
+    budgetGuard,
+    egressGuard,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -734,7 +869,12 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
       mediaRepaired: Boolean(f.mediaRepaired),
       thinkingRunaway: Boolean(f.thinkingRunaway),
       toolsMinified: Boolean(f.toolsMinified),
+      dlpRedacted: Boolean(f.dlpRedacted),
+      budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim()
+        ? scrubText(f.budgetAction.trim(), extraPaths).slice(0, 24)
+        : null,
     },
+    transformDiff: sanitizeTransformDiff(raw.transformDiff, extraPaths),
   };
 }
 
@@ -899,7 +1039,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -1008,6 +1148,10 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const thinkingRunawaysStopped = Math.max(0, Math.round(Number(m.thinkingRunawaysStopped) || 0));
   const totalThinkingTokens = Math.max(0, Math.round(Number(m.totalThinkingTokens) || 0));
   const activeThinkingSessions = Math.max(0, Math.round(Number(m.activeThinkingSessions) || 0));
+  const budget = sanitizeBudgetMetrics(m.budget);
+  const egressSecretsDetected = Math.max(0, Math.round(Number(m.egressSecretsDetected) || 0));
+  const egressSecretsRedacted = Math.max(0, Math.round(Number(m.egressSecretsRedacted) || 0));
+  const egressRequestsBlocked = Math.max(0, Math.round(Number(m.egressRequestsBlocked) || 0));
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -1105,6 +1249,10 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     thinkingRunawaysStopped,
     totalThinkingTokens,
     activeThinkingSessions,
+    budget,
+    egressSecretsDetected,
+    egressSecretsRedacted,
+    egressRequestsBlocked,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
@@ -1120,7 +1268,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.7.0',
+      version: '5.8.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
@@ -1140,7 +1288,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.7.0', extraPaths),
+    version: scrubText(meta.version || '5.8.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
@@ -1214,7 +1362,7 @@ function sanitizeRelayLink(raw, extraPaths = []) {
   };
 }
 
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.7.0', limit = 64, extraPaths = [] } = {}) {
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.8.0', limit = 64, extraPaths = [] } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -1270,7 +1418,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.7.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = scrubText(String(kernelVersion || '5.7.0'), extraPaths);
+  const version = scrubText(String(kernelVersion || '5.8.0'), extraPaths);
   const rawPayload = {
     resourceSpans: [
       {
@@ -1304,6 +1452,28 @@ function readOtlpFromKernel(kernel, limit = 64) {
     if (typeof kernel.otlpExporter?.exportPayload === 'function') return kernel.otlpExporter.exportPayload({ limit });
     if (typeof kernel.otlpExporter?.buildPayload === 'function') return kernel.otlpExporter.buildPayload({ limit });
     if (typeof kernel.otlpExporter?.buildOtlpPayload === 'function') return kernel.otlpExporter.buildOtlpPayload({ limit });
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readBudgetFromKernel(kernel) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.getBudget === 'function') return kernel.getBudget();
+    if (typeof kernel.router?.getBudget === 'function') return kernel.router.getBudget();
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function applyBudgetToKernel(kernel, patch) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.setBudget === 'function') return kernel.setBudget(patch);
+    if (typeof kernel.router?.setBudget === 'function') return kernel.router.setBudget(patch);
   } catch {
     return null;
   }
@@ -1567,6 +1737,10 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     thinkingRunawaysStopped: 0,
     totalThinkingTokens: 0,
     activeThinkingSessions: 0,
+    budget: null,
+    egressSecretsDetected: 0,
+    egressSecretsRedacted: 0,
+    egressRequestsBlocked: 0,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
@@ -1629,6 +1803,10 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       thinkingRunawaysStopped: 0,
       totalThinkingTokens: 0,
       activeThinkingSessions: 0,
+      budget: null,
+      egressSecretsDetected: 0,
+      egressSecretsRedacted: 0,
+      egressRequestsBlocked: 0,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
@@ -1816,6 +1994,13 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const thinkingRunawaysStopped = baseMetrics.thinkingRunawaysStopped + demoOverlay.thinkingRunawaysStopped;
     const totalThinkingTokens = baseMetrics.totalThinkingTokens + demoOverlay.totalThinkingTokens;
     const activeThinkingSessions = Math.max(baseMetrics.activeThinkingSessions, demoOverlay.activeThinkingSessions);
+    const hasLiveBudget = hasLiveTraffic && baseMetrics.budget?.enabled && (baseMetrics.budget.estimatedUsd > 0 || baseMetrics.budget.totalTokens > 0);
+    const budget = hasLiveBudget
+      ? baseMetrics.budget
+      : (demoOverlay.budget ? sanitizeBudgetMetrics(demoOverlay.budget, localSelfHeal.budgetGuard) : sanitizeBudgetMetrics(baseMetrics.budget, localSelfHeal.budgetGuard));
+    const egressSecretsDetected = baseMetrics.egressSecretsDetected + demoOverlay.egressSecretsDetected;
+    const egressSecretsRedacted = baseMetrics.egressSecretsRedacted + demoOverlay.egressSecretsRedacted;
+    const egressRequestsBlocked = baseMetrics.egressRequestsBlocked + demoOverlay.egressRequestsBlocked;
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -1892,6 +2077,10 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       thinkingRunawaysStopped,
       totalThinkingTokens,
       activeThinkingSessions,
+      budget,
+      egressSecretsDetected,
+      egressSecretsRedacted,
+      egressRequestsBlocked,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
       p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
@@ -2022,6 +2211,13 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       thinkingRunawaysStopped: Math.max(Number(baseShield.thinkingRunawaysStopped) || 0, mergedMetrics.thinkingRunawaysStopped),
       totalThinkingTokens: Math.max(Number(baseShield.totalThinkingTokens) || 0, mergedMetrics.totalThinkingTokens),
       activeThinkingSessions: Math.max(Number(baseShield.activeThinkingSessions) || 0, mergedMetrics.activeThinkingSessions),
+      budgetUsd: mergedMetrics.budget?.estimatedUsd ?? (Number(baseShield.budgetUsd) || 0),
+      budgetMaxUsd: mergedMetrics.budget?.maxUsd ?? (Number(baseShield.budgetMaxUsd) || DEFAULT_BUDGET_GUARD.maxUsdPerSession),
+      budgetRatio: mergedMetrics.budget?.ratio ?? (Number(baseShield.budgetRatio) || 0),
+      budgetStatus: mergedMetrics.budget?.status || baseShield.budgetStatus || 'ok',
+      egressSecretsDetected: Math.max(Number(baseShield.egressSecretsDetected) || 0, mergedMetrics.egressSecretsDetected),
+      egressSecretsRedacted: Math.max(Number(baseShield.egressSecretsRedacted) || 0, mergedMetrics.egressSecretsRedacted),
+      egressRequestsBlocked: Math.max(Number(baseShield.egressRequestsBlocked) || 0, mergedMetrics.egressRequestsBlocked),
     };
     if (!baseOmni && !demoOverlay.active && waterfall.length === 0) return null;
     return { ...base, shield, waterfall };
@@ -2121,11 +2317,17 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       demoOverlay.toolSchemaTokensSavedEst += step.counters.toolSchemaTokensSavedEst || 0;
       demoOverlay.thinkingRunawaysStopped += step.counters.thinkingRunawaysStopped || 0;
       demoOverlay.totalThinkingTokens += step.counters.totalThinkingTokens || 0;
+      demoOverlay.egressSecretsDetected += step.counters.egressSecretsDetected || 0;
+      demoOverlay.egressSecretsRedacted += step.counters.egressSecretsRedacted || 0;
+      demoOverlay.egressRequestsBlocked += step.counters.egressRequestsBlocked || 0;
       if (step.counters.activeThinkingSessions !== undefined) {
         demoOverlay.activeThinkingSessions = Math.max(0, Math.round(Number(step.counters.activeThinkingSessions) || 0));
       }
       if (step.counters.memoEntries) demoOverlay.memoEntries = Math.max(demoOverlay.memoEntries, step.counters.memoEntries);
       if (step.counters.memoBytes) demoOverlay.memoBytes = Math.max(demoOverlay.memoBytes, step.counters.memoBytes);
+    }
+    if (step.budget && typeof step.budget === 'object') {
+      demoOverlay.budget = sanitizeBudgetMetrics(step.budget, localSelfHeal.budgetGuard);
     }
     if (step.sloTuner && typeof step.sloTuner === 'object') {
       demoOverlay.sloTuner = sanitizeSloTunerMetrics(step.sloTuner);
@@ -2809,6 +3011,144 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         },
       ];
     }
+    if (scenario === 'egress-dlp') {
+      const traceId = 'd4e5f60718293a4b5c6d7e8f90a1b2c3';
+      return [
+        {
+          event: {
+            type: 'egress_secret_detected',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+            mode: 'redact',
+            count: 2,
+            categories: ['aws_access_key', 'github_pat'],
+            fieldPaths: ['messages[1].content', 'messages[2].content'],
+          },
+          counters: { egressSecretsDetected: 2, egressSecretsRedacted: 2 },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            traceId,
+            model: safeModel,
+            protocol: 'openai-chat',
+            status: 200,
+            totalMs: 284,
+            ttftMs: 98,
+            thinkingMs: 0,
+            thinkingTokensEst: 0,
+            phases: { queueMs: 4, normalizeMs: 11, ttftMs: 98, streamMs: 171, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 88.6,
+            flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: true, budgetAction: null },
+            transformDiff: {
+              before: { model: safeModel, temperature: 0.7, toolSchemaBytes: 51200, egressSecrets: 2 },
+              after: { model: safeModel, thinking: 'adaptive', toolSchemaBytes: 32780, egressSecrets: 0, dlpMode: 'redact' },
+              changes: [
+                { path: 'temperature', kind: 'removed', before: 0.7 },
+                { path: 'thinking', kind: 'added', after: 'adaptive' },
+                { path: 'messages[1].content', kind: 'changed', before: '[2 secret patterns]', after: '__CC_REDACTED_AWS_1__, __CC_REDACTED_GITHUB_2__' },
+                { path: 'tools.bytes', kind: 'changed', before: 51200, after: 32780 },
+              ],
+            },
+          },
+          ttftMs: 98, tps: 194.2, cacheHitRate: 88.6,
+          sample: { tps: 194.2, ttftMs: 98, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
+    if (scenario === 'budget-guard') {
+      const traceId = 'e5f60718293a4b5c6d7e8f90a1b2c3d4';
+      return [
+        {
+          event: {
+            type: 'budget_warning',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-responses',
+            traceId,
+            estimatedUsd: 1.68,
+            maxUsd: 2.0,
+            totalTokens: 210000,
+            maxTokens: 250000,
+            ratio: 0.84,
+            status: 'warning',
+          },
+          budget: {
+            enabled: true,
+            estimatedUsd: 1.68,
+            maxUsd: 2.0,
+            totalTokens: 210000,
+            maxTokens: 250000,
+            ratio: 0.84,
+            status: 'warning',
+            warnings: 1,
+            downgrades: 0,
+            blocks: 0,
+            estimated: true,
+          },
+          ttftMs: 110, tps: 176.0, cacheHitRate: 87.8,
+          sample: { tps: 176.0, ttftMs: 110, activeStreams: 1, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'budget_downgraded',
+            routeId: 'coldcoffee-backup',
+            fromModel: safeModel,
+            toModel: 'gpt-6.2-sol',
+            model: 'gpt-6.2-sol',
+            downgradeEffort: 'low',
+            protocol: 'openai-responses',
+            traceId,
+            estimatedUsd: 2.08,
+            maxUsd: 2.0,
+            totalTokens: 260000,
+            maxTokens: 250000,
+            ratio: 1.04,
+            status: 'downgraded',
+          },
+          budget: {
+            enabled: true,
+            estimatedUsd: 2.08,
+            maxUsd: 2.0,
+            totalTokens: 260000,
+            maxTokens: 250000,
+            ratio: 1.04,
+            status: 'downgraded',
+            warnings: 1,
+            downgrades: 1,
+            blocks: 0,
+            estimated: true,
+          },
+          routeOutcome: { routeId: 'coldcoffee-backup', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-backup',
+            traceId,
+            model: 'gpt-6.2-sol',
+            protocol: 'openai-responses',
+            status: 200,
+            totalMs: 226,
+            ttftMs: 84,
+            thinkingMs: 0,
+            thinkingTokensEst: 0,
+            phases: { queueMs: 3, normalizeMs: 6, ttftMs: 84, streamMs: 133, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 89.2,
+            flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: 'downgraded' },
+            transformDiff: {
+              before: { model: safeModel, reasoningEffort: 'high', budgetRatio: 1.04 },
+              after: { model: 'gpt-6.2-sol', reasoningEffort: 'low', budgetAction: 'downgraded' },
+              changes: [
+                { path: 'model', kind: 'changed', before: safeModel, after: 'gpt-6.2-sol' },
+                { path: 'reasoning.effort', kind: 'changed', before: 'high', after: 'low' },
+                { path: 'x-coldcoffee-budget-status', kind: 'added', after: 'downgraded' },
+              ],
+            },
+          },
+          ttftMs: 84, tps: 218.4, cacheHitRate: 89.2,
+          sample: { tps: 218.4, ttftMs: 84, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
     if (scenario === 'latency-spike') {
       const wave = [
         { tps: 142.4, ttftMs: 112, activeStreams: 2, healEvents: 0 },
@@ -2846,6 +3186,8 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         ...buildDemoSteps('thinking-guard', safeModel),
         ...buildDemoSteps('tool-minify', safeModel),
         ...buildDemoSteps('otlp-export', safeModel),
+        ...buildDemoSteps('egress-dlp', safeModel),
+        ...buildDemoSteps('budget-guard', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -2884,7 +3226,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
       `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
       `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
-      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err, budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} (${m.budget?.status || 'ok'}), dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red/${m.egressRequestsBlocked}blk`,
       `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}, estimatedTokensSaved=${m.estimatedTokensSaved}`,
       `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}, waterfallSpans=${(telemetry.waterfall || []).length}`,
     ].join('\n');
@@ -2892,7 +3234,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.7.0',
+      schemaVersion: '5.8.0',
       exportedAt,
       source,
       demoActive: telemetry.demoActive,
@@ -3074,7 +3416,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           const bundle = await resolveLiveBundle();
           const telemetry = buildTelemetryFromBundle(bundle);
           payload = buildOtlpPayloadFromWaterfall(telemetry.waterfall || [], {
-            kernelVersion: telemetry.kernel?.version || '5.7.0',
+            kernelVersion: telemetry.kernel?.version || '5.8.0',
             limit,
             extraPaths,
           });
@@ -3085,7 +3427,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'X-ColdCoffee-Sanitized': 'true',
-          'X-ColdCoffee-Schema-Version': '5.7.0',
+          'X-ColdCoffee-Schema-Version': '5.8.0',
         };
         if (wantsDownload) {
           headers['Content-Disposition'] = `attachment; filename="coldcoffee-otlp-traces-${stamp}.json"`;
@@ -3094,7 +3436,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         res.writeHead(200, headers);
         res.end(JSON.stringify(payload, null, wantsDownload ? 2 : 0));
       })().catch(() => {
-        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '5.7.0', limit, extraPaths }));
+        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '5.8.0', limit, extraPaths }));
       });
       return;
     }
@@ -3166,6 +3508,87 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           broadcastSse('kernel:event', configEvent);
           broadcastSse('self_heal_config', configEvent);
           sendJson(req, res, 200, { ok: true, selfHeal: localSelfHeal, source });
+        }).catch((err) => {
+          sendJson(req, res, err.statusCode || 400, { ok: false, error: scrubText(err.message || 'Invalid request', extraPaths) });
+        });
+        return;
+      }
+      sendJson(req, res, 405, { ok: false, error: 'Method not allowed' });
+      return;
+    }
+
+    if (url.pathname === '/api/budget') {
+      if (method === 'GET') {
+        (async () => {
+          let liveBudget = null;
+          let source = 'local';
+          if (kernel) {
+            liveBudget = readBudgetFromKernel(kernel);
+            source = 'kernel';
+          } else if (isLoopbackUrl(probeUrl)) {
+            liveBudget = await loopbackHttpJson(probeUrl, '/kernel/budget', { timeoutMs: 450 });
+            if (liveBudget) source = 'remote-kernel';
+          }
+          const bundle = await resolveLiveBundle();
+          const telemetry = buildTelemetryFromBundle(bundle);
+          const config = sanitizeBudgetGuard(liveBudget?.config || telemetry.selfHeal.budgetGuard, localSelfHeal.budgetGuard);
+          const rawBudget = liveBudget?.budget || (liveBudget && typeof liveBudget.estimatedUsd === 'number' ? liveBudget : null);
+          const budget = (rawBudget && (!demoOverlay.active || rawBudget.estimatedUsd > 0 || rawBudget.totalTokens > 0))
+            ? sanitizeBudgetMetrics(rawBudget, config)
+            : sanitizeBudgetMetrics(telemetry.metrics.budget, config);
+          sendJson(req, res, 200, { ok: true, budget, config, source });
+        })().catch(() => {
+          sendJson(req, res, 200, {
+            ok: true,
+            budget: sanitizeBudgetMetrics(demoOverlay.budget, localSelfHeal.budgetGuard),
+            config: localSelfHeal.budgetGuard,
+            source: 'local',
+          });
+        });
+        return;
+      }
+      if (method === 'POST') {
+        readJsonBody(req).then(async (body) => {
+          if (body.onExceed !== undefined && (typeof body.onExceed !== 'string' || !BUDGET_EXCEED_ACTIONS.includes(body.onExceed.trim().toLowerCase()))) {
+            sendJson(req, res, 400, { ok: false, error: `Invalid onExceed action. Allowed: ${BUDGET_EXCEED_ACTIONS.join(', ')}` });
+            return;
+          }
+          if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
+            sendJson(req, res, 400, { ok: false, error: 'enabled must be a boolean' });
+            return;
+          }
+          const wantsReset = body.reset === true;
+          const nextBudgetConfig = sanitizeBudgetGuard(body, localSelfHeal.budgetGuard);
+          localSelfHeal = sanitizeSelfHealConfig({ ...localSelfHeal, budgetGuard: nextBudgetConfig }, localSelfHeal);
+          if (wantsReset) {
+            demoOverlay.budget = sanitizeBudgetMetrics({ enabled: nextBudgetConfig.enabled, estimatedUsd: 0, totalTokens: 0, ratio: 0, status: 'ok', warnings: 0, downgrades: 0, blocks: 0 }, nextBudgetConfig);
+          } else if (demoOverlay.budget) {
+            demoOverlay.budget = sanitizeBudgetMetrics({ ...demoOverlay.budget, enabled: nextBudgetConfig.enabled, maxUsd: nextBudgetConfig.maxUsdPerSession, maxTokens: nextBudgetConfig.maxTokensPerSession }, nextBudgetConfig);
+          }
+          let source = 'local';
+          let liveBudgetRes = null;
+          const kernelPatch = { ...nextBudgetConfig, ...(wantsReset ? { reset: true } : {}) };
+          if (kernel) {
+            liveBudgetRes = applyBudgetToKernel(kernel, kernelPatch);
+            if (!liveBudgetRes) applySelfHealToKernel(kernel, localSelfHeal);
+            source = 'kernel';
+          } else if (isLoopbackUrl(probeUrl)) {
+            liveBudgetRes = await loopbackHttpJson(probeUrl, '/kernel/budget', { method: 'POST', body: kernelPatch, timeoutMs: 450 });
+            if (liveBudgetRes) source = 'remote-kernel';
+            else {
+              const remote = await loopbackHttpJson(probeUrl, '/kernel/self-heal', { method: 'POST', body: localSelfHeal, timeoutMs: 450 });
+              if (remote) source = 'remote-kernel';
+            }
+          }
+          const finalConfig = sanitizeBudgetGuard(liveBudgetRes?.config || nextBudgetConfig, nextBudgetConfig);
+          localSelfHeal = sanitizeSelfHealConfig({ ...localSelfHeal, budgetGuard: finalConfig }, localSelfHeal);
+          const rawBudget = liveBudgetRes?.budget || (liveBudgetRes && typeof liveBudgetRes.estimatedUsd === 'number' ? liveBudgetRes : null);
+          const budget = rawBudget
+            ? sanitizeBudgetMetrics(rawBudget, finalConfig)
+            : sanitizeBudgetMetrics(demoOverlay.budget, finalConfig);
+          const bundle = await resolveLiveBundle();
+          broadcastSse('snapshot', buildTelemetryFromBundle(bundle));
+          sendJson(req, res, 200, { ok: true, budget, config: finalConfig, reset: wantsReset, source });
         }).catch((err) => {
           sendJson(req, res, err.statusCode || 400, { ok: false, error: scrubText(err.message || 'Invalid request', extraPaths) });
         });
@@ -3329,6 +3752,10 @@ module.exports = {
   sanitizeToolSchemaMinifier,
   sanitizeReasoningGuard,
   sanitizeOtlpExporter,
+  sanitizeBudgetGuard,
+  sanitizeEgressGuard,
+  sanitizeBudgetMetrics,
+  sanitizeTransformDiff,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeCircuits,
@@ -3343,6 +3770,10 @@ module.exports = {
   DEFAULT_TOOL_SCHEMA_MINIFIER,
   DEFAULT_REASONING_GUARD,
   DEFAULT_OTLP_EXPORTER,
+  DEFAULT_BUDGET_GUARD,
+  DEFAULT_EGRESS_GUARD,
+  BUDGET_EXCEED_ACTIONS,
+  EGRESS_MODES,
   SELF_HEAL_MODES,
   DEMO_SCENARIOS,
   TRACE_FILTER_GROUPS,
@@ -3352,4 +3783,5 @@ module.exports = {
   V55_NAMED_EVENTS,
   V56_NAMED_EVENTS,
   V57_NAMED_EVENTS,
+  V58_NAMED_EVENTS,
 };

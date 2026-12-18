@@ -354,6 +354,10 @@
         totalThinkingTokens: 1840,
         activeThinkingSessions: 1,
         thinkingMs: 420,
+        budget: { enabled: true, estimatedUsd: 0.14, maxUsd: 2.0, totalTokens: 32400, maxTokens: 250000, ratio: 0.07, status: 'ok', warnings: 0, downgrades: 0, blocks: 0, estimated: true },
+        egressSecretsDetected: 0,
+        egressSecretsRedacted: 0,
+        egressRequestsBlocked: 0,
         totalPromptTokens: 86400,
         totalCachedTokens: 69120,
         totalCacheWriteTokens: 5400,
@@ -366,20 +370,50 @@
         },
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'OTLP GenAI Spans Active · v5.7 Thinking Guard, MCP Minifier (-2.4K TOK) & Gradient2',
+        lastEventText: 'v5.8 Budget Governor ($0.14/$2.00) · Egress DLP Armed (0 Leaks) · OTLP GenAI Active',
         avgTtftMs: 159,
         p50TtftMs: 149,
         p95TtftMs: 286,
         p99TtftMs: 318,
         savedPct: 86,
       },
+      drawerTab: 'overview',
       waterfall: [
-        { id: 'req-v57-06', traceId: '4bf92f3577b34da6a3ce929d0e0e4736', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 438, ttftMs: 132, thinkingMs: 240, thinkingTokensEst: 1840, phases: { queueMs: 8, normalizeMs: 5, ttftMs: 132, streamMs: 214, healMs: 79, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: true, toolsMinified: true } },
-        { id: 'req-v57-05', traceId: '7ac81e2490d24ab3b4ef102938475610', ts: Date.now() - 1800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 18, ttftMs: 0, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 0, streamMs: 15, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: true, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false } },
-        { id: 'req-v57-04', traceId: '9f01bc4523de4891a2bc7890ef123456', ts: Date.now() - 3200, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 386, ttftMs: 126, thinkingMs: 180, thinkingTokensEst: 920, phases: { queueMs: 8, normalizeMs: 12, ttftMs: 126, streamMs: 212, healMs: 28, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91, flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: false, memoHit: false, coalesced: false, mediaRepaired: true, thinkingRunaway: false, toolsMinified: true } },
-        { id: 'req-v57-03', traceId: '3de4567890ab4cde8123456789abcdef', ts: Date.now() - 5100, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 224, ttftMs: 64, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 4, ttftMs: 64, streamMs: 152, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: true, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false } },
-        { id: 'req-v57-02', traceId: '5bc6789012de4f019234567890abcdef', ts: Date.now() - 7800, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 528, ttftMs: 168, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 14, normalizeMs: 8, ttftMs: 168, streamMs: 244, healMs: 94, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89, flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false } },
-        { id: 'req-v57-01', traceId: '8ef1234567894abc901234567890abcd', ts: Date.now() - 10500, routeId: 'blue-team-direct', model: 'GPT-6.3 Direct', protocol: '/v1/chat', status: 200, totalMs: 284, ttftMs: 112, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 8, normalizeMs: 4, ttftMs: 112, streamMs: 160, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 79, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: true, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false } },
+        {
+          id: 'req-v58-06', traceId: '4bf92f3577b34da6a3ce929d0e0e4736', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 438, ttftMs: 132, thinkingMs: 240, thinkingTokensEst: 1840, phases: { queueMs: 8, normalizeMs: 5, ttftMs: 132, streamMs: 214, healMs: 79, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89,
+          flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: true, toolsMinified: true, dlpRedacted: true, budgetAction: null },
+          transformDiff: {
+            before: { model: 'gpt-6.3-astra', temperature: 0.7, reasoning_effort: 'max', toolsBytes: 12840, egressSecrets: 1 },
+            after: { model: 'gpt-6.3-astra', reasoning_effort: 'medium', toolsBytes: 9420, egressPlaceholder: '__CC_REDACTED_OPENAI_KEY_1__' },
+            changes: [
+              { path: '$.body.temperature', kind: 'removed', before: '0.7 (unsupported on reasoning tier)' },
+              { path: '$.body.reasoning.effort', kind: 'changed', before: 'max', after: 'medium (runaway guard step-down)' },
+              { path: '$.body.tools', kind: 'changed', before: '12.8KB (18 schemas + $schema/examples)', after: '9.4KB (-855 tok deterministic minify)' },
+              { path: '$.body.messages[2].content', kind: 'changed', before: 'matched rule: OPENAI_KEY (redacted)', after: '__CC_REDACTED_OPENAI_KEY_1__' },
+              { path: '$.headers.traceparent', kind: 'added', after: '00-4bf92f3577b34da6a3ce929d0e0e4736-01' },
+            ],
+          },
+        },
+        {
+          id: 'req-v58-05', traceId: '7ac81e2490d24ab3b4ef102938475610', ts: Date.now() - 1800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 18, ttftMs: 0, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 0, streamMs: 15, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100,
+          flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: true, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null },
+        },
+        {
+          id: 'req-v58-04', traceId: '9f01bc4523de4891a2bc7890ef123456', ts: Date.now() - 3200, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 386, ttftMs: 126, thinkingMs: 180, thinkingTokensEst: 920, phases: { queueMs: 8, normalizeMs: 12, ttftMs: 126, streamMs: 212, healMs: 28, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91,
+          flags: { healed: true, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: true, escalated: false, memoHit: false, coalesced: false, mediaRepaired: true, thinkingRunaway: false, toolsMinified: true, dlpRedacted: false, budgetAction: null },
+        },
+        {
+          id: 'req-v58-03', traceId: '3de4567890ab4cde8123456789abcdef', ts: Date.now() - 5100, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 224, ttftMs: 64, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 4, ttftMs: 64, streamMs: 152, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 88,
+          flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: true, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null },
+        },
+        {
+          id: 'req-v58-02', traceId: '5bc6789012de4f019234567890abcdef', ts: Date.now() - 7800, routeId: 'claude-fable', model: 'Claude Fable 5.2', protocol: '/v1/messages', status: 200, totalMs: 528, ttftMs: 168, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 14, normalizeMs: 8, ttftMs: 168, streamMs: 244, healMs: 94, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89,
+          flags: { healed: true, loopBroken: true, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: true, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null },
+        },
+        {
+          id: 'req-v58-01', traceId: '8ef1234567894abc901234567890abcd', ts: Date.now() - 10500, routeId: 'blue-team-direct', model: 'GPT-6.3 Direct', protocol: '/v1/chat', status: 200, totalMs: 284, ttftMs: 112, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 8, normalizeMs: 4, ttftMs: 112, streamMs: 160, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 79,
+          flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: true, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null },
+        },
       ],
       toastTimer: null,
       surgeTimer: null,
@@ -404,9 +438,9 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.7 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v5.8 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.7 OTLP GenAI 链路导出、MCP 工具压缩、思考失控守卫与 Gradient2 调谐"><i aria-hidden="true"></i>NATIVE KERNEL v5.7 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.8 会话预算限额、出站密钥 DLP 防泄露、请求改写 Diff 与 OTLP 遥测"><i aria-hidden="true"></i>NATIVE KERNEL v5.8 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -532,10 +566,10 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v5.7 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v5.8 -86% TOKEN</span>
               </div>
             </div>
-            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.7 自愈、Schema、级联、单飞缓存、MCP 压缩、思考守卫与 OTLP 遥测">
+            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.8 预算守卫、出站 DLP、OTLP、思考守卫、MCP 压缩与自愈遥测">
               <span class="lv-v52-pill starve">STARVATION HEALED <b id="lv-v52-starve">1</b></span>
               <span class="lv-v52-pill compact">COMPACTIONS <b id="lv-v52-compact">1</b></span>
               <span class="lv-v52-pill hedge">HEDGES WON <b id="lv-v52-hedge">2</b></span>
@@ -553,6 +587,8 @@
               <span class="lv-v52-pill thinking is-active" id="lv-v57-thinking-pill">THINKING <b id="lv-v57-thinking">1.8K · 420ms</b></span>
               <span class="lv-v52-pill mcpmin">MCP <b id="lv-v57-mcp">-2.4K TOK</b></span>
               <span class="lv-v52-pill otlp">OTLP <b id="lv-v57-otlp">12 SPANS</b></span>
+              <span class="lv-v52-pill budget" id="lv-v58-budget-pill" data-bstatus="ok">BUDGET <b id="lv-v58-budget">$0.14 / $2.00 (7%)</b></span>
+              <span class="lv-v52-pill dlp" id="lv-v58-dlp-pill" data-dlp="clean">EGRESS DLP <b id="lv-v58-dlp">0 LEAKS</b></span>
             </div>
           </div>
 
@@ -601,7 +637,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.7 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.8 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -860,19 +896,42 @@
             <button type="button" class="lv-drawer-icon-btn" id="lv-drawer-close" aria-label="关闭回放抽屉">ESC</button>
           </div>
         </div>
+        <div class="lv-drawer-tabs" role="tablist" aria-label="回放详情与请求改写对比标签页">
+          <button type="button" class="lv-dtab-btn" id="lv-dtab-overview" data-dtab="overview" role="tab" aria-selected="true" aria-controls="lv-drawer-overview-pane">OVERVIEW · JSON</button>
+          <button type="button" class="lv-dtab-btn" id="lv-dtab-diff" data-dtab="diff" role="tab" aria-selected="false" aria-controls="lv-drawer-diff-pane">TRANSFORM DIFF <b id="lv-dtab-diff-count">0</b></button>
+        </div>
         <div class="lv-drawer-body">
-          <div class="lv-ribbon-3step" id="lv-drawer-ribbon">
-            <div class="lv-rstep s1"><span>01 INTERCEPTED</span><strong id="lv-rs-1-title">Buffer Hold</strong><small id="lv-rs-1-ms">14ms</small></div>
-            <div class="lv-rstep s2"><span>02 STRATEGY FIRED</span><strong id="lv-rs-2-title">Self-Heal S1</strong><small id="lv-rs-2-ms">42ms</small></div>
-            <div class="lv-rstep s3"><span>03 DELIVERED</span><strong id="lv-rs-3-title">HTTP 200 OK</strong><small id="lv-rs-3-ms">128ms</small></div>
-          </div>
-          <div class="lv-drawer-grid" id="lv-drawer-grid"></div>
-          <div class="lv-drawer-json-wrap">
-            <div class="lv-drawer-json-head">
-              <span>SCRUBBED TRACE PAYLOAD</span>
-              <span>SANITIZED · 0 SECRETS</span>
+          <div class="lv-drawer-pane" id="lv-drawer-overview-pane" role="tabpanel">
+            <div class="lv-ribbon-3step" id="lv-drawer-ribbon">
+              <div class="lv-rstep s1"><span>01 INTERCEPTED</span><strong id="lv-rs-1-title">Buffer Hold</strong><small id="lv-rs-1-ms">14ms</small></div>
+              <div class="lv-rstep s2"><span>02 STRATEGY FIRED</span><strong id="lv-rs-2-title">Self-Heal S1</strong><small id="lv-rs-2-ms">42ms</small></div>
+              <div class="lv-rstep s3"><span>03 DELIVERED</span><strong id="lv-rs-3-title">HTTP 200 OK</strong><small id="lv-rs-3-ms">128ms</small></div>
             </div>
-            <pre class="lv-drawer-pre" id="lv-drawer-pre">{}</pre>
+            <div class="lv-drawer-grid" id="lv-drawer-grid"></div>
+            <div class="lv-drawer-json-wrap">
+              <div class="lv-drawer-json-head">
+                <span>SCRUBBED TRACE PAYLOAD</span>
+                <span>SANITIZED · 0 SECRETS</span>
+              </div>
+              <pre class="lv-drawer-pre" id="lv-drawer-pre">{}</pre>
+            </div>
+          </div>
+          <div class="lv-drawer-pane" id="lv-drawer-diff-pane" role="tabpanel" hidden>
+            <div class="lv-tdiff-summary" id="lv-tdiff-summary">
+              <span class="lv-tdiff-badge-label">REQUEST BEFORE -&gt; KERNEL NORMALIZED AFTER</span>
+              <span class="lv-tdiff-counts" id="lv-tdiff-counts">0 CHANGES</span>
+            </div>
+            <div class="lv-tdiff-list" id="lv-tdiff-list"></div>
+            <div class="lv-tdiff-split">
+              <div class="lv-tdiff-col">
+                <div class="lv-tdiff-col-head before">BEFORE (CLIENT WIRE)</div>
+                <pre class="lv-tdiff-pre" id="lv-tdiff-before">{}</pre>
+              </div>
+              <div class="lv-tdiff-col">
+                <div class="lv-tdiff-col-head after">AFTER (KERNEL NORMALIZED)</div>
+                <pre class="lv-tdiff-pre" id="lv-tdiff-after">{}</pre>
+              </div>
+            </div>
           </div>
         </div>
         <div class="lv-drawer-foot">
@@ -988,11 +1047,11 @@
       const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
       const payload = {
         ...base,
-        schema: 'coldcoffee-telemetry-v5.7',
+        schema: 'coldcoffee-telemetry-v5.8',
         exportedAt: new Date().toISOString(),
         mode: state.mode,
         theme: state.theme,
-        kernelVersion: state.kernelStatus?.kernel?.version || '5.7.0',
+        kernelVersion: state.kernelStatus?.kernel?.version || '5.8.0',
         metrics: {
           ...(base.metrics || {}),
           refusalsDetected: st.refusalsDetected || 0,
@@ -1111,8 +1170,8 @@
       });
       return scrubDiagValue({
         resourceSpans: [{
-          resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: state.kernelStatus?.kernel?.version || '5.7.0' } }] },
-          scopeSpans: [{ scope: { name: 'coldcoffee.genai.otlp', version: '5.7.0' }, spans }],
+          resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: state.kernelStatus?.kernel?.version || '5.8.0' } }] },
+          scopeSpans: [{ scope: { name: 'coldcoffee.genai.otlp', version: '5.8.0' }, spans }],
         }],
       });
     }
@@ -1274,6 +1333,35 @@
         const exp = Math.max(0, Math.round(Number(st.otlpSpansExported) || 0));
         const qd = Math.max(0, Math.round(Number(st.otlpSpansQueued) || 0));
         otlpEl.textContent = qd > 0 ? `${exp} (+${qd}Q)` : `${exp} SPANS`;
+      }
+      const bdgEl = q('#lv-v58-budget');
+      const bdgPill = q('#lv-v58-budget-pill');
+      const b = st.budget && typeof st.budget === 'object' ? st.budget : {};
+      const bUsd = Number.isFinite(Number(b.estimatedUsd ?? st.budgetUsd)) ? Math.max(0, Number(b.estimatedUsd ?? st.budgetUsd)) : 0;
+      const bMax = Number.isFinite(Number(b.maxUsd ?? st.budgetMaxUsd)) && Number(b.maxUsd ?? st.budgetMaxUsd) > 0 ? Number(b.maxUsd ?? st.budgetMaxUsd) : 2.0;
+      const bRatio = Number.isFinite(Number(b.ratio ?? st.budgetRatio)) ? Math.max(0, Number(b.ratio ?? st.budgetRatio)) : (bUsd / bMax);
+      const bPct = Math.round(bRatio * 100);
+      const bStatus = ['ok', 'warning', 'downgraded', 'blocked'].includes(String(b.status || st.budgetStatus || '').toLowerCase())
+        ? String(b.status || st.budgetStatus).toLowerCase()
+        : (bRatio >= 1 ? 'blocked' : bRatio >= 0.8 ? 'warning' : 'ok');
+      if (bdgEl) bdgEl.textContent = `$${bUsd.toFixed(2)} / $${bMax.toFixed(2)} (${bPct}%)`;
+      if (bdgPill) bdgPill.dataset.bstatus = bStatus;
+      const dlpEl = q('#lv-v58-dlp');
+      const dlpPill = q('#lv-v58-dlp-pill');
+      const dlpDet = Math.max(0, Math.round(Number(st.egressSecretsDetected) || 0));
+      const dlpRed = Math.max(0, Math.round(Number(st.egressSecretsRedacted) || 0));
+      const dlpBlk = Math.max(0, Math.round(Number(st.egressRequestsBlocked) || 0));
+      if (dlpEl) {
+        dlpEl.textContent = dlpBlk > 0
+          ? `${dlpBlk} BLOCKED · 0 LEAKS`
+          : dlpRed > 0
+            ? `${dlpRed} REDACTED · 0 LEAKS`
+            : dlpDet > 0
+              ? `${dlpDet} AUDIT`
+              : '0 LEAKS';
+      }
+      if (dlpPill) {
+        dlpPill.dataset.dlp = dlpBlk > 0 ? 'blocked' : dlpRed > 0 ? 'redacted' : dlpDet > 0 ? 'audit' : 'clean';
       }
       if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
         renderCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
@@ -1469,15 +1557,15 @@
             const idx = Number(li.dataset.wfIdx);
             const target = state.waterfall[idx];
             if (!target) return;
-            const kind = target.flags?.thinkingRunaway ? 'thinking' : target.flags?.toolsMinified ? 'minify' : target.flags?.memoHit ? 'memo' : target.flags?.coalesced ? 'coalesced' : target.flags?.mediaRepaired ? 'media' : target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
+            const kind = target.flags?.dlpRedacted ? 'dlp' : target.flags?.budgetAction ? 'budget' : target.flags?.thinkingRunaway ? 'thinking' : target.flags?.toolsMinified ? 'minify' : target.flags?.memoHit ? 'memo' : target.flags?.coalesced ? 'coalesced' : target.flags?.mediaRepaired ? 'media' : target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
             openReplayDrawer({
               time: formatClock(new Date(target.ts || Date.now())),
-              op: target.flags?.loopBroken || target.flags?.toolRepaired || target.flags?.schemaHealed || target.flags?.mediaRepaired || target.flags?.toolsMinified ? 'PATCH' : 'VERIFY',
+              op: target.flags?.dlpRedacted || target.flags?.loopBroken || target.flags?.toolRepaired || target.flags?.schemaHealed || target.flags?.mediaRepaired || target.flags?.toolsMinified ? 'PATCH' : 'VERIFY',
               detail: `${target.model} · ${target.protocol} (${target.totalMs}ms · TTFT ${target.ttftMs}ms)`,
               diff: kind.toUpperCase(),
               meta: `${target.totalMs}ms`,
               kind,
-              extra: { traceId: target.traceId || '', model: target.model, routeId: target.routeId, thinkingMs: target.thinkingMs || 0, thinkingTokensEst: target.thinkingTokensEst || 0, strategy: `7-Phase Span (Q:${target.phases?.queueMs || 0}ms N:${target.phases?.normalizeMs || 0}ms TTFT:${target.phases?.ttftMs || 0}ms STR:${target.phases?.streamMs || 0}ms)`, phases: target.phases, flags: target.flags, cacheHitPct: target.cacheHitPct },
+              extra: { traceId: target.traceId || '', model: target.model, routeId: target.routeId, thinkingMs: target.thinkingMs || 0, thinkingTokensEst: target.thinkingTokensEst || 0, strategy: `7-Phase Span (Q:${target.phases?.queueMs || 0}ms N:${target.phases?.normalizeMs || 0}ms TTFT:${target.phases?.ttftMs || 0}ms STR:${target.phases?.streamMs || 0}ms)`, phases: target.phases, flags: target.flags, cacheHitPct: target.cacheHitPct, transformDiff: target.transformDiff || null },
             });
           });
           li.addEventListener('keydown', e => {
@@ -1493,6 +1581,8 @@
         const flagsEl = li.querySelector('.lv-wf-flags');
         if (flagsEl) {
           const tags = [];
+          if (row.flags?.dlpRedacted) tags.push(['DLP', 'dlp']);
+          if (row.flags?.budgetAction) tags.push(['BDG', 'bdg']);
           if (row.flags?.thinkingRunaway) tags.push(['THK', 'thk']);
           if (row.flags?.toolsMinified) tags.push(['MIN', 'min']);
           if (row.flags?.memoHit) tags.push(['MEMO', 'memo']);
@@ -1711,6 +1801,76 @@
       pushEvent('VERIFY', `otlp_batch_exported · 4 GenAI spans flushed to 127.0.0.1:4318/v1/traces (W3C traceparent)`, 'OTLP +4', '6ms', undefined, 'v5.7 OTLP GenAI Exporter', { kind: 'otlp', traceId: tid, anomalyType: 'OTLP_GENAI_BATCH', strategy: 'Zero-Dep OTLP/JSON GenAI 2026 + Loopback SSRF Guard', model: 'GPT-6.3 Astra' });
       triggerShieldSurge('recovered');
       showDiagToast('OTLP BATCH EXPORT FIRED');
+    }
+
+    function triggerEgressDlpDemo() {
+      const st = state.shieldTelemetry;
+      st.egressSecretsDetected = (Number(st.egressSecretsDetected) || 0) + 2;
+      st.egressSecretsRedacted = (Number(st.egressSecretsRedacted) || 0) + 2;
+      const tid = `${Date.now().toString(16).padStart(12, '0')}d19a4c8e7b2f4a019876`.slice(0, 32);
+      const tDiff = {
+        before: { model: 'gpt-6.3-astra', egressMode: 'redact', findings: 2, categories: ['OPENAI_KEY', 'AWS_ACCESS_KEY'] },
+        after: { model: 'gpt-6.3-astra', egressMode: 'redact', secretsLeaked: 0, placeholders: ['__CC_REDACTED_OPENAI_KEY_1__', '__CC_REDACTED_AWS_KEY_2__'] },
+        changes: [
+          { path: '$.body.messages[1].content', kind: 'changed', before: 'matched OPENAI_KEY (never emitted)', after: '__CC_REDACTED_OPENAI_KEY_1__' },
+          { path: '$.body.messages[1].env', kind: 'changed', before: 'matched AWS_ACCESS_KEY (never emitted)', after: '__CC_REDACTED_AWS_KEY_2__' },
+          { path: '$.headers.x-coldcoffee-dlp', kind: 'added', after: 'redacted:2 (0 leaks)' },
+        ],
+      };
+      renderShieldRadar({
+        egressSecretsDetected: st.egressSecretsDetected,
+        egressSecretsRedacted: st.egressSecretsRedacted,
+        shieldState: 'RECOVERED',
+        lastEventText: `Egress DLP Redacted 2 Secrets (OPENAI_KEY, AWS_ACCESS_KEY) · 0 Leaks Upstream`,
+      });
+      setNodeState('core', 'done', 'DLP REDACT', 'v5.8 Outbound Egress DLP', `${st.egressSecretsRedacted} Redacted · 0 Leaks`, 'SHIELD OK', 'ok');
+      pushEvent('PATCH', 'egress_secret_detected · redacted 2 secrets [OPENAI_KEY, AWS_ACCESS_KEY] -> syntax-safe placeholders (0 leaks)', 'DLP FIX', '2ms', undefined, 'v5.8 Outbound Egress DLP Guard', { kind: 'dlp', traceId: tid, anomalyType: 'EGRESS_SECRET_REDACTED', strategy: '11-Rule + Entropy DLP -> __CC_REDACTED__ (Zero-FP)', model: 'GPT-6.3 Astra', transformDiff: tDiff });
+      pushWaterfallSpan({ id: `wf-dlp-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 294, ttftMs: 118, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 5, normalizeMs: 6, ttftMs: 118, streamMs: 165, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 91, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: true, budgetAction: null }, transformDiff: tDiff });
+      triggerShieldSurge('recovered');
+      showDiagToast('EGRESS DLP REDACT FIRED · 0 LEAKS');
+    }
+
+    function triggerBudgetDowngradeDemo() {
+      const st = state.shieldTelemetry;
+      const cur = st.budget && typeof st.budget === 'object' ? st.budget : { enabled: true, estimatedUsd: 0.14, maxUsd: 2.0, totalTokens: 32400, maxTokens: 250000, ratio: 0.07, status: 'ok', warnings: 0, downgrades: 0, blocks: 0, estimated: true };
+      const nextUsd = Math.min(cur.maxUsd * 1.02, Math.max(cur.maxUsd * 0.86, Number(cur.estimatedUsd || 0) + 0.42));
+      const nextRatio = Math.round((nextUsd / Math.max(0.01, cur.maxUsd)) * 1000) / 1000;
+      const nextStatus = nextRatio >= 1 ? 'downgraded' : 'warning';
+      st.budget = { ...cur, enabled: true, estimatedUsd: Math.round(nextUsd * 100) / 100, totalTokens: (cur.totalTokens || 0) + 64000, ratio: nextRatio, status: nextStatus, warnings: (cur.warnings || 0) + 1, downgrades: (cur.downgrades || 0) + (nextStatus === 'downgraded' ? 1 : 0), estimated: true };
+      const tid = `${Date.now().toString(16).padStart(12, '0')}bd9e5a1234c64f019876`.slice(0, 32);
+      const tDiff = {
+        before: { model: 'gpt-6.3-astra', reasoning_effort: 'high', sessionUsd: `$${st.budget.estimatedUsd.toFixed(2)}` },
+        after: { model: 'gpt-6.2-sol-fast', reasoning_effort: 'low', budgetStatus: nextStatus },
+        changes: [
+          { path: '$.body.model', kind: 'changed', before: 'gpt-6.3-astra', after: 'gpt-6.2-sol-fast (budget governor downgrade)' },
+          { path: '$.body.reasoning.effort', kind: 'changed', before: 'high', after: 'low' },
+          { path: '$.headers.x-coldcoffee-budget-status', kind: 'added', after: nextStatus },
+        ],
+      };
+      renderShieldRadar({
+        budget: st.budget,
+        shieldState: 'FALLBACK',
+        lastEventText: `Budget Governor ${nextStatus.toUpperCase()} ($${st.budget.estimatedUsd.toFixed(2)} / $${st.budget.maxUsd.toFixed(2)} · ${Math.round(nextRatio * 100)}%) -> Effort low`,
+      });
+      setNodeState('gateway', 'retry', 'BUDGET GOV', 'v5.8 Session Budget Governor', `$${st.budget.estimatedUsd.toFixed(2)} / $${st.budget.maxUsd.toFixed(2)} (${Math.round(nextRatio * 100)}%)`, nextStatus.toUpperCase(), 'half-open');
+      pushEvent('PATCH', `budget_${nextStatus === 'downgraded' ? 'downgraded' : 'warning'} · $${st.budget.estimatedUsd.toFixed(2)}/$${st.budget.maxUsd.toFixed(2)} (${Math.round(nextRatio * 100)}%) -> gpt-6.2-sol-fast / effort low`, 'BUDGET', '2ms', undefined, 'v5.8 Session Budget Governor', { kind: 'budget', traceId: tid, anomalyType: 'SESSION_BUDGET_CAP', strategy: 'Rolling Window Ledger -> Auto-Downgrade Model & Effort', model: 'gpt-6.2-sol-fast', transformDiff: tDiff });
+      pushWaterfallSpan({ id: `wf-bdg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'blue-team-direct', model: 'GPT-6.2 Sol Fast', protocol: '/v1/responses', status: 200, totalMs: 214, ttftMs: 88, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 5, ttftMs: 88, streamMs: 117, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 86, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: nextStatus }, transformDiff: tDiff });
+      triggerShieldSurge('healing');
+      showDiagToast(`BUDGET GOVERNOR ${nextStatus.toUpperCase()}`);
+    }
+
+    async function resetSessionBudget() {
+      try {
+        if (typeof window.coldbrew?.kernel?.setBudget === 'function') {
+          await window.coldbrew.kernel.setBudget({ reset: true });
+        }
+      } catch {}
+      const prevMax = Number(state.shieldTelemetry.budget?.maxUsd) || 2.0;
+      const prevMaxTok = Number(state.shieldTelemetry.budget?.maxTokens) || 250000;
+      state.shieldTelemetry.budget = { enabled: true, estimatedUsd: 0, maxUsd: prevMax, totalTokens: 0, maxTokens: prevMaxTok, ratio: 0, status: 'ok', warnings: 0, downgrades: 0, blocks: 0, estimated: true };
+      renderShieldRadar({ budget: state.shieldTelemetry.budget, shieldState: 'ARMED', lastEventText: `Session Budget Ledger Reset ($0.00 / $${prevMax.toFixed(2)} · 0%)` });
+      pushEvent('VERIFY', `budget_reset · session ledger cleared ($0.00 / $${prevMax.toFixed(2)})`, 'BDG RESET', '1ms', undefined, 'v5.8 Session Budget Governor', { kind: 'budget', anomalyType: 'BUDGET_RESET', strategy: 'POST /kernel/budget { reset: true }' });
+      showDiagToast('SESSION BUDGET RESET -> $0.00');
     }
 
     function triggerToolJsonRepairDemo() {
@@ -1935,6 +2095,8 @@
 
     function inferEventKind(op, detail, diff) {
       const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
+      if (/egress_secret|dlp fix|dlp redact|egress_dlp/.test(text)) return 'dlp';
+      if (/budget_warning|budget_downgraded|budget_exceeded|budget_reset|bdg reset|budget/.test(text)) return 'budget';
       if (/loop_detected|loop_broken|loop fix|degenerate_loop/.test(text)) return 'loop';
       if (/thinking_runaway|thk guard/.test(text)) return 'thinking';
       if (/tool_schema_minified|mcp min/.test(text)) return 'minify';
@@ -1961,8 +2123,8 @@
       const fk = String(filterKey || 'all').toLowerCase();
       if (fk === 'all') return true;
       const k = String(ev?.kind || 'normal').toLowerCase();
-      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'loop' || k === 'schema' || k === 'media' || k === 'thinking' || k === 'error';
-      if (fk === 'fallback') return k === 'fallback' || k === 'headroom' || k === 'cascade';
+      if (fk === 'heal') return k === 'healed' || k === 'starvation' || k === 'loop' || k === 'schema' || k === 'media' || k === 'thinking' || k === 'dlp' || k === 'error';
+      if (fk === 'fallback') return k === 'fallback' || k === 'headroom' || k === 'cascade' || k === 'budget';
       if (fk === 'compact') return k === 'compacted' || k === 'continued' || k === 'memo' || k === 'coalesced' || k === 'minify';
       if (fk === 'hedge') return k === 'hedged' || k === 'slo' || k === 'otlp';
       if (fk === 'tool') return k === 'tool' || k === 'schema' || k === 'media' || k === 'minify';
@@ -2130,6 +2292,8 @@
         thinking: ['THINKING RUNAWAY GUARD', 'Reasoning Cap Tripped', 'Effort Stepped Down', 'Direct Output Flushed'],
         minify: ['MCP SCHEMA MINIFIED', 'Tool Definitions Scanned', 'Bloat Keys Stripped', 'KV Prefix Preserved'],
         otlp: ['OTLP BATCH EXPORTED', 'W3C Traceparent Bound', 'GenAI 2026 Scrubbed', 'OTLP/JSON Flushed'],
+        dlp: ['EGRESS DLP GUARD', 'Outbound Payload Scanned', 'Secret Redacted (0 Leaks)', 'Safe Request Dispatched'],
+        budget: ['BUDGET GOVERNOR', 'Rolling Ledger Checked', 'Tier Policy Enforced', 'Cost Cap Protected'],
         error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
         normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
       };
@@ -2153,7 +2317,7 @@
         ],
         scrubbed: scrubDiagValue({
           sanitized: true,
-          schema: 'coldcoffee-trace-v5.7',
+          schema: 'coldcoffee-trace-v5.8',
           traceId: entry?.extra?.traceId || state.waterfall[0]?.traceId || '4bf92f3577b34da6a3ce929d0e0e4736',
           timestamp: entry?.time || formatClock(),
           kind: kindLabel,
@@ -2178,7 +2342,138 @@
       };
     }
 
-    function openReplayDrawer(target) {
+    function stripBase64Inline(val) {
+      if (typeof val !== 'string') return val;
+      return val.replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]{16,}/gi, '[base64-omitted]');
+    }
+
+    function resolveEntryTransformDiff(entry, model) {
+      const raw = entry?.extra?.transformDiff;
+      if (raw && typeof raw === 'object' && Array.isArray(raw.changes) && raw.changes.length) {
+        return scrubDiagValue(raw);
+      }
+      const kind = model.kind;
+      const mdl = entry?.extra?.model || state.relayLink.activeModel || 'gpt-6.3-astra';
+      if (kind === 'dlp') {
+        return {
+          before: { model: mdl, egressScan: 'matched_rule', rawSecret: '[omitted]' },
+          after: { model: mdl, egressScan: 'redacted', secretsLeaked: 0 },
+          changes: [
+            { path: '$.body.messages[*].content', kind: 'changed', before: 'high-entropy secret pattern', after: '__CC_REDACTED_SECRET_1__' },
+            { path: '$.headers.x-coldcoffee-dlp', kind: 'added', after: 'redacted (0 leaks)' },
+          ],
+        };
+      }
+      if (kind === 'budget') {
+        return {
+          before: { model: 'gpt-6.3-astra', reasoning_effort: 'high' },
+          after: { model: mdl, reasoning_effort: 'low', budgetPolicy: 'downgrade' },
+          changes: [
+            { path: '$.body.model', kind: 'changed', before: 'gpt-6.3-astra', after: mdl },
+            { path: '$.body.reasoning.effort', kind: 'changed', before: 'high', after: 'low' },
+          ],
+        };
+      }
+      if (kind === 'thinking') {
+        return {
+          before: { model: mdl, reasoning_effort: 'max', maxThinkingTokens: 8192 },
+          after: { model: mdl, reasoning_effort: 'medium', runawayGuard: 'stepped-down' },
+          changes: [
+            { path: '$.body.reasoning.effort', kind: 'changed', before: 'max', after: 'medium' },
+            { path: '$.body.instructions', kind: 'added', after: '[Reasoning Budget Guard]' },
+          ],
+        };
+      }
+      if (kind === 'minify') {
+        return {
+          before: { model: mdl, toolsSchemaKeys: ['$schema', '$id', 'title', 'examples', 'additionalProperties:true'] },
+          after: { model: mdl, toolsSchemaKeys: ['type', 'properties', 'required', 'enum', 'cache_control'] },
+          changes: [
+            { path: '$.body.tools[*].$schema', kind: 'removed', before: 'http://json-schema.org/draft-07/schema#' },
+            { path: '$.body.tools[*].examples', kind: 'removed', before: 'verbose doc examples (-855 tok)' },
+          ],
+        };
+      }
+      return {
+        before: { model: mdl, temperature: 0.7, protocol: entry?.extra?.protocol || '/v1/responses' },
+        after: { model: mdl, normalized: true, traceparent: `00-${(state.drawerTraceId || '4bf92f3577b34da6a3ce929d0e0e4736').slice(0, 16)}...-01` },
+        changes: [
+          { path: '$.body.temperature', kind: 'removed', before: '0.7' },
+          { path: '$.headers.traceparent', kind: 'added', after: `W3C TID ${(state.drawerTraceId || '4bf92f35').slice(0, 8)}` },
+        ],
+      };
+    }
+
+    function setDrawerTab(tabKey) {
+      const next = tabKey === 'diff' ? 'diff' : 'overview';
+      state.drawerTab = next;
+      const ovBtn = q('#lv-dtab-overview');
+      const dfBtn = q('#lv-dtab-diff');
+      const ovPane = q('#lv-drawer-overview-pane');
+      const dfPane = q('#lv-drawer-diff-pane');
+      if (ovBtn) ovBtn.setAttribute('aria-selected', String(next === 'overview'));
+      if (dfBtn) dfBtn.setAttribute('aria-selected', String(next === 'diff'));
+      if (ovPane) ovPane.hidden = next !== 'overview';
+      if (dfPane) dfPane.hidden = next !== 'diff';
+    }
+
+    function renderDrawerTransformDiff(entry, model) {
+      const diffObj = resolveEntryTransformDiff(entry, model);
+      const changes = Array.isArray(diffObj?.changes) ? diffObj.changes : [];
+      const cntBadge = q('#lv-dtab-diff-count');
+      if (cntBadge) cntBadge.textContent = String(changes.length);
+      const addN = changes.filter(c => c.kind === 'added').length;
+      const remN = changes.filter(c => c.kind === 'removed').length;
+      const chgN = changes.filter(c => c.kind === 'changed').length;
+      const countsEl = q('#lv-tdiff-counts');
+      if (countsEl) countsEl.textContent = `+${addN} ADDED · -${remN} REMOVED · ~${chgN} CHANGED`;
+      const listEl = q('#lv-tdiff-list');
+      if (listEl) {
+        listEl.replaceChildren(...changes.map(c => {
+          const k = ['added', 'removed', 'changed'].includes(c.kind) ? c.kind : 'changed';
+          const row = document.createElement('div');
+          row.className = 'lv-tdiff-row';
+          row.dataset.change = k;
+          const head = document.createElement('div');
+          head.className = 'lv-tdiff-row-head';
+          const pathCode = document.createElement('code');
+          pathCode.className = 'lv-tdiff-path';
+          pathCode.textContent = scrubDiagString(c.path || 'payload');
+          const tag = document.createElement('span');
+          tag.className = 'lv-tdiff-kind';
+          tag.dataset.change = k;
+          tag.textContent = k === 'added' ? '+ ADDED' : k === 'removed' ? '- REMOVED' : '~ CHANGED';
+          head.append(pathCode, tag);
+          row.append(head);
+          const vals = document.createElement('div');
+          vals.className = 'lv-tdiff-vals';
+          if (c.before !== undefined) {
+            const bBox = document.createElement('div');
+            bBox.className = 'lv-tdiff-val before';
+            const bl = document.createElement('span'); bl.textContent = 'BEFORE';
+            const bc = document.createElement('code'); bc.textContent = stripBase64Inline(scrubDiagString(typeof c.before === 'object' ? JSON.stringify(c.before) : c.before));
+            bBox.append(bl, bc);
+            vals.append(bBox);
+          }
+          if (c.after !== undefined) {
+            const aBox = document.createElement('div');
+            aBox.className = 'lv-tdiff-val after';
+            const al = document.createElement('span'); al.textContent = 'AFTER';
+            const ac = document.createElement('code'); ac.textContent = stripBase64Inline(scrubDiagString(typeof c.after === 'object' ? JSON.stringify(c.after) : c.after));
+            aBox.append(al, ac);
+            vals.append(aBox);
+          }
+          row.append(vals);
+          return row;
+        }));
+      }
+      const bPre = q('#lv-tdiff-before');
+      const aPre = q('#lv-tdiff-after');
+      if (bPre) bPre.textContent = stripBase64Inline(JSON.stringify(scrubDiagValue(diffObj?.before || {}), null, 2));
+      if (aPre) aPre.textContent = stripBase64Inline(JSON.stringify(scrubDiagValue(diffObj?.after || {}), null, 2));
+    }
+
+    function openReplayDrawer(target, initialTab = null) {
       let entry = null;
       if (typeof target === 'number') {
         if (!state.events.length) return;
@@ -2220,6 +2515,8 @@
       }
       const pre = q('#lv-drawer-pre');
       if (pre) pre.textContent = JSON.stringify(model.scrubbed, null, 2);
+      renderDrawerTransformDiff(entry, model);
+      if (initialTab) setDrawerTab(initialTab);
       q('#lv-drawer-scrim')?.classList.add('open');
       const drawer = q('#lv-replay-drawer');
       if (drawer) { drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); }
@@ -2271,7 +2568,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.7 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.8 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -2294,8 +2591,8 @@
       if (!pill) return;
       const meta = statusLike?.kernel || {};
       const running = Boolean(meta.running);
-      const rawVer = String(meta.version || '5.7.0');
-      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.7'}`;
+      const rawVer = String(meta.version || '5.8.0');
+      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.8'}`;
       const summary = statusLike?.circuits?.summary || {};
       const openCount = Number(summary.open) || 0;
       const halfOpenCount = Number(summary.halfOpen) || 0;
@@ -2779,7 +3076,7 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.7 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v5.8 -${saved}% TOKEN`;
       }
       if (xray.cacheByProvider || xray.estimatedTokensSaved !== undefined) {
         renderCacheEconomics(xray.cacheByProvider, xray.estimatedTokensSaved);
@@ -3876,7 +4173,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.7 OTLP · Thinking Guard · MCP Min', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v5.8 Budget · Egress DLP · OTLP', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -4359,6 +4656,10 @@
         ...(Number.isFinite(metrics.thinkingRunawaysStopped) ? { thinkingRunawaysStopped: metrics.thinkingRunawaysStopped } : {}),
         ...(Number.isFinite(metrics.totalThinkingTokens) ? { totalThinkingTokens: metrics.totalThinkingTokens } : {}),
         ...(Number.isFinite(metrics.activeThinkingSessions) ? { activeThinkingSessions: metrics.activeThinkingSessions } : {}),
+        ...(metrics.budget && typeof metrics.budget === 'object' ? { budget: metrics.budget } : {}),
+        ...(Number.isFinite(metrics.egressSecretsDetected) ? { egressSecretsDetected: metrics.egressSecretsDetected } : {}),
+        ...(Number.isFinite(metrics.egressSecretsRedacted) ? { egressSecretsRedacted: metrics.egressSecretsRedacted } : {}),
+        ...(Number.isFinite(metrics.egressRequestsBlocked) ? { egressRequestsBlocked: metrics.egressRequestsBlocked } : {}),
         ...(Number.isFinite(metrics.totalPromptTokens) ? { totalPromptTokens: metrics.totalPromptTokens } : {}),
         ...(Number.isFinite(metrics.totalCachedTokens) ? { totalCachedTokens: metrics.totalCachedTokens } : {}),
         ...(Number.isFinite(metrics.totalCacheWriteTokens) ? { totalCacheWriteTokens: metrics.totalCacheWriteTokens } : {}),
@@ -4509,7 +4810,7 @@
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -4703,6 +5004,24 @@
           renderShieldRadar({ otlpSpansExported: nextExp, otlpSpansQueued: Number.isFinite(m.otlpSpansQueued) ? m.otlpSpansQueued : 0, shieldState: 'RECOVERED', lastEventText: `OTLP/JSON GenAI Batch Exported (${nextExp} Spans Total)` });
           pushEvent('VERIFY', `otlp_batch_exported · ${event.count || 1} GenAI spans flushed (W3C traceparent)`, `OTLP +${event.count || 1}`, `${Math.round(event.latencyMs || 6)}ms`, undefined, 'v5.7 OTLP GenAI Exporter', { kind: 'otlp', traceId: event.traceId, anomalyType: 'OTLP_GENAI_BATCH', routeId: event.routeId, model: event.model });
           triggerShieldSurge('recovered');
+        } else if (normEvent === 'budget_warning' || normEvent === 'budget_downgraded' || normEvent === 'budget_exceeded') {
+          const nextSt = normEvent === 'budget_exceeded' ? 'blocked' : normEvent === 'budget_downgraded' ? 'downgraded' : 'warning';
+          const nextBudget = m.budget && typeof m.budget === 'object'
+            ? m.budget
+            : { ...(st.budget || { enabled: true, maxUsd: 2.0, maxTokens: 250000 }), ...(Number.isFinite(event.estimatedUsd) ? { estimatedUsd: event.estimatedUsd } : {}), ...(Number.isFinite(event.maxUsd) ? { maxUsd: event.maxUsd } : {}), ...(Number.isFinite(event.ratio) ? { ratio: event.ratio } : {}), status: nextSt, estimated: true };
+          renderShieldRadar({ budget: nextBudget, shieldState: nextSt === 'blocked' ? 'ALERT' : 'FALLBACK', lastEventText: `Budget Governor ${nextSt.toUpperCase()} ($${Number(nextBudget.estimatedUsd || 0).toFixed(2)} / $${Number(nextBudget.maxUsd || 2).toFixed(2)})` });
+          pushEvent('PATCH', `${normEvent} · $${Number(nextBudget.estimatedUsd || 0).toFixed(2)}/$${Number(nextBudget.maxUsd || 2).toFixed(2)} (${Math.round(Number(nextBudget.ratio || 0) * 100)}%)`, 'BUDGET', '2ms', undefined, 'v5.8 Session Budget Governor', { kind: 'budget', traceId: event.traceId, anomalyType: 'SESSION_BUDGET_CAP', routeId: event.routeId, model: event.model, transformDiff: event.transformDiff || null });
+          triggerShieldSurge(nextSt === 'blocked' ? 'alert' : 'healing');
+        } else if (normEvent === 'egress_secret_detected') {
+          const cnt = Math.max(1, Number(event.count) || 1);
+          const mode = String(event.mode || 'audit').toLowerCase();
+          const nextDet = Number.isFinite(m.egressSecretsDetected) ? m.egressSecretsDetected : (st.egressSecretsDetected || 0) + cnt;
+          const nextRed = Number.isFinite(m.egressSecretsRedacted) ? m.egressSecretsRedacted : (st.egressSecretsRedacted || 0) + (mode === 'redact' ? cnt : 0);
+          const nextBlk = Number.isFinite(m.egressRequestsBlocked) ? m.egressRequestsBlocked : (st.egressRequestsBlocked || 0) + (mode === 'block' ? 1 : 0);
+          const cats = Array.isArray(event.categories) ? event.categories.slice(0, 4).join(', ') : 'SECRET';
+          renderShieldRadar({ egressSecretsDetected: nextDet, egressSecretsRedacted: nextRed, egressRequestsBlocked: nextBlk, shieldState: mode === 'block' ? 'ALERT' : 'RECOVERED', lastEventText: `Egress DLP (${mode.toUpperCase()}) · ${cnt} [${cats}] · 0 Leaks Upstream` });
+          pushEvent('PATCH', `egress_secret_detected · mode=${mode} count=${cnt} [${cats}] (0 secret values emitted)`, 'DLP FIX', '2ms', undefined, 'v5.8 Outbound Egress DLP Guard', { kind: 'dlp', traceId: event.traceId, anomalyType: 'EGRESS_SECRET_DETECTED', routeId: event.routeId, model: event.model, transformDiff: event.transformDiff || null });
+          triggerShieldSurge(mode === 'block' ? 'alert' : 'recovered');
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
@@ -5018,6 +5337,8 @@
 
     q('#lv-drawer-close')?.addEventListener('click', closeReplayDrawer);
     q('#lv-drawer-scrim')?.addEventListener('click', closeReplayDrawer);
+    q('#lv-dtab-overview')?.addEventListener('click', () => setDrawerTab('overview'));
+    q('#lv-dtab-diff')?.addEventListener('click', () => setDrawerTab('diff'));
     q('#lv-drawer-prev')?.addEventListener('click', () => stepReplayDrawer(-1));
     q('#lv-drawer-next')?.addEventListener('click', () => stepReplayDrawer(1));
     q('#lv-drawer-replay')?.addEventListener('click', replayDrawerSurge);
@@ -5059,6 +5380,9 @@
         { id: 'heal-passive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => { stage.querySelector('[data-heal-mode="passive"]')?.click(); } },
         { id: 'heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈直通', kbd: 'OFF', run: () => { stage.querySelector('[data-heal-mode="off"]')?.click(); } },
         { id: 'demo-tool-json', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireKernelDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+        { id: 'demo-egress-dlp', cat: 'DEMO', label: 'Fire v5.8 Demo: Egress DLP Redact', hint: '出站密钥与高熵敏感信息自动脱敏演练（零泄露）', kbd: 'v5.8', run: () => fireKernelDemoScenario('egress-dlp', triggerEgressDlpDemo) },
+        { id: 'demo-budget-guard', cat: 'DEMO', label: 'Fire v5.8 Demo: Budget Governor Downgrade', hint: '会话成本与 Token 限额预警/自动降档演练', kbd: 'v5.8', run: () => fireKernelDemoScenario('budget-guard', triggerBudgetDowngradeDemo) },
+        { id: 'budget-reset', cat: 'BUDGET', label: 'Reset Session Budget', hint: '清零当前会话滚动成本账本（POST /kernel/budget）', kbd: 'RESET', run: () => resetSessionBudget() },
         { id: 'otlp-export', cat: 'DIAGNOSTICS', label: 'Export OTLP/JSON GenAI Traces', hint: '导出标准 W3C OTLP/JSON 链路（Langfuse / Phoenix / Jaeger）', kbd: 'OTLP', run: () => exportOtlpBundle(64) },
         { id: 'demo-thinking-guard', cat: 'DEMO', label: 'Fire v5.7 Demo: Thinking-Runaway Guard', hint: '长思考失控预熔断与推理降档演练', kbd: 'v5.7', run: () => fireKernelDemoScenario('thinking-guard', triggerThinkingGuardDemo) },
         { id: 'demo-tool-minify', cat: 'DEMO', label: 'Fire v5.7 Demo: MCP Tool-Schema Minifier', hint: 'MCP 工具定义无损压缩与缓存前缀保活演练', kbd: 'v5.7', run: () => fireKernelDemoScenario('tool-minify', triggerToolMinifyDemo) },
@@ -5548,6 +5872,10 @@
       triggerThinkingGuardDemo,
       triggerToolMinifyDemo,
       triggerOtlpExportDemo,
+      triggerEgressDlpDemo,
+      triggerBudgetDowngradeDemo,
+      resetSessionBudget,
+      setDrawerTab,
       renderWaterfall,
       inspectNode: key => renderNodeDrilldown(key || null),
       replay: () => q('#lv-replay').click(),

@@ -53,6 +53,10 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   TOOL_SCHEMA_MINIFIED: 'tool_schema_minified',
   THINKING_RUNAWAY_STOPPED: 'thinking_runaway_stopped',
   OTLP_BATCH_EXPORTED: 'otlp_batch_exported',
+  BUDGET_WARNING: 'budget_warning',
+  BUDGET_DOWNGRADED: 'budget_downgraded',
+  BUDGET_EXCEEDED: 'budget_exceeded',
+  EGRESS_SECRET_DETECTED: 'egress_secret_detected',
 });
 
 const MEMO_MAX_ENTRY_BYTES = 128 * 1024;
@@ -305,6 +309,9 @@ class SessionScheduler extends EventEmitter {
       toolSchemaTokensSavedEst: 0,
       thinkingRunawaysStopped: 0,
       totalThinkingTokens: 0,
+      egressSecretsDetected: 0,
+      egressSecretsRedacted: 0,
+      egressRequestsBlocked: 0,
       totalInputTokens: 0,
       totalPromptTokens: 0,
       totalCachedTokens: 0,
@@ -328,6 +335,7 @@ class SessionScheduler extends EventEmitter {
 
     this._memoStatsProvider = null;
     this._otlpStatsProvider = null;
+    this._budgetStateProvider = null;
     this._onSpanFinished = null;
     this._onSpanUpdated = null;
     this._sloTuner = {
@@ -354,6 +362,46 @@ class SessionScheduler extends EventEmitter {
 
   setOtlpStatsProvider(fn) {
     this._otlpStatsProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setBudgetStateProvider(fn) {
+    this._budgetStateProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  getBudgetState() {
+    const fallback = {
+      enabled: false,
+      estimatedUsd: 0,
+      maxUsd: 2.0,
+      totalTokens: 0,
+      maxTokens: 250000,
+      ratio: 0,
+      status: 'ok',
+      warnings: 0,
+      downgrades: 0,
+      blocks: 0,
+      estimated: true,
+    };
+    if (!this._budgetStateProvider) return fallback;
+    try {
+      const st = this._budgetStateProvider();
+      if (!st || typeof st !== 'object') return fallback;
+      return {
+        enabled: Boolean(st.enabled),
+        estimatedUsd: Math.max(0, Number(st.estimatedUsd) || 0),
+        maxUsd: Math.max(0.0001, Number(st.maxUsd) || 2.0),
+        totalTokens: Math.max(0, Math.round(Number(st.totalTokens) || 0)),
+        maxTokens: Math.max(100, Math.round(Number(st.maxTokens) || 250000)),
+        ratio: Math.max(0, Number(st.ratio) || 0),
+        status: ['ok', 'warning', 'downgraded', 'blocked'].includes(st.status) ? st.status : 'ok',
+        warnings: Math.max(0, Math.floor(Number(st.warnings) || 0)),
+        downgrades: Math.max(0, Math.floor(Number(st.downgrades) || 0)),
+        blocks: Math.max(0, Math.floor(Number(st.blocks) || 0)),
+        estimated: true,
+      };
+    } catch {
+      return fallback;
+    }
   }
 
   setSpanFinishedListener(onFinished, onUpdated = null) {
@@ -632,6 +680,9 @@ class SessionScheduler extends EventEmitter {
       thinkingActive: session.thinkingActive,
       thinkingRunaway: session.thinkingRunaway,
       toolsMinified: session.toolsMinified,
+      dlpRedacted: session.dlpRedacted,
+      budgetAction: session.budgetAction,
+      transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
       error: session.error,
@@ -728,6 +779,9 @@ class SessionScheduler extends EventEmitter {
       thinkingActive: false,
       thinkingRunaway: false,
       toolsMinified: false,
+      dlpRedacted: false,
+      budgetAction: null,
+      transformDiff: null,
       _countedThinkingTokens: 0,
       _cascadeRecorded: false,
       _phases: {
@@ -1906,6 +1960,210 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  setSessionTransformDiff(sessionId, transformDiff) {
+    const session = this._sessions.get(sessionId);
+    if (!session) return null;
+    if (!transformDiff || typeof transformDiff !== 'object' || !Array.isArray(transformDiff.changes) || transformDiff.changes.length === 0) {
+      session.transformDiff = null;
+      return null;
+    }
+    const sanitized = scrubValue({
+      before: transformDiff.before && typeof transformDiff.before === 'object' ? transformDiff.before : {},
+      after: transformDiff.after && typeof transformDiff.after === 'object' ? transformDiff.after : {},
+      changes: transformDiff.changes.slice(0, 16).map((c) => {
+        const row = {
+          path: scrubText(String(c?.path || '')).slice(0, 80),
+          kind: ['added', 'removed', 'changed'].includes(c?.kind) ? c.kind : 'changed',
+        };
+        if (c && c.before !== undefined) row.before = c.before;
+        if (c && c.after !== undefined) row.after = c.after;
+        return row;
+      }),
+    });
+    session.transformDiff = sanitized;
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].transformDiff = sanitized;
+        break;
+      }
+    }
+    return sanitized;
+  }
+
+  recordBudgetWarning(sessionId, {
+    estimatedUsd = 0,
+    maxUsd = 2.0,
+    totalTokens = 0,
+    maxTokens = 250000,
+    ratio = 0,
+    routeId = '',
+    model = '',
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      session.budgetAction = 'warn';
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.budgetAction = 'warn';
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.BUDGET_WARNING, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      estimatedUsd: Math.max(0, Number(estimatedUsd) || 0),
+      maxUsd: Math.max(0.0001, Number(maxUsd) || 2.0),
+      totalTokens: Math.max(0, Math.round(Number(totalTokens) || 0)),
+      maxTokens: Math.max(100, Math.round(Number(maxTokens) || 250000)),
+      ratio: round4(Math.max(0, Number(ratio) || 0)),
+      reason: scrubText(reason).slice(0, 180),
+      estimated: true,
+    });
+  }
+
+  recordBudgetDowngraded(sessionId, {
+    estimatedUsd = 0,
+    maxUsd = 2.0,
+    totalTokens = 0,
+    maxTokens = 250000,
+    ratio = 0,
+    fromModel = '',
+    toModel = '',
+    fromRouteId = '',
+    toRouteId = '',
+    effort = 'low',
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    this._pendingHealEvents += 1;
+    if (session) {
+      session.budgetAction = 'downgraded';
+      if (toModel) session.actualModel = scrubText(toModel).slice(0, 96);
+      if (effort) session.reasoningEffort = scrubText(String(effort).toUpperCase()).slice(0, 16);
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.budgetAction = 'downgraded';
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.BUDGET_DOWNGRADED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      fromModel: scrubText(fromModel || session?.model || '').slice(0, 96),
+      toModel: scrubText(toModel || session?.actualModel || session?.model || '').slice(0, 96),
+      fromRouteId: scrubText(fromRouteId).slice(0, 64),
+      toRouteId: scrubText(toRouteId || fromRouteId).slice(0, 64),
+      routeId: scrubText(toRouteId || fromRouteId).slice(0, 64),
+      effort: scrubText(effort).slice(0, 16),
+      estimatedUsd: Math.max(0, Number(estimatedUsd) || 0),
+      maxUsd: Math.max(0.0001, Number(maxUsd) || 2.0),
+      totalTokens: Math.max(0, Math.round(Number(totalTokens) || 0)),
+      maxTokens: Math.max(100, Math.round(Number(maxTokens) || 250000)),
+      ratio: round4(Math.max(0, Number(ratio) || 0)),
+      reason: scrubText(reason).slice(0, 180),
+      estimated: true,
+    });
+  }
+
+  recordBudgetExceeded(sessionId, {
+    estimatedUsd = 0,
+    maxUsd = 2.0,
+    totalTokens = 0,
+    maxTokens = 250000,
+    ratio = 0,
+    routeId = '',
+    model = '',
+    reason = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      session.budgetAction = 'blocked';
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.budgetAction = 'blocked';
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.BUDGET_EXCEEDED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      estimatedUsd: Math.max(0, Number(estimatedUsd) || 0),
+      maxUsd: Math.max(0.0001, Number(maxUsd) || 2.0),
+      totalTokens: Math.max(0, Math.round(Number(totalTokens) || 0)),
+      maxTokens: Math.max(100, Math.round(Number(maxTokens) || 250000)),
+      ratio: round4(Math.max(0, Number(ratio) || 0)),
+      reason: scrubText(reason).slice(0, 180),
+      estimated: true,
+    });
+  }
+
+  recordEgressSecretDetected(sessionId, {
+    mode = 'audit',
+    count = 0,
+    redactedCount = 0,
+    blocked = false,
+    categories = [],
+    fieldPaths = [],
+    routeId = '',
+    model = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    const matchCount = Math.max(0, Math.round(Number(count) || 0));
+    const redCount = Math.max(0, Math.round(Number(redactedCount) || 0));
+    this._totals.egressSecretsDetected += matchCount;
+    this._totals.egressSecretsRedacted += redCount;
+    if (blocked) {
+      this._totals.egressRequestsBlocked += 1;
+    }
+    if (redCount > 0 || blocked) {
+      this._pendingHealEvents += 1;
+    }
+    if (session) {
+      if (redCount > 0) session.dlpRedacted = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        if (redCount > 0) this._waterfall[i].flags.dlpRedacted = true;
+        break;
+      }
+    }
+    // Strictly emit ONLY categories & fieldPaths — NEVER matched secret values!
+    const safeCategories = Array.isArray(categories)
+      ? categories.slice(0, 16).map((c) => scrubText(String(c || '')).slice(0, 32)).filter(Boolean)
+      : [];
+    const safePaths = Array.isArray(fieldPaths)
+      ? fieldPaths.slice(0, 16).map((p) => scrubText(String(p || '')).slice(0, 96)).filter(Boolean)
+      : [];
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.EGRESS_SECRET_DETECTED, {
+      sessionId: sessionId || '',
+      client: session?.client || 'AI Client',
+      mode: ['audit', 'redact', 'block'].includes(mode) ? mode : 'audit',
+      count: matchCount,
+      redactedCount: redCount,
+      blocked: Boolean(blocked),
+      categories: safeCategories,
+      fieldPaths: safePaths,
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+    });
+  }
+
   _pushWaterfallEntry(session) {
     if (!session) return;
     const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
@@ -1959,7 +2217,10 @@ class SessionScheduler extends EventEmitter {
         mediaRepaired: Boolean(session.mediaRepaired),
         thinkingRunaway: Boolean(session.thinkingRunaway),
         toolsMinified: Boolean(session.toolsMinified),
+        dlpRedacted: Boolean(session.dlpRedacted),
+        budgetAction: session.budgetAction || null,
       },
+      transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
     };
     this._waterfall.push(entry);
     while (this._waterfall.length > this.maxWaterfall) {
@@ -2240,6 +2501,7 @@ class SessionScheduler extends EventEmitter {
       : null;
 
     const otlpStats = this.getOtlpStats();
+    const budgetState = this.getBudgetState();
     let activeThinkingSessions = 0;
     for (const s of active) {
       if (s.thinkingActive) activeThinkingSessions += 1;
@@ -2283,6 +2545,13 @@ class SessionScheduler extends EventEmitter {
       thinkingRunawaysStopped: this._totals.thinkingRunawaysStopped,
       totalThinkingTokens: this._totals.totalThinkingTokens,
       activeThinkingSessions,
+      budgetUsd: budgetState.estimatedUsd,
+      budgetMaxUsd: budgetState.maxUsd,
+      budgetRatio: budgetState.ratio,
+      budgetStatus: budgetState.status,
+      egressSecretsDetected: this._totals.egressSecretsDetected,
+      egressSecretsRedacted: this._totals.egressSecretsRedacted,
+      egressRequestsBlocked: this._totals.egressRequestsBlocked,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -2368,17 +2637,19 @@ class SessionScheduler extends EventEmitter {
       ...w,
       phases: { ...w.phases },
       flags: { ...w.flags },
+      transformDiff: w.transformDiff ? scrubValue(w.transformDiff) : null,
     }));
 
     const memoStats = this.getMemoStats();
     const otlpStats = this.getOtlpStats();
+    const budgetState = this.getBudgetState();
     const sloTuner = this.getSloTunerState();
     const activeThinkingSessions = activeSessions.filter((s) => s.thinkingActive).length;
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.7.0',
+        version: kernelMeta.version || '5.8.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -2431,6 +2702,10 @@ class SessionScheduler extends EventEmitter {
         thinkingRunawaysStopped: this._totals.thinkingRunawaysStopped,
         totalThinkingTokens: this._totals.totalThinkingTokens,
         activeThinkingSessions,
+        budget: budgetState,
+        egressSecretsDetected: this._totals.egressSecretsDetected,
+        egressSecretsRedacted: this._totals.egressSecretsRedacted,
+        egressRequestsBlocked: this._totals.egressRequestsBlocked,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

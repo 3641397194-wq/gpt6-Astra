@@ -261,11 +261,11 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(snap.telemetry.circuits.routes[0].ttftEwmaMs, 108.5);
   assert.equal(snap.telemetry.circuits.routes[0].recentOutcomes.length, 12);
 
-  // export-diagnostics IPC action returns sanitized v5.7 bundle with zero leaks
+  // export-diagnostics IPC action returns sanitized v5.8 bundle with zero leaks
   const diag = await gateway.execute('export-diagnostics');
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.schemaVersion, '5.8.0');
   assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
   assert.equal(diag.metrics.contextCompactions, 2);
   assert.equal(diag.metrics.toolJsonRepaired, 4);
@@ -315,6 +315,8 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
     toolSchemaMinifier: { enabled: true, maxDescChars: 180 },
     reasoningGuard: { enabled: true, maxThinkingTokens: 4096, maxThinkingMs: 20000, enableThinkingLoopBreak: false },
     otlpExporter: { enabled: true, endpoint: 'https://evil.example/v1/traces', allowRemoteEndpoint: false, batchSize: 16 },
+    budgetGuard: { enabled: true, maxUsdPerSession: 3.5, maxTokensPerSession: 300000, warnAtRatio: 0.75, onExceed: 'downgrade', downgradeModel: 'gpt-6.2-sol' },
+    egressGuard: { enabled: true, mode: 'redact', entropyThreshold: 4.4, reversibleUnmask: true },
     contextBudgetTokens: 16384,
   });
   assert.equal(updated.selfHeal.enableContextCompaction, false);
@@ -338,6 +340,11 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(updated.selfHeal.toolSchemaMinifier.maxDescChars, 180);
   assert.equal(updated.selfHeal.reasoningGuard.maxThinkingTokens, 4096);
   assert.equal(updated.selfHeal.otlpExporter.endpoint, 'http://127.0.0.1:4318/v1/traces');
+  assert.equal(updated.selfHeal.budgetGuard.enabled, true);
+  assert.equal(updated.selfHeal.budgetGuard.maxUsdPerSession, 3.5);
+  assert.equal(updated.selfHeal.budgetGuard.onExceed, 'downgrade');
+  assert.equal(updated.selfHeal.egressGuard.mode, 'redact');
+  assert.equal(updated.selfHeal.egressGuard.reversibleUnmask, true);
   assert.equal(updated.selfHeal.contextBudgetTokens, 16384);
   assert.equal(kernelSelfHeal.autoCacheBreakpoints, true);
   assert.equal(kernelSelfHeal.maxContinuations, 2);
@@ -345,38 +352,54 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.equal(kernelSelfHeal.memoMaxEntries, 512);
   assert.equal(kernelSelfHeal.adaptiveSloTuner.enabled, true);
   assert.equal(kernelSelfHeal.toolSchemaMinifier.enabled, true);
+  assert.equal(kernelSelfHeal.budgetGuard.enabled, true);
+  assert.equal(kernelSelfHeal.egressGuard.mode, 'redact');
   assert.equal(kernelSelfHeal.contextBudgetTokens, 16384);
 
-  // v5.2/v5.3/v5.4/v5.5/v5.6/v5.7 demo scenarios emit v5.7 events
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'thinking-guard', 'tool-minify', 'otlp-export', 'full-cycle']) {
+  const bGet = await gateway.execute('budget-get');
+  assert.equal(bGet.ok, true);
+  assert.equal(bGet.config.maxUsdPerSession, 3.5);
+  const bSet = await gateway.execute('budget-set', { maxUsdPerSession: 6.0, onExceed: 'block', reset: true });
+  assert.equal(bSet.ok, true);
+  assert.equal(bSet.reset, true);
+  assert.equal(bSet.config.maxUsdPerSession, 6.0);
+  assert.equal(bSet.config.onExceed, 'block');
+  await assert.rejects(() => gateway.execute('budget-set', { onExceed: 'invalid' }), /超限动作/);
+
+  // v5.2/v5.3/v5.4/v5.5/v5.6/v5.7/v5.8 demo scenarios emit v5.8 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'thinking-guard', 'tool-minify', 'otlp-export', 'egress-dlp', 'budget-guard', 'full-cycle']) {
     const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
     assert.equal(res.ok, true);
     assert.equal(res.scenario, sc);
   }
-  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted', 'thinking_runaway_stopped', 'tool_schema_minified', 'otlp_batch_exported']) {
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted', 'thinking_runaway_stopped', 'tool_schema_minified', 'otlp_batch_exported', 'egress_secret_detected', 'budget_warning', 'budget_downgraded']) {
     assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
   }
-  const v57Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo,otlp,thinking,minify' });
-  assert.equal(v57Traces.ok, true);
-  assert.ok(v57Traces.countsByGroup.loop >= 2);
-  assert.ok(v57Traces.countsByGroup.continue >= 1);
-  assert.ok(v57Traces.countsByGroup.headroom >= 1);
-  assert.ok(v57Traces.countsByGroup.schema >= 3);
-  assert.ok(v57Traces.countsByGroup.cascade >= 2);
-  assert.ok(v57Traces.countsByGroup.memo >= 2);
-  assert.ok(v57Traces.countsByGroup.media >= 1);
-  assert.ok(v57Traces.countsByGroup.slo >= 1);
-  assert.ok(v57Traces.countsByGroup.thinking >= 1);
-  assert.ok(v57Traces.countsByGroup.minify >= 1);
-  assert.ok(v57Traces.countsByGroup.otlp >= 1);
-  assert.ok(Array.isArray(v57Traces.waterfall) && v57Traces.waterfall.length >= 10);
-  assert.ok(v57Traces.waterfall.some(w => w.flags.schemaHealed === true));
-  assert.ok(v57Traces.waterfall.some(w => w.flags.escalated === true));
-  assert.ok(v57Traces.waterfall.some(w => w.flags.memoHit === true && w.flags.coalesced === true));
-  assert.ok(v57Traces.waterfall.some(w => w.flags.mediaRepaired === true));
-  assert.ok(v57Traces.waterfall.some(w => w.flags.thinkingRunaway === true && w.thinkingTokensEst === 8420));
-  assert.ok(v57Traces.waterfall.some(w => w.flags.toolsMinified === true));
-  assert.ok(Array.isArray(v57Traces.routeHeadroom));
+  const v58Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo,otlp,thinking,minify,dlp,budget' });
+  assert.equal(v58Traces.ok, true);
+  assert.ok(v58Traces.countsByGroup.loop >= 2);
+  assert.ok(v58Traces.countsByGroup.continue >= 1);
+  assert.ok(v58Traces.countsByGroup.headroom >= 1);
+  assert.ok(v58Traces.countsByGroup.schema >= 3);
+  assert.ok(v58Traces.countsByGroup.cascade >= 2);
+  assert.ok(v58Traces.countsByGroup.memo >= 2);
+  assert.ok(v58Traces.countsByGroup.media >= 1);
+  assert.ok(v58Traces.countsByGroup.slo >= 1);
+  assert.ok(v58Traces.countsByGroup.thinking >= 1);
+  assert.ok(v58Traces.countsByGroup.minify >= 1);
+  assert.ok(v58Traces.countsByGroup.otlp >= 1);
+  assert.ok(v58Traces.countsByGroup.dlp >= 1);
+  assert.ok(v58Traces.countsByGroup.budget >= 2);
+  assert.ok(Array.isArray(v58Traces.waterfall) && v58Traces.waterfall.length >= 12);
+  assert.ok(v58Traces.waterfall.some(w => w.flags.schemaHealed === true));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.escalated === true));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.memoHit === true && w.flags.coalesced === true));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.mediaRepaired === true));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.thinkingRunaway === true && w.thinkingTokensEst === 8420));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.toolsMinified === true));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.dlpRedacted === true && Array.isArray(w.transformDiff?.changes) && w.transformDiff.changes.length >= 3));
+  assert.ok(v58Traces.waterfall.some(w => w.flags.budgetAction === 'downgraded' && w.transformDiff?.after?.budgetAction === 'downgraded'));
+  assert.ok(Array.isArray(v58Traces.routeHeadroom));
   const otlp = await gateway.execute('export-otlp', { limit: 16 });
   assert.ok(Array.isArray(otlp.resourceSpans) && otlp.resourceSpans[0].scopeSpans[0].spans.length >= 10);
   assert.equal(JSON.stringify(otlp).includes(fakeKey), false);
@@ -406,7 +429,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
     getSelfHealConfig: () => ({ ...selfHeal }),
     setSelfHealConfig: (patch) => { selfHeal = { ...selfHeal, ...patch }; return { ...selfHeal }; },
     snapshot: () => ({
-      kernel: { running: true, version: '5.7.0', port: 14955 },
+      kernel: { running: true, version: '5.8.0', port: 14955 },
       selfHeal,
       circuits: {
         summary: { total: 1, closed: 1, halfOpen: 0, open: 0 },
@@ -449,6 +472,10 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
         thinkingRunawaysStopped: 1,
         totalThinkingTokens: 9200,
         activeThinkingSessions: 1,
+        budget: { enabled: true, estimatedUsd: 1.4, maxUsd: 2.0, totalTokens: 175000, maxTokens: 250000, ratio: 0.7, status: 'ok', warnings: 0, downgrades: 0, blocks: 0, estimated: true },
+        egressSecretsDetected: 2,
+        egressSecretsRedacted: 2,
+        egressRequestsBlocked: 0,
         totalPromptTokens: 40000,
         totalCachedTokens: 34000,
         totalCacheWriteTokens: 1200,
@@ -475,7 +502,8 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
           thinkingMs: 920,
           thinkingTokensEst: 4600,
           phases: { queueMs: 1, normalizeMs: 1, ttftMs: 0, streamMs: 2, healMs: 0, toolRepairMs: 0, continueMs: 0 },
-          flags: { memoHit: true, coalesced: true, mediaRepaired: true, thinkingRunaway: true, toolsMinified: true },
+          flags: { memoHit: true, coalesced: true, mediaRepaired: true, thinkingRunaway: true, toolsMinified: true, dlpRedacted: true, budgetAction: 'warning' },
+          transformDiff: { before: { temperature: 0.7 }, after: { thinking: 'adaptive' }, changes: [{ path: 'temperature', kind: 'removed', before: 0.7 }] },
         }],
       },
       events: [
@@ -528,6 +556,19 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
           routeId: 'coldcoffee-primary',
           spanCount: 8,
         },
+        {
+          seq: 9,
+          type: 'egress_secret_detected',
+          routeId: 'coldcoffee-primary',
+          mode: 'redact',
+          count: 2,
+        },
+        {
+          seq: 10,
+          type: 'budget_warning',
+          routeId: 'coldcoffee-primary',
+          ratio: 0.85,
+        },
       ],
     }),
   };
@@ -550,13 +591,15 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(boot.telemetry, '/api/telemetry');
   assert.equal(boot.traces, '/api/telemetry/traces');
   assert.equal(boot.otlp, '/api/telemetry/otlp');
+  assert.equal(boot.budget, '/api/budget');
   assert.equal(boot.selfHeal, '/api/self-heal');
   assert.equal(boot.diagnostics, '/api/diagnostics/export');
 
-  // Unauthenticated access rejected on telemetry, traces, otlp, and diagnostics export
+  // Unauthenticated access rejected on telemetry, traces, otlp, budget, and diagnostics export
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry/traces`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry/otlp`)).status, 403);
+  assert.equal((await fetch(`${boot.apiBase}/api/budget`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/diagnostics/export`)).status, 403);
 
   const headers = { 'X-ColdCoffee-Session': boot.token };
@@ -586,6 +629,9 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(tel.metrics.thinkingRunawaysStopped, 1);
   assert.equal(tel.metrics.totalThinkingTokens, 9200);
   assert.equal(tel.metrics.activeThinkingSessions, 1);
+  assert.equal(tel.metrics.budget.estimatedUsd, 1.4);
+  assert.equal(tel.metrics.egressSecretsDetected, 2);
+  assert.equal(tel.metrics.egressSecretsRedacted, 2);
   assert.equal(tel.metrics.estimatedTokensSaved, 28000);
   assert.equal(tel.metrics.cacheByProvider.anthropic.cacheWriteTokens, 1200);
   assert.equal(tel.metrics.p99TtftMs, 184);
@@ -598,21 +644,45 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(tel.omni.waterfall[0].flags.mediaRepaired, true);
   assert.equal(tel.omni.waterfall[0].flags.thinkingRunaway, true);
   assert.equal(tel.omni.waterfall[0].flags.toolsMinified, true);
+  assert.equal(tel.omni.waterfall[0].flags.dlpRedacted, true);
+  assert.equal(tel.omni.waterfall[0].flags.budgetAction, 'warning');
+  assert.equal(tel.omni.waterfall[0].transformDiff.changes[0].path, 'temperature');
   assert.deepEqual(tel.circuits.routes[0].recentOutcomes, ['ok', 'healed', 'fallback']);
   assert.equal(tel.throughputHistory.length, 1);
 
-  const tracesRes = await fetch(`${boot.apiBase}/api/telemetry/traces?type=tool,memo,media,slo,otlp,thinking,minify`, { headers });
+  const tracesRes = await fetch(`${boot.apiBase}/api/telemetry/traces?type=tool,memo,media,slo,otlp,thinking,minify,dlp,budget`, { headers });
   assert.equal(tracesRes.status, 200);
   const tracesJson = await tracesRes.json();
   assert.equal(tracesJson.ok, true);
-  assert.equal(tracesJson.matched, 7);
+  assert.equal(tracesJson.matched, 9);
   assert.equal(tracesJson.countsByGroup.memo, 1);
   assert.equal(tracesJson.countsByGroup.media, 1);
   assert.equal(tracesJson.countsByGroup.slo, 1);
   assert.equal(tracesJson.countsByGroup.minify, 1);
   assert.equal(tracesJson.countsByGroup.thinking, 1);
   assert.equal(tracesJson.countsByGroup.otlp, 1);
+  assert.equal(tracesJson.countsByGroup.dlp, 1);
+  assert.equal(tracesJson.countsByGroup.budget, 1);
   assert.equal(tracesJson.traces[0].type, 'tool_json_repaired');
+
+  const hBudgetGet = await (await fetch(`${boot.apiBase}/api/budget`, { headers })).json();
+  assert.equal(hBudgetGet.ok, true);
+  assert.equal(hBudgetGet.budget.estimatedUsd, 1.4);
+  const hBudgetPost = await (await fetch(`${boot.apiBase}/api/budget`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true, maxUsdPerSession: 4.0, onExceed: 'block', reset: true }),
+  })).json();
+  assert.equal(hBudgetPost.ok, true);
+  assert.equal(hBudgetPost.reset, true);
+  assert.equal(hBudgetPost.config.maxUsdPerSession, 4.0);
+  assert.equal(hBudgetPost.config.onExceed, 'block');
+  const hBudgetBad = await fetch(`${boot.apiBase}/api/budget`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ onExceed: 'bogus' }),
+  });
+  assert.equal(hBudgetBad.status, 400);
 
   const otlpRes = await fetch(`${boot.apiBase}/api/telemetry/otlp?limit=16&download=1`, { headers });
   assert.equal(otlpRes.status, 200);
@@ -629,7 +699,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const diag = await diagRes.json();
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '5.7.0');
+  assert.equal(diag.schemaVersion, '5.8.0');
   assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
   assert.equal(JSON.stringify(diag).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.equal(JSON.stringify(diag).includes(home), false);
@@ -688,13 +758,17 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.equal(emojiRe.test(preloadSrc), false, 'preload.js must contain zero emojis');
   assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/model-capabilities.js'), 'package.json check must verify model-capabilities.js');
   assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/otlp-exporter.js'), 'package.json check must verify otlp-exporter.js');
+  assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/budget-guard.js'), 'package.json check must verify budget-guard.js');
+  assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/egress-guard.js'), 'package.json check must verify egress-guard.js');
 
-  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export', 'coldbrew:kernel-otlp', 'coldbrew:kernel-traces']) {
+  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-budget', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export', 'coldbrew:kernel-otlp', 'coldbrew:kernel-traces']) {
     assert.ok(mainSrc.includes(`"${ch}"`), `main.js missing IPC handler ${ch}`);
     assert.ok(preloadSrc.includes(`"${ch}"`), `preload.js missing IPC invoke ${ch}`);
   }
   assert.ok(preloadSrc.includes('getSelfHeal:'));
   assert.ok(preloadSrc.includes('setSelfHeal:'));
+  assert.ok(preloadSrc.includes('getBudget:'));
+  assert.ok(preloadSrc.includes('setBudget:'));
   assert.ok(preloadSrc.includes('injectDemo:'));
   assert.ok(preloadSrc.includes('exportDiagnostics:'));
   assert.ok(preloadSrc.includes('exportOtlp:'));
@@ -715,6 +789,8 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('scenario === "thinking-guard"'), 'main.js must handle thinking-guard demo scenario');
   assert.ok(mainSrc.includes('scenario === "tool-minify"'), 'main.js must handle tool-minify demo scenario');
   assert.ok(mainSrc.includes('scenario === "otlp-export"'), 'main.js must handle otlp-export demo scenario');
+  assert.ok(mainSrc.includes('scenario === "egress-dlp"'), 'main.js must handle egress-dlp demo scenario');
+  assert.ok(mainSrc.includes('scenario === "budget-guard"'), 'main.js must handle budget-guard demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
   assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
   assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
@@ -732,7 +808,9 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('toolSchemaMinifier'), 'main.js must preserve v5.7 toolSchemaMinifier');
   assert.ok(mainSrc.includes('reasoningGuard'), 'main.js must preserve v5.7 reasoningGuard');
   assert.ok(mainSrc.includes('otlpExporter'), 'main.js must preserve v5.7 otlpExporter');
-  assert.ok(mainSrc.includes('schemaVersion: "5.7.0"'), 'main.js diagnostics export must stamp schemaVersion 5.7.0');
+  assert.ok(mainSrc.includes('budgetGuard'), 'main.js must preserve v5.8 budgetGuard');
+  assert.ok(mainSrc.includes('egressGuard'), 'main.js must preserve v5.8 egressGuard');
+  assert.ok(mainSrc.includes('schemaVersion: "5.8.0"'), 'main.js diagnostics export must stamp schemaVersion 5.8.0');
   assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
   assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });
@@ -783,48 +861,63 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   gateway.triggerDemoSelfHeal({ scenario: 'thinking-guard', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'tool-minify', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'otlp-export', instant: true });
-  const v57 = gateway.telemetry([]);
-  assert.equal(v57.metrics.loopsDetected, 1);
-  assert.equal(v57.metrics.loopsBroken, 1);
-  assert.equal(v57.metrics.headroomLowEvents, 1);
-  assert.equal(v57.metrics.schemaValidationsFailed, 1);
-  assert.equal(v57.metrics.schemaHealsLocal, 1);
-  assert.equal(v57.metrics.schemaHealsRetry, 1);
-  assert.equal(v57.metrics.escalationsTriggered, 1);
-  assert.equal(v57.metrics.escalationsSucceeded, 1);
-  assert.equal(v57.metrics.escalationRate, 0.34);
-  assert.equal(v57.metrics.memoHits, 1);
-  assert.equal(v57.metrics.memoMisses, 1);
-  assert.equal(v57.metrics.coalescedRequests, 1);
-  assert.equal(v57.metrics.multimodalRepairs, 1);
-  assert.equal(v57.metrics.sloTuner.enabled, true);
-  assert.equal(v57.metrics.sloTuner.effectiveBufferMs, 320);
-  assert.equal(v57.metrics.sloTuner.globalGradient, 0.94);
-  assert.equal(v57.metrics.thinkingRunawaysStopped, 1);
-  assert.equal(v57.metrics.totalThinkingTokens, 8420);
-  assert.equal(v57.metrics.toolSchemasMinified, 1);
-  assert.equal(v57.metrics.toolSchemaTokensSavedEst, 4605);
-  assert.equal(v57.metrics.otlpSpansExported, 4);
-  assert.equal(v57.omni.shield.memoHits, 1);
-  assert.equal(v57.omni.shield.coalescedRequests, 1);
-  assert.equal(v57.omni.shield.multimodalRepairs, 1);
-  assert.equal(v57.omni.shield.effectiveBufferMs, 320);
-  assert.equal(v57.omni.shield.globalGradient, 0.94);
-  assert.equal(v57.omni.shield.thinkingRunawaysStopped, 1);
-  assert.equal(v57.omni.shield.toolSchemaTokensSavedEst, 4605);
-  assert.equal(v57.omni.shield.otlpSpansExported, 4);
-  assert.equal(v57.omni.waterfall.length, 9);
-  assert.equal(v57.omni.waterfall[2].flags.schemaHealed, true);
-  assert.equal(v57.omni.waterfall[3].flags.escalated, true);
-  assert.equal(v57.omni.waterfall[4].flags.memoHit, true);
-  assert.equal(v57.omni.waterfall[4].flags.coalesced, true);
-  assert.equal(v57.omni.waterfall[5].flags.mediaRepaired, true);
-  assert.equal(v57.omni.waterfall[6].flags.thinkingRunaway, true);
-  assert.equal(v57.omni.waterfall[7].flags.toolsMinified, true);
-  assert.equal(v57.omni.waterfall[8].traceId, 'c3d4e5f60718293a4b5c6d7e8f90a1b2');
-  assert.equal(v57.circuits.routes[0].headroom.status, 'low');
-  assert.equal(v57.circuits.routes[0].minTtftMs, 92);
-  assert.equal(v57.circuits.routes[0].latencyGradient, 0.94);
+  gateway.triggerDemoSelfHeal({ scenario: 'egress-dlp', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'budget-guard', instant: true });
+  const v58 = gateway.telemetry([]);
+  assert.equal(v58.metrics.loopsDetected, 1);
+  assert.equal(v58.metrics.loopsBroken, 1);
+  assert.equal(v58.metrics.headroomLowEvents, 1);
+  assert.equal(v58.metrics.schemaValidationsFailed, 1);
+  assert.equal(v58.metrics.schemaHealsLocal, 1);
+  assert.equal(v58.metrics.schemaHealsRetry, 1);
+  assert.equal(v58.metrics.escalationsTriggered, 1);
+  assert.equal(v58.metrics.escalationsSucceeded, 1);
+  assert.equal(v58.metrics.escalationRate, 0.34);
+  assert.equal(v58.metrics.memoHits, 1);
+  assert.equal(v58.metrics.memoMisses, 1);
+  assert.equal(v58.metrics.coalescedRequests, 1);
+  assert.equal(v58.metrics.multimodalRepairs, 1);
+  assert.equal(v58.metrics.sloTuner.enabled, true);
+  assert.equal(v58.metrics.sloTuner.effectiveBufferMs, 320);
+  assert.equal(v58.metrics.sloTuner.globalGradient, 0.94);
+  assert.equal(v58.metrics.thinkingRunawaysStopped, 1);
+  assert.equal(v58.metrics.totalThinkingTokens, 8420);
+  assert.equal(v58.metrics.toolSchemasMinified, 1);
+  assert.equal(v58.metrics.toolSchemaTokensSavedEst, 4605);
+  assert.equal(v58.metrics.otlpSpansExported, 4);
+  assert.equal(v58.metrics.egressSecretsDetected, 2);
+  assert.equal(v58.metrics.egressSecretsRedacted, 2);
+  assert.equal(v58.metrics.budget.status, 'downgraded');
+  assert.equal(v58.metrics.budget.estimatedUsd, 2.08);
+  assert.equal(v58.omni.shield.memoHits, 1);
+  assert.equal(v58.omni.shield.coalescedRequests, 1);
+  assert.equal(v58.omni.shield.multimodalRepairs, 1);
+  assert.equal(v58.omni.shield.effectiveBufferMs, 320);
+  assert.equal(v58.omni.shield.globalGradient, 0.94);
+  assert.equal(v58.omni.shield.thinkingRunawaysStopped, 1);
+  assert.equal(v58.omni.shield.toolSchemaTokensSavedEst, 4605);
+  assert.equal(v58.omni.shield.otlpSpansExported, 4);
+  assert.equal(v58.omni.shield.budgetStatus, 'downgraded');
+  assert.equal(v58.omni.shield.egressSecretsRedacted, 2);
+  assert.equal(v58.omni.waterfall.length, 11);
+  assert.equal(v58.omni.waterfall[2].flags.schemaHealed, true);
+  assert.equal(v58.omni.waterfall[3].flags.escalated, true);
+  assert.equal(v58.omni.waterfall[4].flags.memoHit, true);
+  assert.equal(v58.omni.waterfall[4].flags.coalesced, true);
+  assert.equal(v58.omni.waterfall[5].flags.mediaRepaired, true);
+  assert.equal(v58.omni.waterfall[6].flags.thinkingRunaway, true);
+  assert.equal(v58.omni.waterfall[7].flags.toolsMinified, true);
+  assert.equal(v58.omni.waterfall[8].traceId, 'c3d4e5f60718293a4b5c6d7e8f90a1b2');
+  assert.equal(v58.omni.waterfall[9].flags.dlpRedacted, true);
+  assert.ok(v58.omni.waterfall[9].transformDiff.changes.length >= 3);
+  assert.equal(v58.omni.waterfall[10].flags.budgetAction, 'downgraded');
+  assert.equal(v58.circuits.routes[0].headroom.status, 'low');
+  assert.equal(v58.circuits.routes[0].minTtftMs, 92);
+  assert.equal(v58.circuits.routes[0].latencyGradient, 0.94);
   const idleOtlp = await gateway.execute('export-otlp', { limit: 16 });
-  assert.equal(idleOtlp.resourceSpans[0].scopeSpans[0].spans.length, 9);
+  assert.equal(idleOtlp.resourceSpans[0].scopeSpans[0].spans.length, 11);
+  const resetBudget = await gateway.execute('budget-set', { reset: true });
+  assert.equal(resetBudget.ok, true);
+  assert.equal(resetBudget.budget.estimatedUsd, 0);
+  assert.equal(resetBudget.budget.status, 'ok');
 });

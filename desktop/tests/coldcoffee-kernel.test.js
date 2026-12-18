@@ -64,6 +64,20 @@ const {
   buildOtlpSpan,
   buildOtlpExportPayload,
   OtlpTraceExporter,
+  BUDGET_EXCEED_ACTIONS,
+  EGRESS_MODES,
+  EGRESS_SECRET_RULES,
+  normalizeBudgetGuardOptions,
+  estimateUsageCostUsd,
+  SessionBudgetGovernor,
+  computeShannonEntropy,
+  isAllowlistedSecret,
+  normalizeEgressGuardOptions,
+  inspectAndGuardEgressPayload,
+  createStreamingUnmasker,
+  createSseStreamingUnmasker,
+  captureRequestMetadataSnapshot,
+  buildScrubbedTransformDiff,
   normalizeRequestForModel,
   normalizeGeminiContentlessCandidate,
   compactContextPayload,
@@ -544,7 +558,7 @@ test('Invariant 3: Automatic circuit breaker failover (503 -> backup 200, CLOSED
   const transitions = [];
   const kernel = createColdCoffeeKernel({
     failureThreshold: 2,
-    cooldownMs: 120,
+    cooldownMs: 500,
     routes: [
       { id: 'primary', name: 'Primary', baseUrl: primary.url, priority: 1, models: ['*'] },
       { id: 'backup', name: 'Backup', baseUrl: backup.url, priority: 2, models: ['*'] },
@@ -589,7 +603,7 @@ test('Invariant 3: Automatic circuit breaker failover (503 -> backup 200, CLOSED
 
   // Wait past cooldown -> primary recovers and serves 200 -> transitions OPEN -> HALF_OPEN -> CLOSED!
   primaryMode = 'healthy';
-  await delay(150);
+  await delay(560);
 
   const r4 = await sendReq();
   assert.equal(r4.statusCode, 200);
@@ -1988,7 +2002,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.7.0');
+  assert.equal(KERNEL_VERSION, '5.8.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3620,7 +3634,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '5.7.0');
+  assert.equal(midSnap.kernel.version, '5.8.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -5098,5 +5112,580 @@ test('v5.7 Streaming Thinking-Token Telemetry & Pre-Flush Runaway Reasoning-Budg
   assert.deepEqual(stopEvents.map((e) => e.trigger), ['max_thinking_tokens', 'thinking_loop', 'max_thinking_ms']);
   assert.equal(kernel.circuitBreaker.getState('think-r1').inFlight, 0);
   assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.8 Session Cost & Token Budget Governor: Cached-Read Accounting, 3-Tier Warn -> Downgrade -> Local 429 Block & Reset', async (t) => {
+  // 1. Unit: Cached-read discount never double-charges cached tokens + rolling windowMs expiration
+  const estCached = estimateUsageCostUsd({
+    model: 'claude-fable-5.2',
+    usage: { promptTokens: 100000, cachedTokens: 80000, cacheWriteTokens: 0, outputTokens: 2000 },
+  });
+  // Uncached 20k * $15/1M = $0.30, Cached 80k * $1.50/1M = $0.12, Output 2k * $75/1M = $0.15 -> $0.57 (NOT $1.77!)
+  assert.equal(estCached.uncachedInputTokens, 20000);
+  assert.equal(estCached.cachedReadTokens, 80000);
+  assert.equal(estCached.usd, 0.57);
+  assert.equal(estCached.estimated, true);
+
+  // Override pricing verification
+  const estOverride = estimateUsageCostUsd({
+    model: 'custom-model-v1',
+    usage: { promptTokens: 1000000, cachedTokens: 500000, outputTokens: 1000000 },
+    pricingOverrides: { 'custom-model': { inputPer1M: 10, cachedReadPer1M: 1, outputPer1M: 20 } },
+  });
+  assert.equal(estOverride.usd, 25.5);
+
+  // Clamping & rolling window expiration with synthetic clock
+  const clampedBg = normalizeBudgetGuardOptions({
+    enabled: true,
+    maxUsdPerSession: 999999,
+    maxTokensPerSession: 5,
+    warnAtRatio: 0.01,
+    onExceed: 'invalid',
+    windowMs: 100,
+  });
+  assert.equal(clampedBg.maxUsdPerSession, 10000);
+  assert.equal(clampedBg.maxTokensPerSession, 100);
+  assert.equal(clampedBg.warnAtRatio, 0.1);
+  assert.equal(clampedBg.onExceed, 'warn');
+  assert.equal(clampedBg.windowMs, 5000);
+
+  let fakeClock = 1000000;
+  const gov = new SessionBudgetGovernor({
+    config: { enabled: true, maxUsdPerSession: 1.0, maxTokensPerSession: 100000, windowMs: 10000 },
+    now: () => fakeClock,
+  });
+  gov.recordUsage({ model: 'gpt-6.3-astra', usage: { promptTokens: 10000, outputTokens: 1000 } });
+  assert.ok(gov.getState().estimatedUsd > 0);
+  fakeClock += 15000;
+  assert.equal(gov.getState().estimatedUsd, 0, 'expired window entries must drop cleanly');
+  assert.equal(gov.getState().totalTokens, 0);
+
+  // 2. Live Loopback E2E: ok -> warning (>=80%) -> auto-downgrade (>=100%) -> HTTP 429 block -> POST /kernel/budget reset
+  const upstreamHits = [];
+  const frontierUpstream = await startMockServer((_req, res, body) => {
+    upstreamHits.push({ tier: 'frontier', model: body.model, effort: body.reasoning_effort || '' });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_bg_f',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Frontier response ok.' }, finish_reason: 'stop' }],
+      // gpt-6.3-astra: 10k * $5/1M + 1.8k * $20/1M = $0.05 + $0.036 = $0.086 (86% of $0.10 cap)
+      usage: { prompt_tokens: 10000, completion_tokens: 1800, total_tokens: 11800 },
+    }));
+  });
+  const fastUpstream = await startMockServer((_req, res, body) => {
+    upstreamHits.push({ tier: 'fast', model: body.model, effort: body.reasoning_effort || '' });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_bg_s',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Downgraded fast response ok.' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 200, completion_tokens: 40, total_tokens: 240 },
+    }));
+  });
+  t.after(() => Promise.all([frontierUpstream.close(), fastUpstream.close()]));
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      escalationPolicy: {
+        enabled: false,
+        fastRouteIds: ['bg-fast'],
+        frontierRouteIds: ['bg-frontier'],
+      },
+      budgetGuard: {
+        enabled: true,
+        maxUsdPerSession: 0.10,
+        maxTokensPerSession: 100000,
+        warnAtRatio: 0.80,
+        onExceed: BUDGET_EXCEED_ACTIONS.DOWNGRADE,
+        downgradeModel: 'gpt-4o-mini',
+        downgradeEffort: 'low',
+        windowMs: 3600000,
+      },
+    },
+    routes: [
+      { id: 'bg-frontier', baseUrl: frontierUpstream.url, priority: 1 },
+      { id: 'bg-fast', baseUrl: fastUpstream.url, priority: 2 },
+    ],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // Turn 1: under cap -> hits frontier, spends $0.086 (86%)
+  const r1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, reasoning_effort: 'high', messages: [{ role: 'user', content: 'turn 1' }] },
+  });
+  assert.equal(r1.statusCode, 200);
+  assert.equal(r1.headers['x-coldcoffee-budget-status'], 'ok');
+  assert.equal(upstreamHits[0].tier, 'frontier');
+
+  // Turn 2: at 86% (>=80% warnAtRatio) -> emits budget_warning + header warning, spends another $0.086 -> $0.172 (172%)
+  const r2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, reasoning_effort: 'high', messages: [{ role: 'user', content: 'turn 2' }] },
+  });
+  assert.equal(r2.statusCode, 200);
+  assert.equal(r2.headers['x-coldcoffee-budget-status'], 'warning');
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.BUDGET_WARNING));
+
+  // Turn 3: at 172% (>=100%, onExceed=downgrade) -> switches model to gpt-4o-mini, effort -> low, route -> bg-fast!
+  const r3 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, reasoning_effort: 'high', messages: [{ role: 'user', content: 'turn 3' }] },
+  });
+  assert.equal(r3.statusCode, 200);
+  assert.equal(r3.headers['x-coldcoffee-budget-status'], 'downgraded');
+  assert.equal(upstreamHits[2].tier, 'fast');
+  assert.equal(upstreamHits[2].model, 'gpt-4o-mini');
+  assert.equal(upstreamHits[2].effort, 'low');
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.BUDGET_DOWNGRADED && e.toModel === 'gpt-4o-mini'));
+
+  const snapAfterDg = kernel.snapshot();
+  assert.equal(snapAfterDg.omni.waterfall.at(-1).flags.budgetAction, 'downgraded');
+  assert.ok(snapAfterDg.omni.waterfall.at(-1).transformDiff, 'downgraded turn must record transformDiff');
+  assert.ok(
+    snapAfterDg.omni.waterfall.at(-1).transformDiff.changes.some((c) => c.path === 'model' && c.after === 'gpt-4o-mini'),
+    'transformDiff must record model downgrade'
+  );
+
+  // Switch live via POST /kernel/budget to onExceed: 'block'
+  const patchRes = await httpRequest(`${kernel.url}/kernel/budget`, {
+    method: 'POST',
+    body: { onExceed: 'block' },
+  });
+  assert.equal(patchRes.statusCode, 200);
+  assert.equal(patchRes.json.config.onExceed, 'block');
+
+  // Turn 4: blocked pre-upstream with HTTP 429 (zero upstream hits!)
+  const hitsBeforeBlock = upstreamHits.length;
+  const r4 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'turn 4 blocked' }] },
+  });
+  assert.equal(r4.statusCode, 429);
+  assert.equal(r4.json.error.type, 'local_budget_exceeded');
+  assert.equal(r4.headers['x-coldcoffee-budget-status'], 'blocked');
+  assert.equal(upstreamHits.length, hitsBeforeBlock, 'blocked request must NEVER reach upstream');
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.BUDGET_EXCEEDED));
+
+  const getBudgetRes = await httpRequest(`${kernel.url}/kernel/budget`);
+  assert.equal(getBudgetRes.statusCode, 200);
+  assert.equal(getBudgetRes.json.budget.status, 'blocked');
+  assert.equal(getBudgetRes.json.budget.blocks, 1);
+  assert.equal(getBudgetRes.json.budget.downgrades, 1);
+  assert.equal(getBudgetRes.json.budget.warnings, 1);
+
+  const snapBlocked = kernel.snapshot();
+  assert.equal(snapBlocked.metrics.budget.status, 'blocked');
+  assert.equal(snapBlocked.omni.shield.budgetStatus, 'blocked');
+  assert.ok(snapBlocked.omni.shield.budgetUsd >= 0.17);
+  assert.equal(snapBlocked.omni.shield.budgetMaxUsd, 0.10);
+
+  // Reset via POST /kernel/budget { reset: true } -> ledger cleared -> Turn 5 passes with 200!
+  const resetRes = await httpRequest(`${kernel.url}/kernel/budget`, {
+    method: 'POST',
+    body: { reset: true },
+  });
+  assert.equal(resetRes.statusCode, 200);
+  assert.equal(resetRes.json.reset, true);
+  assert.equal(resetRes.json.budget.estimatedUsd, 0);
+  assert.equal(resetRes.json.budget.totalTokens, 0);
+  assert.equal(resetRes.json.budget.status, 'ok');
+
+  const r5 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'turn 5 post-reset' }] },
+  });
+  assert.equal(r5.statusCode, 200);
+  assert.equal(r5.headers['x-coldcoffee-budget-status'], 'ok');
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.8 Outbound Secret/PII Egress DLP Guard: 11 Rules, Zero-FP Allowlist, Audit/Redact/Block, Reversible SSE Unmask & Zero Leakage', async (t) => {
+  // Construct synthetic test tokens at runtime so zero static secret signatures exist in repository files
+  const synPem = ['-----BEGIN RSA ', 'PRIVATE KEY-----\nMIIEpAIBAAKCAQEA9mN4pR7wL2xK9vT5cB3h\n-----END RSA ', 'PRIVATE KEY-----'].join('');
+  const synAws = ['AK', 'IA9X2M4P7Q8R1W5Z3K'].join('');
+  const synGh = ['ghp', '_Q8mN4pR7wL2xK9vT5cB3hY6fD1sA0jE'].join('');
+  const synAnth = ['sk-ant-', 'api03-K8mN2pQ9xR4vL7wZ3jT6cB5hY1fD0sA9eG'].join('');
+  const synOai = ['sk-proj-', 'K8mN2pQ9xR4vL7wZ3jT6cB5hY1fD0sA9eG'].join('');
+  const synStripe = ['sk_', 'live_9M4pR7wL2xK9vT5cB3hY6fD1'].join('');
+  const synSlack = ['xox', 'b-9847261530-4829173645-K8mN2pQ9xR4vL7wZ3j'].join('');
+  const synGoog = ['AI', 'zaSyD9mN4pR7wL2xK9vT5cB3hY6fD1sA0jE8r'].join('');
+  const synDbPass = 'S3cr3tPr0dP9xW2kM';
+  const synDb = `postgres://admin:${synDbPass}@db.internal.local:5432/prod`;
+  const synJwt = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', 'eyJzdWIiOiI5ODQ3MjYxNTMwIiwicm9sZSI6ImFkbWluIn0', 'K8mN2pQ9xR4vL7wZ3jT6cB5hY1fD0sA9eG1'].join('.');
+  const synEnvVal = 'K8mN2pQ9xR4vL7wZ3jT6cB5hY1fD0sA9eG7uJ';
+  const synEnv = `SIGNING_SECRET="${synEnvVal}"`;
+
+  // 1. Unit: All 11 rules fire cleanly without double-counting
+  assert.equal(EGRESS_SECRET_RULES.length, 11);
+  assert.ok(computeShannonEntropy(synEnvVal) >= 4.2);
+
+  const allSecretsPayload = {
+    model: 'gpt-6.3-astra',
+    messages: [
+      {
+        role: 'user',
+        content: [synPem, synAws, synGh, synAnth, synOai, synStripe, synSlack, synGoog, synDb, synJwt, synEnv, synAws].join('\n'),
+      },
+    ],
+  };
+  const redactedUnit = inspectAndGuardEgressPayload(allSecretsPayload, {
+    enabled: true,
+    mode: EGRESS_MODES.REDACT,
+    entropyThreshold: 4.2,
+    reversibleUnmask: true,
+  });
+  assert.equal(redactedUnit.detected, true);
+  assert.equal(redactedUnit.categories.length, 11, `expected all 11 categories, got ${redactedUnit.categories.join(',')}`);
+  assert.equal(redactedUnit.count, 12, '11 unique secrets + 1 duplicate AWS key = 12 occurrences');
+  assert.equal(redactedUnit.redactedCount, 12);
+  // Referential dedupe: duplicate AWS key reuses __CC_REDACTED_AWS_1__
+  assert.equal(redactedUnit.unmaskMap.get('__CC_REDACTED_AWS_1__'), synAws);
+  assert.equal(redactedUnit.unmaskMap.get('__CC_REDACTED_AWS_2__'), undefined);
+  // Zero mutation of caller payload
+  assert.ok(allSecretsPayload.messages[0].content.includes(synAws));
+  // Redacted output contains NONE of the 11 raw secrets and preserves DB URI & ENV syntax
+  const redactedStr = JSON.stringify(redactedUnit.payload);
+  for (const s of [synPem, synAws, synGh, synAnth, synOai, synStripe, synSlack, synGoog, synDbPass, synJwt, synEnvVal]) {
+    assert.ok(!redactedStr.includes(s), 'redacted payload must NEVER contain raw secret');
+  }
+  assert.ok(redactedStr.includes('postgres://admin:__CC_REDACTED_DB_URI_1__@db.internal.local:5432/prod'));
+  assert.ok(redactedStr.includes('SIGNING_SECRET=\\"__CC_REDACTED_ENV_SECRET_1__\\"'));
+
+  // 2. Unit: Strict Zero-FP Allowlist (fixtures, examples, placeholders, UUIDv4, low-entropy, binary image base64)
+  assert.equal(isAllowlistedSecret('550e8400-e29b-41d4-a716-446655440000'), true);
+  assert.equal(isAllowlistedSecret('your_api_key_here_1234567890'), true);
+  const safePayload = {
+    model: 'claude-fable-5.2',
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: [
+              'API_KEY=your_api_key_placeholder_123456',
+              'SECRET_KEY=example_dummy_fixture_value_999',
+              'TOKEN=550e8400-e29b-41d4-a716-446655440000',
+              'ACCESS_TOKEN=test_key_redacted_xxxxxxxxxxxx',
+              'API_SECRET=aaaaaaaaaaaaaaaaaaaaaaaa',
+            ].join('\n'),
+          },
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: 'image/png',
+              data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'utf8').toString('base64'),
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const safeScan = inspectAndGuardEgressPayload(safePayload, { enabled: true, mode: EGRESS_MODES.BLOCK });
+  assert.equal(safeScan.detected, false, 'allowlisted fixtures/UUID/base64 media must NEVER false-positive');
+  assert.equal(safeScan.blocked, false);
+
+  // 3. Unit: Streaming unmasker handles placeholder split across 5 tiny chunks + JSON newline escaping for PEM
+  const splitUnmasker = createStreamingUnmasker(redactedUnit.unmaskMap, { jsonEscape: true });
+  const splitParts = ['{"k":"__CC_R', 'EDACT', 'ED_AW', 'S_1__","pem":"__CC_RED', 'ACTED_PEM_1__"}'];
+  const outBufs = splitParts.map((p) => splitUnmasker.push(Buffer.from(p, 'utf8')));
+  outBufs.push(splitUnmasker.flush());
+  splitUnmasker.dispose();
+  const parsedUnmasked = JSON.parse(Buffer.concat(outBufs).toString('utf8'));
+  assert.equal(parsedUnmasked.k, synAws);
+  assert.equal(parsedUnmasked.pem, synPem);
+
+  // 4. Live Loopback E2E: audit -> redact -> redact+reversibleUnmask (split SSE) -> block
+  const seenUpstreamBodies = [];
+  const upstream = await startMockServer(async (_req, res, body) => {
+    seenUpstreamBodies.push(JSON.stringify(body));
+    if (body.stream) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      // Echo the placeholder split right across two TCP SSE writes!
+      const frame = `data: ${JSON.stringify({
+        object: 'chat.completion.chunk',
+        model: body.model,
+        choices: [{ index: 0, delta: { content: 'Verified key=__CC_REDACTED_AWS_1__ ok.' }, finish_reason: 'stop' }],
+      })}\n\ndata: [DONE]\n\n`;
+      const mid = frame.indexOf('REDACTED_AWS') + 5;
+      res.write(frame.slice(0, mid));
+      await delay(5);
+      res.write(frame.slice(mid));
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_dlp',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: `Echo: ${body.messages[0].content}` }, finish_reason: 'stop' }],
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      egressGuard: { enabled: true, mode: EGRESS_MODES.AUDIT, entropyThreshold: 4.2, reversibleUnmask: false },
+    },
+    routes: [{ id: 'dlp-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // E2E A: Audit mode (passes through, emits categories+fieldPaths ONLY, zero secret values in telemetry)
+  const rAudit = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: `deploy aws=${synAws}` }] },
+  });
+  assert.equal(rAudit.statusCode, 200);
+  assert.equal(rAudit.headers['x-coldcoffee-egress-dlp'], 'audited');
+  assert.ok(seenUpstreamBodies[0].includes(synAws));
+
+  // E2E B: Redact mode (reversibleUnmask=false) -> upstream NEVER sees raw secret!
+  kernel.setSelfHeal({ egressGuard: { mode: EGRESS_MODES.REDACT, reversibleUnmask: false } });
+  const rRed = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: `keys ${synAws} and ${synGh}` }] },
+  });
+  assert.equal(rRed.statusCode, 200);
+  assert.equal(rRed.headers['x-coldcoffee-egress-dlp'], 'redacted');
+  assert.ok(!seenUpstreamBodies[1].includes(synAws), 'upstream must NEVER receive raw AWS key in redact mode');
+  assert.ok(!seenUpstreamBodies[1].includes(synGh), 'upstream must NEVER receive raw GitHub key in redact mode');
+  assert.ok(seenUpstreamBodies[1].includes('__CC_REDACTED_AWS_1__'));
+  assert.ok(seenUpstreamBodies[1].includes('__CC_REDACTED_GITHUB_1__'));
+  assert.ok(rRed.json.choices[0].message.content.includes('__CC_REDACTED_AWS_1__'));
+
+  // E2E C: Redact + reversibleUnmask=true on split-chunk SSE -> upstream sees placeholder, client gets unmasked secret!
+  kernel.setSelfHeal({ egressGuard: { mode: EGRESS_MODES.REDACT, reversibleUnmask: true } });
+  const rUnmask = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: `use ${synAws}` }] },
+  });
+  assert.equal(rUnmask.statusCode, 200);
+  assert.ok(!seenUpstreamBodies[2].includes(synAws), 'upstream must NEVER see raw AWS key even with reversibleUnmask=true');
+  assert.ok(rUnmask.text.includes(`Verified key=${synAws} ok.`), 'client SSE must receive split-chunk unmasked secret');
+
+  // E2E D: Block mode -> HTTP 400 egress_secret_blocked pre-upstream!
+  kernel.setSelfHeal({ egressGuard: { mode: EGRESS_MODES.BLOCK } });
+  const hitsBeforeBlock = seenUpstreamBodies.length;
+  const rBlock = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: `stripe ${synStripe}` }] },
+  });
+  assert.equal(rBlock.statusCode, 400);
+  assert.equal(rBlock.json.error.type, 'egress_secret_blocked');
+  assert.equal(rBlock.headers['x-coldcoffee-egress-dlp'], 'blocked');
+  assert.equal(seenUpstreamBodies.length, hitsBeforeBlock, 'blocked DLP request must NEVER reach upstream');
+
+  // Zero-Leak telemetry verification across snapshot, events, waterfall, transformDiff, and OTLP spans!
+  const snap = kernel.snapshot();
+  const otlp = kernel.exportOtlp({ limit: 20 });
+  assert.equal(snap.metrics.egressSecretsDetected, 5);
+  assert.equal(snap.metrics.egressSecretsRedacted, 3);
+  assert.equal(snap.metrics.egressRequestsBlocked, 1);
+  assert.equal(snap.omni.shield.egressSecretsDetected, 5);
+  assert.equal(snap.omni.shield.egressSecretsRedacted, 3);
+  assert.equal(snap.omni.shield.egressRequestsBlocked, 1);
+  assert.ok(snap.omni.waterfall.some((w) => w.flags.dlpRedacted === true));
+
+  const dlpEvs = events.filter((e) => e.type === TELEMETRY_EVENT_TYPES.EGRESS_SECRET_DETECTED);
+  assert.equal(dlpEvs.length, 4);
+  assert.deepEqual(dlpEvs[1].categories, ['AWS', 'GITHUB']);
+  assert.ok(dlpEvs[1].fieldPaths.includes('messages[0].content'));
+
+  const serializedAll = JSON.stringify({ snap, events, otlp });
+  for (const s of [synAws, synGh, synStripe]) {
+    assert.ok(!serializedAll.includes(s), 'telemetry/snapshot/events/OTLP must NEVER leak any raw secret value');
+  }
+
+  // Regression #234: Multi-SSE-frame BPE-tokenized split placeholder unmasking across Chat, Anthropic & Responses
+  const multiFrameUpstream = await startMockServer(async (req, res, body) => {
+    const mode = req.headers['x-split-proto'] || 'chat';
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    if (mode === 'chat') {
+      const f1 = { object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta: { content: 'Confirmed key: __CC_REDAC' }, finish_reason: null }] };
+      const f2 = { object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta: { content: 'TED_AWS_1__ and pem: __CC_' }, finish_reason: null }] };
+      const f3 = { object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta: { content: 'REDACTED_PEM_1__ is rotated.' }, finish_reason: null }] };
+      const f4 = { object: 'chat.completion.chunk', model: body.model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] };
+      for (const frame of [f1, f2, f3, f4]) {
+        res.write(`data: ${JSON.stringify(frame)}\n\n`);
+        await delay(3);
+      }
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    if (mode === 'anthropic') {
+      res.write(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_u1', model: body.model } })}\n\n`);
+      res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}\n\n`);
+      res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Rotated __CC_RED' } })}\n\n`);
+      res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ACTED_AWS_1__ ok' } })}\n\n`);
+      res.write(`event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}\n\n`);
+      res.write(`event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`);
+      res.end();
+      return;
+    }
+    // OpenAI Responses
+    res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', item_id: 'msg_1', delta: 'Resp key=__CC_REDACT' })}\n\n`);
+    res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', item_id: 'msg_1', delta: 'ED_AWS_1__ done.' })}\n\n`);
+    res.write(`event: response.output_text.done\ndata: ${JSON.stringify({ type: 'response.output_text.done', item_id: 'msg_1', text: 'Resp key=__CC_REDACTED_AWS_1__ done.' })}\n\n`);
+    res.write(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: 'resp_1', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Resp key=__CC_REDACTED_AWS_1__ done.' }] }] } })}\n\n`);
+    res.end();
+  });
+  t.after(() => multiFrameUpstream.close());
+
+  const splitKernel = createColdCoffeeKernel({
+    selfHeal: { egressGuard: { enabled: true, mode: EGRESS_MODES.REDACT, reversibleUnmask: true } },
+    routes: [{ id: 'split-r1', baseUrl: multiFrameUpstream.url, priority: 1 }],
+  });
+  await splitKernel.start();
+  t.after(() => splitKernel.stop());
+
+  const parseSseText = (rawSse, proto) => {
+    let out = '';
+    for (const block of rawSse.split(/\r?\n\r?\n/)) {
+      const dataLine = block.split(/\r?\n/).find((l) => l.startsWith('data:'));
+      if (!dataLine) continue;
+      const bodyStr = dataLine.slice(5).trim();
+      if (!bodyStr || bodyStr === '[DONE]') continue;
+      const obj = JSON.parse(bodyStr);
+      if (proto === 'chat' && obj.choices?.[0]?.delta?.content) out += obj.choices[0].delta.content;
+      else if (proto === 'anthropic' && obj.delta?.type === 'text_delta') out += obj.delta.text;
+      else if (proto === 'responses' && obj.type === 'response.output_text.delta') out += obj.delta;
+    }
+    return out;
+  };
+
+  // 1) OpenAI Chat multi-frame split (AWS + multi-line PEM across 3 separate SSE JSON frames)
+  const rSplitChat = await httpRequest(`${splitKernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-split-proto': 'chat' },
+    body: { model: 'gpt-6.3-astra', stream: true, messages: [{ role: 'user', content: `${synAws}\n${synPem}` }] },
+  });
+  assert.equal(rSplitChat.statusCode, 200);
+  const chatJoined = parseSseText(rSplitChat.text, 'chat');
+  assert.equal(chatJoined, `Confirmed key: ${synAws} and pem: ${synPem} is rotated.`);
+
+  // 2) Anthropic Messages multi-frame split
+  const rSplitAnth = await httpRequest(`${splitKernel.url}/v1/messages`, {
+    method: 'POST',
+    headers: { 'x-split-proto': 'anthropic' },
+    body: { model: 'claude-fable-5.2', max_tokens: 128, stream: true, messages: [{ role: 'user', content: `k=${synAws}` }] },
+  });
+  assert.equal(rSplitAnth.statusCode, 200);
+  assert.equal(parseSseText(rSplitAnth.text, 'anthropic'), `Rotated ${synAws} ok`);
+
+  // 3) OpenAI Responses multi-frame split + response.completed unmask
+  const rSplitResp = await httpRequest(`${splitKernel.url}/v1/responses`, {
+    method: 'POST',
+    headers: { 'x-split-proto': 'responses' },
+    body: { model: 'gpt-6.3-astra', stream: true, input: `k=${synAws}` },
+  });
+  assert.equal(rSplitResp.statusCode, 200);
+  assert.equal(parseSseText(rSplitResp.text, 'responses'), `Resp key=${synAws} done.`);
+  assert.ok(!rSplitResp.text.includes('__CC_REDACTED_AWS_1__'), 'response.output_text.done & response.completed must also be unmasked');
+
+  // Verify splitKernel telemetry/OTLP still leaks ZERO raw secrets!
+  const splitSnapStr = JSON.stringify({ snap: splitKernel.snapshot(), otlp: splitKernel.exportOtlp({ limit: 10 }) });
+  assert.ok(!splitSnapStr.includes(synAws));
+  assert.ok(!splitSnapStr.includes(synPem));
+  assert.equal(splitKernel.router._activeTimers.size, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v5.8 Scrubbed Request transformDiff Tracking across Model Norm, MCP Minifier, Multimodal MIME & DLP', async (t) => {
+  // Unit: captureRequestMetadataSnapshot + buildScrubbedTransformDiff caps changes <= 16
+  const bMeta = captureRequestMetadataSnapshot({ model: 'claude-fable-5.2', temperature: 0.7, max_tokens: 1024 }, 'anthropic-messages');
+  const aMeta = captureRequestMetadataSnapshot({ model: 'claude-fable-5.2', max_tokens: 1024, thinking: { type: 'adaptive' } }, 'anthropic-messages', { dlpRedactedCount: 1, dlpCategories: ['AWS'] });
+  const unitDiff = buildScrubbedTransformDiff(bMeta, aMeta);
+  assert.ok(unitDiff);
+  assert.ok(unitDiff.changes.some((c) => c.path === 'temperature' && c.kind === 'removed'));
+  assert.ok(unitDiff.changes.some((c) => c.path === 'thinkingMode' && c.kind === 'added' && c.after === 'adaptive'));
+  assert.ok(unitDiff.changes.some((c) => c.path === 'dlpRedactedCount' && c.kind === 'added' && c.after === 1));
+
+  // Live Loopback E2E combining Claude 5.2 temperature strip + MCP tool minify + PNG-as-JPEG MIME fix + DLP redact
+  const pngHeaderBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const pngB64 = pngHeaderBytes.toString('base64');
+  const synAws = ['AK', 'IA7B3C5D9E1F2G4H6J'].join('');
+
+  const upstream = await startMockServer((_req, res, body) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'msg_td_1',
+      type: 'message',
+      role: 'assistant',
+      model: body.model,
+      content: [{ type: 'text', text: 'All transforms verified.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 200, output_tokens: 20 },
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    selfHeal: {
+      toolSchemaMinifier: { enabled: true, maxDescChars: 120 },
+      egressGuard: { enabled: true, mode: EGRESS_MODES.REDACT },
+    },
+    routes: [{ id: 'td-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  const res = await httpRequest(`${kernel.url}/v1/messages`, {
+    method: 'POST',
+    body: {
+      model: 'claude-fable-5.2',
+      max_tokens: 512,
+      temperature: 0.7,
+      tools: [
+        {
+          name: 'scan_repo',
+          description: 'Scans repository   files.   ' + 'Verbose schema description detail. '.repeat(10),
+          input_schema: {
+            $schema: 'https://json-schema.org/draft/2020-12/schema',
+            title: 'ScanRepo',
+            type: 'object',
+            additionalProperties: true,
+            properties: { target: { type: 'string', examples: ['/src'] } },
+          },
+        },
+      ],
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: `Inspect config with ${synAws}` },
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: pngB64 } },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(res.statusCode, 200);
+
+  const wf = kernel.snapshot().omni.waterfall.at(-1);
+  assert.ok(wf.transformDiff, 'waterfall entry must attach scrubbed transformDiff');
+  assert.ok(wf.transformDiff.changes.length >= 4 && wf.transformDiff.changes.length <= 16);
+  assert.ok(wf.transformDiff.changes.some((c) => c.path === 'temperature' && c.kind === 'removed'));
+  assert.ok(wf.transformDiff.changes.some((c) => c.path === 'toolSchemaBytes' && c.kind === 'changed' && c.after < c.before));
+  assert.ok(wf.transformDiff.changes.some((c) => c.path === 'mediaTypes' && c.kind === 'changed' && c.after[0] === 'image/png'));
+  assert.ok(wf.transformDiff.changes.some((c) => c.path === 'dlpRedactedCount' && c.kind === 'added' && c.after === 1));
+  // Strict zero-leak check on transformDiff
+  const diffStr = JSON.stringify(wf.transformDiff);
+  assert.ok(!diffStr.includes(synAws), 'transformDiff must NEVER retain raw secret');
+  assert.ok(!diffStr.includes(pngB64), 'transformDiff must NEVER retain raw base64');
+  assert.ok(!diffStr.includes('Inspect config'), 'transformDiff must NEVER retain raw prompt text');
 });
 

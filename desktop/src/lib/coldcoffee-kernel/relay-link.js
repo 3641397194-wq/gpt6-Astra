@@ -250,7 +250,7 @@ function defaultHttpGetJson(targetUrl, { headers = {}, timeoutMs = 8000 } = {}) 
 async function fetchModelsWithImpl(targetUrl, { apiKey = '', fetchImpl = null, timeoutMs = 8000, extraHeaders = {} } = {}) {
   const headers = {
     Accept: 'application/json',
-    'User-Agent': 'ColdCoffee-Native-Kernel/5.7.0',
+    'User-Agent': 'ColdCoffee-Native-Kernel/5.8.0',
     ...extraHeaders,
   };
   if (apiKey) {
@@ -260,6 +260,7 @@ async function fetchModelsWithImpl(targetUrl, { apiKey = '', fetchImpl = null, t
   if (typeof fetchImpl === 'function') {
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    if (timer && typeof timer.unref === 'function') timer.unref();
     try {
       const res = await fetchImpl(targetUrl.toString(), {
         method: 'GET',
