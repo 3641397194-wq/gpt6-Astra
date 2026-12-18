@@ -158,6 +158,16 @@ const {
   createSseStreamingUnmasker,
 } = require('./egress-guard');
 const {
+  CHAOS_FAULT_VECTORS,
+  DEFAULT_BATTERY_VECTORS,
+  DEFAULT_CHAOS_ENGINE_OPTIONS,
+  MAX_RECENT_DRILLS,
+  createMulberry32,
+  normalizeChaosEngineOptions,
+  computeResilienceGrade,
+  ChaosSimEngine,
+} = require('./chaos-engine');
+const {
   OFFICIAL_RELAY_DOMAIN,
   DEFAULT_LOCAL_SKILLS_COUNT,
   OFFICIAL_TOKEN_SAVED_PCT,
@@ -283,6 +293,14 @@ class ColdCoffeeKernel extends EventEmitter {
 
   setBudget(patch = {}) {
     return this.router.setBudget(patch);
+  }
+
+  getChaos() {
+    return this.router.getChaos();
+  }
+
+  async runChaos(payload = {}) {
+    return this.router.runChaos(payload);
   }
 
   exportOtlp(options = {}) {
@@ -439,6 +457,10 @@ module.exports = {
   EGRESS_MODES,
   DEFAULT_EGRESS_GUARD_OPTIONS,
   EGRESS_SECRET_RULES,
+  CHAOS_FAULT_VECTORS,
+  DEFAULT_BATTERY_VECTORS,
+  DEFAULT_CHAOS_ENGINE_OPTIONS,
+  MAX_RECENT_DRILLS,
   STATES,
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
@@ -462,6 +484,7 @@ module.exports = {
   ResponseMemoCache,
   OtlpTraceExporter,
   SessionBudgetGovernor,
+  ChaosSimEngine,
   ProtocolRouter,
   ColdCoffeeRelayLink,
   OFFICIAL_RELAY_DOMAIN,
@@ -511,6 +534,9 @@ module.exports = {
   unmaskText,
   createStreamingUnmasker,
   createSseStreamingUnmasker,
+  createMulberry32,
+  normalizeChaosEngineOptions,
+  computeResilienceGrade,
   resolveModelCapabilities,
   normalizeToolSchemaMinifier,
   normalizeReasoningGuard,

@@ -67,6 +67,25 @@ const DEFAULT_EGRESS_GUARD = Object.freeze({
   entropyThreshold: 4.2,
   reversibleUnmask: false,
 });
+const CHAOS_VECTORS = Object.freeze([
+  'refusal_burst',
+  'reasoning_starvation',
+  'loop_chanting',
+  'midstream_cutoff',
+  'malformed_tool_json',
+  'schema_violation',
+  'rate_limit_429_storm',
+  'latency_jitter',
+]);
+const CHAOS_ACTIONS = Object.freeze(['arm', 'disarm', 'run_battery', 'reset']);
+const CHAOS_GRADES = new Set(['A+', 'A', 'B', 'C', 'STANDBY']);
+const DEFAULT_CHAOS_ENGINE = Object.freeze({
+  enabled: false,
+  vectors: Object.freeze([]),
+  maxFaultCount: 20,
+  ttlMs: 60000,
+  seed: 0xC0FFEE59,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -100,6 +119,7 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   otlpExporter: DEFAULT_OTLP_EXPORTER,
   budgetGuard: DEFAULT_BUDGET_GUARD,
   egressGuard: DEFAULT_EGRESS_GUARD,
+  chaosEngine: DEFAULT_CHAOS_ENGINE,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -129,6 +149,7 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   minify: new Set(['tool_schema_minified']),
   dlp: new Set(['egress_secret_detected']),
   budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
+  chaos: new Set(['chaos_fault_injected', 'chaos_drill_completed']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEMO_SCENARIOS = Object.freeze([
@@ -152,6 +173,7 @@ const DEMO_SCENARIOS = Object.freeze([
   'otlp-export',
   'egress-dlp',
   'budget-guard',
+  'chaos-battery',
   'full-cycle',
   'reset',
 ]);
@@ -270,6 +292,7 @@ function normalizeWaterfallEntry(raw) {
       toolsMinified: Boolean(f.toolsMinified),
       dlpRedacted: Boolean(f.dlpRedacted),
       budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim() ? f.budgetAction.trim().slice(0, 24) : null,
+      chaosDrill: Boolean(f.chaosDrill),
     },
     transformDiff: normalizeTransformDiff(raw.transformDiff),
   };
@@ -563,7 +586,64 @@ function normalizeBudgetMetrics(raw, fallbackConfig = DEFAULT_BUDGET_GUARD) {
   };
 }
 
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.8.0', limit = 64 } = {}) {
+function normalizeChaosEngine(raw, fallback = DEFAULT_CHAOS_ENGINE) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_CHAOS_ENGINE, ...fallback } : { ...DEFAULT_CHAOS_ENGINE };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const list = Array.isArray(src.vectors) ? src.vectors : (Array.isArray(base.vectors) ? base.vectors : []);
+  const vectors = [...new Set(list.map(v => String(v || '').trim().toLowerCase()).filter(v => CHAOS_VECTORS.includes(v)))].slice(0, CHAOS_VECTORS.length);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    vectors,
+    maxFaultCount: clampInt(src.maxFaultCount ?? base.maxFaultCount, 1, 100, DEFAULT_CHAOS_ENGINE.maxFaultCount),
+    ttlMs: clampInt(src.ttlMs ?? base.ttlMs, 5000, 300000, DEFAULT_CHAOS_ENGINE.ttlMs),
+    seed: clampInt(src.seed ?? base.seed, 0, 0xFFFFFFFF, DEFAULT_CHAOS_ENGINE.seed),
+  };
+}
+
+function normalizeChaosMetrics(raw, fallbackConfig = DEFAULT_CHAOS_ENGINE) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const cfg = fallbackConfig && typeof fallbackConfig === 'object' ? fallbackConfig : DEFAULT_CHAOS_ENGINE;
+  const armedList = Array.isArray(c.armedVectors) ? c.armedVectors : (Array.isArray(cfg.vectors) ? cfg.vectors : []);
+  const armedVectors = [...new Set(armedList.map(v => String(v || '').trim().toLowerCase()).filter(v => CHAOS_VECTORS.includes(v)))];
+  const faultsInjected = Math.max(0, Math.round(Number(c.faultsInjected) || 0));
+  const faultsHealed = Math.max(0, Math.round(Number(c.faultsHealed) || 0));
+  const faultsFailed = Math.max(0, Math.round(Number(c.faultsFailed) || 0));
+  const recoveryRatePct = c.recoveryRatePct !== null && c.recoveryRatePct !== undefined && Number.isFinite(Number(c.recoveryRatePct))
+    ? round1(Math.min(100, Math.max(0, Number(c.recoveryRatePct))))
+    : (faultsInjected > 0 ? round1(Math.min(100, (faultsHealed / faultsInjected) * 100)) : null);
+  const meanRecoveryMs = c.meanRecoveryMs !== null && c.meanRecoveryMs !== undefined && Number.isFinite(Number(c.meanRecoveryMs))
+    ? round1(Math.max(0, Number(c.meanRecoveryMs))) : null;
+  const rawGrade = String(c.grade || '').trim().toUpperCase();
+  const grade = CHAOS_GRADES.has(rawGrade)
+    ? rawGrade
+    : (!faultsInjected || recoveryRatePct === null ? 'STANDBY' : recoveryRatePct >= 98 ? 'A+' : recoveryRatePct >= 90 ? 'A' : recoveryRatePct >= 75 ? 'B' : 'C');
+  const recentDrills = Array.isArray(c.recentDrills)
+    ? c.recentDrills.slice(-16).filter(d => d && typeof d === 'object').map((d, idx) => ({
+        id: String(d.id || `drill-${idx + 1}`).slice(0, 64),
+        ts: typeof d.ts === 'string' && d.ts.trim() ? d.ts.trim().slice(0, 40) : new Date().toISOString(),
+        vector: CHAOS_VECTORS.includes(String(d.vector || '').trim().toLowerCase()) ? String(d.vector).trim().toLowerCase() : 'refusal_burst',
+        recovered: Boolean(d.recovered),
+        recoveryMs: round1(Math.max(0, Number(d.recoveryMs) || 0)),
+        strategy: String(d.strategy || '').slice(0, 64),
+        detail: String(d.detail || '').slice(0, 160),
+      }))
+    : [];
+  return {
+    enabled: typeof c.enabled === 'boolean' ? c.enabled : Boolean(cfg.enabled),
+    armedVectors,
+    remainingFaults: Math.max(0, Math.round(Number(c.remainingFaults) || 0)),
+    ttlRemainingMs: Math.max(0, Math.round(Number(c.ttlRemainingMs) || 0)),
+    faultsInjected,
+    faultsHealed,
+    faultsFailed,
+    recoveryRatePct,
+    meanRecoveryMs,
+    grade,
+    recentDrills,
+  };
+}
+
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', limit = 64 } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -619,7 +699,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.8.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = String(kernelVersion || '5.8.0');
+  const version = String(kernelVersion || '5.9.0');
   return {
     resourceSpans: [
       {
@@ -711,6 +791,7 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const otlpExporter = normalizeOtlpExporter(src.otlpExporter, base.otlpExporter);
   const budgetGuard = normalizeBudgetGuard(src.budgetGuard, base.budgetGuard);
   const egressGuard = normalizeEgressGuard(src.egressGuard, base.egressGuard);
+  const chaosEngine = normalizeChaosEngine(src.chaosEngine, base.chaosEngine);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -784,6 +865,7 @@ function normalizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     otlpExporter,
     budgetGuard,
     egressGuard,
+    chaosEngine,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -829,7 +911,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -1136,6 +1218,11 @@ class VisualGateway {
     const egressSecretsDetected = Math.max(0, Math.round(Number(km?.egressSecretsDetected || 0))) + (demo?.egressSecretsDetected || 0);
     const egressSecretsRedacted = Math.max(0, Math.round(Number(km?.egressSecretsRedacted || 0))) + (demo?.egressSecretsRedacted || 0);
     const egressRequestsBlocked = Math.max(0, Math.round(Number(km?.egressRequestsBlocked || 0))) + (demo?.egressRequestsBlocked || 0);
+    const liveChaos = normalizeChaosMetrics(km?.chaos, this.getSelfHealConfig().chaosEngine);
+    const hasLiveChaos = Boolean(km && Number(km.totalRequests) > 0 && liveChaos.faultsInjected > 0);
+    const chaos = hasLiveChaos
+      ? liveChaos
+      : (demo?.chaos ? normalizeChaosMetrics(demo.chaos, this.getSelfHealConfig().chaosEngine) : liveChaos);
     const totalInputTokens = Math.max(0, Math.round(Number(km?.totalInputTokens) || 0));
     const livePromptTokens = Math.max(0, Math.round(Number(km?.totalPromptTokens ?? km?.totalInputTokens) || 0));
     const hasLivePromptTokens = livePromptTokens > 0;
@@ -1290,6 +1377,10 @@ class VisualGateway {
             egressSecretsDetected: Math.max(Number(baseOmni?.shield?.egressSecretsDetected) || 0, egressSecretsDetected),
             egressSecretsRedacted: Math.max(Number(baseOmni?.shield?.egressSecretsRedacted) || 0, egressSecretsRedacted),
             egressRequestsBlocked: Math.max(Number(baseOmni?.shield?.egressRequestsBlocked) || 0, egressRequestsBlocked),
+            chaosGrade: chaos.grade,
+            chaosRecoveryPct: chaos.recoveryRatePct,
+            chaosFaultsInjected: Math.max(Number(baseOmni?.shield?.chaosFaultsInjected) || 0, chaos.faultsInjected),
+            chaosFaultsHealed: Math.max(Number(baseOmni?.shield?.chaosFaultsHealed) || 0, chaos.faultsHealed),
           },
           waterfall,
         }
@@ -1300,7 +1391,7 @@ class VisualGateway {
       demoActive: Boolean(demo),
       kernel: kernelMeta ? {
         name: String(kernelMeta.name || 'ColdCoffee Native Kernel'),
-        version: String(kernelMeta.version || '5.8.0'),
+        version: String(kernelMeta.version || '5.9.0'),
         running: Boolean(kernelMeta.running),
         host: String(kernelMeta.host || '127.0.0.1'),
         port: Number(kernelMeta.port) || 0,
@@ -1369,6 +1460,7 @@ class VisualGateway {
         egressSecretsDetected,
         egressSecretsRedacted,
         egressRequestsBlocked,
+        chaos,
         avgTtftMs,
         p50TtftMs,
         p95TtftMs,
@@ -1392,7 +1484,7 @@ class VisualGateway {
     return this.scrubPayload({
       ok: true,
       sanitized: true,
-      schemaVersion: '5.8.0',
+      schemaVersion: '5.9.0',
       exportedAt: new Date().toISOString(),
       source: tel.source,
       environment: {
@@ -1446,7 +1538,7 @@ class VisualGateway {
     }
     const tel = this.telemetry([]);
     return this.scrubPayload(buildOtlpPayloadFromWaterfall(tel.waterfall || [], {
-      kernelVersion: tel.kernel?.version || '5.8.0',
+      kernelVersion: tel.kernel?.version || '5.9.0',
       limit,
     }));
   }
@@ -1503,6 +1595,78 @@ class VisualGateway {
       : normalizeBudgetMetrics(this._demoTelemetry?.budget, finalConfig);
     return this.scrubPayload({ ok: true, budget, config: finalConfig, reset: wantsReset, source: kernel ? 'kernel' : 'local' });
   }
+  getChaos() {
+    const kernel = this.activeKernel();
+    const selfHeal = this.getSelfHealConfig();
+    let live = null;
+    if (kernel) {
+      try {
+        if (typeof kernel.getChaos === 'function') live = kernel.getChaos();
+        else if (typeof kernel.router?.getChaos === 'function') live = kernel.router.getChaos();
+      } catch {}
+    }
+    const config = normalizeChaosEngine(live?.config || selfHeal.chaosEngine, selfHeal.chaosEngine);
+    const rawChaos = live?.chaos || (live && typeof live.faultsInjected === 'number' ? live : null);
+    const tel = this.telemetry([]);
+    const chaos = (rawChaos && (!this._demoTelemetry || rawChaos.faultsInjected > 0 || rawChaos.enabled))
+      ? normalizeChaosMetrics(rawChaos, config)
+      : normalizeChaosMetrics(tel.metrics.chaos, config);
+    return this.scrubPayload({ ok: true, chaos, config, vectors: CHAOS_VECTORS, source: kernel ? 'kernel' : 'local' });
+  }
+  async runChaos(input = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('混沌演练参数必须是对象');
+    const action = typeof input.action === 'string' ? input.action.trim().toLowerCase() : '';
+    if (!CHAOS_ACTIONS.includes(action)) {
+      throw new Error(`混沌操作应为 ${CHAOS_ACTIONS.join(' / ')} 之一`);
+    }
+    const reqVectors = Array.isArray(input.vectors)
+      ? [...new Set(input.vectors.map(v => String(v || '').trim().toLowerCase()).filter(v => CHAOS_VECTORS.includes(v)))]
+      : undefined;
+    const cleanPayload = {
+      action,
+      ...(reqVectors ? { vectors: reqVectors } : {}),
+      ...(input.maxFaultCount !== undefined ? { maxFaultCount: clampInt(input.maxFaultCount, 1, 100, DEFAULT_CHAOS_ENGINE.maxFaultCount) } : {}),
+      ...(input.ttlMs !== undefined ? { ttlMs: clampInt(input.ttlMs, 5000, 300000, DEFAULT_CHAOS_ENGINE.ttlMs) } : {}),
+      ...(input.seed !== undefined ? { seed: clampInt(input.seed, 0, 0xFFFFFFFF, DEFAULT_CHAOS_ENGINE.seed) } : {}),
+    };
+    const kernel = this.activeKernel();
+    let live = null;
+    if (kernel) {
+      try {
+        if (typeof kernel.runChaos === 'function') live = await kernel.runChaos(cleanPayload);
+        else if (typeof kernel.router?.runChaos === 'function') live = await kernel.router.runChaos(cleanPayload);
+      } catch {}
+    }
+    if (live && typeof live === 'object') {
+      const config = normalizeChaosEngine(live.config || this.getSelfHealConfig().chaosEngine, this.getSelfHealConfig().chaosEngine);
+      this._selfHeal = normalizeSelfHealConfig({ ...this.getSelfHealConfig(), chaosEngine: config }, this.getSelfHealConfig());
+      const rawChaos = live.chaos || (typeof live.faultsInjected === 'number' ? live : null);
+      const extraFields = {};
+      if (Array.isArray(live.drills)) extraFields.drills = normalizeChaosMetrics({ recentDrills: live.drills }, config).recentDrills;
+      if (typeof live.durationMs === 'number' && Number.isFinite(live.durationMs)) extraFields.durationMs = Math.max(0, Math.round(live.durationMs));
+      if (live.error) extraFields.error = String(live.error);
+      return this.scrubPayload({ ok: live.ok !== false, action, chaos: normalizeChaosMetrics(rawChaos, config), config, source: 'kernel', ...extraFields });
+    }
+    if (action === 'run_battery') {
+      const res = this.triggerDemoSelfHeal({ scenario: 'chaos-battery', instant: true });
+      return this.scrubPayload({ ok: true, action, chaos: res.telemetry.metrics.chaos, config: this.getSelfHealConfig().chaosEngine, source: 'local' });
+    }
+    const current = this.getSelfHealConfig();
+    if (action === 'arm') {
+      const nextCfg = normalizeChaosEngine({ ...current.chaosEngine, enabled: true, vectors: reqVectors && reqVectors.length ? reqVectors : CHAOS_VECTORS.slice(0, 6), ...cleanPayload }, current.chaosEngine);
+      this._selfHeal = normalizeSelfHealConfig({ ...current, chaosEngine: nextCfg }, current);
+      if (this._demoTelemetry) this._demoTelemetry.chaos = normalizeChaosMetrics({ ...(this._demoTelemetry.chaos || {}), enabled: true, armedVectors: nextCfg.vectors, remainingFaults: nextCfg.maxFaultCount, ttlRemainingMs: nextCfg.ttlMs }, nextCfg);
+    } else if (action === 'disarm') {
+      const nextCfg = normalizeChaosEngine({ ...current.chaosEngine, enabled: false }, current.chaosEngine);
+      this._selfHeal = normalizeSelfHealConfig({ ...current, chaosEngine: nextCfg }, current);
+      if (this._demoTelemetry?.chaos) this._demoTelemetry.chaos = normalizeChaosMetrics({ ...this._demoTelemetry.chaos, enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0 }, nextCfg);
+    } else if (action === 'reset') {
+      const nextCfg = normalizeChaosEngine({ ...DEFAULT_CHAOS_ENGINE }, DEFAULT_CHAOS_ENGINE);
+      this._selfHeal = normalizeSelfHealConfig({ ...current, chaosEngine: nextCfg }, current);
+      if (this._demoTelemetry) this._demoTelemetry.chaos = normalizeChaosMetrics(null, nextCfg);
+    }
+    return this.scrubPayload({ ok: true, action, chaos: this.telemetry([]).metrics.chaos, config: this.getSelfHealConfig().chaosEngine, source: 'local' });
+  }
   clearDemoTimers() {
     for (const timer of this._demoTimers) clearTimeout(timer);
     this._demoTimers.clear();
@@ -1529,7 +1693,7 @@ class VisualGateway {
         memoHits: 0, memoMisses: 0, coalescedRequests: 0, memoEntries: 0, memoBytes: 0, multimodalRepairs: 0, sloTuner: null,
         otlpSpansQueued: 0, otlpSpansExported: 0, otlpExportFailures: 0, toolSchemasMinified: 0, toolSchemaBytesSaved: 0, toolSchemaTokensSavedEst: 0,
         thinkingRunawaysStopped: 0, totalThinkingTokens: 0, activeThinkingSessions: 0,
-        budget: null, egressSecretsDetected: 0, egressSecretsRedacted: 0, egressRequestsBlocked: 0,
+        budget: null, egressSecretsDetected: 0, egressSecretsRedacted: 0, egressRequestsBlocked: 0, chaos: null,
         ttftSamples: [], avgTtftMs: null, p50TtftMs: null, p95TtftMs: null, p99TtftMs: null, currentTps: 0, peakTps: 0,
         cacheHitRate: 86.4, throughputHistory: [],
         routeOutcomes: { 'coldcoffee-primary': ['ok', 'ok'], 'coldcoffee-backup': ['ok'] },
@@ -1715,6 +1879,19 @@ class VisualGateway {
         tps: 218.4,
       },
     ];
+    const nowIsoChaos = new Date().toISOString();
+    const chaosDrills = [
+      { id: 'drill-1', ts: nowIsoChaos, vector: 'refusal_burst', recovered: true, recoveryMs: 38.4, strategy: 'engineering_reframe', detail: 'Pre-flush hard refusal healed on attempt 1' },
+      { id: 'drill-2', ts: nowIsoChaos, vector: 'reasoning_starvation', recovered: true, recoveryMs: 44.2, strategy: 'budget_boost_and_effort_stepdown', detail: 'Boosted max_tokens and stepped reasoning effort down' },
+      { id: 'drill-3', ts: nowIsoChaos, vector: 'loop_chanting', recovered: true, recoveryMs: 31.6, strategy: 'loop_breaker_clean_stop', detail: 'Detected repetitive cycle and terminated cleanly' },
+      { id: 'drill-4', ts: nowIsoChaos, vector: 'midstream_cutoff', recovered: true, recoveryMs: 52.8, strategy: 'seamless_auto_continue', detail: 'Trimmed overlap and resumed truncated output' },
+      { id: 'drill-5', ts: nowIsoChaos, vector: 'malformed_tool_json', recovered: true, recoveryMs: 24.5, strategy: 'tool_json_repair', detail: 'Stripped markdown fence and closed JSON brace' },
+      { id: 'drill-6', ts: nowIsoChaos, vector: 'schema_violation', recovered: true, recoveryMs: 63.5, strategy: 'schema_local_coerce_and_retry', detail: 'Coerced field type and verified strict JSON schema' },
+    ];
+    const chaosBatterySteps = [
+      { type: 'chaos_fault_injected', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', traceId: 'f60718293a4b5c6d7e8f90a1b2c3d4e5', vector: 'refusal_burst', vectors: chaosDrills.map(d => d.vector), faultCount: chaosDrills.length, ttftMs: 96, tps: 184.0 },
+      { type: 'chaos_drill_completed', routeId: 'coldcoffee-primary', model, protocol: 'openai-chat', traceId: 'f60718293a4b5c6d7e8f90a1b2c3d4e5', faultsInjected: 6, faultsHealed: 6, faultsFailed: 0, recoveryRatePct: 100, meanRecoveryMs: 42.5, grade: 'A+', vectors: chaosDrills.map(d => d.vector), chaos: { enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0, faultsInjected: 6, faultsHealed: 6, faultsFailed: 0, recoveryRatePct: 100, meanRecoveryMs: 42.5, grade: 'A+', recentDrills: chaosDrills }, routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' }, waterfall: { routeId: 'coldcoffee-primary', traceId: 'f60718293a4b5c6d7e8f90a1b2c3d4e5', model, protocol: 'openai-chat', status: 200, totalMs: 255, ttftMs: 42.5, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 3, normalizeMs: 6, ttftMs: 42.5, streamMs: 120, healMs: 83.5, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89.5, flags: { healed: true, loopBroken: true, toolRepaired: true, continued: true, cacheHit: true, hedged: false, schemaHealed: true, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: true } }, ttftMs: 42.5, tps: 212.0 },
+    ];
     const allSteps = scenario === 'protocol-fallback'
       ? fallbackSteps
       : scenario === 'reasoning-starvation'
@@ -1751,15 +1928,17 @@ class VisualGateway {
                                       ? egressDlpSteps
                                       : scenario === 'budget-guard'
                                         ? budgetGuardSteps
-                                        : scenario === 'latency-spike'
-                                          ? [
-                                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
-                                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
-                                              { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
-                                            ]
-                                          : scenario === 'full-cycle'
-                                            ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps, ...thinkingGuardSteps, ...toolMinifySteps, ...otlpExportSteps, ...egressDlpSteps, ...budgetGuardSteps]
-                                            : refusalSteps;
+                                        : scenario === 'chaos-battery'
+                                          ? chaosBatterySteps
+                                          : scenario === 'latency-spike'
+                                            ? [
+                                                { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 108, tps: 152.0 },
+                                                { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 162, tps: 196.4 },
+                                                { type: 'telemetry:update', routeId: 'coldcoffee-primary', model, ttftMs: 118, tps: 174.2 },
+                                              ]
+                                            : scenario === 'full-cycle'
+                                              ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps, ...thinkingGuardSteps, ...toolMinifySteps, ...otlpExportSteps, ...egressDlpSteps, ...budgetGuardSteps, ...chaosBatterySteps]
+                                              : refusalSteps;
 
     const applyStep = step => {
       const ts = new Date().toISOString();
@@ -1811,6 +1990,9 @@ class VisualGateway {
       if (step.budget && typeof step.budget === 'object') {
         this._demoTelemetry.budget = normalizeBudgetMetrics(step.budget, this.getSelfHealConfig().budgetGuard);
       }
+      if (step.chaos && typeof step.chaos === 'object') {
+        this._demoTelemetry.chaos = normalizeChaosMetrics(step.chaos, this.getSelfHealConfig().chaosEngine);
+      }
       if (Number.isFinite(step.escalationRate)) {
         this._demoTelemetry.escalationRate = round4(Math.min(1, Math.max(0, Number(step.escalationRate))));
       }
@@ -1850,7 +2032,7 @@ class VisualGateway {
         healEvents: step.type === 'telemetry:update' ? 0 : 1,
       });
       if (this._demoTelemetry.throughputHistory.length > MAX_HISTORY_SAMPLES) this._demoTelemetry.throughputHistory.shift();
-      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, sloTuner: _ignoredSlo, budget: _ignoredBudget, ...rest } = step;
+      const { counters: _ignored, routeOutcome: _ignoredOutcome, routeHeadroom: _ignoredHeadroom, waterfall: _ignoredWaterfall, sloTuner: _ignoredSlo, budget: _ignoredBudget, chaos: _ignoredChaos, ...rest } = step;
       const event = this.scrubPayload({ seq: this._demoSeq, ts, demo: true, ...rest });
       this._demoTelemetry.events.push(event);
       if (this._demoTelemetry.events.length > MAX_RECENT_EVENTS) this._demoTelemetry.events.shift();
@@ -2137,6 +2319,8 @@ class VisualGateway {
       if (action === 'self-heal-set') return this.setSelfHealConfig(input);
       if (action === 'budget-get') return this.getBudget();
       if (action === 'budget-set') return this.setBudget(input);
+      if (action === 'chaos-get') return this.getChaos();
+      if (action === 'chaos-run') return await this.runChaos(input);
       if (action === 'demo-self-heal') return this.triggerDemoSelfHeal(input);
       if (action === 'export-diagnostics') return this.exportDiagnostics();
       if (action === 'export-otlp') return this.exportOtlp(input);
@@ -2150,4 +2334,4 @@ class VisualGateway {
   }
   async stop() { this.clearDemoTimers(); this.abort?.abort(); await this.engine.stop(); await this.bridge.stop(); }
 }
-module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEFAULT_ADAPTIVE_SLO_TUNER, DEFAULT_TOOL_SCHEMA_MINIFIER, DEFAULT_REASONING_GUARD, DEFAULT_OTLP_EXPORTER, DEFAULT_BUDGET_GUARD, DEFAULT_EGRESS_GUARD, BUDGET_EXCEED_ACTIONS, EGRESS_MODES, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeAdaptiveSloTuner, normalizeSloTunerMetrics, normalizeToolSchemaMinifier, normalizeReasoningGuard, normalizeOtlpExporter, normalizeBudgetGuard, normalizeEgressGuard, normalizeBudgetMetrics, normalizeTransformDiff, buildOtlpPayloadFromWaterfall, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };
+module.exports = { VisualGateway, SELF_HEAL_MODES, DEFAULT_SELF_HEAL, DEFAULT_ESCALATION_POLICY, DEFAULT_ADAPTIVE_SLO_TUNER, DEFAULT_TOOL_SCHEMA_MINIFIER, DEFAULT_REASONING_GUARD, DEFAULT_OTLP_EXPORTER, DEFAULT_BUDGET_GUARD, DEFAULT_EGRESS_GUARD, DEFAULT_CHAOS_ENGINE, BUDGET_EXCEED_ACTIONS, EGRESS_MODES, CHAOS_VECTORS, CHAOS_ACTIONS, DEMO_SCENARIOS, TRACE_FILTER_GROUPS, normalizeSelfHealConfig, normalizeEscalationPolicy, normalizeAdaptiveSloTuner, normalizeSloTunerMetrics, normalizeToolSchemaMinifier, normalizeReasoningGuard, normalizeOtlpExporter, normalizeBudgetGuard, normalizeEgressGuard, normalizeBudgetMetrics, normalizeTransformDiff, normalizeChaosEngine, normalizeChaosMetrics, buildOtlpPayloadFromWaterfall, normalizeHeadroom, normalizeWaterfall, normalizeCircuits, normalizeCacheByProvider, filterTraces };

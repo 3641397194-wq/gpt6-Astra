@@ -20,6 +20,9 @@ const {
   sanitizeEgressGuard,
   sanitizeBudgetMetrics,
   sanitizeTransformDiff,
+  sanitizeChaosEngine,
+  sanitizeChaosMetrics,
+  CHAOS_VECTORS,
   buildOtlpPayloadFromWaterfall,
   sanitizeHeadroom,
   sanitizeWaterfall,
@@ -36,6 +39,7 @@ const {
   V56_NAMED_EVENTS,
   V57_NAMED_EVENTS,
   V58_NAMED_EVENTS,
+  V59_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -426,7 +430,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   // Verify cockpit /api/telemetry reflects real kernel v5.6.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.8.0');
+  assert.equal(KERNEL_VERSION, '5.9.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -525,15 +529,53 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.equal(gwBudget.ok, true);
   assert.equal(gwBudget.config.maxUsdPerSession, 4.5);
 
+  // Verify live v5.9 GET/POST /api/chaos (real 6-vector loopback battery -> Grade A+ 100%) through cockpit -> kernel /kernel/chaos -> VisualGateway!
+  const liveChaosGet = await (await fetch(`${cockpitOrigin}/api/chaos`)).json();
+  assert.equal(liveChaosGet.ok, true);
+  assert.equal(liveChaosGet.source, 'remote-kernel');
+  assert.equal(liveChaosGet.chaos.grade, 'STANDBY');
+  const liveBatteryRes = await fetch(`${cockpitOrigin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'run_battery' }),
+  });
+  assert.equal(liveBatteryRes.status, 200);
+  const liveBattery = await liveBatteryRes.json();
+  assert.equal(liveBattery.ok, true);
+  assert.equal(liveBattery.source, 'remote-kernel');
+  assert.equal(liveBattery.action, 'run_battery');
+  assert.equal(liveBattery.chaos.grade, 'A+');
+  assert.equal(liveBattery.chaos.recoveryRatePct, 100);
+  assert.ok(liveBattery.chaos.faultsInjected >= 6);
+  assert.ok(liveBattery.chaos.faultsHealed >= 6);
+  assert.equal(liveBattery.chaos.faultsFailed, 0);
+  assert.ok(Array.isArray(liveBattery.drills) && liveBattery.drills.length >= 6);
+  const gwChaos = await gateway.execute('chaos-get');
+  assert.equal(gwChaos.ok, true);
+  assert.equal(gwChaos.chaos.grade, 'A+');
+  assert.equal(gwChaos.chaos.recoveryRatePct, 100);
+
   // Verify live diagnostics export against real kernel
   const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
   assert.equal(diagRes.status, 200);
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.8.0');
+  assert.equal(diagJson.schemaVersion, '5.9.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
+  assert.equal(diagJson.metrics.chaos.grade, 'A+');
+  assert.equal(diagJson.omni.shield.chaosGrade, 'A+');
   assert.equal(JSON.stringify(diagJson).includes(home), false);
+
+  const liveChaosReset = await (await fetch(`${cockpitOrigin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'reset' }),
+  })).json();
+  assert.equal(liveChaosReset.ok, true);
+  assert.equal(liveChaosReset.source, 'remote-kernel');
+  assert.equal(liveChaosReset.chaos.grade, 'STANDBY');
+  assert.equal(liveChaosReset.chaos.faultsInjected, 0);
 
   // Verify live /api/telemetry/traces against real kernel
   const tracesRes = await fetch(`${cockpitOrigin}/api/telemetry/traces?type=heal&limit=10`);
@@ -787,7 +829,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.8.0');
+  assert.equal(bundle.schemaVersion, '5.9.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -1192,9 +1234,9 @@ test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream nam
   assert.equal(tracesJson.routeHeadroom.length, 2);
   assert.equal(tracesJson.routeHeadroom[0].headroom.status, 'low');
 
-  // Diagnostics export includes v5.8 waterfall + headroom
+  // Diagnostics export includes v5.9 waterfall + headroom
   const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.8.0');
+  assert.equal(diag.schemaVersion, '5.9.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.waterfall.length, 3);
   assert.equal(diag.circuits.routes[0].headroom.status, 'low');
@@ -1334,7 +1376,7 @@ test('v5.5 telemetry forwarding: schema healing & cascade escalation metrics, es
   assert.equal(traces.countsByGroup.cascade, 2);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.8.0');
+  assert.equal(diag.schemaVersion, '5.9.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.schemaHealsLocal, 1);
   assert.equal(diag.metrics.escalationsTriggered, 1);
@@ -1456,7 +1498,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
 
   // Defense-in-depth: diagnostics export strips raw base64 data URIs
   const diagLive = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diagLive.schemaVersion, '5.8.0');
+  assert.equal(diagLive.schemaVersion, '5.9.0');
   assert.equal(JSON.stringify(diagLive).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.match(diagLive.recentEvents[0].note, /\[redacted-base64\]/);
 
@@ -1547,7 +1589,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
   assert.equal(traces.countsByGroup.slo, 1);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.8.0');
+  assert.equal(diag.schemaVersion, '5.9.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.memoHits, 1);
   assert.equal(diag.metrics.multimodalRepairs, 1);
@@ -1766,7 +1808,7 @@ test('v5.7 telemetry forwarding: OTLP/JSON GenAI export, MCP tool-schema minifie
   assert.equal(demoOtlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.8.0');
+  assert.equal(diag.schemaVersion, '5.9.0');
   assert.equal(diag.sanitized, true);
   assert.match(diag.summaryMarkdown, /thinkingRunaways=1/);
   assert.match(diag.summaryMarkdown, /otlp=4exp/);
@@ -1974,7 +2016,189 @@ test('v5.8 telemetry forwarding: session budget governor, GET/POST /api/budget, 
   assert.equal(resetDemoBudget.budget.status, 'ok');
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.8.0');
+  assert.equal(diag.schemaVersion, '5.9.0');
   assert.equal(diag.sanitized, true);
   assert.match(diag.summaryMarkdown, /dlp=2det\/2red/);
+});
+
+test('v5.9 telemetry forwarding: Chaos-Sim Engine, GET/POST /api/chaos, loopback security, resilience grading, and chaos-battery demos', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v59-');
+  const kernel = createFakeV51Kernel();
+  let chaosConfig = { enabled: false, vectors: [], maxFaultCount: 20, ttlMs: 60000, seed: 0xC0FFEE59 };
+  let chaosState = {
+    enabled: false,
+    armedVectors: [],
+    remainingFaults: 0,
+    ttlRemainingMs: 0,
+    faultsInjected: 6,
+    faultsHealed: 6,
+    faultsFailed: 0,
+    recoveryRatePct: 100,
+    meanRecoveryMs: 41.2,
+    grade: 'A+',
+    recentDrills: Array.from({ length: 20 }, (_, i) => ({
+      id: `drill-${i + 1}`,
+      ts: '2026-12-18T09:08:00.000Z',
+      vector: CHAOS_VECTORS[i % CHAOS_VECTORS.length],
+      recovered: true,
+      recoveryMs: 35 + i,
+      strategy: 'self_heal',
+      detail: `drilled ${i + 1}`,
+    })),
+  };
+  kernel.getChaos = () => ({ chaos: { ...chaosState }, config: { ...chaosConfig } });
+  kernel.runChaos = async (payload = {}) => {
+    if (payload.action === 'arm') {
+      chaosConfig = { ...chaosConfig, enabled: true, vectors: payload.vectors || ['refusal_burst'], maxFaultCount: payload.maxFaultCount || 20, ttlMs: payload.ttlMs || 60000 };
+      chaosState = { ...chaosState, enabled: true, armedVectors: chaosConfig.vectors, remainingFaults: chaosConfig.maxFaultCount, ttlRemainingMs: chaosConfig.ttlMs };
+    } else if (payload.action === 'disarm') {
+      chaosConfig = { ...chaosConfig, enabled: false };
+      chaosState = { ...chaosState, enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0 };
+    } else if (payload.action === 'reset') {
+      chaosState = { enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0, faultsInjected: 0, faultsHealed: 0, faultsFailed: 0, recoveryRatePct: null, meanRecoveryMs: null, grade: 'STANDBY', recentDrills: [] };
+    } else if (payload.action === 'run_battery') {
+      chaosState = { ...chaosState, enabled: false, faultsInjected: 6, faultsHealed: 6, faultsFailed: 0, recoveryRatePct: 100, meanRecoveryMs: 39.4, grade: 'A+' };
+    }
+    return { chaos: { ...chaosState }, config: { ...chaosConfig } };
+  };
+  const baseSnap = kernel.snapshot;
+  kernel.snapshot = () => {
+    const s = baseSnap();
+    s.kernel.version = '5.9.0';
+    s.metrics.chaos = { ...chaosState };
+    s.omni = {
+      shield: { chaosGrade: chaosState.grade, chaosRecoveryPct: chaosState.recoveryRatePct, chaosFaultsInjected: chaosState.faultsInjected, chaosFaultsHealed: chaosState.faultsHealed },
+      waterfall: [{
+        id: 'wf-v59-1',
+        traceId: 'f60718293a4b5c6d7e8f90a1b2c3d4e5',
+        ts: '2026-12-18T09:08:00.000Z',
+        routeId: 'coldcoffee-primary',
+        model: 'gpt-6.3-astra',
+        protocol: 'openai-chat',
+        status: 200,
+        totalMs: 250,
+        ttftMs: 41.2,
+        phases: { queueMs: 3, normalizeMs: 6, ttftMs: 41.2, streamMs: 120, healMs: 79.8, toolRepairMs: 0, continueMs: 0 },
+        cacheHitPct: 89.5,
+        flags: { healed: true, chaosDrill: true, cacheHit: true },
+      }],
+    };
+    return s;
+  };
+  kernel.status = kernel.snapshot;
+
+  const server = createCockpitServer({ workbuddyHome: home, kernel });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  assert.ok(DEMO_SCENARIOS.includes('chaos-battery'));
+  assert.ok(V59_NAMED_EVENTS.has('chaos_fault_injected'));
+  assert.ok(V59_NAMED_EVENTS.has('chaos_drill_completed'));
+  assert.ok(TRACE_FILTER_GROUPS.chaos.has('chaos_drill_completed'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '5.9.0');
+  assert.equal(tel.metrics.chaos.grade, 'A+');
+  assert.equal(tel.metrics.chaos.recoveryRatePct, 100);
+  assert.equal(tel.metrics.chaos.recentDrills.length, 16, 'recentDrills must be bounded to latest 16');
+  assert.equal(tel.omni.shield.chaosGrade, 'A+');
+  assert.equal(tel.omni.shield.chaosFaultsHealed, 6);
+  assert.equal(tel.omni.waterfall[0].flags.chaosDrill, true);
+
+  // GET /api/chaos & POST /api/chaos (arm, disarm, run_battery, reset, validation + Origin/Host security)
+  const cGet = await (await fetch(`${origin}/api/chaos`)).json();
+  assert.equal(cGet.ok, true);
+  assert.equal(cGet.chaos.grade, 'A+');
+  assert.equal(cGet.vectors.length, 8);
+
+  const cBad = await fetch(`${origin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'nuke' }),
+  });
+  assert.equal(cBad.status, 400);
+
+  const cArm = await (await fetch(`${origin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'arm', vectors: ['refusal_burst', 'bogus_vector'], maxFaultCount: 999, ttlMs: 100 }),
+  })).json();
+  assert.equal(cArm.ok, true);
+  assert.equal(cArm.chaos.enabled, true);
+  assert.deepEqual(cArm.config.vectors, ['refusal_burst']);
+  assert.equal(cArm.config.maxFaultCount, 100);
+  assert.equal(cArm.config.ttlMs, 5000);
+
+  const cDisarm = await (await fetch(`${origin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'disarm' }),
+  })).json();
+  assert.equal(cDisarm.ok, true);
+  assert.equal(cDisarm.chaos.enabled, false);
+
+  const nullOriginChaos = await fetch(`${origin}/api/chaos`, { headers: { Origin: 'null' } });
+  assert.equal(nullOriginChaos.status, 403);
+  assert.equal(nullOriginChaos.headers.get('access-control-allow-origin'), null);
+  const badHostChaos = await new Promise((resolve, reject) => {
+    const req = http.get(`${origin}/api/chaos`, { headers: { Host: 'attacker.evil:4318' } }, (r) => {
+      r.resume();
+      resolve(r.statusCode);
+    });
+    req.on('error', reject);
+  });
+  assert.equal(badHostChaos, 403);
+
+  // Direct sanitizer checks
+  assert.equal(sanitizeChaosEngine({ maxFaultCount: 500, ttlMs: 9999999 }).maxFaultCount, 100);
+  assert.equal(sanitizeChaosEngine({ ttlMs: 9999999 }).ttlMs, 300000);
+  assert.equal(sanitizeChaosMetrics({ faultsInjected: 10, faultsHealed: 10 }).grade, 'A+');
+  assert.equal(sanitizeChaosMetrics({ faultsInjected: 10, faultsHealed: 9 }).grade, 'A');
+  assert.equal(sanitizeChaosMetrics({ faultsInjected: 10, faultsHealed: 8 }).grade, 'B');
+  assert.equal(sanitizeChaosMetrics({ faultsInjected: 10, faultsHealed: 5 }).grade, 'C');
+  assert.equal(sanitizeChaosMetrics({ faultsInjected: 0 }).grade, 'STANDBY');
+
+  // Standalone POST /api/chaos { action: 'run_battery' } streams SSE chaos events, populates 6 drills & A+, filters via /api/telemetry/traces?type=chaos, and resets cleanly
+  const standalone = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => standalone.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { standalone.closeAllConnections?.(); standalone.close(resolve); }));
+  const standaloneOrigin = `http://127.0.0.1:${standalone.address().port}`;
+
+  const ssePromise = readSseFrames(`${standaloneOrigin}/api/telemetry/stream`, { stopOnEvent: 'chaos_drill_completed', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  const battery = await (await fetch(`${standaloneOrigin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'run_battery' }),
+  })).json();
+  assert.equal(battery.ok, true);
+  assert.equal(battery.chaos.grade, 'A+');
+  assert.equal(battery.chaos.recoveryRatePct, 100);
+  assert.equal(battery.chaos.recentDrills.length, 6);
+
+  const sse = await ssePromise;
+  const evNames = new Set(sse.frames.map(f => f.event));
+  assert.ok(evNames.has('chaos_fault_injected'));
+  assert.ok(evNames.has('chaos_drill_completed'));
+
+  const traces = await (await fetch(`${standaloneOrigin}/api/telemetry/traces?type=chaos`)).json();
+  assert.equal(traces.ok, true);
+  assert.equal(traces.matched, 2);
+  assert.equal(traces.countsByGroup.chaos, 2);
+
+  const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.sanitized, true);
+  assert.match(diag.summaryMarkdown, /chaos=A\+ \(6\/6\)/);
+
+  const resetRes = await (await fetch(`${standaloneOrigin}/api/chaos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'reset' }),
+  })).json();
+  assert.equal(resetRes.ok, true);
+  assert.equal(resetRes.chaos.grade, 'STANDBY');
+  assert.equal(resetRes.chaos.faultsInjected, 0);
 });

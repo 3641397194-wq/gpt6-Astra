@@ -69,6 +69,7 @@ const KERNEL_DEMO_SCENARIOS = new Set([
   "otlp-export",
   "egress-dlp",
   "budget-guard",
+  "chaos-battery",
   "full-cycle",
   "reset",
 ]);
@@ -91,6 +92,7 @@ const KERNEL_TRACE_FILTER_GROUPS = Object.freeze({
   minify: new Set(["tool_schema_minified"]),
   dlp: new Set(["egress_secret_detected"]),
   budget: new Set(["budget_warning", "budget_downgraded", "budget_exceeded"]),
+  chaos: new Set(["chaos_fault_injected", "chaos_drill_completed"]),
 });
 const DEFAULT_KERNEL_ESCALATION_POLICY = Object.freeze({
   enabled: false,
@@ -145,6 +147,24 @@ const DEFAULT_KERNEL_EGRESS_GUARD = Object.freeze({
   entropyThreshold: 4.2,
   reversibleUnmask: false,
 });
+const KERNEL_CHAOS_VECTORS = new Set([
+  "refusal_burst",
+  "reasoning_starvation",
+  "loop_chanting",
+  "midstream_cutoff",
+  "malformed_tool_json",
+  "schema_violation",
+  "rate_limit_429_storm",
+  "latency_jitter",
+]);
+const KERNEL_CHAOS_ACTIONS = new Set(["arm", "disarm", "run_battery", "reset"]);
+const DEFAULT_KERNEL_CHAOS_ENGINE = Object.freeze({
+  enabled: false,
+  vectors: Object.freeze([]),
+  maxFaultCount: 20,
+  ttlMs: 60000,
+  seed: 0xC0FFEE59,
+});
 const DIAGNOSTICS_SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const kernelDemoTimers = new Set();
 let kernelSelfHealState = {
@@ -180,6 +200,7 @@ let kernelSelfHealState = {
   otlpExporter: DEFAULT_KERNEL_OTLP_EXPORTER,
   budgetGuard: DEFAULT_KERNEL_BUDGET_GUARD,
   egressGuard: DEFAULT_KERNEL_EGRESS_GUARD,
+  chaosEngine: DEFAULT_KERNEL_CHAOS_ENGINE,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 };
@@ -349,6 +370,18 @@ function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
     entropyThreshold: Number.isFinite(Number(egEntRaw)) ? Math.round(Math.min(6, Math.max(3, Number(egEntRaw))) * 10000) / 10000 : 4.2,
     reversibleUnmask: typeof egSrc.reversibleUnmask === "boolean" ? egSrc.reversibleUnmask : Boolean(egBase.reversibleUnmask),
   };
+  const chBase = base.chaosEngine && typeof base.chaosEngine === "object"
+    ? { ...DEFAULT_KERNEL_CHAOS_ENGINE, ...base.chaosEngine }
+    : { ...DEFAULT_KERNEL_CHAOS_ENGINE };
+  const chSrc = src.chaosEngine && typeof src.chaosEngine === "object" ? src.chaosEngine : {};
+  const chList = Array.isArray(chSrc.vectors) ? chSrc.vectors : (Array.isArray(chBase.vectors) ? chBase.vectors : []);
+  const chaosEngine = {
+    enabled: typeof chSrc.enabled === "boolean" ? chSrc.enabled : Boolean(chBase.enabled),
+    vectors: [...new Set(chList.map((v) => String(v || "").trim().toLowerCase()).filter((v) => KERNEL_CHAOS_VECTORS.has(v)))],
+    maxFaultCount: clamp(chSrc.maxFaultCount ?? chBase.maxFaultCount, 1, 100, 20),
+    ttlMs: clamp(chSrc.ttlMs ?? chBase.ttlMs, 5000, 300000, 60000),
+    seed: clamp(chSrc.seed ?? chBase.seed, 0, 0xFFFFFFFF, 0xC0FFEE59),
+  };
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === "boolean"
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -411,6 +444,7 @@ function normalizeKernelSelfHeal(patch, fallback = kernelSelfHealState) {
     otlpExporter,
     budgetGuard,
     egressGuard,
+    chaosEngine,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -499,11 +533,11 @@ function buildKernelDiagnosticsBundle(options = {}) {
   const m = snap.metrics || {};
   const routes = Array.isArray(snap.circuits?.routes) ? snap.circuits.routes : [];
   const summaryMarkdown = [
-    "# ColdCoffee Desktop Diagnostics (v5.8.0)",
+    "# ColdCoffee Desktop Diagnostics (v5.9.0)",
     `- Exported: ${exportedAt}`,
-    `- Kernel: ${snap.kernel?.running ? "RUNNING" : "IDLE"} v${snap.kernel?.version || "5.8.0"} (port ${snap.kernel?.port || 0})`,
+    `- Kernel: ${snap.kernel?.running ? "RUNNING" : "IDLE"} v${snap.kernel?.version || "5.9.0"} (port ${snap.kernel?.port || 0})`,
     `- Self-Heal: ${selfHeal.enabled ? "ON" : "OFF"} (mode=${selfHeal.mode})`,
-    `- Counters: req=${m.totalRequests || 0} refusals=${m.refusalsDetected || 0} heals=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} fallbacks=${m.protocolFallbacks || 0} starvation=${m.reasoningStarvationsHealed || 0} compactions=${m.contextCompactions || 0} normalizations=${m.modelNormalizations || 0} hedgesWon=${m.hedgesWon || 0} toolJsonRepaired=${m.toolJsonRepaired || 0} loopsBroken=${m.loopsBroken || 0}/${m.loopsDetected || 0} continuations=${m.streamContinuations || 0} headroomLow=${m.headroomLowEvents || 0} schemaHeals=${m.schemaHealsLocal || 0}L+${m.schemaHealsRetry || 0}R/${m.schemaValidationsFailed || 0}F escalations=${m.escalationsSucceeded || 0}/${m.escalationsTriggered || 0} memo=${m.memoHits || 0}H/${m.coalescedRequests || 0}C mediaRepairs=${m.multimodalRepairs || 0} toolMinified=${m.toolSchemasMinified || 0} thinkingRunaways=${m.thinkingRunawaysStopped || 0} otlpExported=${m.otlpSpansExported || 0} budget=$${m.budget?.estimatedUsd || 0}/$${m.budget?.maxUsd || 2} dlp=${m.egressSecretsDetected || 0}det/${m.egressSecretsRedacted || 0}red`,
+    `- Counters: req=${m.totalRequests || 0} refusals=${m.refusalsDetected || 0} heals=${m.selfHealsSucceeded || 0}/${m.selfHealsAttempted || 0} fallbacks=${m.protocolFallbacks || 0} starvation=${m.reasoningStarvationsHealed || 0} compactions=${m.contextCompactions || 0} normalizations=${m.modelNormalizations || 0} hedgesWon=${m.hedgesWon || 0} toolJsonRepaired=${m.toolJsonRepaired || 0} loopsBroken=${m.loopsBroken || 0}/${m.loopsDetected || 0} continuations=${m.streamContinuations || 0} headroomLow=${m.headroomLowEvents || 0} schemaHeals=${m.schemaHealsLocal || 0}L+${m.schemaHealsRetry || 0}R/${m.schemaValidationsFailed || 0}F escalations=${m.escalationsSucceeded || 0}/${m.escalationsTriggered || 0} memo=${m.memoHits || 0}H/${m.coalescedRequests || 0}C mediaRepairs=${m.multimodalRepairs || 0} toolMinified=${m.toolSchemasMinified || 0} thinkingRunaways=${m.thinkingRunawaysStopped || 0} otlpExported=${m.otlpSpansExported || 0} budget=$${m.budget?.estimatedUsd || 0}/$${m.budget?.maxUsd || 2} dlp=${m.egressSecretsDetected || 0}det/${m.egressSecretsRedacted || 0}red chaos=${m.chaos?.grade || "STANDBY"}`,
     `- Latency/Cache: avg=${m.avgTtftMs ?? "-"}ms p95=${m.p95TtftMs ?? "-"}ms p99=${m.p99TtftMs ?? "-"}ms | TPS=${m.currentTps || 0} (peak ${m.peakTps || 0}) | savedTokens=${m.estimatedTokensSaved || 0}`,
     `- Routes: ${routes.length} (closed=${snap.circuits?.summary?.closed || 0}, halfOpen=${snap.circuits?.summary?.halfOpen || 0}, open=${snap.circuits?.summary?.open || 0}, waterfallSpans=${Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall.length : 0})`,
   ].join("\n");
@@ -514,7 +548,7 @@ function buildKernelDiagnosticsBundle(options = {}) {
   const rawBundle = {
     ok: true,
     sanitized: true,
-    schemaVersion: "5.8.0",
+    schemaVersion: "5.9.0",
     exportedAt,
     source: snap.kernel?.running ? "kernel" : "desktop-idle",
     environment: {
@@ -544,7 +578,7 @@ function buildKernelDiagnosticsBundle(options = {}) {
   )));
   pass2.sanitized = true;
   if (String(options?.format || "").trim().toLowerCase() === "markdown") {
-    return { ok: true, sanitized: true, schemaVersion: "5.8.0", exportedAt, format: "markdown", markdown: pass2.summaryMarkdown };
+    return { ok: true, sanitized: true, schemaVersion: "5.9.0", exportedAt, format: "markdown", markdown: pass2.summaryMarkdown };
   }
   return pass2;
 }
@@ -569,7 +603,7 @@ function exportKernelOtlp(options = {}) {
     const { buildOtlpPayloadFromWaterfall } = require("./lib/visual-gateway/controller");
     const snap = kernel.snapshot();
     rawOtlp = buildOtlpPayloadFromWaterfall(snap?.omni?.waterfall || [], {
-      kernelVersion: snap?.kernel?.version || "5.8.0",
+      kernelVersion: snap?.kernel?.version || "5.9.0",
       limit,
     });
   }
@@ -591,7 +625,7 @@ function queryKernelTraces(options = {}) {
     if (tok === "tool" && typeof ev?.toolName === "string" && ev.toolName.trim()) return true;
     return false;
   };
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(KERNEL_TRACE_FILTER_GROUPS)) {
       if (matchesToken(ev, grp)) countsByGroup[grp] += 1;
@@ -1050,6 +1084,57 @@ handleTrusted("coldbrew:kernel-budget", (_event, payload) => {
   };
 });
 
+handleTrusted("coldbrew:kernel-chaos", async (_event, payload) => {
+  const kernel = getColdCoffeeKernel();
+  const hasAction = payload && typeof payload === "object" && !Array.isArray(payload) && Object.keys(payload).length > 0;
+  if (!hasAction) {
+    const live = typeof kernel.getChaos === "function" ? kernel.getChaos() : null;
+    const selfHeal = readKernelSelfHeal(kernel);
+    const snap = kernel.snapshot();
+    return {
+      ok: true,
+      chaos: live?.chaos || (live && typeof live.faultsInjected === "number" ? live : snap?.metrics?.chaos) || { enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0, faultsInjected: 0, faultsHealed: 0, faultsFailed: 0, recoveryRatePct: null, meanRecoveryMs: null, grade: "STANDBY", recentDrills: [] },
+      config: live?.config || selfHeal.chaosEngine,
+      vectors: [...KERNEL_CHAOS_VECTORS],
+    };
+  }
+  const action = typeof payload.action === "string" ? payload.action.trim().toLowerCase() : "";
+  if (!KERNEL_CHAOS_ACTIONS.has(action)) {
+    throw new Error("无效的混沌演练操作。");
+  }
+  const reqVectors = Array.isArray(payload.vectors)
+    ? [...new Set(payload.vectors.map((v) => String(v || "").trim().toLowerCase()).filter((v) => KERNEL_CHAOS_VECTORS.has(v)))]
+    : undefined;
+  const cleanPayload = {
+    action,
+    ...(reqVectors ? { vectors: reqVectors } : {}),
+    ...(payload.maxFaultCount !== undefined ? { maxFaultCount: Math.max(1, Math.min(100, Math.round(Number(payload.maxFaultCount) || 20))) } : {}),
+    ...(payload.ttlMs !== undefined ? { ttlMs: Math.max(5000, Math.min(300000, Math.round(Number(payload.ttlMs) || 60000))) } : {}),
+    ...(payload.seed !== undefined ? { seed: Math.max(0, Math.min(0xFFFFFFFF, Math.round(Number(payload.seed) || 0xC0FFEE59))) } : {}),
+  };
+  let live = null;
+  if (typeof kernel.runChaos === "function") {
+    live = await kernel.runChaos(cleanPayload);
+  }
+  const summary = kernel.status();
+  broadcastKernelEventToWindows({
+    type: "chaos_drill_completed",
+    ts: new Date().toISOString(),
+    action,
+    chaos: live?.chaos || summary?.metrics?.chaos || null,
+    kernel: summary.kernel,
+    metrics: summary.metrics,
+  });
+  return {
+    ok: live?.ok !== false,
+    action,
+    chaos: live?.chaos || (live && typeof live.faultsInjected === "number" ? live : summary?.metrics?.chaos) || null,
+    config: live?.config || kernelSelfHealState.chaosEngine,
+    ...(Array.isArray(live?.drills) ? { drills: live.drills } : {}),
+    ...(typeof live?.durationMs === "number" && Number.isFinite(live.durationMs) ? { durationMs: Math.max(0, Math.round(live.durationMs)) } : {}),
+  };
+});
+
 handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
   const scenario = typeof payload?.scenario === "string" && payload.scenario.trim()
     ? payload.scenario.trim().toLowerCase()
@@ -1157,6 +1242,10 @@ handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
     { type: "budget_warning", routeId: "coldcoffee-primary", model, protocol: "openai-responses", traceId: "e5f60718293a4b5c6d7e8f90a1b2c3d4", estimatedUsd: 1.68, maxUsd: 2.0, totalTokens: 210000, maxTokens: 250000, ratio: 0.84, status: "warning", ttftMs: 110, tps: 176.0 },
     { type: "budget_downgraded", routeId: "coldcoffee-backup", fromModel: model, toModel: "gpt-6.2-sol", model: "gpt-6.2-sol", downgradeEffort: "low", protocol: "openai-responses", traceId: "e5f60718293a4b5c6d7e8f90a1b2c3d4", estimatedUsd: 2.08, maxUsd: 2.0, totalTokens: 260000, maxTokens: 250000, ratio: 1.04, status: "downgraded", ttftMs: 84, tps: 218.4 },
   ];
+  const chaosBatterySteps = [
+    { type: "chaos_fault_injected", routeId: "coldcoffee-primary", model, protocol: "openai-chat", traceId: "f60718293a4b5c6d7e8f90a1b2c3d4e5", vector: "refusal_burst", faultCount: 6, ttftMs: 96, tps: 184.0 },
+    { type: "chaos_drill_completed", routeId: "coldcoffee-primary", model, protocol: "openai-chat", traceId: "f60718293a4b5c6d7e8f90a1b2c3d4e5", faultsInjected: 6, faultsHealed: 6, faultsFailed: 0, recoveryRatePct: 100, meanRecoveryMs: 42.5, grade: "A+", ttftMs: 42.5, tps: 212.0 },
+  ];
   const steps = scenario === "protocol-fallback"
     ? fallbackSteps
     : scenario === "reasoning-starvation"
@@ -1193,15 +1282,17 @@ handleTrusted("coldbrew:kernel-demo-inject", (_event, payload = {}) => {
                                     ? egressDlpSteps
                                     : scenario === "budget-guard"
                                       ? budgetGuardSteps
-                                      : scenario === "full-cycle"
-                                        ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps, ...thinkingGuardSteps, ...toolMinifySteps, ...otlpExportSteps, ...egressDlpSteps, ...budgetGuardSteps]
-                                        : scenario === "latency-spike"
-                                          ? [
-                                              { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
-                                              { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
-                                              { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
-                                            ]
-                                          : refusalSteps;
+                                      : scenario === "chaos-battery"
+                                        ? chaosBatterySteps
+                                        : scenario === "full-cycle"
+                                          ? [...refusalSteps, ...fallbackSteps, ...starvationSteps, ...compactSteps, ...hedgeSteps, ...toolJsonSteps, ...loopBreakSteps, ...streamContinueSteps, ...headroomLowSteps, ...schemaHealSteps, ...cascadeEscalateSteps, ...memoCoalesceSteps, ...mediaRepairSteps, ...sloTunerSteps, ...thinkingGuardSteps, ...toolMinifySteps, ...otlpExportSteps, ...egressDlpSteps, ...budgetGuardSteps, ...chaosBatterySteps]
+                                          : scenario === "latency-spike"
+                                            ? [
+                                                { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 108, tps: 152.0 },
+                                                { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 162, tps: 196.4 },
+                                                { type: "telemetry:update", routeId: "coldcoffee-primary", model, ttftMs: 118, tps: 174.2 },
+                                              ]
+                                            : refusalSteps;
   const intervalMs = payload?.instant === true || payload?.intervalMs === 0
     ? 0
     : Math.max(0, Math.min(2000, Math.round(Number(payload?.intervalMs) || 140)));

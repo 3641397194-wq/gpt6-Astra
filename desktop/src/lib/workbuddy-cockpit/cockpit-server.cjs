@@ -79,6 +79,25 @@ const DEFAULT_EGRESS_GUARD = Object.freeze({
   entropyThreshold: 4.2,
   reversibleUnmask: false,
 });
+const CHAOS_VECTORS = Object.freeze([
+  'refusal_burst',
+  'reasoning_starvation',
+  'loop_chanting',
+  'midstream_cutoff',
+  'malformed_tool_json',
+  'schema_violation',
+  'rate_limit_429_storm',
+  'latency_jitter',
+]);
+const CHAOS_ACTIONS = Object.freeze(['arm', 'disarm', 'run_battery', 'reset']);
+const CHAOS_GRADES = new Set(['A+', 'A', 'B', 'C', 'STANDBY']);
+const DEFAULT_CHAOS_ENGINE = Object.freeze({
+  enabled: false,
+  vectors: Object.freeze([]),
+  maxFaultCount: 20,
+  ttlMs: 60000,
+  seed: 0xC0FFEE59,
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -112,6 +131,7 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   otlpExporter: DEFAULT_OTLP_EXPORTER,
   budgetGuard: DEFAULT_BUDGET_GUARD,
   egressGuard: DEFAULT_EGRESS_GUARD,
+  chaosEngine: DEFAULT_CHAOS_ENGINE,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -147,6 +167,8 @@ const V52_NAMED_EVENTS = new Set([
   'budget_downgraded',
   'budget_exceeded',
   'egress_secret_detected',
+  'chaos_fault_injected',
+  'chaos_drill_completed',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
@@ -157,6 +179,7 @@ const V55_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V56_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V57_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V58_NAMED_EVENTS = V52_NAMED_EVENTS;
+const V59_NAMED_EVENTS = V52_NAMED_EVENTS;
 
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -179,6 +202,7 @@ const DEMO_SCENARIOS = Object.freeze([
   'otlp-export',
   'egress-dlp',
   'budget-guard',
+  'chaos-battery',
   'full-cycle',
   'reset',
 ]);
@@ -205,6 +229,7 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   minify: new Set(['tool_schema_minified']),
   dlp: new Set(['egress_secret_detected']),
   budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
+  chaos: new Set(['chaos_fault_injected', 'chaos_drill_completed']),
 });
 
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
@@ -565,6 +590,70 @@ function sanitizeTransformDiff(raw, extraPaths = []) {
   return { before, after, changes };
 }
 
+function sanitizeChaosEngine(raw, fallback = DEFAULT_CHAOS_ENGINE) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_CHAOS_ENGINE, ...fallback } : { ...DEFAULT_CHAOS_ENGINE };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const list = Array.isArray(src.vectors) ? src.vectors : (Array.isArray(base.vectors) ? base.vectors : []);
+  const vectors = [...new Set(list.map(v => String(v || '').trim().toLowerCase()).filter(v => CHAOS_VECTORS.includes(v)))].slice(0, CHAOS_VECTORS.length);
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled),
+    vectors,
+    maxFaultCount: clampInt(src.maxFaultCount ?? base.maxFaultCount, 1, 100, DEFAULT_CHAOS_ENGINE.maxFaultCount),
+    ttlMs: clampInt(src.ttlMs ?? base.ttlMs, 5000, 300000, DEFAULT_CHAOS_ENGINE.ttlMs),
+    seed: clampInt(src.seed ?? base.seed, 0, 0xFFFFFFFF, DEFAULT_CHAOS_ENGINE.seed),
+  };
+}
+
+function deriveChaosGrade(faultsInjected, recoveryRatePct) {
+  if (!faultsInjected || recoveryRatePct === null || recoveryRatePct === undefined) return 'STANDBY';
+  if (recoveryRatePct >= 98) return 'A+';
+  if (recoveryRatePct >= 90) return 'A';
+  if (recoveryRatePct >= 75) return 'B';
+  return 'C';
+}
+
+function sanitizeChaosMetrics(raw, fallbackConfig = DEFAULT_CHAOS_ENGINE, extraPaths = []) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const cfg = fallbackConfig && typeof fallbackConfig === 'object' ? fallbackConfig : DEFAULT_CHAOS_ENGINE;
+  const armedList = Array.isArray(c.armedVectors) ? c.armedVectors : (Array.isArray(cfg.vectors) ? cfg.vectors : []);
+  const armedVectors = [...new Set(armedList.map(v => String(v || '').trim().toLowerCase()).filter(v => CHAOS_VECTORS.includes(v)))];
+  const faultsInjected = Math.max(0, Math.round(Number(c.faultsInjected) || 0));
+  const faultsHealed = Math.max(0, Math.round(Number(c.faultsHealed) || 0));
+  const faultsFailed = Math.max(0, Math.round(Number(c.faultsFailed) || 0));
+  const recoveryRatePct = c.recoveryRatePct !== null && c.recoveryRatePct !== undefined && Number.isFinite(Number(c.recoveryRatePct))
+    ? round1(Math.min(100, Math.max(0, Number(c.recoveryRatePct))))
+    : (faultsInjected > 0 ? round1(Math.min(100, (faultsHealed / faultsInjected) * 100)) : null);
+  const meanRecoveryMs = c.meanRecoveryMs !== null && c.meanRecoveryMs !== undefined && Number.isFinite(Number(c.meanRecoveryMs))
+    ? round1(Math.max(0, Number(c.meanRecoveryMs)))
+    : null;
+  const rawGrade = String(c.grade || '').trim().toUpperCase();
+  const grade = CHAOS_GRADES.has(rawGrade) ? rawGrade : deriveChaosGrade(faultsInjected, recoveryRatePct);
+  const recentDrills = Array.isArray(c.recentDrills)
+    ? c.recentDrills.slice(-16).filter(d => d && typeof d === 'object').map((d, idx) => ({
+        id: scrubText(d.id || `drill-${idx + 1}`, extraPaths).slice(0, 64),
+        ts: typeof d.ts === 'string' && d.ts.trim() ? scrubText(d.ts.trim(), extraPaths).slice(0, 40) : new Date().toISOString(),
+        vector: CHAOS_VECTORS.includes(String(d.vector || '').trim().toLowerCase()) ? String(d.vector).trim().toLowerCase() : 'refusal_burst',
+        recovered: Boolean(d.recovered),
+        recoveryMs: round1(Math.max(0, Number(d.recoveryMs) || 0)),
+        strategy: scrubText(d.strategy || '', extraPaths).slice(0, 64),
+        detail: scrubText(d.detail || '', extraPaths).slice(0, 160),
+      }))
+    : [];
+  return {
+    enabled: typeof c.enabled === 'boolean' ? c.enabled : Boolean(cfg.enabled),
+    armedVectors,
+    remainingFaults: Math.max(0, Math.round(Number(c.remainingFaults) || 0)),
+    ttlRemainingMs: Math.max(0, Math.round(Number(c.ttlRemainingMs) || 0)),
+    faultsInjected,
+    faultsHealed,
+    faultsFailed,
+    recoveryRatePct,
+    meanRecoveryMs,
+    grade,
+    recentDrills,
+  };
+}
+
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -652,6 +741,7 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const otlpExporter = sanitizeOtlpExporter(src.otlpExporter, base.otlpExporter);
   const budgetGuard = sanitizeBudgetGuard(src.budgetGuard, base.budgetGuard);
   const egressGuard = sanitizeEgressGuard(src.egressGuard, base.egressGuard);
+  const chaosEngine = sanitizeChaosEngine(src.chaosEngine, base.chaosEngine);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -725,6 +815,7 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     otlpExporter,
     budgetGuard,
     egressGuard,
+    chaosEngine,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -873,6 +964,7 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
       budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim()
         ? scrubText(f.budgetAction.trim(), extraPaths).slice(0, 24)
         : null,
+      chaosDrill: Boolean(f.chaosDrill),
     },
     transformDiff: sanitizeTransformDiff(raw.transformDiff, extraPaths),
   };
@@ -1039,7 +1131,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -1152,6 +1244,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const egressSecretsDetected = Math.max(0, Math.round(Number(m.egressSecretsDetected) || 0));
   const egressSecretsRedacted = Math.max(0, Math.round(Number(m.egressSecretsRedacted) || 0));
   const egressRequestsBlocked = Math.max(0, Math.round(Number(m.egressRequestsBlocked) || 0));
+  const chaos = sanitizeChaosMetrics(m.chaos, DEFAULT_CHAOS_ENGINE, extraPaths);
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -1253,6 +1346,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     egressSecretsDetected,
     egressSecretsRedacted,
     egressRequestsBlocked,
+    chaos,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
@@ -1268,7 +1362,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.8.0',
+      version: '5.9.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
@@ -1288,7 +1382,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.8.0', extraPaths),
+    version: scrubText(meta.version || '5.9.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
@@ -1362,7 +1456,7 @@ function sanitizeRelayLink(raw, extraPaths = []) {
   };
 }
 
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.8.0', limit = 64, extraPaths = [] } = {}) {
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', limit = 64, extraPaths = [] } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -1418,7 +1512,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.8.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = scrubText(String(kernelVersion || '5.8.0'), extraPaths);
+  const version = scrubText(String(kernelVersion || '5.9.0'), extraPaths);
   const rawPayload = {
     resourceSpans: [
       {
@@ -1452,6 +1546,28 @@ function readOtlpFromKernel(kernel, limit = 64) {
     if (typeof kernel.otlpExporter?.exportPayload === 'function') return kernel.otlpExporter.exportPayload({ limit });
     if (typeof kernel.otlpExporter?.buildPayload === 'function') return kernel.otlpExporter.buildPayload({ limit });
     if (typeof kernel.otlpExporter?.buildOtlpPayload === 'function') return kernel.otlpExporter.buildOtlpPayload({ limit });
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readChaosFromKernel(kernel) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.getChaos === 'function') return kernel.getChaos();
+    if (typeof kernel.router?.getChaos === 'function') return kernel.router.getChaos();
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function runChaosOnKernel(kernel, payload) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.runChaos === 'function') return await kernel.runChaos(payload);
+    if (typeof kernel.router?.runChaos === 'function') return await kernel.router.runChaos(payload);
   } catch {
     return null;
   }
@@ -1741,6 +1857,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     egressSecretsDetected: 0,
     egressSecretsRedacted: 0,
     egressRequestsBlocked: 0,
+    chaos: null,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
@@ -1807,6 +1924,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       egressSecretsDetected: 0,
       egressSecretsRedacted: 0,
       egressRequestsBlocked: 0,
+      chaos: null,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
@@ -2001,6 +2119,10 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const egressSecretsDetected = baseMetrics.egressSecretsDetected + demoOverlay.egressSecretsDetected;
     const egressSecretsRedacted = baseMetrics.egressSecretsRedacted + demoOverlay.egressSecretsRedacted;
     const egressRequestsBlocked = baseMetrics.egressRequestsBlocked + demoOverlay.egressRequestsBlocked;
+    const hasLiveChaos = hasLiveTraffic && baseMetrics.chaos?.faultsInjected > 0;
+    const chaos = hasLiveChaos
+      ? baseMetrics.chaos
+      : (demoOverlay.chaos ? sanitizeChaosMetrics(demoOverlay.chaos, localSelfHeal.chaosEngine, extraPaths) : sanitizeChaosMetrics(baseMetrics.chaos, localSelfHeal.chaosEngine, extraPaths));
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -2081,6 +2203,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       egressSecretsDetected,
       egressSecretsRedacted,
       egressRequestsBlocked,
+      chaos,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
       p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
@@ -2218,6 +2341,10 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       egressSecretsDetected: Math.max(Number(baseShield.egressSecretsDetected) || 0, mergedMetrics.egressSecretsDetected),
       egressSecretsRedacted: Math.max(Number(baseShield.egressSecretsRedacted) || 0, mergedMetrics.egressSecretsRedacted),
       egressRequestsBlocked: Math.max(Number(baseShield.egressRequestsBlocked) || 0, mergedMetrics.egressRequestsBlocked),
+      chaosGrade: mergedMetrics.chaos?.grade || baseShield.chaosGrade || 'STANDBY',
+      chaosRecoveryPct: mergedMetrics.chaos?.recoveryRatePct ?? (baseShield.chaosRecoveryPct ?? null),
+      chaosFaultsInjected: Math.max(Number(baseShield.chaosFaultsInjected) || 0, mergedMetrics.chaos?.faultsInjected || 0),
+      chaosFaultsHealed: Math.max(Number(baseShield.chaosFaultsHealed) || 0, mergedMetrics.chaos?.faultsHealed || 0),
     };
     if (!baseOmni && !demoOverlay.active && waterfall.length === 0) return null;
     return { ...base, shield, waterfall };
@@ -2328,6 +2455,9 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     }
     if (step.budget && typeof step.budget === 'object') {
       demoOverlay.budget = sanitizeBudgetMetrics(step.budget, localSelfHeal.budgetGuard);
+    }
+    if (step.chaos && typeof step.chaos === 'object') {
+      demoOverlay.chaos = sanitizeChaosMetrics(step.chaos, localSelfHeal.chaosEngine, extraPaths);
     }
     if (step.sloTuner && typeof step.sloTuner === 'object') {
       demoOverlay.sloTuner = sanitizeSloTunerMetrics(step.sloTuner);
@@ -3149,6 +3279,80 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         },
       ];
     }
+    if (scenario === 'chaos-battery') {
+      const traceId = 'f60718293a4b5c6d7e8f90a1b2c3d4e5';
+      const nowIso = new Date().toISOString();
+      const drills = [
+        { id: 'drill-1', ts: nowIso, vector: 'refusal_burst', recovered: true, recoveryMs: 38.4, strategy: 'engineering_reframe', detail: 'Pre-flush hard refusal healed on attempt 1' },
+        { id: 'drill-2', ts: nowIso, vector: 'reasoning_starvation', recovered: true, recoveryMs: 44.2, strategy: 'budget_boost_and_effort_stepdown', detail: 'Boosted max_tokens and stepped reasoning effort down' },
+        { id: 'drill-3', ts: nowIso, vector: 'loop_chanting', recovered: true, recoveryMs: 31.6, strategy: 'loop_breaker_clean_stop', detail: 'Detected repetitive cycle and terminated cleanly' },
+        { id: 'drill-4', ts: nowIso, vector: 'midstream_cutoff', recovered: true, recoveryMs: 52.8, strategy: 'seamless_auto_continue', detail: 'Trimmed overlap and resumed truncated output' },
+        { id: 'drill-5', ts: nowIso, vector: 'malformed_tool_json', recovered: true, recoveryMs: 24.5, strategy: 'tool_json_repair', detail: 'Stripped markdown fence and closed JSON brace' },
+        { id: 'drill-6', ts: nowIso, vector: 'schema_violation', recovered: true, recoveryMs: 63.5, strategy: 'schema_local_coerce_and_retry', detail: 'Coerced field type and verified strict JSON schema' },
+      ];
+      return [
+        {
+          event: {
+            type: 'chaos_fault_injected',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+            vector: 'refusal_burst',
+            vectors: drills.map(d => d.vector),
+            faultCount: drills.length,
+          },
+          ttftMs: 96, tps: 184.0, cacheHitRate: 88.8,
+          sample: { tps: 184.0, ttftMs: 96, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'chaos_drill_completed',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+            faultsInjected: 6,
+            faultsHealed: 6,
+            faultsFailed: 0,
+            recoveryRatePct: 100,
+            meanRecoveryMs: 42.5,
+            grade: 'A+',
+            vectors: drills.map(d => d.vector),
+          },
+          chaos: {
+            enabled: false,
+            armedVectors: [],
+            remainingFaults: 0,
+            ttlRemainingMs: 0,
+            faultsInjected: 6,
+            faultsHealed: 6,
+            faultsFailed: 0,
+            recoveryRatePct: 100,
+            meanRecoveryMs: 42.5,
+            grade: 'A+',
+            recentDrills: drills,
+          },
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'healed' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            traceId,
+            model: safeModel,
+            protocol: 'openai-chat',
+            status: 200,
+            totalMs: 255,
+            ttftMs: 42.5,
+            thinkingMs: 0,
+            thinkingTokensEst: 0,
+            phases: { queueMs: 3, normalizeMs: 6, ttftMs: 42.5, streamMs: 120, healMs: 83.5, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 89.5,
+            flags: { healed: true, loopBroken: true, toolRepaired: true, continued: true, cacheHit: true, hedged: false, schemaHealed: true, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: true },
+          },
+          ttftMs: 42.5, tps: 212.0, cacheHitRate: 89.5,
+          sample: { tps: 212.0, ttftMs: 42.5, activeStreams: 1, healEvents: 1 },
+        },
+      ];
+    }
     if (scenario === 'latency-spike') {
       const wave = [
         { tps: 142.4, ttftMs: 112, activeStreams: 2, healEvents: 0 },
@@ -3188,6 +3392,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         ...buildDemoSteps('otlp-export', safeModel),
         ...buildDemoSteps('egress-dlp', safeModel),
         ...buildDemoSteps('budget-guard', safeModel),
+        ...buildDemoSteps('chaos-battery', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -3226,7 +3431,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
       `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
       `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
-      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err, budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} (${m.budget?.status || 'ok'}), dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red/${m.egressRequestsBlocked}blk`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err, budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} (${m.budget?.status || 'ok'}), dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red/${m.egressRequestsBlocked}blk, chaos=${m.chaos?.grade || 'STANDBY'} (${m.chaos?.faultsHealed ?? 0}/${m.chaos?.faultsInjected ?? 0})`,
       `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}, estimatedTokensSaved=${m.estimatedTokensSaved}`,
       `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}, waterfallSpans=${(telemetry.waterfall || []).length}`,
     ].join('\n');
@@ -3234,7 +3439,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.8.0',
+      schemaVersion: '5.9.0',
       exportedAt,
       source,
       demoActive: telemetry.demoActive,
@@ -3416,7 +3621,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           const bundle = await resolveLiveBundle();
           const telemetry = buildTelemetryFromBundle(bundle);
           payload = buildOtlpPayloadFromWaterfall(telemetry.waterfall || [], {
-            kernelVersion: telemetry.kernel?.version || '5.8.0',
+            kernelVersion: telemetry.kernel?.version || '5.9.0',
             limit,
             extraPaths,
           });
@@ -3427,7 +3632,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'X-ColdCoffee-Sanitized': 'true',
-          'X-ColdCoffee-Schema-Version': '5.8.0',
+          'X-ColdCoffee-Schema-Version': '5.9.0',
         };
         if (wantsDownload) {
           headers['Content-Disposition'] = `attachment; filename="coldcoffee-otlp-traces-${stamp}.json"`;
@@ -3436,7 +3641,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         res.writeHead(200, headers);
         res.end(JSON.stringify(payload, null, wantsDownload ? 2 : 0));
       })().catch(() => {
-        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '5.8.0', limit, extraPaths }));
+        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '5.9.0', limit, extraPaths }));
       });
       return;
     }
@@ -3589,6 +3794,132 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           const bundle = await resolveLiveBundle();
           broadcastSse('snapshot', buildTelemetryFromBundle(bundle));
           sendJson(req, res, 200, { ok: true, budget, config: finalConfig, reset: wantsReset, source });
+        }).catch((err) => {
+          sendJson(req, res, err.statusCode || 400, { ok: false, error: scrubText(err.message || 'Invalid request', extraPaths) });
+        });
+        return;
+      }
+      sendJson(req, res, 405, { ok: false, error: 'Method not allowed' });
+      return;
+    }
+
+    if (url.pathname === '/api/chaos') {
+      if (method === 'GET') {
+        (async () => {
+          let liveChaos = null;
+          let source = 'local';
+          if (kernel) {
+            liveChaos = readChaosFromKernel(kernel);
+            source = 'kernel';
+          } else if (isLoopbackUrl(probeUrl)) {
+            liveChaos = await loopbackHttpJson(probeUrl, '/kernel/chaos', { timeoutMs: 450 });
+            if (liveChaos) source = 'remote-kernel';
+          }
+          const bundle = await resolveLiveBundle();
+          const telemetry = buildTelemetryFromBundle(bundle);
+          const config = sanitizeChaosEngine(liveChaos?.config || telemetry.selfHeal.chaosEngine, localSelfHeal.chaosEngine);
+          const rawChaos = liveChaos?.chaos || (liveChaos && typeof liveChaos.faultsInjected === 'number' ? liveChaos : null);
+          const chaos = (rawChaos && (!demoOverlay.active || rawChaos.faultsInjected > 0 || rawChaos.enabled))
+            ? sanitizeChaosMetrics(rawChaos, config, extraPaths)
+            : sanitizeChaosMetrics(telemetry.metrics.chaos, config, extraPaths);
+          sendJson(req, res, 200, { ok: true, chaos, config, vectors: CHAOS_VECTORS, source });
+        })().catch(() => {
+          sendJson(req, res, 200, {
+            ok: true,
+            chaos: sanitizeChaosMetrics(demoOverlay.chaos, localSelfHeal.chaosEngine, extraPaths),
+            config: localSelfHeal.chaosEngine,
+            vectors: CHAOS_VECTORS,
+            source: 'local',
+          });
+        });
+        return;
+      }
+      if (method === 'POST') {
+        readJsonBody(req).then(async (body) => {
+          const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+          if (!CHAOS_ACTIONS.includes(action)) {
+            sendJson(req, res, 400, { ok: false, error: `Invalid chaos action. Allowed: ${CHAOS_ACTIONS.join(', ')}` });
+            return;
+          }
+          const reqVectors = Array.isArray(body.vectors)
+            ? [...new Set(body.vectors.map(v => String(v || '').trim().toLowerCase()).filter(v => CHAOS_VECTORS.includes(v)))]
+            : undefined;
+          const cleanPayload = {
+            action,
+            ...(reqVectors ? { vectors: reqVectors } : {}),
+            ...(body.maxFaultCount !== undefined ? { maxFaultCount: clampInt(body.maxFaultCount, 1, 100, DEFAULT_CHAOS_ENGINE.maxFaultCount) } : {}),
+            ...(body.ttlMs !== undefined ? { ttlMs: clampInt(body.ttlMs, 5000, 300000, DEFAULT_CHAOS_ENGINE.ttlMs) } : {}),
+            ...(body.seed !== undefined ? { seed: clampInt(body.seed, 0, 0xFFFFFFFF, DEFAULT_CHAOS_ENGINE.seed) } : {}),
+          };
+          let source = 'local';
+          let liveRes = null;
+          if (kernel) {
+            liveRes = await runChaosOnKernel(kernel, cleanPayload);
+            source = 'kernel';
+          } else if (isLoopbackUrl(probeUrl)) {
+            liveRes = await loopbackHttpJson(probeUrl, '/kernel/chaos', {
+              method: 'POST',
+              body: cleanPayload,
+              timeoutMs: action === 'run_battery' ? 10000 : 2500,
+            });
+            if (liveRes) source = 'remote-kernel';
+          }
+          if (liveRes && typeof liveRes === 'object') {
+            const config = sanitizeChaosEngine(liveRes.config || localSelfHeal.chaosEngine, localSelfHeal.chaosEngine);
+            localSelfHeal = sanitizeSelfHealConfig({ ...localSelfHeal, chaosEngine: config }, localSelfHeal);
+            const rawChaos = liveRes.chaos || (typeof liveRes.faultsInjected === 'number' ? liveRes : null);
+            const chaos = sanitizeChaosMetrics(rawChaos, config, extraPaths);
+            const extraFields = {};
+            if (Array.isArray(liveRes.drills)) {
+              extraFields.drills = sanitizeChaosMetrics({ recentDrills: liveRes.drills }, config, extraPaths).recentDrills;
+            }
+            if (typeof liveRes.durationMs === 'number' && Number.isFinite(liveRes.durationMs)) {
+              extraFields.durationMs = Math.max(0, Math.round(liveRes.durationMs));
+            }
+            if (liveRes.error) {
+              extraFields.error = scrubText(liveRes.error, extraPaths);
+            }
+            const bundle = await resolveLiveBundle();
+            broadcastSse('snapshot', buildTelemetryFromBundle(bundle));
+            sendJson(req, res, 200, { ok: liveRes.ok !== false, action, chaos, config, source, ...extraFields });
+            return;
+          }
+          // Standalone fallback
+          if (action === 'arm') {
+            const nextCfg = sanitizeChaosEngine({
+              ...localSelfHeal.chaosEngine,
+              enabled: true,
+              vectors: reqVectors && reqVectors.length ? reqVectors : CHAOS_VECTORS.slice(0, 6),
+              ...(cleanPayload.maxFaultCount !== undefined ? { maxFaultCount: cleanPayload.maxFaultCount } : {}),
+              ...(cleanPayload.ttlMs !== undefined ? { ttlMs: cleanPayload.ttlMs } : {}),
+            }, localSelfHeal.chaosEngine);
+            localSelfHeal = sanitizeSelfHealConfig({ ...localSelfHeal, chaosEngine: nextCfg }, localSelfHeal);
+            demoOverlay.active = true;
+            demoOverlay.chaos = sanitizeChaosMetrics({
+              ...(demoOverlay.chaos || {}),
+              enabled: true,
+              armedVectors: nextCfg.vectors,
+              remainingFaults: nextCfg.maxFaultCount,
+              ttlRemainingMs: nextCfg.ttlMs,
+            }, nextCfg, extraPaths);
+          } else if (action === 'disarm') {
+            const nextCfg = sanitizeChaosEngine({ ...localSelfHeal.chaosEngine, enabled: false }, localSelfHeal.chaosEngine);
+            localSelfHeal = sanitizeSelfHealConfig({ ...localSelfHeal, chaosEngine: nextCfg }, localSelfHeal);
+            if (demoOverlay.chaos) {
+              demoOverlay.chaos = sanitizeChaosMetrics({ ...demoOverlay.chaos, enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0 }, nextCfg, extraPaths);
+            }
+          } else if (action === 'reset') {
+            const nextCfg = sanitizeChaosEngine({ ...DEFAULT_CHAOS_ENGINE }, DEFAULT_CHAOS_ENGINE);
+            localSelfHeal = sanitizeSelfHealConfig({ ...localSelfHeal, chaosEngine: nextCfg }, localSelfHeal);
+            demoOverlay.chaos = sanitizeChaosMetrics(null, nextCfg, extraPaths);
+          } else if (action === 'run_battery') {
+            const steps = buildDemoSteps('chaos-battery');
+            steps.forEach(step => applyDemoStep(step));
+          }
+          const bundle = await resolveLiveBundle();
+          const snap = buildTelemetryFromBundle(bundle);
+          broadcastSse('snapshot', snap);
+          sendJson(req, res, 200, { ok: true, action, chaos: snap.metrics.chaos, config: localSelfHeal.chaosEngine, source });
         }).catch((err) => {
           sendJson(req, res, err.statusCode || 400, { ok: false, error: scrubText(err.message || 'Invalid request', extraPaths) });
         });
@@ -3756,6 +4087,8 @@ module.exports = {
   sanitizeEgressGuard,
   sanitizeBudgetMetrics,
   sanitizeTransformDiff,
+  sanitizeChaosEngine,
+  sanitizeChaosMetrics,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeCircuits,
@@ -3772,8 +4105,11 @@ module.exports = {
   DEFAULT_OTLP_EXPORTER,
   DEFAULT_BUDGET_GUARD,
   DEFAULT_EGRESS_GUARD,
+  DEFAULT_CHAOS_ENGINE,
   BUDGET_EXCEED_ACTIONS,
   EGRESS_MODES,
+  CHAOS_VECTORS,
+  CHAOS_ACTIONS,
   SELF_HEAL_MODES,
   DEMO_SCENARIOS,
   TRACE_FILTER_GROUPS,
@@ -3784,4 +4120,5 @@ module.exports = {
   V56_NAMED_EVENTS,
   V57_NAMED_EVENTS,
   V58_NAMED_EVENTS,
+  V59_NAMED_EVENTS,
 };

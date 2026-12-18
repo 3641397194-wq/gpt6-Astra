@@ -479,7 +479,7 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v5.8',
+    schema: 'coldcoffee-telemetry-v5.9',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
@@ -629,6 +629,42 @@ function normalizeBudget(raw) {
   };
 }
 
+function normalizeChaos(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const injected = Math.round(count(c.faultsInjected));
+  const healed = Math.round(count(c.faultsHealed));
+  const failed = Math.round(count(c.faultsFailed));
+  const recoveryRatePct = Number.isFinite(Number(c.recoveryRatePct))
+    ? Math.round(Math.min(100, Math.max(0, Number(c.recoveryRatePct))) * 10) / 10
+    : (injected > 0 ? Math.round((Math.min(healed, injected) / injected) * 1000) / 10 : 0);
+  const rawGrade = String(c.grade || '').trim().toUpperCase();
+  const grade = ['A+', 'A', 'B', 'C', 'STANDBY'].includes(rawGrade)
+    ? rawGrade
+    : (injected === 0 ? 'STANDBY' : recoveryRatePct >= 98 ? 'A+' : recoveryRatePct >= 90 ? 'A' : recoveryRatePct >= 75 ? 'B' : 'C');
+  const recentDrills = list(c.recentDrills).slice(-16).map((d, idx) => ({
+    id: scrubDiagString(d?.id || `drill-${idx + 1}`).slice(0, 40),
+    ts: Number.isFinite(Number(d?.ts)) ? Number(d.ts) : Date.now(),
+    vector: scrubDiagString(d?.vector || 'refusal_burst').slice(0, 40),
+    recovered: Boolean(d?.recovered),
+    recoveryMs: Math.round(count(d?.recoveryMs)),
+    strategy: scrubDiagString(d?.strategy || 'self-heal').slice(0, 64),
+    detail: scrubDiagString(d?.detail || '').slice(0, 140),
+  }));
+  return {
+    enabled: Boolean(c.enabled),
+    armedVectors: list(c.armedVectors).slice(0, 12).map(v => scrubDiagString(v).slice(0, 40)),
+    remainingFaults: Math.round(count(c.remainingFaults)),
+    ttlRemainingMs: Math.round(count(c.ttlRemainingMs)),
+    faultsInjected: injected,
+    faultsHealed: healed,
+    faultsFailed: failed,
+    recoveryRatePct,
+    meanRecoveryMs: Math.round(count(c.meanRecoveryMs)),
+    grade,
+    recentDrills,
+  };
+}
+
 function waterfallView(rawWaterfall, routes = []) {
   const src = list(rawWaterfall);
   if (src.length) {
@@ -676,6 +712,7 @@ function waterfallView(rawWaterfall, routes = []) {
           toolsMinified: Boolean(f.toolsMinified),
           dlpRedacted: Boolean(f.dlpRedacted),
           budgetAction,
+          chaosDrill: Boolean(f.chaosDrill),
         },
         transformDiff: sanitizeTransformDiff(row?.transformDiff),
       };
@@ -701,7 +738,7 @@ function waterfallView(rawWaterfall, routes = []) {
       thinkingTokensEst: 0,
       phases: { queueMs: Math.round(count(r?.queued || 6)), normalizeMs: 4, ttftMs, streamMs, healMs: healed ? 28 : 0, toolRepairMs: 0, continueMs: 0 },
       cacheHitPct: cachePct,
-      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null },
+      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false },
       transformDiff: null,
     };
   });
@@ -728,7 +765,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'thinking', 'minify', 'otlp', 'budget', 'dlp', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'thinking', 'minify', 'otlp', 'budget', 'dlp', 'chaos', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -893,6 +930,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const egressSecretsDetected = count(km?.egressSecretsDetected);
   const egressSecretsRedacted = count(km?.egressSecretsRedacted);
   const egressRequestsBlocked = count(km?.egressRequestsBlocked);
+  const chaos = normalizeChaos(km?.chaos);
   const waterfall = waterfallView(km?.waterfall || km?.omni?.waterfall, recent);
   const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
   const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
@@ -974,6 +1012,10 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     egressSecretsDetected,
     egressSecretsRedacted,
     egressRequestsBlocked,
+    chaosGrade: chaos.grade,
+    chaosRecoveryPct: chaos.recoveryRatePct,
+    chaosFaultsInjected: chaos.faultsInjected,
+    chaosFaultsHealed: chaos.faultsHealed,
     shieldState,
   };
   return {
@@ -1039,6 +1081,7 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     egressSecretsDetected,
     egressSecretsRedacted,
     egressRequestsBlocked,
+    chaos,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
     waterfall,

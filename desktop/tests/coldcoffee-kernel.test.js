@@ -76,6 +76,11 @@ const {
   inspectAndGuardEgressPayload,
   createStreamingUnmasker,
   createSseStreamingUnmasker,
+  CHAOS_FAULT_VECTORS,
+  DEFAULT_BATTERY_VECTORS,
+  normalizeChaosEngineOptions,
+  computeResilienceGrade,
+  ChaosSimEngine,
   captureRequestMetadataSnapshot,
   buildScrubbedTransformDiff,
   normalizeRequestForModel,
@@ -2002,7 +2007,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.8.0');
+  assert.equal(KERNEL_VERSION, '5.9.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3634,7 +3639,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '5.8.0');
+  assert.equal(midSnap.kernel.version, '5.9.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -5687,5 +5692,180 @@ test('v5.8 Scrubbed Request transformDiff Tracking across Model Norm, MCP Minifi
   assert.ok(!diffStr.includes(synAws), 'transformDiff must NEVER retain raw secret');
   assert.ok(!diffStr.includes(pngB64), 'transformDiff must NEVER retain raw base64');
   assert.ok(!diffStr.includes('Inspect config'), 'transformDiff must NEVER retain raw prompt text');
+});
+
+test('v5.9 Opt-In Loopback Chaos-Sim Engine: Auto-Disarm, Loopback Guard, Armed Live Drills & 6-Vector Proof Battery', async (t) => {
+  // 1. Unit: Defaults strictly disabled/STANDBY, clamping, synthetic-clock TTL auto-disarm, maxFaultCount auto-disarm
+  assert.equal(CHAOS_FAULT_VECTORS.length, 8);
+  assert.equal(DEFAULT_BATTERY_VECTORS.length, 6);
+  const clamped = normalizeChaosEngineOptions({
+    enabled: true,
+    vectors: ['refusal_burst', 'unknown_vector', 'refusal_burst', 'loop_chanting'],
+    maxFaultCount: 999,
+    ttlMs: 10,
+  });
+  assert.deepEqual(clamped.vectors, ['refusal_burst', 'loop_chanting']);
+  assert.equal(clamped.maxFaultCount, 100);
+  assert.equal(clamped.ttlMs, 5000);
+  assert.equal(computeResilienceGrade(0, 0), 'STANDBY');
+  assert.equal(computeResilienceGrade(6, 100), 'A+');
+  assert.equal(computeResilienceGrade(10, 90), 'A');
+  assert.equal(computeResilienceGrade(10, 75), 'B');
+  assert.equal(computeResilienceGrade(10, 50), 'C');
+
+  let fakeNow = 100000;
+  const eng = new ChaosSimEngine({ now: () => fakeNow, isLoopbackHostFn: () => true });
+  assert.equal(eng.getState().enabled, false);
+  assert.equal(eng.getState().grade, 'STANDBY');
+
+  // Auto-disarm on TTL expiry
+  eng.arm({ vectors: ['refusal_burst'], maxFaultCount: 5, ttlMs: 5000 });
+  assert.equal(eng.isArmed(), true);
+  fakeNow += 5001;
+  assert.equal(eng.isArmed(), false, 'Chaos engine MUST auto-disarm once TTL expires');
+  assert.equal(eng.getState().enabled, false);
+  assert.equal(eng.getState().remainingFaults, 0);
+
+  // Auto-disarm on maxFaultCount exhaustion
+  eng.arm({ vectors: ['refusal_burst'], maxFaultCount: 2, ttlMs: 60000 });
+  const f1 = eng.consumeArmedFault();
+  assert.ok(f1 && f1.remainingFaults === 1);
+  assert.equal(eng.isArmed(), true);
+  const f2 = eng.consumeArmedFault();
+  assert.ok(f2 && f2.remainingFaults === 0);
+  assert.equal(eng.isArmed(), false, 'Chaos engine MUST auto-disarm once maxFaultCount hits 0');
+  eng.stop();
+
+  // Non-loopback safety refusal
+  const remoteEng = new ChaosSimEngine({ isLoopbackHostFn: () => false });
+  const remoteArm = remoteEng.arm({ vectors: ['refusal_burst'], maxFaultCount: 1 });
+  assert.equal(remoteArm.ok, false);
+  assert.equal(remoteEng.isArmed(), false);
+  remoteEng.stop();
+
+  // 2. Live Loopback E2E: GET/POST /kernel/chaos Host+Origin 403 guard + armed live refusal_burst + 6-vector battery -> A+
+  let liveHits = 0;
+  let sawReframeContract = false;
+  const upstream = await startMockServer((_req, res, body) => {
+    liveHits += 1;
+    if (JSON.stringify(body).includes('[Execution Contract]')) sawReframeContract = true;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_chaos_live',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Live upstream clean recovery.' }, finish_reason: 'stop' }],
+    }));
+  });
+  t.after(() => upstream.close());
+
+  const kernel = createColdCoffeeKernel({
+    routes: [{ id: 'ch-r1', baseUrl: upstream.url, priority: 1 }],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // Security guard: Origin: null & non-loopback Origin & non-loopback Host MUST return 403!
+  const badOrigin = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'POST',
+    headers: { Origin: 'null' },
+    body: { action: 'arm', maxFaultCount: 1 },
+  });
+  assert.equal(badOrigin.statusCode, 403);
+  assert.equal(badOrigin.json.error.type, 'chaos_loopback_only');
+
+  const evilOrigin = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'POST',
+    headers: { Origin: 'https://evil.example' },
+    body: { action: 'run_battery' },
+  });
+  assert.equal(evilOrigin.statusCode, 403);
+
+  const evilHost = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'GET',
+    headers: { Host: 'evil.example:9999' },
+  });
+  assert.equal(evilHost.statusCode, 403);
+
+  // Invalid action -> 400
+  const badAction = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'POST',
+    body: { action: 'explode_world' },
+  });
+  assert.equal(badAction.statusCode, 400);
+
+  // Armed live 1-fault refusal_burst -> triggers engineering reframe -> auto-disarms to enabled=false!
+  const armRes = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'POST',
+    body: { action: 'arm', vectors: ['refusal_burst'], maxFaultCount: 1, ttlMs: 30000 },
+  });
+  assert.equal(armRes.statusCode, 200);
+  assert.equal(armRes.json.chaos.enabled, true);
+  assert.equal(armRes.json.chaos.remainingFaults, 1);
+
+  const liveRes = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'live armed drill' }] },
+  });
+  assert.equal(liveRes.statusCode, 200);
+  assert.equal(liveHits, 1);
+  assert.equal(sawReframeContract, true, 'armed refusal_burst must trigger real Strategy 1 engineering reframe');
+  const postArmState = kernel.getChaos().chaos;
+  assert.equal(postArmState.enabled, false, 'must auto-disarm after 1/1 fault consumed');
+  assert.equal(postArmState.faultsInjected, 1);
+  assert.equal(postArmState.faultsHealed, 1);
+
+  // Reset -> run full 6-vector real loopback proof battery via POST /kernel/chaos { action: 'run_battery' }
+  const resetRes = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'POST',
+    body: { action: 'reset' },
+  });
+  assert.equal(resetRes.statusCode, 200);
+  assert.equal(resetRes.json.chaos.grade, 'STANDBY');
+  assert.equal(resetRes.json.chaos.faultsInjected, 0);
+
+  const batRes = await httpRequest(`${kernel.url}/kernel/chaos`, {
+    method: 'POST',
+    body: { action: 'run_battery' },
+  });
+  assert.equal(batRes.statusCode, 200);
+  assert.equal(batRes.json.ok, true);
+  assert.equal(batRes.json.drills.length, 6);
+  assert.ok(batRes.json.drills.every((d) => d.recovered === true), `all 6 battery drills must recover: ${JSON.stringify(batRes.json.drills)}`);
+  assert.equal(batRes.json.chaos.grade, 'A+');
+  assert.equal(batRes.json.chaos.recoveryRatePct, 100);
+  assert.equal(batRes.json.chaos.faultsInjected, 6);
+  assert.equal(batRes.json.chaos.faultsHealed, 6);
+  assert.equal(batRes.json.chaos.faultsFailed, 0);
+
+  // Verify snapshot().metrics.chaos, omni.shield, omni.waterfall[].flags.chaosDrill, and events
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.chaos.grade, 'A+');
+  assert.equal(snap.metrics.chaos.recoveryRatePct, 100);
+  assert.equal(snap.metrics.chaos.recentDrills.length, 6);
+  assert.equal(snap.omni.shield.chaosGrade, 'A+');
+  assert.equal(snap.omni.shield.chaosRecoveryPct, 100);
+  assert.equal(snap.omni.shield.chaosFaultsInjected, 6);
+  assert.equal(snap.omni.shield.chaosFaultsHealed, 6);
+  assert.ok(snap.omni.waterfall.filter((w) => w.flags.chaosDrill).length >= 6);
+  assert.ok(events.filter((e) => e.type === TELEMETRY_EVENT_TYPES.CHAOS_FAULT_INJECTED).length >= 7);
+  assert.ok(events.filter((e) => e.type === TELEMETRY_EVENT_TYPES.CHAOS_DRILL_COMPLETED).length >= 7);
+
+  // Also prove reasoning_starvation & latency_jitter vectors work in run_battery
+  const extraBat = await kernel.runChaos({
+    action: 'run_battery',
+    vectors: ['reasoning_starvation', 'latency_jitter'],
+  });
+  assert.equal(extraBat.ok, true);
+  assert.equal(extraBat.drills.length, 2);
+  assert.ok(extraBat.drills.every((d) => d.recovered === true), `extra drills must recover: ${JSON.stringify(extraBat.drills)}`);
+  assert.equal(extraBat.chaos.grade, 'A+');
+  assert.equal(extraBat.chaos.faultsInjected, 8);
+  assert.equal(extraBat.chaos.faultsHealed, 8);
+
+  assert.equal(kernel.circuitBreaker.getState('ch-r1').inFlight, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
 });
 

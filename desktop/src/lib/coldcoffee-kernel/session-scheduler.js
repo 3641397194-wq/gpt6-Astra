@@ -57,6 +57,8 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   BUDGET_DOWNGRADED: 'budget_downgraded',
   BUDGET_EXCEEDED: 'budget_exceeded',
   EGRESS_SECRET_DETECTED: 'egress_secret_detected',
+  CHAOS_FAULT_INJECTED: 'chaos_fault_injected',
+  CHAOS_DRILL_COMPLETED: 'chaos_drill_completed',
 });
 
 const MEMO_MAX_ENTRY_BYTES = 128 * 1024;
@@ -336,6 +338,7 @@ class SessionScheduler extends EventEmitter {
     this._memoStatsProvider = null;
     this._otlpStatsProvider = null;
     this._budgetStateProvider = null;
+    this._chaosStateProvider = null;
     this._onSpanFinished = null;
     this._onSpanUpdated = null;
     this._sloTuner = {
@@ -366,6 +369,46 @@ class SessionScheduler extends EventEmitter {
 
   setBudgetStateProvider(fn) {
     this._budgetStateProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setChaosStateProvider(fn) {
+    this._chaosStateProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  getChaosState() {
+    const fallback = {
+      enabled: false,
+      armedVectors: [],
+      remainingFaults: 0,
+      ttlRemainingMs: 0,
+      faultsInjected: 0,
+      faultsHealed: 0,
+      faultsFailed: 0,
+      recoveryRatePct: 0,
+      meanRecoveryMs: 0,
+      grade: 'STANDBY',
+      recentDrills: [],
+    };
+    if (!this._chaosStateProvider) return fallback;
+    try {
+      const st = this._chaosStateProvider();
+      if (!st || typeof st !== 'object') return fallback;
+      return {
+        enabled: Boolean(st.enabled),
+        armedVectors: Array.isArray(st.armedVectors) ? [...st.armedVectors] : [],
+        remainingFaults: Math.max(0, Math.floor(Number(st.remainingFaults) || 0)),
+        ttlRemainingMs: Math.max(0, Math.round(Number(st.ttlRemainingMs) || 0)),
+        faultsInjected: Math.max(0, Math.floor(Number(st.faultsInjected) || 0)),
+        faultsHealed: Math.max(0, Math.floor(Number(st.faultsHealed) || 0)),
+        faultsFailed: Math.max(0, Math.floor(Number(st.faultsFailed) || 0)),
+        recoveryRatePct: Math.max(0, Math.min(100, Number(st.recoveryRatePct) || 0)),
+        meanRecoveryMs: Math.max(0, Number(st.meanRecoveryMs) || 0),
+        grade: ['A+', 'A', 'B', 'C', 'STANDBY'].includes(st.grade) ? st.grade : 'STANDBY',
+        recentDrills: Array.isArray(st.recentDrills) ? st.recentDrills.slice(-16).map((d) => ({ ...d })) : [],
+      };
+    } catch {
+      return fallback;
+    }
   }
 
   getBudgetState() {
@@ -682,6 +725,7 @@ class SessionScheduler extends EventEmitter {
       toolsMinified: session.toolsMinified,
       dlpRedacted: session.dlpRedacted,
       budgetAction: session.budgetAction,
+      chaosDrill: session.chaosDrill,
       transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
@@ -781,6 +825,7 @@ class SessionScheduler extends EventEmitter {
       toolsMinified: false,
       dlpRedacted: false,
       budgetAction: null,
+      chaosDrill: false,
       transformDiff: null,
       _countedThinkingTokens: 0,
       _cascadeRecorded: false,
@@ -2164,6 +2209,123 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  markSessionChaosDrill(sessionId) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      session.chaosDrill = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.chaosDrill = true;
+        break;
+      }
+    }
+  }
+
+  recordChaosFaultInjected({
+    drillId = '',
+    vector = '',
+    sessionId = '',
+    routeId = '',
+    model = '',
+    remainingFaults = 0,
+    mode = 'battery',
+  } = {}) {
+    if (sessionId) this.markSessionChaosDrill(sessionId);
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.CHAOS_FAULT_INJECTED, {
+      drillId: scrubText(drillId).slice(0, 48),
+      vector: scrubText(vector).slice(0, 40),
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: scrubText(routeId).slice(0, 64),
+      model: scrubText(model).slice(0, 96),
+      remainingFaults: Math.max(0, Math.floor(Number(remainingFaults) || 0)),
+      mode: mode === 'armed' ? 'armed' : 'battery',
+    });
+  }
+
+  recordChaosDrillCompleted({
+    drillId = '',
+    vector = '',
+    recovered = false,
+    recoveryMs = 0,
+    strategy = '',
+    detail = '',
+    sessionId = '',
+    routeId = '',
+    model = '',
+    grade = 'STANDBY',
+    recoveryRatePct = 0,
+  } = {}) {
+    this._pendingHealEvents += 1;
+    if (sessionId) {
+      this.markSessionChaosDrill(sessionId);
+    } else {
+      // Append synthetic battery drill row into omni.waterfall so CHS badge renders live
+      const nowIso = new Date(this.now()).toISOString();
+      const totalMs = Math.max(1, Math.round(Number(recoveryMs) || 1));
+      this._waterfall.push({
+        id: scrubText(drillId || `chaos-${Date.now()}`).slice(0, 48),
+        traceId: '',
+        ts: nowIso,
+        routeId: scrubText(routeId || 'chaos-sim').slice(0, 64),
+        model: scrubText(model || 'gpt-6.3-astra').slice(0, 96),
+        protocol: 'openai-chat',
+        status: recovered ? 200 : 502,
+        totalMs,
+        ttftMs: Math.min(totalMs, Math.max(1, Math.round(totalMs * 0.4))),
+        thinkingMs: 0,
+        thinkingTokensEst: 0,
+        phases: {
+          queueMs: 0,
+          normalizeMs: 1,
+          ttftMs: Math.max(1, Math.round(totalMs * 0.4)),
+          streamMs: Math.max(0, totalMs - Math.round(totalMs * 0.8)),
+          healMs: Math.max(1, Math.round(totalMs * 0.4)),
+          toolRepairMs: vector === 'malformed_tool_json' ? 1 : 0,
+          continueMs: vector === 'midstream_cutoff' ? Math.max(1, Math.round(totalMs * 0.2)) : 0,
+        },
+        cacheHitPct: null,
+        flags: {
+          healed: Boolean(recovered),
+          loopBroken: vector === 'loop_chanting' && Boolean(recovered),
+          toolRepaired: vector === 'malformed_tool_json' && Boolean(recovered),
+          continued: vector === 'midstream_cutoff' && Boolean(recovered),
+          cacheHit: false,
+          hedged: vector === 'latency_jitter' && Boolean(recovered),
+          schemaHealed: vector === 'schema_violation' && Boolean(recovered),
+          escalated: false,
+          memoHit: false,
+          coalesced: false,
+          mediaRepaired: false,
+          thinkingRunaway: false,
+          toolsMinified: false,
+          dlpRedacted: false,
+          budgetAction: null,
+          chaosDrill: true,
+        },
+        transformDiff: null,
+      });
+      while (this._waterfall.length > this.maxWaterfall) {
+        this._waterfall.shift();
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.CHAOS_DRILL_COMPLETED, {
+      drillId: scrubText(drillId).slice(0, 48),
+      vector: scrubText(vector).slice(0, 40),
+      recovered: Boolean(recovered),
+      recoveryMs: Math.max(0, round1(Number(recoveryMs) || 0)),
+      strategy: scrubText(strategy).slice(0, 48),
+      detail: scrubText(detail).slice(0, 160),
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: scrubText(routeId).slice(0, 64),
+      model: scrubText(model).slice(0, 96),
+      grade: ['A+', 'A', 'B', 'C', 'STANDBY'].includes(grade) ? grade : 'STANDBY',
+      recoveryRatePct: Math.max(0, Math.min(100, Number(recoveryRatePct) || 0)),
+    });
+  }
+
   _pushWaterfallEntry(session) {
     if (!session) return;
     const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
@@ -2219,6 +2381,7 @@ class SessionScheduler extends EventEmitter {
         toolsMinified: Boolean(session.toolsMinified),
         dlpRedacted: Boolean(session.dlpRedacted),
         budgetAction: session.budgetAction || null,
+        chaosDrill: Boolean(session.chaosDrill),
       },
       transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
     };
@@ -2502,6 +2665,7 @@ class SessionScheduler extends EventEmitter {
 
     const otlpStats = this.getOtlpStats();
     const budgetState = this.getBudgetState();
+    const chaosState = this.getChaosState();
     let activeThinkingSessions = 0;
     for (const s of active) {
       if (s.thinkingActive) activeThinkingSessions += 1;
@@ -2552,6 +2716,10 @@ class SessionScheduler extends EventEmitter {
       egressSecretsDetected: this._totals.egressSecretsDetected,
       egressSecretsRedacted: this._totals.egressSecretsRedacted,
       egressRequestsBlocked: this._totals.egressRequestsBlocked,
+      chaosGrade: chaosState.grade,
+      chaosRecoveryPct: chaosState.recoveryRatePct,
+      chaosFaultsInjected: chaosState.faultsInjected,
+      chaosFaultsHealed: chaosState.faultsHealed,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -2643,13 +2811,14 @@ class SessionScheduler extends EventEmitter {
     const memoStats = this.getMemoStats();
     const otlpStats = this.getOtlpStats();
     const budgetState = this.getBudgetState();
+    const chaosState = this.getChaosState();
     const sloTuner = this.getSloTunerState();
     const activeThinkingSessions = activeSessions.filter((s) => s.thinkingActive).length;
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.8.0',
+        version: kernelMeta.version || '5.9.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -2706,6 +2875,7 @@ class SessionScheduler extends EventEmitter {
         egressSecretsDetected: this._totals.egressSecretsDetected,
         egressSecretsRedacted: this._totals.egressSecretsRedacted,
         egressRequestsBlocked: this._totals.egressRequestsBlocked,
+        chaos: chaosState,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

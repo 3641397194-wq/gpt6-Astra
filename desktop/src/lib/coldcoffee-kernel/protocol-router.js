@@ -16,11 +16,13 @@ const {
   classifyFailure,
   isRetryableStatus,
   isRetryableNetworkError,
+  CircuitBreaker,
 } = require('./circuit-breaker');
 const {
   MEMO_MAX_ENTRY_BYTES,
   computeTenantMemoKey,
   ResponseMemoCache,
+  SessionScheduler,
 } = require('./session-scheduler');
 const {
   scrubText,
@@ -79,9 +81,16 @@ const {
   createStreamingUnmasker,
   createSseStreamingUnmasker,
 } = require('./egress-guard');
+const {
+  CHAOS_FAULT_VECTORS,
+  DEFAULT_BATTERY_VECTORS,
+  DEFAULT_CHAOS_ENGINE_OPTIONS,
+  normalizeChaosEngineOptions,
+  ChaosSimEngine,
+} = require('./chaos-engine');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.8.0';
+const KERNEL_VERSION = '5.9.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -116,6 +125,7 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   otlpExporter: DEFAULT_OTLP_EXPORTER_OPTIONS,
   budgetGuard: DEFAULT_BUDGET_GUARD_OPTIONS,
   egressGuard: DEFAULT_EGRESS_GUARD_OPTIONS,
+  chaosEngine: DEFAULT_CHAOS_ENGINE_OPTIONS,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -274,6 +284,7 @@ function normalizeSelfHealOptions(raw) {
       otlpExporter: normalizeOtlpExporterOptions(null),
       budgetGuard: normalizeBudgetGuardOptions(null),
       egressGuard: normalizeEgressGuardOptions(null),
+      chaosEngine: normalizeChaosEngineOptions(null),
     };
   }
   if (!raw || typeof raw !== 'object') {
@@ -286,6 +297,7 @@ function normalizeSelfHealOptions(raw) {
       otlpExporter: normalizeOtlpExporterOptions(null),
       budgetGuard: normalizeBudgetGuardOptions(null),
       egressGuard: normalizeEgressGuardOptions(null),
+      chaosEngine: normalizeChaosEngineOptions(null),
     };
   }
   const memoTtlRaw = Number(raw.memoTtlMs);
@@ -337,6 +349,7 @@ function normalizeSelfHealOptions(raw) {
     otlpExporter: normalizeOtlpExporterOptions(raw.otlpExporter),
     budgetGuard: normalizeBudgetGuardOptions(raw.budgetGuard),
     egressGuard: normalizeEgressGuardOptions(raw.egressGuard),
+    chaosEngine: normalizeChaosEngineOptions(raw.chaosEngine),
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
@@ -2805,6 +2818,21 @@ class ProtocolRouter {
       config: this.selfHeal.budgetGuard,
       now: this.now,
     });
+    this.chaosEngine = new ChaosSimEngine({
+      config: this.selfHeal.chaosEngine,
+      now: this.now,
+      isLoopbackHostFn: () => isLoopbackHost(this._boundHost || this.host),
+      onFaultInjected: (info) => {
+        if (typeof this.scheduler.recordChaosFaultInjected === 'function') {
+          this.scheduler.recordChaosFaultInjected(info);
+        }
+      },
+      onDrillCompleted: (info) => {
+        if (typeof this.scheduler.recordChaosDrillCompleted === 'function') {
+          this.scheduler.recordChaosDrillCompleted(info);
+        }
+      },
+    });
     if (typeof this.scheduler.setMemoStatsProvider === 'function') {
       this.scheduler.setMemoStatsProvider(() => this.memoCache.stats());
     }
@@ -2813,6 +2841,9 @@ class ProtocolRouter {
     }
     if (typeof this.scheduler.setBudgetStateProvider === 'function') {
       this.scheduler.setBudgetStateProvider(() => this.budgetGovernor.getState());
+    }
+    if (typeof this.scheduler.setChaosStateProvider === 'function') {
+      this.scheduler.setChaosStateProvider(() => this.chaosEngine.getState());
     }
     if (typeof this.scheduler.setSpanFinishedListener === 'function') {
       this.scheduler.setSpanFinishedListener(
@@ -2994,6 +3025,107 @@ class ProtocolRouter {
       egressGuard: {
         ...(this.selfHeal.egressGuard || DEFAULT_EGRESS_GUARD_OPTIONS),
       },
+      chaosEngine: this.chaosEngine
+        ? this.chaosEngine.getConfig()
+        : { ...(this.selfHeal.chaosEngine || DEFAULT_CHAOS_ENGINE_OPTIONS) },
+    };
+  }
+
+  getChaos() {
+    return {
+      ok: true,
+      chaos: this.chaosEngine.getState(),
+      config: this.chaosEngine.getConfig(),
+      availableVectors: [...CHAOS_FAULT_VECTORS],
+    };
+  }
+
+  async runChaos(payload = {}) {
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const action = String(body.action || 'status').trim().toLowerCase();
+
+    if (action === 'status') {
+      return this.getChaos();
+    }
+    if (action === 'arm') {
+      const armed = this.chaosEngine.arm({
+        vectors: body.vectors,
+        maxFaultCount: body.maxFaultCount,
+        ttlMs: body.ttlMs,
+        seed: body.seed,
+      });
+      this.selfHeal = { ...this.selfHeal, chaosEngine: this.chaosEngine.getConfig() };
+      return {
+        ok: armed.ok,
+        ...(armed.error ? { error: armed.error } : {}),
+        action: 'arm',
+        chaos: armed.state,
+        config: this.chaosEngine.getConfig(),
+      };
+    }
+    if (action === 'disarm') {
+      const dis = this.chaosEngine.disarm();
+      this.selfHeal = { ...this.selfHeal, chaosEngine: this.chaosEngine.getConfig() };
+      return {
+        ok: true,
+        action: 'disarm',
+        chaos: dis.state,
+        config: this.chaosEngine.getConfig(),
+      };
+    }
+    if (action === 'reset') {
+      const res = this.chaosEngine.reset();
+      this.selfHeal = { ...this.selfHeal, chaosEngine: this.chaosEngine.getConfig() };
+      return {
+        ok: true,
+        action: 'reset',
+        chaos: res.state,
+        config: this.chaosEngine.getConfig(),
+      };
+    }
+    if (action === 'run_battery') {
+      const createDrillKernel = (opts) => {
+        const cb = new CircuitBreaker({
+          failureThreshold: opts.failureThreshold ?? 1,
+          cooldownMs: opts.cooldownMs ?? 2000,
+        });
+        const sched = new SessionScheduler({ maxEvents: 64, maxSessions: 32 });
+        const router = new ProtocolRouter({
+          circuitBreaker: cb,
+          scheduler: sched,
+          routes: opts.routes,
+          host: '127.0.0.1',
+          port: 0,
+          selfHeal: opts.selfHeal,
+          hedging: opts.hedging,
+        });
+        return {
+          get url() { return router.url; },
+          circuitBreaker: cb,
+          resetCircuits: () => cb.resetAll(),
+          start: () => router.start(),
+          stop: () => router.stop(),
+        };
+      };
+      const bat = await this.chaosEngine.runLoopbackBattery({
+        vectors: Array.isArray(body.vectors) && body.vectors.length > 0 ? body.vectors : DEFAULT_BATTERY_VECTORS,
+        createKernel: createDrillKernel,
+      });
+      return {
+        ok: bat.ok,
+        ...(bat.error ? { error: bat.error } : {}),
+        action: 'run_battery',
+        durationMs: bat.durationMs || 0,
+        drills: bat.drills || [],
+        chaos: bat.state,
+        config: this.chaosEngine.getConfig(),
+      };
+    }
+    return {
+      ok: false,
+      invalidAction: true,
+      error: `Unsupported chaos action "${scrubText(action).slice(0, 32)}". Expected arm | disarm | run_battery | reset`,
+      chaos: this.chaosEngine.getState(),
     };
   }
 
@@ -3084,6 +3216,12 @@ class ProtocolRouter {
           ...patch.egressGuard,
         };
       }
+      if (patch.chaosEngine && typeof patch.chaosEngine === 'object') {
+        merged.chaosEngine = {
+          ...(this.selfHeal.chaosEngine || DEFAULT_CHAOS_ENGINE_OPTIONS),
+          ...patch.chaosEngine,
+        };
+      }
       this.selfHeal = normalizeSelfHealOptions(merged);
     }
     if (this.memoCache) {
@@ -3102,6 +3240,9 @@ class ProtocolRouter {
         budgetPatch.reset = true;
       }
       this.budgetGovernor.configure(budgetPatch);
+    }
+    if (this.chaosEngine) {
+      this.chaosEngine.configure(this.selfHeal.chaosEngine);
     }
     this._syncSloTunerConfig();
     const cfg = this.getSelfHeal();
@@ -3271,6 +3412,9 @@ class ProtocolRouter {
     if (this.otlpExporter) {
       await this.otlpExporter.stop({ flushPending: false });
     }
+    if (this.chaosEngine) {
+      this.chaosEngine.stop();
+    }
 
     for (const flight of [...this._activeFlights.values()]) {
       try {
@@ -3339,6 +3483,30 @@ class ProtocolRouter {
     if (typeof this.circuitBreaker.setTransitionListener === 'function') {
       this.circuitBreaker.setTransitionListener(null);
     }
+  }
+
+  _checkLoopbackControlGuard(req) {
+    if (!isLoopbackHost(this._boundHost || this.host)) {
+      return { ok: false, reason: 'Chaos control is restricted to loopback-bound kernels' };
+    }
+    const rawHost = String(req.headers?.host || '').trim();
+    if (rawHost) {
+      let hostName = rawHost;
+      if (hostName.startsWith('[')) {
+        const end = hostName.indexOf(']');
+        hostName = end !== -1 ? hostName.slice(1, end) : hostName;
+      } else {
+        hostName = hostName.split(':')[0];
+      }
+      if (!isLoopbackHost(hostName)) {
+        return { ok: false, reason: `Non-loopback Host rejected: ${scrubText(hostName).slice(0, 48)}` };
+      }
+    }
+    const origin = req.headers?.origin;
+    if (origin !== undefined && !isLoopbackOrigin(String(origin))) {
+      return { ok: false, reason: 'Non-loopback or null Origin rejected' };
+    }
+    return { ok: true };
   }
 
   _applyLoopbackCors(req, headers) {
@@ -3644,6 +3812,36 @@ class ProtocolRouter {
       } catch (err) {
         this._sendJson(res, 400, {
           error: { type: 'invalid_budget_config', message: scrubText(err?.message || 'Invalid budget config') },
+        }, req);
+      }
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/kernel/chaos') {
+      const guard = this._checkLoopbackControlGuard(req);
+      if (!guard.ok) {
+        this._sendJson(res, 403, { error: { type: 'chaos_loopback_only', message: guard.reason } }, req);
+        return;
+      }
+      this._sendJson(res, 200, this.getChaos(), req);
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/kernel/chaos') {
+      const guard = this._checkLoopbackControlGuard(req);
+      if (!guard.ok) {
+        this._sendJson(res, 403, { error: { type: 'chaos_loopback_only', message: guard.reason } }, req);
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 16384);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const result = await this.runChaos(body);
+        const status = result.invalidAction ? 400 : (result.ok ? 200 : 403);
+        this._sendJson(res, status, result, req);
+      } catch (err) {
+        this._sendJson(res, 400, {
+          error: { type: 'invalid_chaos_request', message: scrubText(err?.message || 'Invalid chaos payload') },
         }, req);
       }
       return;
@@ -5460,8 +5658,12 @@ class ProtocolRouter {
 
     // Multi-Tenant Exact Memoization & Leader-Disconnect-Surviving Singleflight Coalescing
     // Evaluate deterministic gate BEFORE model normalization can strip temperature: 0.
-    // Bypass memo/coalesce when DLP detected secrets or budget downgraded to avoid caching sensitive/rewritten turns.
-    const skipMemoForGuards = Boolean(dlpResult?.detected || budgetDecision?.action === 'downgrade');
+    // Bypass memo/coalesce when DLP detected secrets, budget downgraded, or chaos engine is armed
+    const skipMemoForGuards = Boolean(
+      dlpResult?.detected ||
+      budgetDecision?.action === 'downgrade' ||
+      this.chaosEngine?.isArmed()
+    );
     const memoEligibility = skipMemoForGuards
       ? { eligible: false, allowMemo: false, allowCoalesce: false, forced: false, reason: 'guard_bypass' }
       : evaluateMemoEligibility(req.headers, workingBody, this.selfHeal);
@@ -5673,6 +5875,8 @@ class ProtocolRouter {
     let schemaRetriesDone = 0;
     let attemptIndex = 0;
     let lastAnomalyFallback = null;
+    let armedChaosFault = null;
+    let armedChaosRecorded = false;
 
     const tryEscalateToFrontier = (trigger, reason) => {
       if (!cascadeState.active || !cascadeState.onFastRoute || cascadeState.escalated) {
@@ -5995,6 +6199,97 @@ class ProtocolRouter {
 
         const route = currentAttempt.route;
         const attemptStartMs = this.now();
+
+        // Opt-in loopback-only armed Chaos-Sim fault injection (attempt 0 only, auto-disarms on cap/TTL)
+        if (attemptIndex === 0 && !armedChaosFault && this.chaosEngine && this.chaosEngine.isArmed()) {
+          const injected = this.chaosEngine.consumeArmedFault({
+            sessionId: session.sessionId,
+            routeId: route.id,
+            model: effectiveModel,
+          });
+          if (injected) {
+            armedChaosFault = injected;
+            if (injected.vector === 'refusal_burst' && selfHealActive && this.selfHeal.enableReframing) {
+              armedChaosFault.strategy = SELF_HEAL_STRATEGIES.ENGINEERING_REFRAME;
+              healTriggered = true;
+              healTriggerType = 'hard_refusal';
+              healAttempts += 1;
+              usedStrategies.add(SELF_HEAL_STRATEGIES.ENGINEERING_REFRAME);
+              this.scheduler.recordRefusalDetected(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                anomalyType: ANOMALY_TYPES.HARD_REFUSAL,
+                confidence: 0.99,
+                matchedRule: 'chaos_refusal_burst',
+                snippet: 'Chaos-Sim injected hard refusal',
+                reason: 'Chaos-Sim armed refusal_burst fault',
+              });
+              this.scheduler.recordSelfHealStarted(session.sessionId, {
+                routeId: route.id,
+                protocol: currentAttempt.protocol,
+                trigger: 'hard_refusal',
+                strategy: SELF_HEAL_STRATEGIES.ENGINEERING_REFRAME,
+                attempt: healAttempts,
+                maxAttempts: this.selfHeal.maxHealAttempts,
+                reason: 'Chaos-Sim armed refusal_burst self-heal',
+              });
+              const reframed = applyEngineeringReframe(currentAttempt.bodyObj, currentAttempt.protocol);
+              currentAttempt = {
+                ...currentAttempt,
+                bodyObj: reframed,
+                bodyBuffer: Buffer.from(JSON.stringify(reframed), 'utf8'),
+                strategy: SELF_HEAL_STRATEGIES.ENGINEERING_REFRAME,
+                reframed: true,
+              };
+              attemptIndex += 1;
+              continue;
+            }
+            if (injected.vector === 'rate_limit_429_storm') {
+              const nextRoute = this._selectNextRoute(effectiveModel, new Set([route.id]));
+              if (nextRoute) {
+                armedChaosFault.strategy = SELF_HEAL_STRATEGIES.ROUTE_FAILOVER;
+                attemptedRoutes.add(route.id);
+                healTriggered = true;
+                healTriggerType = 'rate_limit_429';
+                healAttempts += 1;
+                this.scheduler.recordAttemptFailure(session.sessionId, {
+                  routeId: route.id,
+                  status: 429,
+                  latencyMs: 1,
+                  reason: 'Chaos-Sim armed rate_limit_429_storm',
+                  willRetry: true,
+                });
+                this.scheduler.recordSelfHealStarted(session.sessionId, {
+                  routeId: nextRoute.id,
+                  protocol: currentAttempt.protocol,
+                  trigger: 'rate_limit_429',
+                  strategy: SELF_HEAL_STRATEGIES.ROUTE_FAILOVER,
+                  attempt: healAttempts,
+                  maxAttempts: this.selfHeal.maxHealAttempts,
+                  reason: 'Chaos-Sim armed 429 failover',
+                });
+                currentAttempt = {
+                  ...currentAttempt,
+                  route: nextRoute,
+                  strategy: SELF_HEAL_STRATEGIES.ROUTE_FAILOVER,
+                };
+                attemptIndex += 1;
+                continue;
+              }
+            }
+            if (injected.vector === 'latency_jitter') {
+              armedChaosFault.strategy = 'latency_jitter_absorbed';
+              await new Promise((r) => {
+                const jt = setTimeout(() => {
+                  this._activeTimers.delete(jt);
+                  r();
+                }, 25);
+                if (typeof jt.unref === 'function') jt.unref();
+                this._activeTimers.add(jt);
+              });
+            }
+          }
+        }
 
         this.circuitBreaker.beginAttempt(route.id);
         this.scheduler.beginAttempt(session.sessionId, route, { isRetry: attemptIndex > 0 });
@@ -6970,6 +7265,24 @@ class ProtocolRouter {
       if (egressUnmaskMap) {
         egressUnmaskMap.clear();
         egressUnmaskMap = null;
+      }
+      if (armedChaosFault && !armedChaosRecorded && this.chaosEngine) {
+        armedChaosRecorded = true;
+        const sessRec = this.scheduler._sessions.get(session.sessionId);
+        const ok = Boolean(sessRec && sessRec.done && sessRec.statusCode > 0 && sessRec.statusCode < 400);
+        this.chaosEngine.recordDrillResult({
+          id: armedChaosFault.id,
+          vector: armedChaosFault.vector,
+          recovered: ok,
+          recoveryMs: Math.max(0.1, this.now() - startTimeMs),
+          strategy: armedChaosFault.strategy || sessRec?.selfHealStrategy || 'self_heal',
+          detail: ok
+            ? `Armed live ${armedChaosFault.vector} healed transparently`
+            : (sessRec?.error || 'Armed fault unrecovered'),
+          sessionId: session.sessionId,
+          routeId: sessRec?.routeId || initialRoute.id,
+          model: effectiveModel,
+        });
       }
       if (activeFlight) {
         activeFlight.dispose();

@@ -606,7 +606,7 @@ TOPOLOGY_HERO_HTML = '''
     <div class="v5-topo-bar">
       <div>LIVE ROUTE: <strong id="v5-route-label">Codex CLI / Desktop -> 127.0.0.1:8787 -> v5.0 Core -> re-binary-workbench -> GPT-6.3 Astra</strong></div>
       <div class="v5-stage-badges">
-        <span class="v5-pill cyan" id="v5-badge-kernel">NATIVE KERNEL v5.8 · CB OK</span>
+        <span class="v5-pill cyan" id="v5-badge-kernel">NATIVE KERNEL v5.9 · CB OK</span>
         <span class="v5-pill crimson" id="v5-badge-guard">ANTI-REFUSAL PASS</span>
         <span class="v5-pill" id="v5-badge-skill">SKILL: re-binary-workbench</span>
         <span class="v5-pill emerald" id="v5-badge-status">STREAMING 200 OK</span>
@@ -1431,7 +1431,7 @@ TOPOLOGY_SCRIPT = '''
       elN4Sub.textContent = info.model;
       elModelPill.textContent = info.model;
       elTps.textContent = info.tps.toFixed(1) + ' tok/s';
-      elRoute.textContent = 'Codex CLI / Desktop -> Native Kernel v5.8 -> coldcoffeeai.com/v1 -> ' + info.model;
+      elRoute.textContent = 'Codex CLI / Desktop -> Native Kernel v5.9 -> coldcoffeeai.com/v1 -> ' + info.model;
       if (elShieldText) elShieldText.textContent = info.shield;
       var s = SCENARIOS[activeKey];
       var liveRows = [['gw', '[RELAY]', 'coldcoffeeai.com/v1 -> ' + info.line + ' (' + info.model + ', RTT ' + info.rtt + 'ms)', fmtTime(logCursor + 1)]];
@@ -1603,7 +1603,7 @@ def render_page(body, version, mobile_version, ios_version, local_preview):
         'DeepSeek-V4.1-Flash-1214、Kimi K3.1 Pro、MiniMax M4（MiniMax-M4 / MiniMax-M4-Highspeed）、'
         'Qwen4-Max 与豆包 2.1。</p>'
         '<span class="tag">v5.0 Neon Obsidian</span>'
-        '<span class="tag cyan">Native Kernel v5.8</span>'
+        '<span class="tag cyan">Native Kernel v5.9</span>'
         '<span class="tag cyan">Live 5-Node Topology</span>'
         '<span class="tag crimson">Token -85.8% · 8/8</span>'
         '<span class="tag cyan">105 开源技能 + 12 通道</span>'

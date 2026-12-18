@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V58_TELEMETRY_FIELDS = [
+const V59_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -71,6 +71,7 @@ const V58_TELEMETRY_FIELDS = [
   'egressSecretsDetected',
   'egressSecretsRedacted',
   'egressRequestsBlocked',
+  'chaos',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -411,6 +412,7 @@ async function runAnomalySuite() {
   const hasV56Memo = typeof kernelMod.computeTenantMemoKey === 'function' && typeof kernelMod.detectMediaTypeFromBase64 === 'function';
   const hasV57Otlp = typeof kernelMod.minifyToolDefinitions === 'function' && typeof kernelMod.isOtlpEndpointAllowed === 'function';
   const hasV58Guards = typeof kernelMod.SessionBudgetGovernor === 'function' && typeof kernelMod.inspectAndGuardEgressPayload === 'function';
+  const hasV59Chaos = typeof kernelMod.ChaosSimEngine === 'function' && typeof kernelMod.createMulberry32 === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
@@ -446,7 +448,7 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V58_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V59_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
@@ -550,8 +552,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'refusal_self_heal',
         status: recovered ? 'PASS' : (hasV51Detector ? 'FAIL' : 'PENDING_V51'),
-        weight: 4,
-        score: recovered ? 4 : 0,
+        weight: 3,
+        score: recovered ? 3 : 0,
         detail: `http=${res.statusCode} primaryHits=${primaryHits} backupHits=${backupHits} recovered=${recovered}`,
       });
     } finally {
@@ -889,8 +891,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'pair_aware_context_compaction',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} hits=${hits} maxToolLen=${compactedToolLen} orphans=${orphanToolCount} toolChoice=${secondToolChoice} compactions=${compactions}`,
       });
     } finally {
@@ -945,8 +947,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'speculative_hedging_race',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} totalMs=${Math.round(res.totalMs)} slowHits=${slowHits} fastHits=${fastHits} hedgesWon=${hedgesWon} inFlight=${inFlightLeft} sparkbar=${hasSparkbar}`,
       });
     } finally {
@@ -1015,8 +1017,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'tool_json_auto_repair',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} zeroTouch=${zeroTouchOk} parsedOk=${Boolean(parsedArgs)} repaired=${repairedCount} event=${sawRepairEvent}`,
       });
     } finally {
@@ -2378,8 +2380,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'session_budget_governor',
         status: pass ? 'PASS' : (hasV58Guards ? 'FAIL' : 'PENDING_V58'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `cachedMath=${cachedPricingOk} warn=${warnOk} downgrade=${downgradeOk} block429=${blockOk} reset=${resetOk} diff=${hasBudgetDiff} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -2443,30 +2445,14 @@ async function runAnomalySuite() {
       const mPh = /__CC_REDACTED_GITHUB_\d+__/.exec(text);
       if (mPh) upstreamSawPlaceholder = true;
       const ph = mPh ? mPh[0] : '__CC_REDACTED_GITHUB_1__';
-      // Split the raw SSE frame mid-placeholder across two TCP chunks to prove 32-char boundary unmasking
-      const frame = `data: ${JSON.stringify({
-        id: 'dlp-sse-1',
-        object: 'chat.completion.chunk',
-        model: body?.model || 'gpt-6.3-astra',
-        choices: [{ index: 0, delta: { content: `Rotated token ${ph} verified.` }, finish_reason: null }],
-      })}\n\ndata: ${JSON.stringify({
-        id: 'dlp-sse-2',
-        object: 'chat.completion.chunk',
-        model: body?.model || 'gpt-6.3-astra',
-        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 55, completion_tokens: 14, total_tokens: 69 },
-      })}\n\ndata: [DONE]\n\n`;
-      const phPos = frame.indexOf(ph);
-      const splitPos = phPos >= 0 ? phPos + Math.floor(ph.length / 2) : Math.floor(frame.length / 2);
-      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-      res.write(frame.slice(0, splitPos));
-      const t = setTimeout(() => {
-        if (!res.writableEnded && !res.destroyed) {
-          res.write(frame.slice(splitPos));
-          res.end();
-        }
-      }, 6);
-      t.unref();
+      // Split placeholder across separate SSE JSON delta frames (real BPE tokenizer split, #234/#236)
+      const mid = Math.floor(ph.length / 2);
+      writeSseChunks(
+        res,
+        body?.model || 'gpt-6.3-astra',
+        ['Rotated token ', ph.slice(0, mid), ph.slice(mid), ' verified.'],
+        { prompt_tokens: 55, completion_tokens: 14, total_tokens: 69 }
+      );
     });
     const redactKernel = createColdCoffeeKernel({
       selfHeal: {
@@ -2547,8 +2533,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'egress_secret_dlp_guard',
         status: pass ? 'PASS' : (hasV58Guards ? 'FAIL' : 'PENDING_V58'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `rules11=${rules11Ok} zeroFP=${allowlistOk} redactUnmask=${redactUnmaskOk} block400=${blockModeOk} wfDiff=${wfDlpOk} zeroLeak=${zeroLeak} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -2556,6 +2542,105 @@ async function runAnomalySuite() {
       await redactUpstream.close();
       await blockKernel.stop();
       await blockUpstream.close();
+    }
+  }
+
+  // 26. v5.9 Opt-in loopback Chaos-Sim Engine & 6-vector resilience battery (auto-disarm + Host/Origin 403 + Grade A+ 100%) (6 pts)
+  {
+    let autoDisarmOk = false;
+    if (typeof kernelMod.ChaosSimEngine === 'function') {
+      let fakeNow = 1700000000000;
+      const nonLoopEngine = new kernelMod.ChaosSimEngine({
+        now: () => fakeNow,
+        isLoopbackHostFn: () => false,
+      });
+      const nonLoopArm = nonLoopEngine.arm({ vectors: ['refusal_burst'], maxFaultCount: 2, ttlMs: 5000 });
+      nonLoopEngine.stop();
+
+      const loopEngine = new kernelMod.ChaosSimEngine({
+        now: () => fakeNow,
+        isLoopbackHostFn: () => true,
+      });
+      const defaultDisabled = !loopEngine.isArmed() && loopEngine.getState().grade === 'STANDBY';
+      const arm1 = loopEngine.arm({ vectors: ['refusal_burst'], maxFaultCount: 2, ttlMs: 5000 });
+      const f1 = loopEngine.consumeArmedFault({ sessionId: 's1' });
+      const f2 = loopEngine.consumeArmedFault({ sessionId: 's2' });
+      const f3 = loopEngine.consumeArmedFault({ sessionId: 's3' });
+      const countDisarmed = Boolean(arm1?.ok && f1 && f2 && !f3 && !loopEngine.isArmed());
+
+      const arm2 = loopEngine.arm({ vectors: ['refusal_burst'], maxFaultCount: 10, ttlMs: 5000 });
+      const armedBeforeTtl = Boolean(arm2?.ok && loopEngine.isArmed());
+      fakeNow += 5005;
+      const ttlDisarmed = armedBeforeTtl && !loopEngine.isArmed();
+      loopEngine.stop();
+      autoDisarmOk = nonLoopArm?.ok === false && defaultDisabled && countDisarmed && ttlDisarmed;
+    }
+
+    const kernel = createColdCoffeeKernel({ routes: [] });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    try {
+      const initGet = await sendHttp(`${kernel.url}/kernel/chaos`, { method: 'GET' });
+      const initStandby = initGet.statusCode === 200 &&
+        initGet.json?.chaos?.enabled === false &&
+        initGet.json?.chaos?.grade === 'STANDBY';
+
+      // Verify strict loopback Host & Origin 403 guard on /kernel/chaos
+      const badHost = await sendHttp(`${kernel.url}/kernel/chaos`, {
+        method: 'POST',
+        headers: { Host: 'evil.example' },
+        body: { action: 'arm' },
+      });
+      const badOrigin = await sendHttp(`${kernel.url}/kernel/chaos`, {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example' },
+        body: { action: 'run_battery' },
+      });
+      const guard403Ok = badHost.statusCode === 403 && badOrigin.statusCode === 403;
+
+      // Run real in-process loopback 6-vector battery
+      const runRes = await sendHttp(`${kernel.url}/kernel/chaos`, {
+        method: 'POST',
+        body: { action: 'run_battery' },
+      });
+      await delay(20);
+      const snapAfter = kernel.snapshot();
+      const ch = snapAfter.metrics?.chaos || {};
+      const sh = snapAfter.omni?.shield || {};
+      const inFlightLeft = (snapAfter.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const batteryOk = runRes.statusCode === 200 &&
+        runRes.json?.ok === true &&
+        ch.grade === 'A+' &&
+        ch.recoveryRatePct === 100 &&
+        (ch.faultsInjected || 0) >= 6 &&
+        (ch.faultsHealed || 0) >= 6 &&
+        (ch.faultsFailed || 0) === 0 &&
+        Array.isArray(ch.recentDrills) &&
+        ch.recentDrills.length >= 6 &&
+        sh.chaosGrade === 'A+' &&
+        sh.chaosRecoveryPct === 100 &&
+        events.some((e) => e.type === 'chaos_fault_injected') &&
+        events.some((e) => e.type === 'chaos_drill_completed');
+
+      const resetRes = await sendHttp(`${kernel.url}/kernel/chaos`, {
+        method: 'POST',
+        body: { action: 'reset' },
+      });
+      const resetOk = resetRes.statusCode === 200 &&
+        resetRes.json?.chaos?.grade === 'STANDBY' &&
+        resetRes.json?.chaos?.faultsInjected === 0;
+
+      const pass = autoDisarmOk && initStandby && guard403Ok && batteryOk && resetOk && inFlightLeft === 0;
+      scenarios.push({
+        id: 'chaos_sim_resilience_battery',
+        status: pass ? 'PASS' : (hasV59Chaos ? 'FAIL' : 'PENDING_V59'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `autoDisarm=${autoDisarmOk} guard403=${guard403Ok} grade=${ch.grade || 'n/a'}(${ch.faultsHealed || 0}/${ch.faultsInjected || 0},${ch.recoveryRatePct || 0}%) reset=${resetOk} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await kernel.stop();
     }
   }
 
@@ -2573,8 +2658,9 @@ async function runAnomalySuite() {
     hasV56Memo,
     hasV57Otlp,
     hasV58Guards,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V58_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V58_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV59Chaos,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V59_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V59_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -2773,7 +2859,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel v5.8 Resilience, Budget, Egress-DLP & Telemetry Score: ${a.score}/${a.maxScore} (v5.1..v5.8=${a.hasV58Guards}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel v5.9 Resilience, Chaos-Sim, Budget & Egress-DLP Score: ${a.score}/${a.maxScore} (v5.1..v5.9=${a.hasV59Chaos}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

@@ -7,7 +7,7 @@ const { URL } = require('node:url');
 const { scrubText, scrubValue, resolveUsageProvider } = require('./wire-inspector');
 
 const OTLP_SERVICE_NAME = 'coldcoffee-native-kernel';
-const OTLP_SCHEMA_VERSION = '5.8.0';
+const OTLP_SCHEMA_VERSION = '5.9.0';
 const MAX_PULL_SPANS = 200;
 
 const DEFAULT_OTLP_EXPORTER_OPTIONS = Object.freeze({
@@ -229,6 +229,7 @@ function buildOtlpSpan(session = {}) {
     toOtlpAttr('coldcoffee.tools_minified', Boolean(session.toolsMinified)),
     toOtlpAttr('coldcoffee.dlp_redacted', Boolean(session.dlpRedacted)),
     toOtlpAttr('coldcoffee.budget_action', session.budgetAction || ''),
+    toOtlpAttr('coldcoffee.chaos_drill', Boolean(session.chaosDrill)),
   ].filter(Boolean);
 
   const spanName = reqModel ? `${operationName} ${scrubText(reqModel).slice(0, 64)}` : operationName;
