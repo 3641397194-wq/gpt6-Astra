@@ -68,6 +68,7 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   dlp: new Set(['egress_secret_detected']),
   budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
   chaos: new Set(['chaos_fault_injected', 'chaos_drill_completed']),
+  plugins: new Set(['plugin_short_circuit', 'plugin_error', 'plugin_toggled']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEFAULT_ESCALATION_POLICY = Object.freeze({
@@ -129,6 +130,12 @@ const CHAOS_VECTORS = Object.freeze(['refusal_burst', 'reasoning_starvation', 'l
 const CHAOS_ACTIONS = Object.freeze(['arm', 'disarm', 'run_battery', 'reset']);
 const CHAOS_GRADES = new Set(['A+', 'A', 'B', 'C', 'STANDBY']);
 const DEFAULT_CHAOS_ENGINE = Object.freeze({ enabled: false, vectors: Object.freeze([]), maxFaultCount: 20, ttlMs: 60000, seed: 0xC0FFEE59 });
+const PLUGIN_FAIL_POLICIES = Object.freeze(['open', 'closed']);
+const PLUGIN_HOOK_NAMES = Object.freeze(['onRequest', 'onRouteSelect', 'onResponse', 'onEvent']);
+const DEFAULT_BUILTIN_PLUGINS = Object.freeze([
+  Object.freeze({ name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: Object.freeze(['onRequest', 'onResponse']), invocations: 0, errors: 0, avgMs: 0 }),
+  Object.freeze({ name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: Object.freeze(['onResponse']), invocations: 0, errors: 0, avgMs: 0 }),
+]);
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -324,6 +331,53 @@ function sanitizeChaosMetrics(raw, fallbackConfig = DEFAULT_CHAOS_ENGINE, extraP
   const grade = CHAOS_GRADES.has(rawGrade) ? rawGrade : (!faultsInjected || recoveryRatePct === null ? 'STANDBY' : recoveryRatePct >= 98 ? 'A+' : recoveryRatePct >= 90 ? 'A' : recoveryRatePct >= 75 ? 'B' : 'C');
   const recentDrills = Array.isArray(c.recentDrills) ? c.recentDrills.slice(-16).filter(d => d && typeof d === 'object').map((d, idx) => ({ id: scrubDiagText(d.id || `drill-${idx + 1}`, extraPaths).slice(0, 64), ts: typeof d.ts === 'string' && d.ts.trim() ? scrubDiagText(d.ts.trim(), extraPaths).slice(0, 40) : new Date().toISOString(), vector: CHAOS_VECTORS.includes(String(d.vector || '').trim().toLowerCase()) ? String(d.vector).trim().toLowerCase() : 'refusal_burst', recovered: Boolean(d.recovered), recoveryMs: round1(Math.max(0, Number(d.recoveryMs) || 0)), strategy: scrubDiagText(d.strategy || '', extraPaths).slice(0, 64), detail: scrubDiagText(d.detail || '', extraPaths).slice(0, 160) })) : [];
   return { enabled: typeof c.enabled === 'boolean' ? c.enabled : Boolean(cfg.enabled), armedVectors, remainingFaults: Math.max(0, Math.round(Number(c.remainingFaults) || 0)), ttlRemainingMs: Math.max(0, Math.round(Number(c.ttlRemainingMs) || 0)), faultsInjected, faultsHealed, faultsFailed, recoveryRatePct, meanRecoveryMs, grade, recentDrills };
+}
+function sanitizePluginEntry(raw, extraPaths = []) {
+  const item = raw && typeof raw === 'object' ? raw : {};
+  const rawPolicy = String(item.failPolicy || '').trim().toLowerCase();
+  const failPolicy = PLUGIN_FAIL_POLICIES.includes(rawPolicy) ? rawPolicy : 'open';
+  const rawHooks = Array.isArray(item.hooks) ? item.hooks : [];
+  const hooks = [...new Set(rawHooks.map(h => String(h || '').trim()).filter(h => PLUGIN_HOOK_NAMES.includes(h)))];
+  return {
+    name: scrubDiagText(item.name || 'plugin', extraPaths).slice(0, 64) || 'plugin',
+    version: scrubDiagText(item.version || '1.0.0', extraPaths).slice(0, 32) || '1.0.0',
+    priority: clampInt(item.priority, -1000, 10000, 100),
+    enabled: item.enabled !== false,
+    failPolicy,
+    timeoutMs: clampInt(item.timeoutMs, 10, 2000, 250),
+    hooks,
+    invocations: Math.max(0, Math.round(Number(item.invocations) || 0)),
+    errors: Math.max(0, Math.round(Number(item.errors) || 0)),
+    avgMs: round1(Math.max(0, Number(item.avgMs) || 0)),
+  };
+}
+function sanitizePluginsMetrics(raw, extraPaths = []) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  const rawList = Array.isArray(p.list) ? p.list : (Array.isArray(p.plugins) ? p.plugins : []);
+  const list = rawList.slice(0, 64).filter(x => x && typeof x === 'object').map(x => sanitizePluginEntry(x, extraPaths));
+  const total = Math.max(list.length, Math.max(0, Math.round(Number(p.total) || list.length)));
+  const activeCount = list.length > 0 ? list.filter(x => x.enabled).length : Math.max(0, Math.round(Number(p.active) || 0));
+  const active = Math.min(total, Math.max(0, Number.isFinite(Number(p.active)) ? Math.round(Number(p.active)) : activeCount));
+  const listInvocations = list.reduce((acc, x) => acc + x.invocations, 0);
+  const listErrors = list.reduce((acc, x) => acc + x.errors, 0);
+  return {
+    total,
+    active,
+    hookInvocations: Math.max(listInvocations, Math.max(0, Math.round(Number(p.hookInvocations) || 0))),
+    hookErrors: Math.max(listErrors, Math.max(0, Math.round(Number(p.hookErrors) || 0))),
+    shortCircuits: Math.max(0, Math.round(Number(p.shortCircuits) || 0)),
+    list,
+  };
+}
+function createDefaultLocalPlugins(extraPaths = []) {
+  return sanitizePluginsMetrics({
+    total: DEFAULT_BUILTIN_PLUGINS.length,
+    active: DEFAULT_BUILTIN_PLUGINS.length,
+    hookInvocations: 0,
+    hookErrors: 0,
+    shortCircuits: 0,
+    list: DEFAULT_BUILTIN_PLUGINS.map(p => ({ ...p, hooks: [...p.hooks] })),
+  }, extraPaths);
 }
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
@@ -600,7 +654,7 @@ function sanitizeWaterfall(raw, extraPaths = []) {
       thinkingTokensEst: Math.max(0, Math.round(Number(item.thinkingTokensEst) || 0)),
       phases: { queueMs: numMs(p.queueMs), normalizeMs: numMs(p.normalizeMs), ttftMs: numMs(p.ttftMs ?? item.ttftMs), streamMs: numMs(p.streamMs), healMs: numMs(p.healMs), toolRepairMs: numMs(p.toolRepairMs), continueMs: numMs(p.continueMs) },
       cacheHitPct: optPct(item.cacheHitPct),
-      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated), memoHit: Boolean(f.memoHit), coalesced: Boolean(f.coalesced), mediaRepaired: Boolean(f.mediaRepaired), thinkingRunaway: Boolean(f.thinkingRunaway), toolsMinified: Boolean(f.toolsMinified), dlpRedacted: Boolean(f.dlpRedacted), budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim() ? scrubDiagText(f.budgetAction.trim(), extraPaths).slice(0, 24) : null, chaosDrill: Boolean(f.chaosDrill) },
+      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated), memoHit: Boolean(f.memoHit), coalesced: Boolean(f.coalesced), mediaRepaired: Boolean(f.mediaRepaired), thinkingRunaway: Boolean(f.thinkingRunaway), toolsMinified: Boolean(f.toolsMinified), dlpRedacted: Boolean(f.dlpRedacted), budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim() ? scrubDiagText(f.budgetAction.trim(), extraPaths).slice(0, 24) : null, chaosDrill: Boolean(f.chaosDrill), pluginShortCircuit: Boolean(f.pluginShortCircuit) },
       transformDiff: item.transformDiff && typeof item.transformDiff === 'object' && !Array.isArray(item.transformDiff) ? {
         before: item.transformDiff.before && typeof item.transformDiff.before === 'object' ? scrubDiagValue(item.transformDiff.before, extraPaths) : {},
         after: item.transformDiff.after && typeof item.transformDiff.after === 'object' ? scrubDiagValue(item.transformDiff.after, extraPaths) : {},
@@ -733,7 +787,7 @@ function eventMatchesTraceToken(ev, token) {
 }
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0, plugins: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -829,6 +883,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const egressSecretsRedacted = Math.max(0, Math.round(Number(m.egressSecretsRedacted) || 0));
   const egressRequestsBlocked = Math.max(0, Math.round(Number(m.egressRequestsBlocked) || 0));
   const chaos = sanitizeChaosMetrics(m.chaos);
+  const plugins = sanitizePluginsMetrics(m.plugins);
   const healRates = normalizeRateAndPct(m.selfHealSuccessRate, m.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted);
   const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
   const totalInputTokens = Math.max(0, Math.round(Number(m.totalInputTokens) || 0));
@@ -907,6 +962,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     egressSecretsRedacted,
     egressRequestsBlocked,
     chaos,
+    plugins,
     avgTtftMs: optNum(m.avgTtftMs),
     p50TtftMs: optNum(m.p50TtftMs),
     p95TtftMs: optNum(m.p95TtftMs),
@@ -917,7 +973,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     throughputHistory,
   };
 }
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', limit = 64, extraPaths = [] } = {}) {
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '6.0.0', limit = 64, extraPaths = [] } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -957,6 +1013,8 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', lim
       { key: 'coldcoffee.escalated', value: { boolValue: Boolean(flags.escalated) } },
       { key: 'coldcoffee.tools_minified', value: { boolValue: Boolean(flags.toolsMinified) } },
       { key: 'coldcoffee.thinking_runaway', value: { boolValue: Boolean(flags.thinkingRunaway) } },
+      { key: 'coldcoffee.chaos_drill', value: { boolValue: Boolean(flags.chaosDrill) } },
+      { key: 'coldcoffee.plugin_short_circuit', value: { boolValue: Boolean(flags.pluginShortCircuit) } },
       { key: 'coldcoffee.cache.status', value: { stringValue: flags.memoHit ? 'HIT' : (flags.coalesced ? 'COALESCED' : (flags.cacheHit ? 'PREFIX_HIT' : 'MISS')) } },
     ];
     if (Number(w.thinkingTokensEst) > 0) {
@@ -973,7 +1031,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = scrubDiagText(String(kernelVersion || '5.9.0'), extraPaths);
+  const version = scrubDiagText(String(kernelVersion || '6.0.0'), extraPaths);
   const rawPayload = {
     resourceSpans: [{
       resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: version } }] },
@@ -1071,6 +1129,7 @@ export function createPluginRuntime(ctx, config = {}) {
     animations: config.animations !== false,
     selfHeal: sanitizeSelfHealConfig(config.selfHeal || readKernelSelfHeal(kernel)),
   };
+  let localPlugins = createDefaultLocalPlugins([home, upstream, here]);
   const tasks = [];
   const observations = [];
   let activated = false;
@@ -1217,6 +1276,9 @@ export function createPluginRuntime(ctx, config = {}) {
     if (liveSelfHeal) settings.selfHeal = sanitizeSelfHealConfig(liveSelfHeal, settings.selfHeal);
     const metrics = sanitizeKernelMetrics(raw?.metrics, raw?.throughputHistory);
     const extraPaths = [home, upstream, here];
+    if (!metrics.plugins || metrics.plugins.total === 0) {
+      metrics.plugins = sanitizePluginsMetrics(localPlugins, extraPaths);
+    }
     const circuits = sanitizeCircuits(raw?.circuits, extraPaths, raw?.routes);
     const waterfall = sanitizeWaterfall(raw?.omni?.waterfall, extraPaths);
     const omni = raw?.omni && typeof raw.omni === 'object'
@@ -1231,7 +1293,7 @@ export function createPluginRuntime(ctx, config = {}) {
       source,
       kernel: {
         running: Boolean(raw?.kernel?.running ?? raw?.running),
-        version: String(raw?.kernel?.version || '5.9.0'),
+        version: String(raw?.kernel?.version || '6.0.0'),
         port: Number(raw?.kernel?.port || 0) || 0,
       },
       selfHeal: { ...settings.selfHeal },
@@ -1252,19 +1314,19 @@ export function createPluginRuntime(ctx, config = {}) {
     const exportedAt = new Date().toISOString();
     const m = tel.metrics;
     const summaryMarkdown = [
-      '# ColdCoffee Harness Diagnostics (v5.9.0)',
+      '# ColdCoffee Harness Diagnostics (v6.0.0)',
       `- Exported: ${exportedAt}`,
       `- Source: ${tel.source}`,
       `- Kernel: ${tel.kernel.running ? 'RUNNING' : 'IDLE'} v${tel.kernel.version} (port ${tel.kernel.port})`,
       `- Self-Heal: ${tel.selfHeal.enabled ? 'ON' : 'OFF'} (mode=${tel.selfHeal.mode})`,
-      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} memo=${m.memoHits}H/${m.coalescedRequests}C mediaRepairs=${m.multimodalRepairs} toolMinified=${m.toolSchemasMinified} thinkingRunaways=${m.thinkingRunawaysStopped} otlpExported=${m.otlpSpansExported} budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red chaos=${m.chaos?.grade || 'STANDBY'}`,
+      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} memo=${m.memoHits}H/${m.coalescedRequests}C mediaRepairs=${m.multimodalRepairs} toolMinified=${m.toolSchemasMinified} thinkingRunaways=${m.thinkingRunawaysStopped} otlpExported=${m.otlpSpansExported} budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red chaos=${m.chaos?.grade || 'STANDBY'} plugins=${m.plugins?.active ?? 0}/${m.plugins?.total ?? 0}`,
       `- Latency/Cache: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps}) | savedTokens=${m.estimatedTokensSaved}`,
       `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open}, waterfallSpans=${(tel.waterfall || []).length})`,
     ].join('\n');
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.9.0',
+      schemaVersion: '6.0.0',
       exportedAt,
       source: tel.source,
       environment: {
@@ -1337,10 +1399,10 @@ export function createPluginRuntime(ctx, config = {}) {
         )));
       } else {
         const tel = await resolveTelemetry();
-        payload = buildOtlpPayloadFromWaterfall(tel.waterfall || [], { kernelVersion: tel.kernel?.version || '5.9.0', limit, extraPaths });
+        payload = buildOtlpPayloadFromWaterfall(tel.waterfall || [], { kernelVersion: tel.kernel?.version || '6.0.0', limit, extraPaths });
       }
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const extraHeaders = { 'X-ColdCoffee-Sanitized': 'true', 'X-ColdCoffee-Schema-Version': '5.9.0' };
+      const extraHeaders = { 'X-ColdCoffee-Sanitized': 'true', 'X-ColdCoffee-Schema-Version': '6.0.0' };
       if (download) extraHeaders['Content-Disposition'] = `attachment; filename="coldcoffee-harness-otlp-${stamp}.json"`;
       return { status: 200, body: payload, headers: extraHeaders };
     }
@@ -1450,8 +1512,78 @@ export function createPluginRuntime(ctx, config = {}) {
       const extraFields = {};
       if (Array.isArray(live?.drills)) extraFields.drills = sanitizeChaosMetrics({ recentDrills: live.drills }, nextCfg, [home, upstream, here]).recentDrills;
       if (typeof live?.durationMs === 'number' && Number.isFinite(live.durationMs)) extraFields.durationMs = Math.max(0, Math.round(live.durationMs));
-      if (live?.error) extraFields.error = scrubText(live.error, [home, upstream, here]);
+      if (live?.error) extraFields.error = scrubDiagText(live.error, [home, upstream, here]);
       return { status: 200, body: { ok: live?.ok !== false, action, chaos, config: nextCfg, source, ...extraFields } };
+    }
+    if (method === 'GET' && route === '/api/plugins') {
+      const extraPaths = [home, upstream, here];
+      let livePlugins = null;
+      let source = 'local';
+      if (kernel) {
+        try {
+          if (typeof kernel.getPlugins === 'function') livePlugins = kernel.getPlugins();
+          else if (typeof kernel.router?.getPlugins === 'function') livePlugins = kernel.router.getPlugins();
+        } catch {}
+        source = 'kernel';
+      } else if (isLoopbackUrl(kernelUrl)) {
+        livePlugins = await loopbackKernelRequest(kernelUrl, '/kernel/plugins');
+        if (livePlugins) source = 'remote-kernel';
+      }
+      const tel = await resolveTelemetry();
+      const rawPlugins = livePlugins?.plugins || (livePlugins && Array.isArray(livePlugins.list) ? livePlugins : null);
+      const plugins = sanitizePluginsMetrics(rawPlugins || tel.metrics.plugins || localPlugins, extraPaths);
+      return { status: 200, body: { ok: true, plugins, list: plugins.list, source } };
+    }
+    if (method === 'POST' && route === '/api/plugins') {
+      const extraPaths = [home, upstream, here];
+      const pluginName = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!pluginName) {
+        return { status: 400, body: { ok: false, message: '缺少插件名称 name。' } };
+      }
+      if (body.failPolicy !== undefined) {
+        const p = String(body.failPolicy || '').trim().toLowerCase();
+        if (!PLUGIN_FAIL_POLICIES.includes(p)) {
+          return { status: 400, body: { ok: false, message: `failPolicy 应为 ${PLUGIN_FAIL_POLICIES.join(' / ')} 之一。` } };
+        }
+      }
+      const cleanPatch = {
+        name: scrubDiagText(pluginName, extraPaths).slice(0, 64),
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(body.failPolicy !== undefined ? { failPolicy: String(body.failPolicy).trim().toLowerCase() } : {}),
+        ...(body.timeoutMs !== undefined ? { timeoutMs: clampInt(body.timeoutMs, 10, 2000, 250) } : {}),
+        ...(body.priority !== undefined && Number.isFinite(Number(body.priority)) ? { priority: clampInt(body.priority, -1000, 10000, 100) } : {}),
+      };
+      let source = 'local';
+      let live = null;
+      if (kernel) {
+        try {
+          if (typeof kernel.setPlugin === 'function') live = kernel.setPlugin(cleanPatch);
+          else if (typeof kernel.router?.setPlugin === 'function') live = kernel.router.setPlugin(cleanPatch);
+        } catch {}
+        source = 'kernel';
+      } else if (isLoopbackUrl(kernelUrl)) {
+        live = await loopbackKernelRequest(kernelUrl, '/kernel/plugins', { method: 'POST', body: cleanPatch });
+        if (live) source = 'remote-kernel';
+      }
+      if (live && typeof live === 'object') {
+        if (live.ok === false && live.notFound) {
+          return { status: 404, body: { ok: false, message: scrubDiagText(live.error || '插件不存在。', extraPaths), source } };
+        }
+        const tel = await resolveTelemetry();
+        const rawPlugins = live.plugins || (Array.isArray(live.list) ? live : null);
+        const plugins = sanitizePluginsMetrics(rawPlugins || tel.metrics.plugins, extraPaths);
+        const plugin = live.plugin ? sanitizePluginEntry(live.plugin, extraPaths) : (plugins.list.find(x => x.name === cleanPatch.name) || null);
+        return { status: live.ok === false ? 400 : 200, body: { ok: live.ok !== false, ...(live.error ? { message: scrubDiagText(live.error, extraPaths) } : {}), plugin, plugins, list: plugins.list, source } };
+      }
+      const list = localPlugins.list.map(x => ({ ...x, hooks: [...x.hooks] }));
+      const idx = list.findIndex(x => x.name === cleanPatch.name);
+      if (idx === -1) {
+        return { status: 404, body: { ok: false, message: `插件 "${cleanPatch.name}" 不存在。`, source } };
+      }
+      const updated = sanitizePluginEntry({ ...list[idx], ...cleanPatch }, extraPaths);
+      list[idx] = updated;
+      localPlugins = sanitizePluginsMetrics({ ...localPlugins, total: list.length, active: list.filter(x => x.enabled).length, list }, extraPaths);
+      return { status: 200, body: { ok: true, plugin: updated, plugins: localPlugins, list: localPlugins.list, source } };
     }
     if (method === 'GET' && route === '/api/diagnostics/export') {
       const tel = await resolveTelemetry();
@@ -1591,7 +1723,7 @@ export function createPluginRuntime(ctx, config = {}) {
     const apiOrigin = origin();
     table.push({ kind: 'global', name: 'COLDCOFFEE_HARNESS', value: {
       basePath, apiBase: apiOrigin ? `${apiOrigin}${basePath}` : null, token,
-      status: '/api/status', telemetry: '/api/telemetry', traces: '/api/telemetry/traces', otlp: '/api/telemetry/otlp', budget: '/api/budget', chaos: '/api/chaos', selfHeal: '/api/self-heal', diagnostics: '/api/diagnostics/export',
+      status: '/api/status', telemetry: '/api/telemetry', traces: '/api/telemetry/traces', otlp: '/api/telemetry/otlp', budget: '/api/budget', chaos: '/api/chaos', plugins: '/api/plugins', selfHeal: '/api/self-heal', diagnostics: '/api/diagnostics/export',
       dispatch: '/api/tasks', welcome: '/api/welcome', history: '/api/history', settings: '/api/settings',
       version: VERSION, preview: config.preview === true, styleText: `${panelStyle}\n${themeStyle}`,
       assetUrl, backgroundUrl, qqFourUrl,

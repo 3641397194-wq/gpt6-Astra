@@ -98,6 +98,42 @@ const DEFAULT_CHAOS_ENGINE = Object.freeze({
   ttlMs: 60000,
   seed: 0xC0FFEE59,
 });
+const PLUGIN_FAIL_POLICIES = Object.freeze(['open', 'closed']);
+const PLUGIN_HOOK_NAMES = Object.freeze(['onRequest', 'onRouteSelect', 'onResponse', 'onEvent']);
+const DEFAULT_BUILTIN_PLUGINS = Object.freeze([
+  Object.freeze({
+    name: 'trace-tagger',
+    version: '6.0.0',
+    priority: 10,
+    enabled: true,
+    failPolicy: 'open',
+    timeoutMs: 250,
+    hooks: Object.freeze(['onRequest', 'onResponse']),
+    invocations: 0,
+    errors: 0,
+    avgMs: 0,
+  }),
+  Object.freeze({
+    name: 'cost-header-tagger',
+    version: '6.0.0',
+    priority: 90,
+    enabled: true,
+    failPolicy: 'open',
+    timeoutMs: 250,
+    hooks: Object.freeze(['onResponse']),
+    invocations: 0,
+    errors: 0,
+    avgMs: 0,
+  }),
+]);
+const DEFAULT_PLUGINS_METRICS = Object.freeze({
+  total: 0,
+  active: 0,
+  hookInvocations: 0,
+  hookErrors: 0,
+  shortCircuits: 0,
+  list: Object.freeze([]),
+});
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
   mode: 'balanced',
@@ -169,6 +205,9 @@ const V52_NAMED_EVENTS = new Set([
   'egress_secret_detected',
   'chaos_fault_injected',
   'chaos_drill_completed',
+  'plugin_short_circuit',
+  'plugin_error',
+  'plugin_toggled',
   'kernel:self_heal_config',
   'self_heal_config',
   'telemetry:update',
@@ -180,6 +219,7 @@ const V56_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V57_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V58_NAMED_EVENTS = V52_NAMED_EVENTS;
 const V59_NAMED_EVENTS = V52_NAMED_EVENTS;
+const V60_NAMED_EVENTS = V52_NAMED_EVENTS;
 
 const DEMO_SCENARIOS = Object.freeze([
   'refusal-heal',
@@ -203,6 +243,7 @@ const DEMO_SCENARIOS = Object.freeze([
   'egress-dlp',
   'budget-guard',
   'chaos-battery',
+  'plugin-pipeline',
   'full-cycle',
   'reset',
 ]);
@@ -230,6 +271,7 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   dlp: new Set(['egress_secret_detected']),
   budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
   chaos: new Set(['chaos_fault_injected', 'chaos_drill_completed']),
+  plugins: new Set(['plugin_short_circuit', 'plugin_error', 'plugin_toggled']),
 });
 
 const ROUTE_OUTCOME_VALUES = new Set(['ok', 'healed', 'fallback', 'error']);
@@ -654,6 +696,56 @@ function sanitizeChaosMetrics(raw, fallbackConfig = DEFAULT_CHAOS_ENGINE, extraP
   };
 }
 
+function sanitizePluginEntry(raw, extraPaths = []) {
+  const item = raw && typeof raw === 'object' ? raw : {};
+  const rawPolicy = String(item.failPolicy || '').trim().toLowerCase();
+  const failPolicy = PLUGIN_FAIL_POLICIES.includes(rawPolicy) ? rawPolicy : 'open';
+  const rawHooks = Array.isArray(item.hooks) ? item.hooks : [];
+  const hooks = [...new Set(rawHooks.map(h => String(h || '').trim()).filter(h => PLUGIN_HOOK_NAMES.includes(h)))];
+  return {
+    name: scrubText(item.name || 'plugin', extraPaths).slice(0, 64) || 'plugin',
+    version: scrubText(item.version || '1.0.0', extraPaths).slice(0, 32) || '1.0.0',
+    priority: clampInt(item.priority, -1000, 10000, 100),
+    enabled: item.enabled !== false,
+    failPolicy,
+    timeoutMs: clampInt(item.timeoutMs, 10, 2000, 250),
+    hooks,
+    invocations: Math.max(0, Math.round(Number(item.invocations) || 0)),
+    errors: Math.max(0, Math.round(Number(item.errors) || 0)),
+    avgMs: round1(Math.max(0, Number(item.avgMs) || 0)),
+  };
+}
+
+function sanitizePluginsMetrics(raw, extraPaths = []) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  const rawList = Array.isArray(p.list) ? p.list : (Array.isArray(p.plugins) ? p.plugins : []);
+  const list = rawList.slice(0, 64).filter(item => item && typeof item === 'object').map(item => sanitizePluginEntry(item, extraPaths));
+  const total = Math.max(list.length, Math.max(0, Math.round(Number(p.total) || list.length)));
+  const activeCount = list.length > 0 ? list.filter(x => x.enabled).length : Math.max(0, Math.round(Number(p.active) || 0));
+  const active = Math.min(total, Math.max(0, Number.isFinite(Number(p.active)) ? Math.round(Number(p.active)) : activeCount));
+  const listInvocations = list.reduce((acc, x) => acc + x.invocations, 0);
+  const listErrors = list.reduce((acc, x) => acc + x.errors, 0);
+  return {
+    total,
+    active,
+    hookInvocations: Math.max(listInvocations, Math.max(0, Math.round(Number(p.hookInvocations) || 0))),
+    hookErrors: Math.max(listErrors, Math.max(0, Math.round(Number(p.hookErrors) || 0))),
+    shortCircuits: Math.max(0, Math.round(Number(p.shortCircuits) || 0)),
+    list,
+  };
+}
+
+function createDefaultLocalPlugins(extraPaths = []) {
+  return sanitizePluginsMetrics({
+    total: DEFAULT_BUILTIN_PLUGINS.length,
+    active: DEFAULT_BUILTIN_PLUGINS.length,
+    hookInvocations: 0,
+    hookErrors: 0,
+    shortCircuits: 0,
+    list: DEFAULT_BUILTIN_PLUGINS.map(p => ({ ...p, hooks: [...p.hooks] })),
+  }, extraPaths);
+}
+
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -965,6 +1057,7 @@ function sanitizeWaterfallEntry(raw, extraPaths = []) {
         ? scrubText(f.budgetAction.trim(), extraPaths).slice(0, 24)
         : null,
       chaosDrill: Boolean(f.chaosDrill),
+      pluginShortCircuit: Boolean(f.pluginShortCircuit),
     },
     transformDiff: sanitizeTransformDiff(raw.transformDiff, extraPaths),
   };
@@ -1131,7 +1224,7 @@ function eventMatchesTraceToken(ev, token) {
 
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0, plugins: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -1245,6 +1338,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
   const egressSecretsRedacted = Math.max(0, Math.round(Number(m.egressSecretsRedacted) || 0));
   const egressRequestsBlocked = Math.max(0, Math.round(Number(m.egressRequestsBlocked) || 0));
   const chaos = sanitizeChaosMetrics(m.chaos, DEFAULT_CHAOS_ENGINE, extraPaths);
+  const plugins = sanitizePluginsMetrics(m.plugins, extraPaths);
 
   const healRates = normalizeRateAndPct(
     m.selfHealSuccessRate,
@@ -1347,6 +1441,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = [], extraPaths = []
     egressSecretsRedacted,
     egressRequestsBlocked,
     chaos,
+    plugins,
     avgTtftMs,
     p50TtftMs,
     p95TtftMs,
@@ -1362,7 +1457,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
     const emptyMetrics = sanitizeKernelMetrics(null, [], extraPaths);
     return {
       name: 'ColdCoffee Native Kernel',
-      version: '5.9.0',
+      version: '6.0.0',
       available: Boolean(available),
       running: false,
       host: '127.0.0.1',
@@ -1382,7 +1477,7 @@ function sanitizeKernelStatus(raw, available = false, extraPaths = []) {
   const selfHeal = sanitizeSelfHealConfig(raw.selfHeal || meta.selfHeal || rawMetrics?.selfHeal);
   const status = {
     name: scrubText(meta.name || 'ColdCoffee Native Kernel', extraPaths),
-    version: scrubText(meta.version || '5.9.0', extraPaths),
+    version: scrubText(meta.version || '6.0.0', extraPaths),
     available: true,
     running: Boolean(meta.running),
     host: scrubText(meta.host || '127.0.0.1', extraPaths),
@@ -1456,7 +1551,7 @@ function sanitizeRelayLink(raw, extraPaths = []) {
   };
 }
 
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', limit = 64, extraPaths = [] } = {}) {
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '6.0.0', limit = 64, extraPaths = [] } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -1496,6 +1591,8 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', lim
       { key: 'coldcoffee.escalated', value: { boolValue: Boolean(flags.escalated) } },
       { key: 'coldcoffee.tools_minified', value: { boolValue: Boolean(flags.toolsMinified) } },
       { key: 'coldcoffee.thinking_runaway', value: { boolValue: Boolean(flags.thinkingRunaway) } },
+      { key: 'coldcoffee.chaos_drill', value: { boolValue: Boolean(flags.chaosDrill) } },
+      { key: 'coldcoffee.plugin_short_circuit', value: { boolValue: Boolean(flags.pluginShortCircuit) } },
       { key: 'coldcoffee.cache.status', value: { stringValue: flags.memoHit ? 'HIT' : (flags.coalesced ? 'COALESCED' : (flags.cacheHit ? 'PREFIX_HIT' : 'MISS')) } },
     ];
     if (Number(w.thinkingTokensEst) > 0) {
@@ -1512,7 +1609,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '5.9.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = scrubText(String(kernelVersion || '5.9.0'), extraPaths);
+  const version = scrubText(String(kernelVersion || '6.0.0'), extraPaths);
   const rawPayload = {
     resourceSpans: [
       {
@@ -1568,6 +1665,28 @@ async function runChaosOnKernel(kernel, payload) {
   try {
     if (typeof kernel.runChaos === 'function') return await kernel.runChaos(payload);
     if (typeof kernel.router?.runChaos === 'function') return await kernel.router.runChaos(payload);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readPluginsFromKernel(kernel) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.getPlugins === 'function') return kernel.getPlugins();
+    if (typeof kernel.router?.getPlugins === 'function') return kernel.router.getPlugins();
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function applyPluginToKernel(kernel, patch) {
+  if (!kernel || typeof kernel !== 'object') return null;
+  try {
+    if (typeof kernel.setPlugin === 'function') return kernel.setPlugin(patch);
+    if (typeof kernel.router?.setPlugin === 'function') return kernel.router.setPlugin(patch);
   } catch {
     return null;
   }
@@ -1813,6 +1932,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
   const demoTimers = new Set();
 
   let localSelfHeal = sanitizeSelfHealConfig(readSelfHealFromKernel(kernel));
+  let localPlugins = createDefaultLocalPlugins(extraPaths);
   let demoSeq = 0;
   let demoOverlay = {
     active: false,
@@ -1858,6 +1978,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     egressSecretsRedacted: 0,
     egressRequestsBlocked: 0,
     chaos: null,
+    plugins: null,
     ttftSamples: [],
     currentTps: 0,
     peakTps: 0,
@@ -1925,6 +2046,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       egressSecretsRedacted: 0,
       egressRequestsBlocked: 0,
       chaos: null,
+      plugins: null,
       ttftSamples: [],
       currentTps: 0,
       peakTps: 0,
@@ -2069,7 +2191,12 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
   }
 
   function mergeDemoIntoMetrics(baseMetrics) {
-    if (!demoOverlay.active) return baseMetrics;
+    if (!demoOverlay.active) {
+      if (!baseMetrics.plugins || baseMetrics.plugins.total === 0) {
+        return { ...baseMetrics, plugins: sanitizePluginsMetrics(localPlugins, extraPaths) };
+      }
+      return baseMetrics;
+    }
     const hasLiveTraffic = baseMetrics.totalRequests > 0;
     const refusalsDetected = baseMetrics.refusalsDetected + demoOverlay.refusalsDetected;
     const selfHealsAttempted = baseMetrics.selfHealsAttempted + demoOverlay.selfHealsAttempted;
@@ -2123,6 +2250,13 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const chaos = hasLiveChaos
       ? baseMetrics.chaos
       : (demoOverlay.chaos ? sanitizeChaosMetrics(demoOverlay.chaos, localSelfHeal.chaosEngine, extraPaths) : sanitizeChaosMetrics(baseMetrics.chaos, localSelfHeal.chaosEngine, extraPaths));
+    const hasLivePlugins = hasLiveTraffic && baseMetrics.plugins?.hookInvocations > 0;
+    const basePluginMetrics = baseMetrics.plugins && baseMetrics.plugins.total > 0
+      ? baseMetrics.plugins
+      : sanitizePluginsMetrics(localPlugins, extraPaths);
+    const plugins = hasLivePlugins
+      ? baseMetrics.plugins
+      : (demoOverlay.plugins ? sanitizePluginsMetrics(demoOverlay.plugins, extraPaths) : basePluginMetrics);
     const selfHealSuccessRate = selfHealsAttempted > 0
       ? round4(Math.min(1, selfHealsSucceeded / selfHealsAttempted))
       : baseMetrics.selfHealSuccessRate;
@@ -2204,6 +2338,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       egressSecretsRedacted,
       egressRequestsBlocked,
       chaos,
+      plugins,
       avgTtftMs: hasLiveTraffic && baseMetrics.avgTtftMs !== null ? baseMetrics.avgTtftMs : (demoAvgTtft ?? baseMetrics.avgTtftMs),
       p50TtftMs: hasLiveTraffic && baseMetrics.p50TtftMs !== null ? baseMetrics.p50TtftMs : (demoP50Ttft ?? baseMetrics.p50TtftMs),
       p95TtftMs: hasLiveTraffic && baseMetrics.p95TtftMs !== null ? baseMetrics.p95TtftMs : (demoP95Ttft ?? baseMetrics.p95TtftMs),
@@ -2345,6 +2480,11 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       chaosRecoveryPct: mergedMetrics.chaos?.recoveryRatePct ?? (baseShield.chaosRecoveryPct ?? null),
       chaosFaultsInjected: Math.max(Number(baseShield.chaosFaultsInjected) || 0, mergedMetrics.chaos?.faultsInjected || 0),
       chaosFaultsHealed: Math.max(Number(baseShield.chaosFaultsHealed) || 0, mergedMetrics.chaos?.faultsHealed || 0),
+      pluginsActive: mergedMetrics.plugins?.active ?? (Number(baseShield.pluginsActive) || 0),
+      pluginsTotal: mergedMetrics.plugins?.total ?? (Number(baseShield.pluginsTotal) || 0),
+      pluginHookInvocations: Math.max(Number(baseShield.pluginHookInvocations) || 0, mergedMetrics.plugins?.hookInvocations || 0),
+      pluginShortCircuits: Math.max(Number(baseShield.pluginShortCircuits) || 0, mergedMetrics.plugins?.shortCircuits || 0),
+      pluginErrors: Math.max(Number(baseShield.pluginErrors) || 0, mergedMetrics.plugins?.hookErrors || 0),
     };
     if (!baseOmni && !demoOverlay.active && waterfall.length === 0) return null;
     return { ...base, shield, waterfall };
@@ -2458,6 +2598,9 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     }
     if (step.chaos && typeof step.chaos === 'object') {
       demoOverlay.chaos = sanitizeChaosMetrics(step.chaos, localSelfHeal.chaosEngine, extraPaths);
+    }
+    if (step.plugins && typeof step.plugins === 'object') {
+      demoOverlay.plugins = sanitizePluginsMetrics(step.plugins, extraPaths);
     }
     if (step.sloTuner && typeof step.sloTuner === 'object') {
       demoOverlay.sloTuner = sanitizeSloTunerMetrics(step.sloTuner);
@@ -3353,6 +3496,87 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         },
       ];
     }
+    if (scenario === 'plugin-pipeline') {
+      const traceId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      const demoPlugins = {
+        total: 3,
+        active: 3,
+        hookInvocations: 14,
+        hookErrors: 1,
+        shortCircuits: 1,
+        list: [
+          { name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 8, errors: 0, avgMs: 0.4 },
+          { name: 'policy-cache-gate', version: '6.0.0', priority: 40, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onRouteSelect'], invocations: 2, errors: 1, avgMs: 1.8 },
+          { name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse'], invocations: 4, errors: 0, avgMs: 0.3 },
+        ],
+      };
+      return [
+        {
+          event: {
+            type: 'plugin_toggled',
+            plugin: 'policy-cache-gate',
+            enabled: true,
+            failPolicy: 'open',
+            timeoutMs: 250,
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+          },
+          plugins: { ...demoPlugins, hookInvocations: 6, hookErrors: 0, shortCircuits: 0 },
+          ttftMs: 92, tps: 190.4, cacheHitRate: 89.2,
+          sample: { tps: 190.4, ttftMs: 92, activeStreams: 2, healEvents: 0 },
+        },
+        {
+          event: {
+            type: 'plugin_error',
+            plugin: 'policy-cache-gate',
+            hook: 'onRouteSelect',
+            failPolicy: 'open',
+            isolated: true,
+            reason: 'Hook soft timeout isolated with failPolicy=open (demo)',
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+          },
+          plugins: { ...demoPlugins, hookInvocations: 10, hookErrors: 1, shortCircuits: 0 },
+          ttftMs: 88, tps: 198.0, cacheHitRate: 89.6,
+          sample: { tps: 198.0, ttftMs: 88, activeStreams: 2, healEvents: 1 },
+        },
+        {
+          event: {
+            type: 'plugin_short_circuit',
+            plugin: 'policy-cache-gate',
+            hook: 'onRequest',
+            status: 200,
+            savedUpstreamCall: true,
+            routeId: 'coldcoffee-primary',
+            model: safeModel,
+            protocol: 'openai-chat',
+            traceId,
+          },
+          plugins: demoPlugins,
+          routeOutcome: { routeId: 'coldcoffee-primary', outcome: 'ok' },
+          waterfall: {
+            routeId: 'coldcoffee-primary',
+            traceId,
+            model: safeModel,
+            protocol: 'openai-chat',
+            status: 200,
+            totalMs: 4.2,
+            ttftMs: 1.8,
+            thinkingMs: 0,
+            thinkingTokensEst: 0,
+            phases: { queueMs: 0.4, normalizeMs: 0.6, ttftMs: 1.8, streamMs: 1.4, healMs: 0, toolRepairMs: 0, continueMs: 0 },
+            cacheHitPct: 100,
+            flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true },
+          },
+          ttftMs: 1.8, tps: 248.6, cacheHitRate: 92.4,
+          sample: { tps: 248.6, ttftMs: 1.8, activeStreams: 1, healEvents: 0 },
+        },
+      ];
+    }
     if (scenario === 'latency-spike') {
       const wave = [
         { tps: 142.4, ttftMs: 112, activeStreams: 2, healEvents: 0 },
@@ -3393,6 +3617,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         ...buildDemoSteps('egress-dlp', safeModel),
         ...buildDemoSteps('budget-guard', safeModel),
         ...buildDemoSteps('chaos-battery', safeModel),
+        ...buildDemoSteps('plugin-pipeline', safeModel),
       ];
     }
     // Default: refusal-heal
@@ -3431,7 +3656,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       `- Platform: ${process.platform} (${process.arch}) / Node ${process.version}`,
       `- Self-Heal: enabled=${Boolean(telemetry.selfHeal.enabled)}, mode=${telemetry.selfHeal.mode}, maxHealAttempts=${telemetry.selfHeal.maxHealAttempts}`,
       `- Requests: total=${m.totalRequests}, active=${m.activeSessions}, failovers=${m.totalFailovers}`,
-      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err, budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} (${m.budget?.status || 'ok'}), dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red/${m.egressRequestsBlocked}blk, chaos=${m.chaos?.grade || 'STANDBY'} (${m.chaos?.faultsHealed ?? 0}/${m.chaos?.faultsInjected ?? 0})`,
+      `- Self-Heal Metrics: refusals=${m.refusalsDetected}, healed=${m.selfHealsSucceeded}/${m.selfHealsAttempted}, fallbacks=${m.protocolFallbacks}, starvationHealed=${m.reasoningStarvationsHealed}, compactions=${m.contextCompactions}, normalizations=${m.modelNormalizations}, hedgesWon=${m.hedgesWon}, toolJsonRepaired=${m.toolJsonRepaired}, loopsBroken=${m.loopsBroken}/${m.loopsDetected}, continuations=${m.streamContinuations} (overlapTrimmed=${m.continuationOverlapTrimmedChars}), headroomLow=${m.headroomLowEvents}, schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F, escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} (rate=${m.escalationRate}), memo=${m.memoHits}H/${m.memoMisses}M (coalesced=${m.coalescedRequests}, entries=${m.memoEntries}, bytes=${m.memoBytes}), multimodalRepairs=${m.multimodalRepairs}, sloTuner=${m.sloTuner?.enabled ? 'on' : 'off'} (buf=${m.sloTuner?.effectiveBufferMs ?? 'n/a'}ms, hedge=${m.sloTuner?.effectiveHedgeMs ?? 'n/a'}ms, grad=${m.sloTuner?.globalGradient ?? 'n/a'}), toolMinified=${m.toolSchemasMinified} (-${m.toolSchemaTokensSavedEst}tok/${m.toolSchemaBytesSaved}B), thinkingRunaways=${m.thinkingRunawaysStopped} (tokens=${m.totalThinkingTokens}, active=${m.activeThinkingSessions}), otlp=${m.otlpSpansExported}exp/${m.otlpSpansQueued}q/${m.otlpExportFailures}err, budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} (${m.budget?.status || 'ok'}), dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red/${m.egressRequestsBlocked}blk, chaos=${m.chaos?.grade || 'STANDBY'} (${m.chaos?.faultsHealed ?? 0}/${m.chaos?.faultsInjected ?? 0}), plugins=${m.plugins?.active ?? 0}/${m.plugins?.total ?? 0} (inv=${m.plugins?.hookInvocations ?? 0}, sc=${m.plugins?.shortCircuits ?? 0}, err=${m.plugins?.hookErrors ?? 0})`,
       `- Latency/Cache: avgTtftMs=${m.avgTtftMs ?? 'n/a'}, p50TtftMs=${m.p50TtftMs ?? 'n/a'}, p95TtftMs=${m.p95TtftMs ?? 'n/a'}, p99TtftMs=${m.p99TtftMs ?? 'n/a'}, cacheHitPct=${m.cacheHitPct ?? 'n/a'}, estimatedTokensSaved=${m.estimatedTokensSaved}`,
       `- Circuits: total=${telemetry.circuits.summary.total}, closed=${telemetry.circuits.summary.closed}, halfOpen=${telemetry.circuits.summary.halfOpen}, open=${telemetry.circuits.summary.open}, waterfallSpans=${(telemetry.waterfall || []).length}`,
     ].join('\n');
@@ -3439,7 +3664,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '5.9.0',
+      schemaVersion: '6.0.0',
       exportedAt,
       source,
       demoActive: telemetry.demoActive,
@@ -3621,7 +3846,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           const bundle = await resolveLiveBundle();
           const telemetry = buildTelemetryFromBundle(bundle);
           payload = buildOtlpPayloadFromWaterfall(telemetry.waterfall || [], {
-            kernelVersion: telemetry.kernel?.version || '5.9.0',
+            kernelVersion: telemetry.kernel?.version || '6.0.0',
             limit,
             extraPaths,
           });
@@ -3632,7 +3857,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'X-ColdCoffee-Sanitized': 'true',
-          'X-ColdCoffee-Schema-Version': '5.9.0',
+          'X-ColdCoffee-Schema-Version': '6.0.0',
         };
         if (wantsDownload) {
           headers['Content-Disposition'] = `attachment; filename="coldcoffee-otlp-traces-${stamp}.json"`;
@@ -3641,7 +3866,7 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
         res.writeHead(200, headers);
         res.end(JSON.stringify(payload, null, wantsDownload ? 2 : 0));
       })().catch(() => {
-        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '5.9.0', limit, extraPaths }));
+        sendJson(req, res, 200, buildOtlpPayloadFromWaterfall([], { kernelVersion: '6.0.0', limit, extraPaths }));
       });
       return;
     }
@@ -3929,6 +4154,125 @@ function createCockpitServer({ workbuddyHome, here = __dirname, kernel, kernelUr
       return;
     }
 
+    if (url.pathname === '/api/plugins') {
+      if (method === 'GET') {
+        (async () => {
+          let livePlugins = null;
+          let source = 'local';
+          if (kernel) {
+            livePlugins = readPluginsFromKernel(kernel);
+            source = 'kernel';
+          } else if (isLoopbackUrl(probeUrl)) {
+            livePlugins = await loopbackHttpJson(probeUrl, '/kernel/plugins', { timeoutMs: 450 });
+            if (livePlugins) source = 'remote-kernel';
+          }
+          const bundle = await resolveLiveBundle();
+          const telemetry = buildTelemetryFromBundle(bundle);
+          const rawPlugins = livePlugins?.plugins || (livePlugins && Array.isArray(livePlugins.list) ? livePlugins : null);
+          const plugins = rawPlugins
+            ? sanitizePluginsMetrics(rawPlugins, extraPaths)
+            : sanitizePluginsMetrics(telemetry.metrics.plugins || localPlugins, extraPaths);
+          sendJson(req, res, 200, { ok: true, plugins, list: plugins.list, source });
+        })().catch(() => {
+          const plugins = sanitizePluginsMetrics(localPlugins, extraPaths);
+          sendJson(req, res, 200, { ok: true, plugins, list: plugins.list, source: 'local' });
+        });
+        return;
+      }
+      if (method === 'POST') {
+        readJsonBody(req).then(async (body) => {
+          const name = typeof body.name === 'string' ? body.name.trim() : '';
+          if (!name) {
+            sendJson(req, res, 400, { ok: false, error: 'Missing plugin name' });
+            return;
+          }
+          if (body.failPolicy !== undefined) {
+            const p = String(body.failPolicy || '').trim().toLowerCase();
+            if (!PLUGIN_FAIL_POLICIES.includes(p)) {
+              sendJson(req, res, 400, { ok: false, error: `Invalid failPolicy. Allowed: ${PLUGIN_FAIL_POLICIES.join(', ')}` });
+              return;
+            }
+          }
+          const cleanPatch = {
+            name: scrubText(name, extraPaths).slice(0, 64),
+            ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+            ...(body.failPolicy !== undefined ? { failPolicy: String(body.failPolicy).trim().toLowerCase() } : {}),
+            ...(body.timeoutMs !== undefined ? { timeoutMs: clampInt(body.timeoutMs, 10, 2000, 250) } : {}),
+            ...(body.priority !== undefined && Number.isFinite(Number(body.priority)) ? { priority: clampInt(body.priority, -1000, 10000, 100) } : {}),
+          };
+          let source = 'local';
+          let liveRes = null;
+          if (kernel) {
+            liveRes = applyPluginToKernel(kernel, cleanPatch);
+            source = 'kernel';
+          } else if (isLoopbackUrl(probeUrl)) {
+            liveRes = await loopbackHttpJson(probeUrl, '/kernel/plugins', { method: 'POST', body: cleanPatch, timeoutMs: 800 });
+            if (liveRes) source = 'remote-kernel';
+          }
+          if (liveRes && typeof liveRes === 'object') {
+            if (liveRes.ok === false && liveRes.notFound) {
+              sendJson(req, res, 404, { ok: false, error: scrubText(liveRes.error || 'Plugin not found', extraPaths), source });
+              return;
+            }
+            const rawPlugins = liveRes.plugins || (Array.isArray(liveRes.list) ? liveRes : null);
+            const bundle = await resolveLiveBundle();
+            const telemetry = buildTelemetryFromBundle(bundle);
+            const plugins = rawPlugins
+              ? sanitizePluginsMetrics(rawPlugins, extraPaths)
+              : sanitizePluginsMetrics(telemetry.metrics.plugins, extraPaths);
+            const plugin = liveRes.plugin
+              ? sanitizePluginEntry(liveRes.plugin, extraPaths)
+              : (plugins.list.find(x => x.name === cleanPatch.name) || null);
+            broadcastSse('snapshot', telemetry);
+            sendJson(req, res, liveRes.ok === false ? 400 : 200, {
+              ok: liveRes.ok !== false,
+              ...(liveRes.error ? { error: scrubText(liveRes.error, extraPaths) } : {}),
+              plugin,
+              plugins,
+              list: plugins.list,
+              source,
+            });
+            return;
+          }
+          // Standalone fallback
+          const activeList = (demoOverlay.plugins?.list?.length ? demoOverlay.plugins.list : localPlugins.list).map(item => ({ ...item, hooks: [...item.hooks] }));
+          const idx = activeList.findIndex(item => item.name === cleanPatch.name);
+          if (idx === -1) {
+            sendJson(req, res, 404, { ok: false, error: `Plugin "${cleanPatch.name}" not found`, source });
+            return;
+          }
+          const updatedItem = sanitizePluginEntry({ ...activeList[idx], ...cleanPatch }, extraPaths);
+          activeList[idx] = updatedItem;
+          const nextPlugins = sanitizePluginsMetrics({
+            ...(demoOverlay.plugins || localPlugins),
+            total: activeList.length,
+            active: activeList.filter(x => x.enabled).length,
+            list: activeList,
+          }, extraPaths);
+          if (demoOverlay.plugins) demoOverlay.plugins = nextPlugins;
+          else localPlugins = nextPlugins;
+          const ev = {
+            type: 'plugin_toggled',
+            ts: new Date().toISOString(),
+            plugin: updatedItem.name,
+            enabled: updatedItem.enabled,
+            failPolicy: updatedItem.failPolicy,
+            timeoutMs: updatedItem.timeoutMs,
+          };
+          broadcastSse('plugin_toggled', ev);
+          const bundle = await resolveLiveBundle();
+          const snap = buildTelemetryFromBundle(bundle);
+          broadcastSse('snapshot', snap);
+          sendJson(req, res, 200, { ok: true, plugin: updatedItem, plugins: nextPlugins, list: nextPlugins.list, source });
+        }).catch((err) => {
+          sendJson(req, res, err.statusCode || 400, { ok: false, error: scrubText(err.message || 'Invalid request', extraPaths) });
+        });
+        return;
+      }
+      sendJson(req, res, 405, { ok: false, error: 'Method not allowed' });
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/api/diagnostics/export') {
       const base = collectStatus({ workbuddyHome: home, here: rootDir, kernel });
       resolveLiveBundle().then((bundle) => {
@@ -4089,6 +4433,8 @@ module.exports = {
   sanitizeTransformDiff,
   sanitizeChaosEngine,
   sanitizeChaosMetrics,
+  sanitizePluginEntry,
+  sanitizePluginsMetrics,
   sanitizeHeadroom,
   sanitizeWaterfall,
   sanitizeCircuits,
@@ -4106,6 +4452,10 @@ module.exports = {
   DEFAULT_BUDGET_GUARD,
   DEFAULT_EGRESS_GUARD,
   DEFAULT_CHAOS_ENGINE,
+  DEFAULT_BUILTIN_PLUGINS,
+  DEFAULT_PLUGINS_METRICS,
+  PLUGIN_FAIL_POLICIES,
+  PLUGIN_HOOK_NAMES,
   BUDGET_EXCEED_ACTIONS,
   EGRESS_MODES,
   CHAOS_VECTORS,
@@ -4121,4 +4471,5 @@ module.exports = {
   V57_NAMED_EVENTS,
   V58_NAMED_EVENTS,
   V59_NAMED_EVENTS,
+  V60_NAMED_EVENTS,
 };

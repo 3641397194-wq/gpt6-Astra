@@ -168,6 +168,17 @@ const {
   ChaosSimEngine,
 } = require('./chaos-engine');
 const {
+  PLUGIN_FAIL_POLICIES,
+  PLUGIN_HOOK_NAMES,
+  DEFAULT_PLUGIN_TIMEOUT_MS,
+  MIN_PLUGIN_TIMEOUT_MS,
+  MAX_PLUGIN_TIMEOUT_MS,
+  normalizePluginDefinition,
+  sanitizePluginHeaders,
+  createBuiltinPlugins,
+  MiddlewarePipeline,
+} = require('./middleware-pipeline');
+const {
   OFFICIAL_RELAY_DOMAIN,
   DEFAULT_LOCAL_SKILLS_COUNT,
   OFFICIAL_TOKEN_SAVED_PCT,
@@ -222,6 +233,8 @@ class ColdCoffeeKernel extends EventEmitter {
       selfHeal: options.selfHeal,
       watchdog: options.watchdog,
       hedging: options.hedging,
+      plugins: options.plugins,
+      disableBuiltinPlugins: Boolean(options.disableBuiltinPlugins),
       now,
     });
     if (this.router._routes.length > 0) {
@@ -301,6 +314,18 @@ class ColdCoffeeKernel extends EventEmitter {
 
   async runChaos(payload = {}) {
     return this.router.runChaos(payload);
+  }
+
+  use(pluginDef) {
+    return this.router.use(pluginDef);
+  }
+
+  getPlugins() {
+    return this.router.getPlugins();
+  }
+
+  setPlugin(patch = {}) {
+    return this.router.setPlugin(patch);
   }
 
   exportOtlp(options = {}) {
@@ -461,6 +486,11 @@ module.exports = {
   DEFAULT_BATTERY_VECTORS,
   DEFAULT_CHAOS_ENGINE_OPTIONS,
   MAX_RECENT_DRILLS,
+  PLUGIN_FAIL_POLICIES,
+  PLUGIN_HOOK_NAMES,
+  DEFAULT_PLUGIN_TIMEOUT_MS,
+  MIN_PLUGIN_TIMEOUT_MS,
+  MAX_PLUGIN_TIMEOUT_MS,
   STATES,
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
@@ -485,6 +515,7 @@ module.exports = {
   OtlpTraceExporter,
   SessionBudgetGovernor,
   ChaosSimEngine,
+  MiddlewarePipeline,
   ProtocolRouter,
   ColdCoffeeRelayLink,
   OFFICIAL_RELAY_DOMAIN,
@@ -537,6 +568,9 @@ module.exports = {
   createMulberry32,
   normalizeChaosEngineOptions,
   computeResilienceGrade,
+  normalizePluginDefinition,
+  sanitizePluginHeaders,
+  createBuiltinPlugins,
   resolveModelCapabilities,
   normalizeToolSchemaMinifier,
   normalizeReasoningGuard,

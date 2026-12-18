@@ -359,6 +359,17 @@
         egressSecretsRedacted: 0,
         egressRequestsBlocked: 0,
         chaos: { enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0, faultsInjected: 0, faultsHealed: 0, faultsFailed: 0, recoveryRatePct: 0, meanRecoveryMs: 0, grade: 'STANDBY', recentDrills: [] },
+        plugins: {
+          total: 2,
+          active: 2,
+          hookInvocations: 24,
+          hookErrors: 0,
+          shortCircuits: 1,
+          list: [
+            { name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 14, errors: 0, avgMs: 0.18 },
+            { name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse', 'onEvent'], invocations: 10, errors: 0, avgMs: 0.14 },
+          ],
+        },
         totalPromptTokens: 86400,
         totalCachedTokens: 69120,
         totalCacheWriteTokens: 5400,
@@ -371,7 +382,7 @@
         },
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'v5.9 Chaos-Sim Standby (1,500+ Fuzz Checks) · Budget Governor · Egress DLP (0 Leaks)',
+        lastEventText: 'v6.0 Composable Plugin SDK (2/2 Active) · Chaos Grade A+ · Budget & Egress DLP (0 Leaks)',
         avgTtftMs: 159,
         p50TtftMs: 149,
         p95TtftMs: 286,
@@ -381,6 +392,7 @@
       drawerTab: 'overview',
       chaosOpen: false,
       chaosRunning: false,
+      pluginsOpen: false,
       waterfall: [
         {
           id: 'req-v58-06', traceId: '4bf92f3577b34da6a3ce929d0e0e4736', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 438, ttftMs: 132, thinkingMs: 240, thinkingTokensEst: 1840, phases: { queueMs: 8, normalizeMs: 5, ttftMs: 132, streamMs: 214, healMs: 79, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89,
@@ -441,9 +453,9 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v5.9 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v6.0 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v5.9 混沌韧性演练引擎、1,500+ 模糊测试、预算限额与出站 DLP 防泄露"><i aria-hidden="true"></i>NATIVE KERNEL v5.9 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v6.0 四阶段中间件插件 SDK、混沌韧性演练、预算限额与出站 DLP"><i aria-hidden="true"></i>NATIVE KERNEL v6.0 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -462,6 +474,7 @@
           <button type="button" class="lv-action-btn lv-diag-btn" id="lv-export-diag" title="导出已脱敏诊断遥测 JSON 并复制 Markdown 简报">EXPORT DIAG</button>
           <button type="button" class="lv-action-btn lv-otlp-btn" id="lv-export-otlp" title="一键导出标准 W3C OTLP/JSON GenAI 链路（兼容 Langfuse / Phoenix / Jaeger / Tempo）">EXPORT OTLP</button>
           <button type="button" class="lv-action-btn lv-chaos-btn" id="lv-chaos-btn" data-grade="STANDBY" title="打开 Loopback Chaos-Sim 韧性演练抽屉与 8 向量评分卡">CHAOS STANDBY</button>
+          <button type="button" class="lv-action-btn lv-plugins-btn" id="lv-plugins-btn" data-active="true" title="打开 v6.0 四阶段中间件与插件管线控制抽屉">PLUGINS 2/2</button>
           <button type="button" class="lv-action-btn" id="lv-replay">重播脉冲</button>
           <button type="button" class="lv-action-btn" id="lv-pause" aria-pressed="false">暂停动效</button>
         </div>
@@ -570,7 +583,7 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v5.9 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v6.0 -86% TOKEN</span>
               </div>
             </div>
             <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.8 预算守卫、出站 DLP、OTLP、思考守卫、MCP 压缩与自愈遥测">
@@ -641,7 +654,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v5.9 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v6.0 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -977,6 +990,37 @@
           <div class="lv-chaos-matrix" id="lv-chaos-matrix"></div>
         </div>
       </aside>
+      <div class="lv-drawer-scrim" id="lv-plugins-scrim" aria-hidden="true"></div>
+      <aside class="lv-replay-drawer lv-plugins-drawer" id="lv-plugins-drawer" role="dialog" aria-modal="false" aria-label="v6.0 中间件与插件控制抽屉" aria-hidden="true">
+        <div class="lv-drawer-head">
+          <div>
+            <div class="lv-drawer-kicker">
+              <span class="lv-plugin-sdk-pill">4-STAGE HOOK SDK</span>
+              <span class="lv-drawer-tid">KERNEL v6.0 · ISOLATED</span>
+            </div>
+            <h3>Middleware &amp; Plugin Pipeline</h3>
+          </div>
+          <div class="lv-drawer-nav">
+            <button type="button" class="lv-drawer-icon-btn" id="lv-plugins-close" aria-label="关闭插件抽屉">ESC</button>
+          </div>
+        </div>
+        <div class="lv-drawer-body">
+          <div class="lv-chaos-kpis">
+            <div class="lv-chaos-kpi"><span>ACTIVE PLUGINS</span><strong id="lv-plg-kpi-active">2 / 2</strong><small>PRIORITY SORTED</small></div>
+            <div class="lv-chaos-kpi"><span>HOOK INVOCATIONS</span><strong id="lv-plg-kpi-inv">24</strong><small>FAIL-OPEN / CLOSED</small></div>
+            <div class="lv-chaos-kpi"><span>SHORT-CIRCUIT / ERR</span><strong id="lv-plg-kpi-sc">1 / 0</strong><small>PRE-UPSTREAM EXIT</small></div>
+          </div>
+          <div class="lv-chaos-actions">
+            <button type="button" class="lv-drawer-btn surge" id="lv-plugins-demo-btn">FIRE PLUGIN DEMO</button>
+            <button type="button" class="lv-drawer-btn" id="lv-plugins-refresh-btn">REFRESH PLUGINS</button>
+          </div>
+          <div class="lv-chaos-matrix-head">
+            <span>REGISTERED MIDDLEWARE HOOKS</span>
+            <span id="lv-plugins-meta">onRequest · onRouteSelect · onResponse · onEvent</span>
+          </div>
+          <div class="lv-plugin-list" id="lv-plugins-list"></div>
+        </div>
+      </aside>
       <div class="lv-cmd-scrim" id="lv-cmd-scrim" aria-hidden="true"></div>
       <div class="lv-cmd-palette" id="lv-cmd-palette" role="dialog" aria-modal="true" aria-label="赛博指令面板" aria-hidden="true">
         <div class="lv-cmd-search-row">
@@ -1082,11 +1126,11 @@
       const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
       const payload = {
         ...base,
-        schema: 'coldcoffee-telemetry-v5.9',
+        schema: 'coldcoffee-telemetry-v6.0',
         exportedAt: new Date().toISOString(),
         mode: state.mode,
         theme: state.theme,
-        kernelVersion: state.kernelStatus?.kernel?.version || '5.9.0',
+        kernelVersion: state.kernelStatus?.kernel?.version || '6.0.0',
         metrics: {
           ...(base.metrics || {}),
           refusalsDetected: st.refusalsDetected || 0,
@@ -1205,8 +1249,8 @@
       });
       return scrubDiagValue({
         resourceSpans: [{
-          resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: state.kernelStatus?.kernel?.version || '5.9.0' } }] },
-          scopeSpans: [{ scope: { name: 'coldcoffee.genai.otlp', version: '5.9.0' }, spans }],
+          resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: state.kernelStatus?.kernel?.version || '6.0.0' } }] },
+          scopeSpans: [{ scope: { name: 'coldcoffee.genai.otlp', version: '6.0.0' }, spans }],
         }],
       });
     }
@@ -1399,6 +1443,7 @@
         dlpPill.dataset.dlp = dlpBlk > 0 ? 'blocked' : dlpRed > 0 ? 'redacted' : dlpDet > 0 ? 'audit' : 'clean';
       }
       if (st.chaos && typeof st.chaos === 'object') renderChaosUi(st.chaos);
+      if (st.plugins && typeof st.plugins === 'object') renderPluginsUi(st.plugins);
       if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
         renderCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
       }
@@ -1593,7 +1638,7 @@
             const idx = Number(li.dataset.wfIdx);
             const target = state.waterfall[idx];
             if (!target) return;
-            const kind = target.flags?.chaosDrill ? 'chaos' : target.flags?.dlpRedacted ? 'dlp' : target.flags?.budgetAction ? 'budget' : target.flags?.thinkingRunaway ? 'thinking' : target.flags?.toolsMinified ? 'minify' : target.flags?.memoHit ? 'memo' : target.flags?.coalesced ? 'coalesced' : target.flags?.mediaRepaired ? 'media' : target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
+            const kind = target.flags?.pluginShortCircuit ? 'plugin' : target.flags?.chaosDrill ? 'chaos' : target.flags?.dlpRedacted ? 'dlp' : target.flags?.budgetAction ? 'budget' : target.flags?.thinkingRunaway ? 'thinking' : target.flags?.toolsMinified ? 'minify' : target.flags?.memoHit ? 'memo' : target.flags?.coalesced ? 'coalesced' : target.flags?.mediaRepaired ? 'media' : target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
             openReplayDrawer({
               time: formatClock(new Date(target.ts || Date.now())),
               op: target.flags?.dlpRedacted || target.flags?.loopBroken || target.flags?.toolRepaired || target.flags?.schemaHealed || target.flags?.mediaRepaired || target.flags?.toolsMinified ? 'PATCH' : 'VERIFY',
@@ -1617,6 +1662,7 @@
         const flagsEl = li.querySelector('.lv-wf-flags');
         if (flagsEl) {
           const tags = [];
+          if (row.flags?.pluginShortCircuit) tags.push(['PLG', 'plg']);
           if (row.flags?.chaosDrill) tags.push(['CHS', 'chs']);
           if (row.flags?.dlpRedacted) tags.push(['DLP', 'dlp']);
           if (row.flags?.budgetAction) tags.push(['BDG', 'bdg']);
@@ -2043,6 +2089,142 @@
       showDiagToast('CHAOS SCORECARD RESET -> STANDBY');
     }
 
+    function renderPluginsUi(pluginsData = null) {
+      const p = pluginsData && typeof pluginsData === 'object'
+        ? (state.shieldTelemetry.plugins = { ...(state.shieldTelemetry.plugins || {}), ...pluginsData })
+        : (state.shieldTelemetry.plugins || { total: 0, active: 0, hookInvocations: 0, hookErrors: 0, shortCircuits: 0, list: [] });
+      const items = Array.isArray(p.list) ? p.list : [];
+      const total = Number.isFinite(Number(p.total)) ? Math.max(items.length, Math.round(Number(p.total))) : items.length;
+      const active = Number.isFinite(Number(p.active)) ? Math.max(0, Math.round(Number(p.active))) : items.filter(x => x.enabled !== false).length;
+      const inv = Math.max(0, Math.round(Number(p.hookInvocations) || 0));
+      const errs = Math.max(0, Math.round(Number(p.hookErrors) || 0));
+      const sc = Math.max(0, Math.round(Number(p.shortCircuits) || 0));
+      const btn = q('#lv-plugins-btn');
+      if (btn) {
+        btn.dataset.active = String(active > 0);
+        btn.textContent = `PLUGINS ${active}/${total}`;
+      }
+      if (q('#lv-plg-kpi-active')) q('#lv-plg-kpi-active').textContent = `${active} / ${total}`;
+      if (q('#lv-plg-kpi-inv')) q('#lv-plg-kpi-inv').textContent = String(inv);
+      if (q('#lv-plg-kpi-sc')) q('#lv-plg-kpi-sc').textContent = `${sc} / ${errs}`;
+      const listEl = q('#lv-plugins-list');
+      if (listEl) {
+        listEl.replaceChildren(...items.map(item => {
+          const isOn = item.enabled !== false;
+          const card = document.createElement('div');
+          card.className = 'lv-plugin-card';
+          card.dataset.enabled = String(isOn);
+          card.dataset.plugin = String(item.name || '');
+          const top = document.createElement('div');
+          top.className = 'lv-plugin-top';
+          const titleWrap = document.createElement('div');
+          titleWrap.className = 'lv-plugin-title-wrap';
+          const nm = document.createElement('strong');
+          nm.textContent = scrubDiagString(item.name || 'plugin');
+          const ver = document.createElement('span');
+          ver.className = 'lv-plugin-meta-chip';
+          ver.textContent = `v${scrubDiagString(item.version || '6.0.0')}`;
+          const pri = document.createElement('span');
+          pri.className = 'lv-plugin-meta-chip pri';
+          pri.textContent = `P${Math.round(Number(item.priority) || 50)}`;
+          const pol = document.createElement('span');
+          pol.className = 'lv-plugin-meta-chip pol';
+          pol.dataset.policy = item.failPolicy === 'closed' ? 'closed' : 'open';
+          pol.textContent = item.failPolicy === 'closed' ? 'FAIL-CLOSED' : 'FAIL-OPEN';
+          titleWrap.append(nm, ver, pri, pol);
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'lv-plugin-toggle';
+          toggleBtn.dataset.enabled = String(isOn);
+          toggleBtn.setAttribute('aria-pressed', String(isOn));
+          toggleBtn.textContent = isOn ? 'ENABLED' : 'PAUSED';
+          toggleBtn.addEventListener('click', () => togglePluginEnabled(item.name, !isOn));
+          top.append(titleWrap, toggleBtn);
+          const hooksRow = document.createElement('div');
+          hooksRow.className = 'lv-plugin-hooks';
+          const hookList = Array.isArray(item.hooks) && item.hooks.length ? item.hooks : ['onRequest', 'onResponse'];
+          hooksRow.replaceChildren(...hookList.map(h => {
+            const chip = document.createElement('code');
+            chip.className = 'lv-plugin-hook';
+            chip.textContent = scrubDiagString(h);
+            return chip;
+          }));
+          const stats = document.createElement('div');
+          stats.className = 'lv-plugin-stats';
+          stats.textContent = `INVOCATIONS ${Math.round(Number(item.invocations) || 0)} · ERRORS ${Math.round(Number(item.errors) || 0)} · AVG ${Number(item.avgMs || 0).toFixed(2)}ms · TIMEOUT ${Math.round(Number(item.timeoutMs) || 250)}ms`;
+          card.append(top, hooksRow, stats);
+          return card;
+        }));
+      }
+    }
+
+    async function refreshPluginsList() {
+      try {
+        if (typeof window.coldbrew?.kernel?.getPlugins === 'function') {
+          const res = await window.coldbrew.kernel.getPlugins();
+          const cand = res?.plugins || res;
+          if (cand && Array.isArray(cand.list)) {
+            renderPluginsUi(cand);
+            return cand;
+          }
+        }
+      } catch {}
+      renderPluginsUi();
+      return state.shieldTelemetry.plugins;
+    }
+
+    async function togglePluginEnabled(name, nextEnabled) {
+      let updated = null;
+      try {
+        if (typeof window.coldbrew?.kernel?.setPlugin === 'function') {
+          const res = await window.coldbrew.kernel.setPlugin({ name, enabled: Boolean(nextEnabled) });
+          const cand = res?.plugins || res;
+          if (cand && Array.isArray(cand.list)) updated = cand;
+        }
+      } catch {}
+      if (!updated) {
+        const cur = state.shieldTelemetry.plugins || { list: [] };
+        const nextList = (cur.list || []).map(x => x.name === name ? { ...x, enabled: Boolean(nextEnabled) } : x);
+        updated = { ...cur, total: nextList.length, active: nextList.filter(x => x.enabled !== false).length, list: nextList };
+      }
+      renderPluginsUi(updated);
+      pushEvent('PATCH', `plugin_toggled · ${name} -> ${nextEnabled ? 'ENABLED' : 'PAUSED'}`, nextEnabled ? 'PLG ON' : 'PLG OFF', '1ms', undefined, 'v6.0 Middleware Pipeline', { kind: 'plugin', anomalyType: 'PLUGIN_TOGGLED', strategy: `${name} (${nextEnabled ? 'enabled' : 'paused'})` });
+      showDiagToast(`PLUGIN ${name.toUpperCase()} -> ${nextEnabled ? 'ENABLED' : 'PAUSED'}`);
+      return updated;
+    }
+
+    function openPluginsDrawer() {
+      if (state.drawerOpen) closeReplayDrawer();
+      if (state.chaosOpen) closeChaosDrawer();
+      state.pluginsOpen = true;
+      renderPluginsUi();
+      refreshPluginsList();
+      q('#lv-plugins-scrim')?.classList.add('open');
+      const el = q('#lv-plugins-drawer');
+      if (el) { el.classList.add('open'); el.setAttribute('aria-hidden', 'false'); }
+    }
+
+    function closePluginsDrawer() {
+      state.pluginsOpen = false;
+      q('#lv-plugins-scrim')?.classList.remove('open');
+      const el = q('#lv-plugins-drawer');
+      if (el) { el.classList.remove('open'); el.setAttribute('aria-hidden', 'true'); }
+    }
+
+    function triggerPluginPipelineDemo() {
+      const cur = state.shieldTelemetry.plugins || { total: 2, active: 2, hookInvocations: 24, hookErrors: 0, shortCircuits: 1, list: [] };
+      const nextList = (cur.list || []).map(x => ({ ...x, invocations: (Number(x.invocations) || 0) + (x.enabled !== false ? 2 : 0) }));
+      const nextPlg = { ...cur, hookInvocations: (Number(cur.hookInvocations) || 0) + 4, shortCircuits: (Number(cur.shortCircuits) || 0) + 1, list: nextList };
+      const tid = `${Date.now().toString(16).padStart(12, '0')}6000a1b2c3d44e5f9876`.slice(0, 32);
+      renderPluginsUi(nextPlg);
+      renderShieldRadar({ plugins: nextPlg, shieldState: 'RECOVERED', lastEventText: `v6.0 Plugin Pipeline Short-Circuit (#${nextPlg.shortCircuits}) · trace-tagger + cost-header-tagger (0ms Pre-Upstream)` });
+      setNodeState('core', 'done', 'PLG SDK v6', 'v6.0 4-Stage Middleware SDK', `${nextPlg.active}/${nextPlg.total} Active · ${nextPlg.shortCircuits} Short-Circuit`, 'SHIELD OK', 'ok');
+      pushEvent('VERIFY', `plugin_short_circuit · 4-stage hook SDK short-circuited pre-upstream (0ms billing saved, X-ColdCoffee-Kernel: 6.0.0)`, 'PLG 0ms', '1ms', undefined, 'v6.0 Middleware Plugin Pipeline', { kind: 'plugin', traceId: tid, anomalyType: 'PLUGIN_SHORT_CIRCUIT', strategy: 'trace-tagger (P10) -> shortCircuit -> cost-header-tagger (P90)', model: 'GPT-6.3 Astra' });
+      pushWaterfallSpan({ id: `wf-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 12, ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true } });
+      triggerShieldSurge('recovered');
+      showDiagToast('v6.0 PLUGIN PIPELINE SHORT-CIRCUIT FIRED');
+    }
+
     function triggerToolJsonRepairDemo() {
       const st = state.shieldTelemetry;
       st.toolJsonRepaired = (Number(st.toolJsonRepaired) || 0) + 1;
@@ -2265,6 +2447,7 @@
 
     function inferEventKind(op, detail, diff) {
       const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
+      if (/plugin_short_circuit|plugin_error|plugin_toggled|plg 0ms|plg on|plg off/.test(text)) return 'plugin';
       if (/chaos_drill|chaos_fault|chaos a\+|chaos battery/.test(text)) return 'chaos';
       if (/egress_secret|dlp fix|dlp redact|egress_dlp/.test(text)) return 'dlp';
       if (/budget_warning|budget_downgraded|budget_exceeded|budget_reset|bdg reset|budget/.test(text)) return 'budget';
@@ -2298,7 +2481,7 @@
       if (fk === 'fallback') return k === 'fallback' || k === 'headroom' || k === 'cascade' || k === 'budget';
       if (fk === 'compact') return k === 'compacted' || k === 'continued' || k === 'memo' || k === 'coalesced' || k === 'minify';
       if (fk === 'hedge') return k === 'hedged' || k === 'slo' || k === 'otlp';
-      if (fk === 'tool') return k === 'tool' || k === 'schema' || k === 'media' || k === 'minify';
+      if (fk === 'tool') return k === 'tool' || k === 'schema' || k === 'media' || k === 'minify' || k === 'plugin';
       return true;
     }
 
@@ -2466,6 +2649,7 @@
         dlp: ['EGRESS DLP GUARD', 'Outbound Payload Scanned', 'Secret Redacted (0 Leaks)', 'Safe Request Dispatched'],
         budget: ['BUDGET GOVERNOR', 'Rolling Ledger Checked', 'Tier Policy Enforced', 'Cost Cap Protected'],
         chaos: ['CHAOS RESILIENCE DRILL', 'Loopback Fault Injected', 'Defense Vector Triggered', 'Grade A+ Verified'],
+        plugin: ['PLUGIN PIPELINE', 'onRequest Hook (P10)', 'Fail-Isolated Middleware', 'onResponse Stamped'],
         error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
         normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
       };
@@ -2489,7 +2673,7 @@
         ],
         scrubbed: scrubDiagValue({
           sanitized: true,
-          schema: 'coldcoffee-trace-v5.9',
+          schema: 'coldcoffee-trace-v6.0',
           traceId: entry?.extra?.traceId || state.waterfall[0]?.traceId || '4bf92f3577b34da6a3ce929d0e0e4736',
           timestamp: entry?.time || formatClock(),
           kind: kindLabel,
@@ -2740,7 +2924,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.9 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v6.0 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -2763,8 +2947,8 @@
       if (!pill) return;
       const meta = statusLike?.kernel || {};
       const running = Boolean(meta.running);
-      const rawVer = String(meta.version || '5.9.0');
-      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '5.9'}`;
+      const rawVer = String(meta.version || '6.0.0');
+      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '6.0'}`;
       const summary = statusLike?.circuits?.summary || {};
       const openCount = Number(summary.open) || 0;
       const halfOpenCount = Number(summary.halfOpen) || 0;
@@ -3248,7 +3432,7 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v5.9 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v6.0 -${saved}% TOKEN`;
       }
       if (xray.cacheByProvider || xray.estimatedTokensSaved !== undefined) {
         renderCacheEconomics(xray.cacheByProvider, xray.estimatedTokensSaved);
@@ -4345,7 +4529,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v5.9 Chaos-Sim · Budget · DLP', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v6.0 Plugin SDK · Chaos · DLP', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -4833,6 +5017,7 @@
         ...(Number.isFinite(metrics.egressSecretsRedacted) ? { egressSecretsRedacted: metrics.egressSecretsRedacted } : {}),
         ...(Number.isFinite(metrics.egressRequestsBlocked) ? { egressRequestsBlocked: metrics.egressRequestsBlocked } : {}),
         ...(metrics.chaos && typeof metrics.chaos === 'object' ? { chaos: metrics.chaos } : {}),
+        ...(metrics.plugins && typeof metrics.plugins === 'object' ? { plugins: metrics.plugins } : {}),
         ...(Number.isFinite(metrics.totalPromptTokens) ? { totalPromptTokens: metrics.totalPromptTokens } : {}),
         ...(Number.isFinite(metrics.totalCachedTokens) ? { totalCachedTokens: metrics.totalCachedTokens } : {}),
         ...(Number.isFinite(metrics.totalCacheWriteTokens) ? { totalCacheWriteTokens: metrics.totalCacheWriteTokens } : {}),
@@ -4983,7 +5168,7 @@
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_short_circuit', 'plugin_error', 'plugin_toggled'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -5203,6 +5388,34 @@
           renderShieldRadar({ shieldState: isDone ? 'RECOVERED' : 'HEALING', lastEventText: isDone ? `Chaos Drill Completed (${vec}) · Grade ${state.shieldTelemetry.chaos?.grade || 'A+'}` : `Chaos Fault Injected (${vec}) · Verifying Defense...` });
           pushEvent(isDone ? 'VERIFY' : 'EXEC', `${normEvent} · vector=${vec} (${event.strategy || 'loopback proof'})`, isDone ? `CHAOS ${state.shieldTelemetry.chaos?.grade || 'A+'}` : 'CHAOS INJ', `${Math.round(event.recoveryMs || 18)}ms`, undefined, 'v5.9 Chaos-Sim Engine', { kind: 'chaos', traceId: event.traceId, anomalyType: 'CHAOS_RESILIENCE_DRILL', routeId: event.routeId, model: event.model });
           triggerShieldSurge(isDone ? 'recovered' : 'healing');
+        } else if (normEvent === 'plugin_short_circuit' || normEvent === 'plugin_error' || normEvent === 'plugin_toggled') {
+          if (m.plugins && typeof m.plugins === 'object') {
+            renderPluginsUi(m.plugins);
+          } else if (event.plugins && typeof event.plugins === 'object') {
+            renderPluginsUi(event.plugins);
+          } else if (normEvent === 'plugin_short_circuit' || normEvent === 'plugin_error') {
+            const cur = state.shieldTelemetry.plugins || { total: 2, active: 2, hookInvocations: 0, hookErrors: 0, shortCircuits: 0, list: [] };
+            const plgName = event.plugin || event.name || '';
+            const nextList = (cur.list || []).map(x => (x.name === plgName || (!plgName && x.enabled !== false))
+              ? { ...x, invocations: (Number(x.invocations) || 0) + 1, errors: (Number(x.errors) || 0) + (normEvent === 'plugin_error' ? 1 : 0) }
+              : x);
+            renderPluginsUi({
+              ...cur,
+              hookInvocations: (Number(cur.hookInvocations) || 0) + 1,
+              shortCircuits: (Number(cur.shortCircuits) || 0) + (normEvent === 'plugin_short_circuit' ? 1 : 0),
+              hookErrors: (Number(cur.hookErrors) || 0) + (normEvent === 'plugin_error' ? 1 : 0),
+              list: nextList,
+            });
+          }
+          const plgName = event.plugin || event.name || 'middleware';
+          const isErr = normEvent === 'plugin_error';
+          renderShieldRadar({ shieldState: isErr ? 'FALLBACK' : 'RECOVERED', lastEventText: `${normEvent} · ${plgName} (${event.reason || (event.enabled === false ? 'paused' : 'active')})` });
+          pushEvent(isErr ? 'EXEC' : 'VERIFY', `${normEvent} · ${plgName} (${event.hook || event.reason || '4-stage sdk'})`, isErr ? 'PLG ERR' : normEvent === 'plugin_toggled' ? 'PLG SET' : 'PLG 0ms', `${Math.round(event.latencyMs || 1)}ms`, undefined, 'v6.0 Middleware Pipeline', { kind: 'plugin', traceId: event.traceId, anomalyType: normEvent.toUpperCase(), routeId: event.routeId, model: event.model });
+          if (normEvent === 'plugin_short_circuit') {
+            const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6000a1b2c3d44e5f9876`.slice(0, 32);
+            pushWaterfallSpan({ id: `wf-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'gpt-6-workflow', model: event.model || 'GPT-6.3 Astra', protocol: '/v1/responses', status: Number(event.status) || 200, totalMs: Math.max(2, Math.round(event.latencyMs || 12)), ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true } });
+          }
+          triggerShieldSurge(isErr ? 'healing' : 'recovered');
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
@@ -5495,6 +5708,11 @@
     q('#lv-chaos-scrim')?.addEventListener('click', closeChaosDrawer);
     q('#lv-chaos-run-btn')?.addEventListener('click', () => { runChaosBattery(true); });
     q('#lv-chaos-reset-btn')?.addEventListener('click', () => { resetChaosScorecard(); });
+    q('#lv-plugins-btn')?.addEventListener('click', () => { if (state.pluginsOpen) closePluginsDrawer(); else openPluginsDrawer(); });
+    q('#lv-plugins-close')?.addEventListener('click', closePluginsDrawer);
+    q('#lv-plugins-scrim')?.addEventListener('click', closePluginsDrawer);
+    q('#lv-plugins-demo-btn')?.addEventListener('click', () => fireKernelDemoScenario('plugin-pipeline', triggerPluginPipelineDemo));
+    q('#lv-plugins-refresh-btn')?.addEventListener('click', () => { refreshPluginsList(); showDiagToast('PLUGINS PIPELINE REFRESHED'); });
     for (const btn of qAll('.lv-viz-btn')) {
       btn.addEventListener('click', () => setVizChartMode(btn.dataset.vizChart));
     }
@@ -5566,6 +5784,8 @@
         { id: 'heal-passive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => { stage.querySelector('[data-heal-mode="passive"]')?.click(); } },
         { id: 'heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈直通', kbd: 'OFF', run: () => { stage.querySelector('[data-heal-mode="off"]')?.click(); } },
         { id: 'demo-tool-json', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireKernelDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+        { id: 'plugins-open-drawer', cat: 'PLUGINS', label: 'Open Middleware Plugins Drawer', hint: '实时启停 v6.0 四阶段中间件插件并查看钩子耗时', kbd: 'v6.0', run: () => openPluginsDrawer() },
+        { id: 'demo-plugin-pipeline', cat: 'DEMO', label: 'Fire v6.0 Demo: Plugin Pipeline', hint: '四阶段中间件插件短接与请求头标记演练', kbd: 'v6.0', run: () => fireKernelDemoScenario('plugin-pipeline', triggerPluginPipelineDemo) },
         { id: 'chaos-run-battery', cat: 'CHAOS', label: '[RUN CHAOS BATTERY] 6-Fault Loopback Resilience Proof', hint: '执行 6 向量本机回环混沌自愈全套演练并生成 A+ 韧性评分卡', kbd: 'v5.9', run: () => runChaosBattery(true) },
         { id: 'chaos-open-drawer', cat: 'CHAOS', label: 'Open Chaos-Sim Resilience Scorecard Drawer', hint: '查看 8 向量混沌演练矩阵与恢复率评分卡', kbd: 'CHAOS', run: () => openChaosDrawer() },
         { id: 'demo-egress-dlp', cat: 'DEMO', label: 'Fire v5.8 Demo: Egress DLP Redact', hint: '出站密钥与高熵敏感信息自动脱敏演练（零泄露）', kbd: 'v5.8', run: () => fireKernelDemoScenario('egress-dlp', triggerEgressDlpDemo) },
@@ -5824,6 +6044,7 @@
       const tag = String(e.target?.tagName || '').toUpperCase();
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
       if (e.key === 'Escape') {
+        if (state.pluginsOpen) { closePluginsDrawer(); return; }
         if (state.chaosOpen) { closeChaosDrawer(); return; }
         if (state.drawerOpen) { closeReplayDrawer(); return; }
         if (state.selectedNodeKey) renderNodeDrilldown(null);
@@ -6068,6 +6289,10 @@
       closeChaosDrawer,
       runChaosBattery,
       resetChaosScorecard,
+      openPluginsDrawer,
+      closePluginsDrawer,
+      togglePluginEnabled,
+      triggerPluginPipelineDemo,
       setDrawerTab,
       renderWaterfall,
       inspectNode: key => renderNodeDrilldown(key || null),

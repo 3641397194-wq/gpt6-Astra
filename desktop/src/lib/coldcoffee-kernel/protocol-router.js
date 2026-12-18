@@ -88,9 +88,14 @@ const {
   normalizeChaosEngineOptions,
   ChaosSimEngine,
 } = require('./chaos-engine');
+const {
+  sanitizePluginHeaders,
+  createBuiltinPlugins,
+  MiddlewarePipeline,
+} = require('./middleware-pipeline');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '5.9.0';
+const KERNEL_VERSION = '6.0.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -2765,6 +2770,8 @@ class ProtocolRouter {
     selfHeal = null,
     watchdog = null,
     hedging = null,
+    plugins = null,
+    disableBuiltinPlugins = false,
     now = () => Date.now(),
   }) {
     if (!circuitBreaker) throw new Error('ProtocolRouter requires a circuitBreaker instance');
@@ -2833,6 +2840,37 @@ class ProtocolRouter {
         }
       },
     });
+    this.middleware = new MiddlewarePipeline({
+      now: this.now,
+      onPluginError: (info) => {
+        if (typeof this.scheduler.recordPluginError === 'function') {
+          this.scheduler.recordPluginError(info);
+        }
+      },
+      onShortCircuit: (info) => {
+        if (typeof this.scheduler.recordPluginShortCircuit === 'function') {
+          this.scheduler.recordPluginShortCircuit(info);
+        }
+      },
+      onToggled: (info) => {
+        if (typeof this.scheduler.recordPluginToggled === 'function') {
+          this.scheduler.recordPluginToggled(info);
+        }
+      },
+    });
+    if (!disableBuiltinPlugins) {
+      for (const builtin of createBuiltinPlugins({
+        getKernelVersion: () => KERNEL_VERSION,
+        getBudgetState: () => this.budgetGovernor.getState(),
+      })) {
+        this.middleware.use(builtin);
+      }
+    }
+    if (Array.isArray(plugins)) {
+      for (const plg of plugins) {
+        if (plg && typeof plg === 'object') this.middleware.use(plg);
+      }
+    }
     if (typeof this.scheduler.setMemoStatsProvider === 'function') {
       this.scheduler.setMemoStatsProvider(() => this.memoCache.stats());
     }
@@ -2844,6 +2882,9 @@ class ProtocolRouter {
     }
     if (typeof this.scheduler.setChaosStateProvider === 'function') {
       this.scheduler.setChaosStateProvider(() => this.chaosEngine.getState());
+    }
+    if (typeof this.scheduler.setPluginStatsProvider === 'function') {
+      this.scheduler.setPluginStatsProvider(() => this.middleware.getState());
     }
     if (typeof this.scheduler.setSpanFinishedListener === 'function') {
       this.scheduler.setSpanFinishedListener(
@@ -2863,6 +2904,9 @@ class ProtocolRouter {
     this._syncSloTunerConfig();
 
     this._onSchedulerEvent = (event) => {
+      if (this.middleware) {
+        this.middleware.dispatchOnEvent(event);
+      }
       this._broadcastTelemetry('kernel:event', event);
     };
     this.scheduler.on('event', this._onSchedulerEvent);
@@ -3038,6 +3082,21 @@ class ProtocolRouter {
       config: this.chaosEngine.getConfig(),
       availableVectors: [...CHAOS_FAULT_VECTORS],
     };
+  }
+
+  use(pluginDef) {
+    return this.middleware.use(pluginDef);
+  }
+
+  getPlugins() {
+    return {
+      ok: true,
+      plugins: this.middleware.getState(),
+    };
+  }
+
+  setPlugin(patch = {}) {
+    return this.middleware.setPlugin(patch);
   }
 
   async runChaos(payload = {}) {
@@ -3526,8 +3585,9 @@ class ProtocolRouter {
       'X-ColdCoffee-Kernel': KERNEL_VERSION,
     };
     if (extraHeaders && typeof extraHeaders === 'object') {
-      for (const [k, v] of Object.entries(extraHeaders)) {
-        if (v !== undefined && v !== null) headers[k] = String(v);
+      const safeExtra = sanitizePluginHeaders(extraHeaders);
+      for (const [k, v] of Object.entries(safeExtra)) {
+        headers[k] = v;
       }
     }
     if (req) this._applyLoopbackCors(req, headers);
@@ -3537,8 +3597,8 @@ class ProtocolRouter {
     res.end(body);
   }
 
-  _wrapClientResponse(rawRes, { extraHeaders = null, unmaskMap = null } = {}) {
-    const hasExtra = Boolean(extraHeaders && Object.keys(extraHeaders).length > 0);
+  _wrapClientResponse(rawRes, { extraHeaders = null, unmaskMap = null, dynamicExtraHeaders = false } = {}) {
+    const hasExtra = Boolean(dynamicExtraHeaders || (extraHeaders && Object.keys(extraHeaders).length > 0));
     const hasUnmask = Boolean(unmaskMap instanceof Map && unmaskMap.size > 0);
     if (!hasExtra && !hasUnmask) {
       return { res: rawRes, dispose: () => {} };
@@ -3581,11 +3641,13 @@ class ProtocolRouter {
           }
           ensureUnmasker(/text\/event-stream/i.test(contentType));
         }
-        if (hasExtra) {
+        if (extraHeaders && typeof extraHeaders === 'object') {
+          const safeExtra = sanitizePluginHeaders(extraHeaders);
           const existingLower = new Set(Object.keys(headersObj).map((k) => k.toLowerCase()));
-          for (const [k, v] of Object.entries(extraHeaders)) {
-            if (v !== undefined && v !== null && !existingLower.has(k.toLowerCase())) {
-              headersObj[k] = String(v);
+          for (const [k, v] of Object.entries(safeExtra)) {
+            if (!existingLower.has(k.toLowerCase())) {
+              headersObj[k] = v;
+              existingLower.add(k.toLowerCase());
             }
           }
         }
@@ -3842,6 +3904,36 @@ class ProtocolRouter {
       } catch (err) {
         this._sendJson(res, 400, {
           error: { type: 'invalid_chaos_request', message: scrubText(err?.message || 'Invalid chaos payload') },
+        }, req);
+      }
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/kernel/plugins') {
+      const guard = this._checkLoopbackControlGuard(req);
+      if (!guard.ok) {
+        this._sendJson(res, 403, { error: { type: 'plugins_loopback_only', message: guard.reason } }, req);
+        return;
+      }
+      this._sendJson(res, 200, this.getPlugins(), req);
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/kernel/plugins') {
+      const guard = this._checkLoopbackControlGuard(req);
+      if (!guard.ok) {
+        this._sendJson(res, 403, { error: { type: 'plugins_loopback_only', message: guard.reason } }, req);
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 16384);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const result = this.setPlugin(body);
+        const status = result.ok ? 200 : (result.notFound ? 404 : 400);
+        this._sendJson(res, status, result, req);
+      } catch (err) {
+        this._sendJson(res, 400, {
+          error: { type: 'invalid_plugin_patch', message: scrubText(err?.message || 'Invalid plugin payload') },
         }, req);
       }
       return;
@@ -5013,7 +5105,7 @@ class ProtocolRouter {
     });
   }
 
-  _replayMemoEntry({ req, res, session, inspection, memoKey, entry }) {
+  async _replayMemoEntry({ req, res, session, inspection, memoKey, entry, pluginCtx = null }) {
     const nowMs = this.now();
     const ageMs = Math.max(0, Math.round(nowMs - (entry.createdAtMs || nowMs)));
     const outHeaders = {};
@@ -5040,6 +5132,34 @@ class ProtocolRouter {
       outHeaders['content-length'] = String(entry.bytes);
     } else {
       delete outHeaders['content-length'];
+    }
+    if (pluginCtx && this.middleware) {
+      const hookHeaders = { ...(pluginCtx.responseHeaders || {}) };
+      const respHook = await this.middleware.runOnResponse(pluginCtx, {
+        statusCode: entry.statusCode || 200,
+        routeId: entry.routeId || 'memo-cache',
+        cacheStatus: 'HIT',
+        headers: hookHeaders,
+      });
+      if (respHook.outcome === 'failed_closed') {
+        this.scheduler.failSession(session.sessionId, {
+          statusCode: 503,
+          error: `Plugin "${respHook.plugin}" failed closed in ${respHook.hook}: ${respHook.error}`,
+          latencyMs: 0,
+        });
+        this._sendJson(res, 503, {
+          error: {
+            type: 'plugin_failed_closed',
+            plugin: respHook.plugin,
+            hook: respHook.hook,
+            message: respHook.error,
+          },
+        }, req);
+        return;
+      }
+      for (const [hk, hv] of Object.entries(hookHeaders)) {
+        if (hv !== undefined && hv !== null) outHeaders[hk.toLowerCase()] = String(hv);
+      }
     }
     this._applyLoopbackCors(req, outHeaders);
 
@@ -5425,7 +5545,80 @@ class ProtocolRouter {
     });
 
     const startTimeMs = this.now();
-    const initialCandidates = this.circuitBreaker.selectCandidates(this._routes, inspection.model);
+
+    // Stage 1 Composable Middleware Hook: onRequest (supports mutation, short-circuit, and fail-closed isolation)
+    const pluginCtx = {
+      sessionId: session.sessionId,
+      traceId: traceCtx.traceId,
+      protocol: inspection.protocol,
+      endpoint: inspection.endpoint,
+      model: inspection.model,
+      routeId: '',
+      headers: { ...req.headers },
+      body: parsedBody,
+      responseHeaders: {},
+      state: {},
+    };
+    if (this.middleware) {
+      const reqHook = await this.middleware.runOnRequest(pluginCtx);
+      if (reqHook.outcome === 'failed_closed') {
+        const msg = `Plugin "${reqHook.plugin}" failed closed in ${reqHook.hook}: ${reqHook.error}`;
+        this.scheduler.failSession(session.sessionId, {
+          statusCode: 503,
+          error: msg,
+          latencyMs: this.now() - startTimeMs,
+        });
+        this._sendJson(res, 503, {
+          error: {
+            type: 'plugin_failed_closed',
+            plugin: reqHook.plugin,
+            hook: reqHook.hook,
+            message: reqHook.error,
+          },
+        }, req, {
+          'X-ColdCoffee-Trace-Id': traceCtx.traceId,
+        });
+        return;
+      }
+      if (reqHook.outcome === 'short_circuit') {
+        const sc = reqHook.response || { status: 200, body: {}, headers: {} };
+        const scHeaders = sanitizePluginHeaders({
+          ...pluginCtx.responseHeaders,
+          ...(sc.headers || {}),
+          'X-ColdCoffee-Plugin-Short-Circuit': reqHook.plugin,
+          'X-ColdCoffee-Trace-Id': traceCtx.traceId,
+          'X-ColdCoffee-Session': session.sessionId,
+        });
+        if (typeof sc.body === 'string' || Buffer.isBuffer(sc.body)) {
+          const buf = Buffer.isBuffer(sc.body) ? sc.body : Buffer.from(sc.body, 'utf8');
+          const hdrs = {
+            'Content-Type': scHeaders['Content-Type'] || scHeaders['content-type'] || 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'X-ColdCoffee-Kernel': KERNEL_VERSION,
+            ...scHeaders,
+            'Content-Length': String(buf.length),
+          };
+          this._applyLoopbackCors(req, hdrs);
+          res.writeHead(sc.status || 200, hdrs);
+          res.end(buf);
+        } else {
+          this._sendJson(res, sc.status || 200, sc.body ?? { ok: true }, req, scHeaders);
+        }
+        this.scheduler.completeSession(session.sessionId, {
+          statusCode: sc.status || 200,
+          metrics: { ttftMs: 0, bytes: 0 },
+          latencyMs: this.now() - startTimeMs,
+          routeId: `plugin:${reqHook.plugin}`,
+        });
+        return;
+      }
+      if (pluginCtx.body && typeof pluginCtx.body === 'object' && pluginCtx.body !== parsedBody) {
+        parsedBody = pluginCtx.body;
+        rawBody = Buffer.from(JSON.stringify(parsedBody), 'utf8');
+      }
+    }
+
+    let initialCandidates = this.circuitBreaker.selectCandidates(this._routes, inspection.model);
 
     if (initialCandidates.length === 0) {
       const hasEnabled = this._routes.some((r) => r.enabled);
@@ -5442,6 +5635,33 @@ class ProtocolRouter {
         error: { type: errType, message: errMsg },
       }, req);
       return;
+    }
+
+    // Stage 2 Composable Middleware Hook: onRouteSelect (reordering / filtering of healthy candidates)
+    if (this.middleware) {
+      const routeHook = await this.middleware.runOnRouteSelect(pluginCtx, initialCandidates);
+      if (routeHook.outcome === 'failed_closed') {
+        const msg = `Plugin "${routeHook.plugin}" failed closed in ${routeHook.hook}: ${routeHook.error}`;
+        this.scheduler.failSession(session.sessionId, {
+          statusCode: 503,
+          error: msg,
+          latencyMs: this.now() - startTimeMs,
+        });
+        this._sendJson(res, 503, {
+          error: {
+            type: 'plugin_failed_closed',
+            plugin: routeHook.plugin,
+            hook: routeHook.hook,
+            message: routeHook.error,
+          },
+        }, req, {
+          'X-ColdCoffee-Trace-Id': traceCtx.traceId,
+        });
+        return;
+      }
+      if (Array.isArray(routeHook.candidates) && routeHook.candidates.length > 0) {
+        initialCandidates = routeHook.candidates;
+      }
     }
 
     const parsedReqUrl = new URL(req.url || pathname, 'http://127.0.0.1');
@@ -5689,7 +5909,7 @@ class ProtocolRouter {
       if (memoEligibility.allowMemo) {
         const cached = this.memoCache.get(memoKey);
         if (cached) {
-          this._replayMemoEntry({ req, res, session, inspection, memoKey, entry: cached });
+          await this._replayMemoEntry({ req, res, session, inspection, memoKey, entry: cached, pluginCtx });
           return;
         }
       }
@@ -5840,8 +6060,8 @@ class ProtocolRouter {
       buildScrubbedTransformDiff(beforeMeta, afterMeta)
     );
 
-    // Wrap response for budget/DLP headers & optional ephemeral in-memory reversible unmasking
-    const extraRespHeaders = {};
+    // Wrap response for plugin/budget/DLP headers & optional ephemeral in-memory reversible unmasking
+    const extraRespHeaders = { ...(pluginCtx.responseHeaders || {}) };
     if (budgetDecision && this.selfHeal.budgetGuard?.enabled) {
       extraRespHeaders['X-ColdCoffee-Budget-Status'] = budgetDecision.headerStatus;
     }
@@ -5851,6 +6071,7 @@ class ProtocolRouter {
     const wrappedClientRes = this._wrapClientResponse(res, {
       extraHeaders: extraRespHeaders,
       unmaskMap: egressUnmaskMap,
+      dynamicExtraHeaders: Boolean(this.middleware),
     });
     res = wrappedClientRes.res;
 
@@ -6660,6 +6881,42 @@ class ProtocolRouter {
         }
 
         // Success (2xx / 3xx)
+        // Stage 3 Composable Middleware Hook: onResponse (header tagging + fail-closed isolation before client flush)
+        if (this.middleware) {
+          pluginCtx.routeId = route.id;
+          const respHook = await this.middleware.runOnResponse(pluginCtx, {
+            statusCode,
+            routeId: route.id,
+            cacheStatus: 'MISS',
+            headers: extraRespHeaders,
+          });
+          if (respHook.outcome === 'failed_closed') {
+            try { upstreamRes.resume(); } catch { /* ignore */ }
+            if (!upstreamRes.destroyed) upstreamRes.destroy();
+            if (!upstreamReq.destroyed) upstreamReq.destroy();
+            if (typeof this.circuitBreaker.releaseInFlight === 'function') {
+              this.circuitBreaker.releaseInFlight(route.id);
+            }
+            const msg = `Plugin "${respHook.plugin}" failed closed in ${respHook.hook}: ${respHook.error}`;
+            this.scheduler.failSession(session.sessionId, {
+              statusCode: 503,
+              error: msg,
+              latencyMs: this.now() - startTimeMs,
+            });
+            this._sendJson(res, 503, {
+              error: {
+                type: 'plugin_failed_closed',
+                plugin: respHook.plugin,
+                hook: respHook.hook,
+                message: respHook.error,
+              },
+            }, req, {
+              'X-ColdCoffee-Trace-Id': traceCtx.traceId,
+            });
+            return;
+          }
+        }
+
         const contentType = String(upstreamRes.headers['content-type'] || '');
         const isEventStream = /text\/event-stream/i.test(contentType);
 

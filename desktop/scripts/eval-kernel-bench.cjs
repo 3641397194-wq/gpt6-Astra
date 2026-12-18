@@ -18,7 +18,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V59_TELEMETRY_FIELDS = [
+const V60_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -72,6 +72,7 @@ const V59_TELEMETRY_FIELDS = [
   'egressSecretsRedacted',
   'egressRequestsBlocked',
   'chaos',
+  'plugins',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -413,6 +414,7 @@ async function runAnomalySuite() {
   const hasV57Otlp = typeof kernelMod.minifyToolDefinitions === 'function' && typeof kernelMod.isOtlpEndpointAllowed === 'function';
   const hasV58Guards = typeof kernelMod.SessionBudgetGovernor === 'function' && typeof kernelMod.inspectAndGuardEgressPayload === 'function';
   const hasV59Chaos = typeof kernelMod.ChaosSimEngine === 'function' && typeof kernelMod.createMulberry32 === 'function';
+  const hasV60Plugins = typeof kernelMod.MiddlewarePipeline === 'function' && typeof kernelMod.createBuiltinPlugins === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
@@ -448,7 +450,7 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V59_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V60_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
@@ -701,8 +703,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'reasoning_starvation_heal',
         status: recovered ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 4,
-        score: recovered ? 4 : 0,
+        weight: 3,
+        score: recovered ? 3 : 0,
         detail: `http=${res.statusCode} hits=${hits} boostedLimit=${secondLimit} effort=${secondEffort || 'none'} healed=${healedCount}`,
       });
     } finally {
@@ -792,8 +794,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'claude5_capability_normalization',
         status: pass ? 'PASS' : (hasV52Capabilities ? 'FAIL' : 'PENDING_V52'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} hits=${hits} tempStripped=${!seenTemp} thinking=${seenThinkingType} cacheBlocks=${seenCacheCount} latestKept=${keptLatestCache} norms=${normCount}`,
       });
     } finally {
@@ -1097,8 +1099,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'multi_provider_cache_economics',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `prompt=${m.totalPromptTokens} cached=${m.totalCachedTokens} write=${m.totalCacheWriteTokens} saved=${m.estimatedTokensSaved} anthropicPrompt=${byP.anthropic?.promptTokens ?? 'n/a'} providersOk=${providersOk}`,
       });
     } finally {
@@ -1155,8 +1157,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'auto_cache_breakpoints',
         status: pass ? 'PASS' : (hasV53Repair ? 'FAIL' : 'PENDING_V53'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} systemMarked=${systemMarked} toolMarked=${toolMarked} cacheBlocks=${seenCacheCount} norms=${norms} event=${sawNormEvent}`,
       });
     } finally {
@@ -2380,8 +2382,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'session_budget_governor',
         status: pass ? 'PASS' : (hasV58Guards ? 'FAIL' : 'PENDING_V58'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `cachedMath=${cachedPricingOk} warn=${warnOk} downgrade=${downgradeOk} block429=${blockOk} reset=${resetOk} diff=${hasBudgetDiff} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -2533,8 +2535,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'egress_secret_dlp_guard',
         status: pass ? 'PASS' : (hasV58Guards ? 'FAIL' : 'PENDING_V58'),
-        weight: 5,
-        score: pass ? 5 : 0,
+        weight: 4,
+        score: pass ? 4 : 0,
         detail: `rules11=${rules11Ok} zeroFP=${allowlistOk} redactUnmask=${redactUnmaskOk} block400=${blockModeOk} wfDiff=${wfDlpOk} zeroLeak=${zeroLeak} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -2644,6 +2646,213 @@ async function runAnomalySuite() {
     }
   }
 
+  // 27. v6.0 Composable 4-stage middleware/plugin hook SDK (priority + onRouteSelect + fail-open/closed + shortCircuit + /kernel/plugins 403) (6 pts)
+  {
+    let primaryHits = 0;
+    let preferredHits = 0;
+    const primaryUp = await startMockServer((_req, res, body) => {
+      primaryHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'plg-p',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'served-primary' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 30, completion_tokens: 8, total_tokens: 38 },
+      }));
+    });
+    const preferredUp = await startMockServer((_req, res, body) => {
+      preferredHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'plg-pref',
+        model: body?.model || 'gpt-6.3-astra',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'served-preferred-route' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 30, completion_tokens: 8, total_tokens: 38 },
+      }));
+    });
+
+    const kernel = createColdCoffeeKernel({
+      routes: [
+        { id: 'plg-primary', name: 'Primary', baseUrl: `${primaryUp.url}/v1`, priority: 1, models: ['*'] },
+        { id: 'plg-preferred', name: 'Preferred', baseUrl: `${preferredUp.url}/v1`, priority: 2, models: ['*'] },
+      ],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+
+    const orderLog = [];
+    let pluginEventsSeen = 0;
+    try {
+      const initGet = await sendHttp(`${kernel.url}/kernel/plugins`, { method: 'GET' });
+      const builtinsOk = initGet.statusCode === 200 &&
+        initGet.json?.plugins?.total === 2 &&
+        initGet.json?.plugins?.active === 2;
+
+      const badHost = await sendHttp(`${kernel.url}/kernel/plugins`, {
+        method: 'POST',
+        headers: { Host: 'evil.example' },
+        body: { name: 'trace-tagger', enabled: false },
+      });
+      const badOrigin = await sendHttp(`${kernel.url}/kernel/plugins`, {
+        method: 'GET',
+        headers: { Origin: 'https://evil.example' },
+      });
+      const guard403Ok = badHost.statusCode === 403 && badOrigin.statusCode === 403;
+
+      if (typeof kernel.use === 'function') {
+        kernel.use({
+          name: 'sc-guard',
+          version: '6.0.0',
+          priority: 5,
+          enabled: true,
+          failPolicy: 'open',
+          onRequest(ctx) {
+            if (ctx.headers?.['x-trigger-sc'] === '1') {
+              ctx.shortCircuit({
+                status: 200,
+                headers: { 'X-SC-Plugin': 'hit' },
+                body: {
+                  id: 'sc-v60',
+                  model: ctx.model || 'gpt-6.3-astra',
+                  choices: [{ index: 0, message: { role: 'assistant', content: 'plugin-short-circuit-v60' }, finish_reason: 'stop' }],
+                  usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+                },
+              });
+            }
+          },
+        });
+        kernel.use({
+          name: 'strict-closed',
+          version: '6.0.0',
+          priority: 15,
+          enabled: false,
+          failPolicy: 'closed',
+          onRequest() {
+            throw new Error('forced-closed-failure');
+          },
+        });
+        kernel.use({
+          name: 'order-a',
+          version: '6.0.0',
+          priority: 20,
+          enabled: true,
+          failPolicy: 'open',
+          onRequest() {
+            orderLog.push('a');
+          },
+        });
+        kernel.use({
+          name: 'order-b',
+          version: '6.0.0',
+          priority: 20,
+          enabled: true,
+          failPolicy: 'open',
+          onRequest() {
+            orderLog.push('b');
+          },
+          onRouteSelect(_ctx, candidates) {
+            const pref = candidates.find((c) => c.id === 'plg-preferred');
+            const rest = candidates.filter((c) => c.id !== 'plg-preferred');
+            return pref ? [pref, ...rest] : candidates;
+          },
+          onEvent() {
+            pluginEventsSeen += 1;
+          },
+        });
+        kernel.use({
+          name: 'flaky-open',
+          version: '6.0.0',
+          priority: 30,
+          enabled: true,
+          failPolicy: 'open',
+          timeoutMs: 25,
+          onRequest() {
+            throw new Error('fail-open-isolated');
+          },
+        });
+      }
+
+      // Req 1: priority tie-break ('a','b'), onRouteSelect -> plg-preferred, fail-open isolated, built-in headers stamped
+      const r1 = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        headers: { 'X-Request-Id': 'bench-req-v60' },
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Plugin normal path' }] },
+      });
+      const routeAndHeadersOk = r1.statusCode === 200 &&
+        r1.text.includes('served-preferred-route') &&
+        primaryHits === 0 &&
+        preferredHits === 1 &&
+        orderLog.slice(0, 2).join(',') === 'a,b' &&
+        r1.headers['x-request-id'] === 'bench-req-v60' &&
+        r1.headers['x-coldcoffee-kernel'] === KERNEL_VERSION &&
+        typeof r1.headers['x-coldcoffee-est-usd'] === 'string' &&
+        typeof r1.headers['x-coldcoffee-cache-status'] === 'string';
+
+      // Req 2: short-circuit exits pre-upstream with 0 new upstream hits
+      const rSc = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        headers: { 'x-trigger-sc': '1' },
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Trigger short circuit' }] },
+      });
+      const scOk = rSc.statusCode === 200 &&
+        rSc.headers['x-sc-plugin'] === 'hit' &&
+        rSc.text.includes('plugin-short-circuit-v60') &&
+        primaryHits === 0 &&
+        preferredHits === 1;
+
+      // Live toggle strict-closed ON -> HTTP 503 plugin_failed_closed (0 new upstream hits), then OFF -> 200
+      const toggleOn = await sendHttp(`${kernel.url}/kernel/plugins`, {
+        method: 'POST',
+        body: { name: 'strict-closed', enabled: true },
+      });
+      const rClosed = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Must fail closed' }] },
+      });
+      const toggleOff = await sendHttp(`${kernel.url}/kernel/plugins`, {
+        method: 'POST',
+        body: { name: 'strict-closed', enabled: false },
+      });
+      const rRecovered = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'Recovered after pause' }] },
+      });
+      await delay(20);
+
+      const snap = kernel.snapshot();
+      const pm = snap.metrics?.plugins || {};
+      const sh = snap.omni?.shield || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const inFlightLeft = (snap.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const closedToggleOk = toggleOn.statusCode === 200 &&
+        rClosed.statusCode === 503 &&
+        rClosed.json?.error?.type === 'plugin_failed_closed' &&
+        toggleOff.statusCode === 200 &&
+        rRecovered.statusCode === 200 &&
+        preferredHits === 2 &&
+        primaryHits === 0;
+      const telemetryOk = (pm.hookInvocations || 0) >= 6 &&
+        (pm.hookErrors || 0) >= 2 &&
+        (pm.shortCircuits || 0) >= 1 &&
+        (sh.pluginsTotal || 0) === 7 &&
+        (sh.pluginsActive || 0) === 6 &&
+        wf.some((row) => row?.flags?.pluginShortCircuit === true) &&
+        pluginEventsSeen >= 1 &&
+        events.some((e) => e.type === 'plugin_error') &&
+        events.some((e) => e.type === 'plugin_short_circuit') &&
+        events.some((e) => e.type === 'plugin_toggled');
+      const pass = builtinsOk && guard403Ok && routeAndHeadersOk && scOk && closedToggleOk && telemetryOk && inFlightLeft === 0;
+      scenarios.push({
+        id: 'middleware_plugin_pipeline',
+        status: pass ? 'PASS' : (hasV60Plugins ? 'FAIL' : 'PENDING_V60'),
+        weight: 6,
+        score: pass ? 6 : 0,
+        detail: `builtins=${builtinsOk} guard403=${guard403Ok} routeHdr=${routeAndHeadersOk} sc=${scOk} closed503=${closedToggleOk} inv=${pm.hookInvocations || 0} err=${pm.hookErrors || 0} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await kernel.stop();
+      await primaryUp.close();
+      await preferredUp.close();
+    }
+  }
+
   const totalScore = scenarios.reduce((acc, s) => acc + s.score, 0);
   const maxScore = scenarios.reduce((acc, s) => acc + s.weight, 0);
   const hardPass = scenarios.every((s) => s.status === 'PASS' || s.status.startsWith('PENDING_'));
@@ -2659,8 +2868,9 @@ async function runAnomalySuite() {
     hasV57Otlp,
     hasV58Guards,
     hasV59Chaos,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V59_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V59_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV60Plugins,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V60_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V60_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -2859,7 +3069,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel v5.9 Resilience, Chaos-Sim, Budget & Egress-DLP Score: ${a.score}/${a.maxScore} (v5.1..v5.9=${a.hasV59Chaos}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel v6.0 Resilience, Plugins, Chaos-Sim, Budget & Egress-DLP Score: ${a.score}/${a.maxScore} (v5.1..v6.0=${a.hasV60Plugins}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

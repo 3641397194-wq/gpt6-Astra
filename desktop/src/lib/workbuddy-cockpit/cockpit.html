@@ -947,6 +947,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .btn.chaos[data-grade="B"]{border-color:rgba(245,158,11,.72);color:#fde68a}
   .btn.chaos[data-grade="C"]{border-color:rgba(244,63,94,.76);color:#fecdd3}
   .btn.chaos:hover{border-color:#10b981;color:#fff;box-shadow:0 0 18px rgba(16,185,129,.38)}
+  .btn.plugins{border-color:rgba(192,132,252,.56);background:linear-gradient(135deg,rgba(168,85,247,.22),rgba(244,63,94,.14));color:#f3e8ff;font-family:var(--mono);font-weight:700}
+  .btn.plugins[data-active="false"]{border-color:rgba(148,163,184,.44);background:rgba(15,11,28,.88);color:#94a3b8}
+  .btn.plugins:hover{border-color:#c084fc;color:#fff;box-shadow:0 0 18px rgba(168,85,247,.38)}
   .ck-drawer-tid{padding:2px 7px;border-radius:999px;border:1px solid rgba(34,211,238,.44);background:rgba(34,211,238,.14);color:#a5f3fc;font:700 9.5px/1.2 var(--mono)}
   .ck-drawer-kind[data-kind="loop"]{border-color:rgba(244,63,94,.62);background:rgba(244,63,94,.20);color:#fecdd3}
   .ck-drawer-kind[data-kind="continued"]{border-color:rgba(34,211,238,.56);background:rgba(34,211,238,.18);color:#a5f3fc}
@@ -963,6 +966,22 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .ck-drawer-kind[data-kind="dlp"]{border-color:rgba(244,63,94,.68);background:rgba(244,63,94,.22);color:#fecdd3}
   .ck-drawer-kind[data-kind="budget"]{border-color:rgba(245,158,11,.68);background:rgba(245,158,11,.22);color:#fde68a}
   .ck-drawer-kind[data-kind="chaos"]{border-color:rgba(16,185,129,.72);background:rgba(16,185,129,.22);color:#a7f3d0}
+  .ck-drawer-kind[data-kind="plugin"]{border-color:rgba(192,132,252,.74);background:rgba(168,85,247,.24);color:#f3e8ff}
+  .ck-plg-sdk{padding:2px 8px;border-radius:999px;border:1px solid rgba(192,132,252,.68);background:rgba(168,85,247,.22);color:#f3e8ff;font:800 9.5px/1.2 var(--mono);letter-spacing:.5px}
+  .ck-plg-list{display:flex;flex-direction:column;gap:8px}
+  .ck-plg-card{border-radius:9px;border:1px solid rgba(168,85,247,.34);border-left:3px solid #a855f7;background:rgba(14,10,26,.94);padding:9px 10px;display:flex;flex-direction:column;gap:6px}
+  .ck-plg-card[data-enabled="false"]{border-left-color:#64748b;border-color:rgba(148,163,184,.28);opacity:.82}
+  .ck-plg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ck-plg-twrap{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+  .ck-plg-twrap strong{font:700 11.5px/1.2 var(--mono);color:#f8f7fc}
+  .ck-plg-chip{padding:1px 6px;border-radius:999px;border:1px solid rgba(168,85,247,.36);background:rgba(168,85,247,.16);color:#d8b4fe;font:700 8px/1.25 var(--mono)}
+  .ck-plg-chip.pri{border-color:rgba(34,211,238,.44);background:rgba(34,211,238,.14);color:#67e8f9}
+  .ck-plg-chip.pol[data-policy="closed"]{border-color:rgba(244,63,94,.56);background:rgba(244,63,94,.18);color:#fecdd3}
+  .ck-plg-toggle{padding:3px 9px;border-radius:999px;border:1px solid rgba(16,185,129,.68);background:rgba(16,185,129,.22);color:#a7f3d0;font:800 9px/1.2 var(--mono);cursor:pointer}
+  .ck-plg-toggle[data-enabled="false"]{border-color:rgba(245,158,11,.62);background:rgba(245,158,11,.18);color:#fde68a}
+  .ck-plg-hooks{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+  .ck-plg-hook{padding:2px 6px;border-radius:6px;border:1px solid rgba(34,211,238,.30);background:rgba(7,14,24,.88);color:#a5f3fc;font:600 9px/1.2 var(--mono)}
+  .ck-plg-stats{font:600 9px/1.3 var(--mono);color:#a699be;font-variant-numeric:tabular-nums}
   .ck-chaos-gp{padding:2px 8px;border-radius:999px;border:1px solid rgba(168,85,247,.56);background:rgba(168,85,247,.20);color:#e9d5ff;font:800 9.5px/1.2 var(--mono);letter-spacing:.5px}
   .ck-chaos-gp[data-grade="A+"]{border-color:rgba(16,185,129,.82);background:rgba(16,185,129,.24);color:#a7f3d0;box-shadow:0 0 14px rgba(16,185,129,.32)}
   .ck-chaos-gp[data-grade="A"]{border-color:rgba(34,211,238,.74);background:rgba(34,211,238,.20);color:#cffafe}
@@ -1065,6 +1084,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .ck-wff.dlp{border-color:rgba(244,63,94,.70);background:rgba(244,63,94,.22);color:#fecdd3}
   .ck-wff.bdg{border-color:rgba(245,158,11,.70);background:rgba(245,158,11,.22);color:#fde68a}
   .ck-wff.chs{border-color:rgba(16,185,129,.72);background:rgba(16,185,129,.24);color:#a7f3d0}
+  .ck-wff.plg{border-color:rgba(192,132,252,.76);background:rgba(168,85,247,.26);color:#f3e8ff}
   .ck-wf-svg{display:block;width:100%;height:10px}
   .ck-wfs-bg{fill:rgba(168,85,247,.12)}.ck-wfs-q{fill:#64748b}.ck-wfs-n{fill:#a855f7}.ck-wfs-t{fill:#f59e0b}.ck-wfs-s{fill:#22d3ee}.ck-wfs-h{fill:#f43f5e}.ck-wfs-r{fill:#e879f9}.ck-wfs-c{fill:#c084fc}.ck-wfs-cache{fill:#10b981}
   .ck-wf-dur{font:700 10px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--cyan);text-align:right;white-space:nowrap}
@@ -1107,6 +1127,19 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   body[data-theme="v5-light"] .btn.chaos[data-grade="A+"]{background:#d1fae5;border-color:#047857;color:#064e3b;box-shadow:0 0 12px rgba(4,120,87,.20)}
   body[data-theme="v5-light"] .btn.chaos[data-grade="B"]{background:#fef3c7;border-color:#b45309;color:#92400e}
   body[data-theme="v5-light"] .btn.chaos[data-grade="C"]{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .btn.plugins{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
+  body[data-theme="v5-light"] .btn.plugins[data-active="false"]{background:#f1f5f9;border-color:#94a3b8;color:#475569}
+  body[data-theme="v5-light"] .ck-plg-sdk{background:#ede9fe;border-color:#6d28d9;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-plg-card{background:#ffffff;border-color:#d8cdf8;border-left-color:#6d28d9}
+  body[data-theme="v5-light"] .ck-plg-card[data-enabled="false"]{background:#f8fafc;border-color:#cbd5e1;border-left-color:#94a3b8}
+  body[data-theme="v5-light"] .ck-plg-twrap strong{color:#161126}
+  body[data-theme="v5-light"] .ck-plg-chip{background:#f3effc;border-color:#c4b5fd;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-plg-chip.pri{background:#cffafe;border-color:#0e7490;color:#164e63}
+  body[data-theme="v5-light"] .ck-plg-chip.pol[data-policy="closed"]{background:#ffe4e6;border-color:#be123c;color:#9f1239}
+  body[data-theme="v5-light"] .ck-plg-toggle{background:#d1fae5;border-color:#047857;color:#065f46}
+  body[data-theme="v5-light"] .ck-plg-toggle[data-enabled="false"]{background:#fef3c7;border-color:#b45309;color:#92400e}
+  body[data-theme="v5-light"] .ck-plg-hook{background:#ecfeff;border-color:#0891b2;color:#164e63}
+  body[data-theme="v5-light"] .ck-plg-stats{color:#4c4563}
   body[data-theme="v5-light"] .ck-chaos-gp{background:#ede9fe;border-color:#6d28d9;color:#4c1d95;box-shadow:none}
   body[data-theme="v5-light"] .ck-chaos-gp[data-grade="A+"]{background:#d1fae5;border-color:#047857;color:#065f46}
   body[data-theme="v5-light"] .ck-chaos-gp[data-grade="A"]{background:#cffafe;border-color:#0e7490;color:#164e63}
@@ -1168,7 +1201,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   body[data-theme="v5-light"] .ck-wff.tool,body[data-theme="v5-light"] .ck-wff.cont{background:#fae8ff;border-color:#d946ef;color:#86198f}
   body[data-theme="v5-light"] .ck-wff.cache,body[data-theme="v5-light"] .ck-wff.sch,body[data-theme="v5-light"] .ck-wff.min,body[data-theme="v5-light"] .ck-wff.chs{background:#d1fae5;border-color:#10b981;color:#065f46}
   body[data-theme="v5-light"] .ck-wff.hedge,body[data-theme="v5-light"] .ck-wff.memo{background:#cffafe;border-color:#22d3ee;color:#0e7490}
-  body[data-theme="v5-light"] .ck-wff.esc,body[data-theme="v5-light"] .ck-wff.coal,body[data-theme="v5-light"] .ck-wff.thk{background:#ede9fe;border-color:#7c3aed;color:#4c1d95}
+  body[data-theme="v5-light"] .ck-wff.esc,body[data-theme="v5-light"] .ck-wff.coal,body[data-theme="v5-light"] .ck-wff.thk,body[data-theme="v5-light"] .ck-wff.plg{background:#ede9fe;border-color:#7c3aed;color:#4c1d95}
   body[data-theme="v5-light"] .ck-ttft-spectrum{background:#f8f6fd;border-color:#d8cdf8;color:#4c4563}
   body[data-theme="v5-light"] .ck-ttft-row{color:#5e5578}
   body[data-theme="v5-light"] .ck-ttft-row b{color:#161126}
@@ -1328,8 +1361,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="brand">
       <img src="assets/avatar.webp" data-fallback="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%230B0816'/%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0%25'%20stop-color='%23A855F7'/%3E%3Cstop%20offset='55%25'%20stop-color='%23F43F5E'/%3E%3Cstop%20offset='100%25'%20stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon%20points='32,8%2052,20%2052,44%2032,56%2012,44%2012,20'%20fill='none'%20stroke='url(%23g)'%20stroke-width='2.6'/%3E%3Cpolygon%20points='32,16%2045,35%2038,48%2026,48%2019,35'%20fill='url(%23g)'%20opacity='.88'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='4.2'%20fill='%2307060B'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='2.2'%20fill='%2322D3EE'/%3E%3C/svg%3E" alt="冷咖啡暗夜紫绯角色头像">
       <div>
-        <div class="brand-eyebrow">COLD COFFEE v5.9 // NOIR CRIMSON STRIKE COCKPIT</div>
-        <h1>WorkBuddy <em>实时战情指挥舱</em> v5.9</h1>
+        <div class="brand-eyebrow">COLD COFFEE v6.0 // NOIR CRIMSON STRIKE COCKPIT</div>
+        <h1>WorkBuddy <em>实时战情指挥舱</em> v6.0</h1>
       </div>
     </div>
     <div class="top-actions">
@@ -1370,6 +1403,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         <button type="button" class="btn diag" id="ck-export-diag">EXPORT DIAG</button>
         <button type="button" class="btn otlp" id="ck-export-otlp" title="导出标准 W3C OTLP/JSON GenAI 链路">EXPORT OTLP</button>
         <button type="button" class="btn chaos" id="ck-chaos-btn" data-grade="STANDBY" title="打开 Loopback Chaos-Sim 韧性评分卡抽屉">CHAOS STANDBY</button>
+        <button type="button" class="btn plugins" id="ck-plugins-btn" data-active="true" title="打开 v6.0 四阶段中间件与插件控制抽屉">PLUGINS 2/2</button>
         <button type="button" class="btn cyan" id="ck-pulse">发射紫电脉冲</button>
       </div>
     </div>
@@ -1394,13 +1428,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         <article class="tnode" data-node="gateway" data-state="active" data-cb="ok" tabindex="0" role="button" aria-expanded="false">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5z"/><path d="M9 12h6m-3-3v6"/></svg></span>
-            <span class="tnode-badge" data-badge="gateway">KERNEL v5.9</span>
+            <span class="tnode-badge" data-badge="gateway">KERNEL v6.0</span>
           </div>
           <div class="tnode-meta-row">
             <span class="tnode-idx">STAGE 02</span>
             <span class="ck-node-cb" data-cb-chip="gateway"><i aria-hidden="true"></i>CB CLOSED</span>
           </div>
-          <h3>Kernel Shield v5.9</h3>
+          <h3>Kernel Shield v6.0</h3>
           <p data-sub="gateway">127.0.0.1 -&gt; coldcoffeeai.com</p>
           <div class="tnode-foot" data-foot="gateway">Circuit Breaker CLOSED</div>
         </article>
@@ -1414,7 +1448,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             <span class="ck-node-cb" data-cb-chip="core"><i aria-hidden="true"></i>SHIELD OK</span>
           </div>
           <h3>Anti-Refusal Self-Heal</h3>
-          <p data-sub="core">v5.9 Chaos-Sim · Budget · DLP</p>
+          <p data-sub="core">v6.0 Plugin SDK · Chaos · DLP</p>
           <div class="tnode-foot" data-foot="core">Direct Execution</div>
         </article>
         <article class="tnode" data-node="radar" data-state="tool_call" data-cb="ok" tabindex="0" role="button" aria-expanded="false">
@@ -1480,7 +1514,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="ck-relay-meta">
           <span class="ck-rchip" id="ck-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v5.9 · CB CLOSED</span>
+          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v6.0 · CB CLOSED</span>
         </div>
       </div>
 
@@ -1574,7 +1608,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             </div>
             <div class="ck-shield-guards">
               <span class="ck-guard-pill" id="ck-sh-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-              <span class="ck-save-pill" id="ck-save-pill">v5.9 -85.8% TOK</span>
+              <span class="ck-save-pill" id="ck-save-pill">v6.0 -85.8% TOK</span>
             </div>
           </div>
           <div class="ck-v52-strip" id="ck-v52-strip" aria-label="v5.8 预算守卫、出站 DLP、OTLP、思考守卫、MCP 压缩与自愈指标">
@@ -2014,6 +2048,37 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="ck-chaos-matrix" id="ck-chaos-matrix"></div>
   </div>
 </aside>
+<div class="ck-drawer-scrim" id="ck-plugins-scrim" aria-hidden="true"></div>
+<aside class="ck-replay-drawer" id="ck-plugins-drawer" role="dialog" aria-modal="false" aria-label="v6.0 中间件与插件控制抽屉" aria-hidden="true">
+  <div class="ck-drawer-head">
+    <div>
+      <div class="ck-drawer-kicker">
+        <span class="ck-plg-sdk">4-STAGE HOOK SDK</span>
+        <span class="ck-drawer-tid">KERNEL v6.0 · ISOLATED</span>
+      </div>
+      <h3>Middleware &amp; Plugin Pipeline</h3>
+    </div>
+    <div class="ck-drawer-nav">
+      <button type="button" class="ck-drawer-icon" id="ck-plugins-close" aria-label="关闭插件抽屉">ESC</button>
+    </div>
+  </div>
+  <div class="ck-drawer-body">
+    <div class="ck-chaos-kpis">
+      <div class="ck-chaos-kpi"><span>ACTIVE PLUGINS</span><strong id="ck-plg-kpi-active">2 / 2</strong><small>PRIORITY SORTED</small></div>
+      <div class="ck-chaos-kpi"><span>HOOK INVOCATIONS</span><strong id="ck-plg-kpi-inv">24</strong><small>FAIL-OPEN / CLOSED</small></div>
+      <div class="ck-chaos-kpi"><span>SHORT-CIRCUIT / ERR</span><strong id="ck-plg-kpi-sc">1 / 0</strong><small>PRE-UPSTREAM EXIT</small></div>
+    </div>
+    <div class="ck-chaos-actions">
+      <button type="button" class="ck-drawer-btn surge" id="ck-plugins-demo-btn">FIRE PLUGIN DEMO</button>
+      <button type="button" class="ck-drawer-btn" id="ck-plugins-refresh-btn">REFRESH PLUGINS</button>
+    </div>
+    <div class="ck-chaos-mhead">
+      <span>REGISTERED MIDDLEWARE HOOKS</span>
+      <span>onRequest · onRouteSelect · onResponse · onEvent</span>
+    </div>
+    <div class="ck-plg-list" id="ck-plugins-list"></div>
+  </div>
+</aside>
 <div class="ck-cmd-scrim" id="ck-cmd-scrim" aria-hidden="true"></div>
 <div class="ck-cmd-palette" id="ck-cmd-palette" role="dialog" aria-modal="true" aria-label="赛博指令面板" aria-hidden="true">
   <div class="ck-cmd-search-row">
@@ -2337,6 +2402,17 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       egressSecretsRedacted: 0,
       egressRequestsBlocked: 0,
       chaos: { enabled: false, armedVectors: [], remainingFaults: 0, ttlRemainingMs: 0, faultsInjected: 0, faultsHealed: 0, faultsFailed: 0, recoveryRatePct: 0, meanRecoveryMs: 0, grade: 'STANDBY', recentDrills: [] },
+      plugins: {
+        total: 2,
+        active: 2,
+        hookInvocations: 24,
+        hookErrors: 0,
+        shortCircuits: 1,
+        list: [
+          { name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 14, errors: 0, avgMs: 0.18 },
+          { name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse', 'onEvent'], invocations: 10, errors: 0, avgMs: 0.14 },
+        ],
+      },
       totalPromptTokens: 86400,
       totalCachedTokens: 69120,
       totalCacheWriteTokens: 5400,
@@ -2348,7 +2424,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         deepseek: { promptTokens: 17000, cachedTokens: 13920, cacheWriteTokens: 1600, hitPct: 81.9, estimatedTokensSaved: 12528 },
       },
       shieldState: 'ARMED',
-      lastEventText: 'v5.9 Chaos-Sim Standby (1,500+ Fuzz Checks) · Budget Governor · Egress DLP (0 Leaks)',
+      lastEventText: 'v6.0 Composable Plugin SDK (2/2 Active) · Chaos Grade A+ · Budget & Egress DLP (0 Leaks)',
       avgTtftMs: 136,
       p50TtftMs: 118,
       p95TtftMs: 282,
@@ -2358,6 +2434,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     drawerTab: 'overview',
     chaosOpen: false,
     chaosRunning: false,
+    pluginsOpen: false,
     waterfall: [
       {
         id: 'ck-wf-06', traceId: '4bf92f3577b34da6a3ce929d0e0e4736', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 438, ttftMs: 132, thinkingMs: 240, thinkingTokensEst: 1840, phases: { queueMs: 8, normalizeMs: 5, ttftMs: 132, streamMs: 214, healMs: 79, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89,
@@ -2430,6 +2507,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   }
   function inferCkKind(op, msg, diff) {
     const t = `${op || ''} ${msg || ''} ${diff || ''}`.toLowerCase();
+    if (/plugin_short_circuit|plugin_error|plugin_toggled|plg 0ms|plg on|plg off/.test(t)) return 'plugin';
     if (/chaos_drill|chaos_fault|chaos a\+|chaos battery/.test(t)) return 'chaos';
     if (/egress_secret|dlp fix|dlp redact|egress_dlp/.test(t)) return 'dlp';
     if (/budget_warning|budget_downgraded|budget_exceeded|budget_reset|bdg reset|budget/.test(t)) return 'budget';
@@ -2507,7 +2585,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (key === 'fallback') return k === 'fallback' || k === 'headroom' || k === 'cascade' || k === 'budget';
     if (key === 'compact') return k === 'compacted' || k === 'continued' || k === 'memo' || k === 'coalesced' || k === 'minify';
     if (key === 'hedge') return k === 'hedged' || k === 'slo' || k === 'otlp';
-    if (key === 'tool') return k === 'tool' || k === 'schema' || k === 'media' || k === 'minify';
+    if (key === 'tool') return k === 'tool' || k === 'schema' || k === 'media' || k === 'minify' || k === 'plugin';
     return true;
   }
 
@@ -3275,6 +3353,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if ($('ck-v58-dlp')) $('ck-v58-dlp').textContent = dBlk > 0 ? `${dBlk} BLOCKED · 0 LEAKS` : dRed > 0 ? `${dRed} REDACTED · 0 LEAKS` : dDet > 0 ? `${dDet} AUDIT` : '0 LEAKS';
     if ($('ck-v58-dlp-pill')) $('ck-v58-dlp-pill').dataset.dlp = dBlk > 0 ? 'blocked' : dRed > 0 ? 'redacted' : dDet > 0 ? 'audit' : 'clean';
     if (st.chaos && typeof st.chaos === 'object') renderCkChaosUi(st.chaos);
+    if (st.plugins && typeof st.plugins === 'object') renderCkPluginsUi(st.plugins);
     if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
       renderCkCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
     }
@@ -3346,7 +3425,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         li.addEventListener('click', () => {
           const t = state.waterfall[Number(li.dataset.wfIdx)];
           if (!t) return;
-          const kind = t.flags?.chaosDrill ? 'chaos' : t.flags?.dlpRedacted ? 'dlp' : t.flags?.budgetAction ? 'budget' : t.flags?.thinkingRunaway ? 'thinking' : t.flags?.toolsMinified ? 'minify' : t.flags?.memoHit ? 'memo' : t.flags?.coalesced ? 'coalesced' : t.flags?.mediaRepaired ? 'media' : t.flags?.schemaHealed ? 'schema' : t.flags?.escalated ? 'cascade' : t.flags?.loopBroken ? 'loop' : t.flags?.continued ? 'continued' : t.flags?.toolRepaired ? 'tool' : t.flags?.healed ? 'healed' : t.flags?.hedged ? 'hedged' : 'normal';
+          const kind = t.flags?.pluginShortCircuit ? 'plugin' : t.flags?.chaosDrill ? 'chaos' : t.flags?.dlpRedacted ? 'dlp' : t.flags?.budgetAction ? 'budget' : t.flags?.thinkingRunaway ? 'thinking' : t.flags?.toolsMinified ? 'minify' : t.flags?.memoHit ? 'memo' : t.flags?.coalesced ? 'coalesced' : t.flags?.mediaRepaired ? 'media' : t.flags?.schemaHealed ? 'schema' : t.flags?.escalated ? 'cascade' : t.flags?.loopBroken ? 'loop' : t.flags?.continued ? 'continued' : t.flags?.toolRepaired ? 'tool' : t.flags?.healed ? 'healed' : t.flags?.hedged ? 'hedged' : 'normal';
           openCkDrawer({ ts: clock(new Date(t.ts || Date.now())), op: t.flags?.dlpRedacted || t.flags?.loopBroken || t.flags?.toolRepaired || t.flags?.schemaHealed || t.flags?.mediaRepaired || t.flags?.toolsMinified ? 'PATCH' : 'VERIFY', diff: kind.toUpperCase(), msg: `${t.model} · ${t.protocol} (${t.totalMs}ms · TTFT ${t.ttftMs}ms)`, meta: `${t.totalMs}ms`, kind, extra: { traceId: t.traceId || '', model: t.model, routeId: t.routeId, thinkingMs: t.thinkingMs || 0, thinkingTokensEst: t.thinkingTokensEst || 0, strategy: `7-Phase Span (Q:${t.phases?.queueMs || 0}ms N:${t.phases?.normalizeMs || 0}ms TTFT:${t.phases?.ttftMs || 0}ms STR:${t.phases?.streamMs || 0}ms)`, phases: t.phases, flags: t.flags, cacheHitPct: t.cacheHitPct, transformDiff: t.transformDiff || null } });
         });
         li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); } });
@@ -3358,6 +3437,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const flgEl = li.querySelector('.ck-wf-flags');
       if (flgEl) {
         const tags = [];
+        if (row.flags?.pluginShortCircuit) tags.push(['PLG', 'plg']);
         if (row.flags?.chaosDrill) tags.push(['CHS', 'chs']);
         if (row.flags?.dlpRedacted) tags.push(['DLP', 'dlp']);
         if (row.flags?.budgetAction) tags.push(['BDG', 'bdg']);
@@ -3699,6 +3779,107 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     toast('已重置 Chaos-Sim 韧性评分卡 -> STANDBY');
   }
 
+  function renderCkPluginsUi(pluginsData = null) {
+    const p = pluginsData && typeof pluginsData === 'object'
+      ? (state.shieldTelemetry.plugins = { ...(state.shieldTelemetry.plugins || {}), ...pluginsData })
+      : (state.shieldTelemetry.plugins || { total: 0, active: 0, hookInvocations: 0, hookErrors: 0, shortCircuits: 0, list: [] });
+    const items = Array.isArray(p.list) ? p.list : [];
+    const total = Number.isFinite(Number(p.total)) ? Math.max(items.length, Math.round(Number(p.total))) : items.length;
+    const active = Number.isFinite(Number(p.active)) ? Math.max(0, Math.round(Number(p.active))) : items.filter(x => x.enabled !== false).length;
+    if ($('ck-plugins-btn')) { $('ck-plugins-btn').dataset.active = String(active > 0); $('ck-plugins-btn').textContent = `PLUGINS ${active}/${total}`; }
+    if ($('ck-plg-kpi-active')) $('ck-plg-kpi-active').textContent = `${active} / ${total}`;
+    if ($('ck-plg-kpi-inv')) $('ck-plg-kpi-inv').textContent = String(Math.max(0, Math.round(Number(p.hookInvocations) || 0)));
+    if ($('ck-plg-kpi-sc')) $('ck-plg-kpi-sc').textContent = `${Math.max(0, Math.round(Number(p.shortCircuits) || 0))} / ${Math.max(0, Math.round(Number(p.hookErrors) || 0))}`;
+    const host = $('ck-plugins-list');
+    if (host) {
+      host.replaceChildren(...items.map(item => {
+        const isOn = item.enabled !== false;
+        const card = document.createElement('div'); card.className = 'ck-plg-card'; card.dataset.enabled = String(isOn); card.dataset.plugin = String(item.name || '');
+        const top = document.createElement('div'); top.className = 'ck-plg-top';
+        const tw = document.createElement('div'); tw.className = 'ck-plg-twrap';
+        const nm = document.createElement('strong'); nm.textContent = ckScrubStr(item.name || 'plugin');
+        const ver = document.createElement('span'); ver.className = 'ck-plg-chip'; ver.textContent = `v${ckScrubStr(item.version || '6.0.0')}`;
+        const pri = document.createElement('span'); pri.className = 'ck-plg-chip pri'; pri.textContent = `P${Math.round(Number(item.priority) || 50)}`;
+        const pol = document.createElement('span'); pol.className = 'ck-plg-chip pol'; pol.dataset.policy = item.failPolicy === 'closed' ? 'closed' : 'open'; pol.textContent = item.failPolicy === 'closed' ? 'FAIL-CLOSED' : 'FAIL-OPEN';
+        tw.append(nm, ver, pri, pol);
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ck-plg-toggle'; btn.dataset.enabled = String(isOn); btn.setAttribute('aria-pressed', String(isOn)); btn.textContent = isOn ? 'ENABLED' : 'PAUSED';
+        btn.addEventListener('click', () => toggleCkPluginEnabled(item.name, !isOn));
+        top.append(tw, btn);
+        const hRow = document.createElement('div'); hRow.className = 'ck-plg-hooks';
+        const hList = Array.isArray(item.hooks) && item.hooks.length ? item.hooks : ['onRequest', 'onResponse'];
+        hRow.replaceChildren(...hList.map(h => { const c = document.createElement('code'); c.className = 'ck-plg-hook'; c.textContent = ckScrubStr(h); return c; }));
+        const st = document.createElement('div'); st.className = 'ck-plg-stats';
+        st.textContent = `INVOCATIONS ${Math.round(Number(item.invocations) || 0)} · ERRORS ${Math.round(Number(item.errors) || 0)} · AVG ${Number(item.avgMs || 0).toFixed(2)}ms · TIMEOUT ${Math.round(Number(item.timeoutMs) || 250)}ms`;
+        card.append(top, hRow, st);
+        return card;
+      }));
+    }
+  }
+
+  async function refreshCkPlugins() {
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      try {
+        const res = await fetch('/api/plugins', { cache: 'no-store' });
+        if (res.ok) {
+          const j = await res.json();
+          const cand = j?.plugins || j;
+          if (cand && Array.isArray(cand.list)) { renderCkPluginsUi(cand); return cand; }
+        }
+      } catch {}
+    }
+    renderCkPluginsUi();
+    return state.shieldTelemetry.plugins;
+  }
+
+  async function toggleCkPluginEnabled(name, nextEnabled) {
+    let updated = null;
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      try {
+        const res = await fetch('/api/plugins', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, enabled: Boolean(nextEnabled) }) });
+        if (res.ok) { const j = await res.json(); const cand = j?.plugins || j; if (cand && Array.isArray(cand.list)) updated = cand; }
+      } catch {}
+    }
+    if (!updated) {
+      const cur = state.shieldTelemetry.plugins || { list: [] };
+      const nextList = (cur.list || []).map(x => x.name === name ? { ...x, enabled: Boolean(nextEnabled) } : x);
+      updated = { ...cur, total: nextList.length, active: nextList.filter(x => x.enabled !== false).length, list: nextList };
+    }
+    renderCkPluginsUi(updated);
+    pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: nextEnabled ? 'PLG ON' : 'PLG OFF', msg: `plugin_toggled · ${name} -> ${nextEnabled ? 'ENABLED' : 'PAUSED'}`, meta: '1ms', kind: 'plugin', extra: { name, enabled: nextEnabled } });
+    toast(`插件 ${name} 已切换为 ${nextEnabled ? 'ENABLED' : 'PAUSED'}`);
+    return updated;
+  }
+
+  function openCkPluginsDrawer() {
+    if (state.drawerOpen) closeCkDrawer();
+    if (state.chaosOpen) closeCkChaosDrawer();
+    state.pluginsOpen = true;
+    renderCkPluginsUi();
+    refreshCkPlugins();
+    $('ck-plugins-scrim')?.classList.add('open');
+    if ($('ck-plugins-drawer')) { $('ck-plugins-drawer').classList.add('open'); $('ck-plugins-drawer').setAttribute('aria-hidden', 'false'); }
+  }
+
+  function closeCkPluginsDrawer() {
+    state.pluginsOpen = false;
+    $('ck-plugins-scrim')?.classList.remove('open');
+    if ($('ck-plugins-drawer')) { $('ck-plugins-drawer').classList.remove('open'); $('ck-plugins-drawer').setAttribute('aria-hidden', 'true'); }
+  }
+
+  function triggerCkPluginPipelineDemo() {
+    const cur = state.shieldTelemetry.plugins || { total: 2, active: 2, hookInvocations: 24, hookErrors: 0, shortCircuits: 1, list: [] };
+    const nextList = (cur.list || []).map(x => ({ ...x, invocations: (Number(x.invocations) || 0) + (x.enabled !== false ? 2 : 0) }));
+    const nextPlg = { ...cur, hookInvocations: (Number(cur.hookInvocations) || 0) + 4, shortCircuits: (Number(cur.shortCircuits) || 0) + 1, list: nextList };
+    const tid = `${Date.now().toString(16).padStart(12, '0')}6000a1b2c3d44e5f9876`.slice(0, 32);
+    renderCkPluginsUi(nextPlg);
+    renderShieldRadar({ plugins: nextPlg, shieldState: 'RECOVERED', lastEventText: `v6.0 Plugin Pipeline Short-Circuit (#${nextPlg.shortCircuits}) · trace-tagger + cost-header-tagger` });
+    setTNode('core', 'done', 'PLG SDK v6', 'v6.0 4-Stage Middleware SDK', `${nextPlg.active}/${nextPlg.total} Active`, 'SHIELD OK', 'ok');
+    pushCockpitTrace({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: 'PLG 0ms', msg: 'plugin_short_circuit · 4-stage hook SDK short-circuited pre-upstream (X-ColdCoffee-Kernel: 6.0.0)', meta: '1ms', kind: 'plugin', extra: { traceId: tid, plugins: nextPlg, model: 'GPT-6.3 Astra' } });
+    pushCkWaterfallSpan({ id: `ck-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 12, ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true } });
+    triggerShieldSurge('recovered');
+    toast('已触发 v6.0 四阶段插件管线短接演练');
+  }
+
   function triggerToolJsonRepairDemo() {
     const st = state.shieldTelemetry;
     st.toolJsonRepaired = (Number(st.toolJsonRepaired) || 0) + 1;
@@ -3843,7 +4024,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (sh.savedPct !== undefined) {
       const s = fmtSaved(sh.savedPct);
       state.shieldTelemetry.savedPct = Number(s) || 85.8;
-      $('ck-save-pill').textContent = `v5.9 -${s}% TOK`;
+      $('ck-save-pill').textContent = `v6.0 -${s}% TOK`;
       if ($('ck-cache-sub')) $('ck-cache-sub').textContent = `-${s}%`;
       if ($('ck-saved-ring')) $('ck-saved-ring').setAttribute('stroke-dashoffset', String(SAVED_RING_C * (1 - Math.min(100, Math.max(0, Number(s) || 85.8)) / 100)));
     }
@@ -3930,7 +4111,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const l = $(lbls[idx]); if (l) l.textContent = fmtTok(vals[idx]);
     });
     $('ck-xr-total').textContent = total > 0 ? `${fmtTok(total)} TOK` : 'STANDBY';
-    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v5.9 -${fmtSaved(xr.savedPct)}% TOK`;
+    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v6.0 -${fmtSaved(xr.savedPct)}% TOK`;
     if (xr.cacheByProvider || xr.estimatedTokensSaved !== undefined) renderCkCacheEconomics(xr.cacheByProvider, xr.estimatedTokensSaved);
   }
 
@@ -3968,11 +4149,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
     const payload = {
       ...base,
-      schema: 'coldcoffee-telemetry-v5.9',
+      schema: 'coldcoffee-telemetry-v6.0',
       exportedAt: new Date().toISOString(),
       mode: state.vizMode,
       theme: state.theme,
-      kernelVersion: state.status?.kernel?.version || '5.9.0',
+      kernelVersion: state.status?.kernel?.version || '6.0.0',
       metrics: {
         ...(base.metrics || {}),
         refusalsDetected: st.refusalsDetected || 0,
@@ -4085,8 +4266,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     });
     return ckScrubVal({
       resourceSpans: [{
-        resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: state.status?.kernel?.version || '5.9.0' } }] },
-        scopeSpans: [{ scope: { name: 'coldcoffee.genai.otlp', version: '5.9.0' }, spans }],
+        resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: state.status?.kernel?.version || '6.0.0' } }] },
+        scopeSpans: [{ scope: { name: 'coldcoffee.genai.otlp', version: '6.0.0' }, spans }],
       }],
     });
   }
@@ -4249,6 +4430,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       dlp: ['EGRESS DLP GUARD', 'Outbound Payload Scanned', 'Secret Redacted (0 Leaks)', 'Safe Request Dispatched'],
       budget: ['BUDGET GOVERNOR', 'Rolling Ledger Checked', 'Tier Policy Enforced', 'Cost Cap Protected'],
       chaos: ['CHAOS RESILIENCE DRILL', 'Loopback Fault Injected', 'Defense Vector Triggered', 'Grade A+ Verified'],
+      plugin: ['PLUGIN PIPELINE', 'onRequest Hook (P10)', 'Fail-Isolated Middleware', 'onResponse Stamped'],
       error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
       normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
     };
@@ -4278,7 +4460,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const st = document.createElement('strong'); st.textContent = ckScrubStr(v);
       box.append(sp, st); return box;
     }));
-    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v5.9', traceId: state.drawerTraceId, ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
+    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v6.0', traceId: state.drawerTraceId, ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
     $('ck-drawer-pre').textContent = JSON.stringify(scrubbed, null, 2);
     renderCkTransformDiff(entry, kind);
     if (initialTab) setCkDrawerTab(initialTab);
@@ -4373,7 +4555,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const pinned = Boolean(state.relayLink.userPinned);
     const activeSpec = pinned ? resolveRelayLineSpec(state.relayLink.activeLineId) : null;
     const activeModel = pinned ? (state.relayLink.activeModel || activeSpec.model) : sc.model;
-    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v5.9 Chaos-Sim · Budget · DLP', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
+    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v6.0 Plugin SDK · Chaos · DLP', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
     const foots = ['WorkBuddy Session Active', step.p === 'RETRY' ? 'Failover OK' : (pinned ? `Line: ${activeSpec.title}` : 'Circuit Breaker CLOSED'), 'Anti-Refusal Armed', step.sk, `${step.tps} tok/s · HTTP 200`];
     keys.forEach((k, i) => setTNode(k, step.ns[i], bm[step.ns[i]] || 'ACTIVE', subs[i], foots[i]));
     highlightSkillPills([step.sk, ...sc.pods.map(p => p.skill)]);
@@ -4777,8 +4959,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const openCnt = Number(sum.open) || 0;
       const halfCnt = Number(sum.halfOpen) || 0;
       const cb = $('ck-relay-cb');
-      const rawVer = String(kernelLike.version || '5.9.0');
-      const shortV = `v${rawVer.split('.').slice(0, 2).join('.') || '5.9'}`;
+      const rawVer = String(kernelLike.version || '6.0.0');
+      const shortV = `v${rawVer.split('.').slice(0, 2).join('.') || '6.0'}`;
       if (openCnt > 0) { cb.textContent = `NATIVE KERNEL ${shortV} · CB ${openCnt} OPEN`; cb.dataset.cb = 'degraded'; }
       else if (halfCnt > 0) { cb.textContent = `NATIVE KERNEL ${shortV} · CB ${halfCnt} HALF-OPEN`; cb.dataset.cb = 'degraded'; }
       else { cb.textContent = sum.total ? `NATIVE KERNEL ${shortV} · CB ${sum.closed}/${sum.total} OK` : `NATIVE KERNEL ${shortV} · CB CLOSED`; cb.dataset.cb = 'ok'; }
@@ -5004,6 +5186,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           ...(Number.isFinite(km.egressSecretsRedacted) ? { egressSecretsRedacted: km.egressSecretsRedacted } : {}),
           ...(Number.isFinite(km.egressRequestsBlocked) ? { egressRequestsBlocked: km.egressRequestsBlocked } : {}),
           ...(km.chaos && typeof km.chaos === 'object' ? { chaos: km.chaos } : {}),
+          ...(km.plugins && typeof km.plugins === 'object' ? { plugins: km.plugins } : {}),
           ...(Number.isFinite(km.totalPromptTokens) ? { totalPromptTokens: km.totalPromptTokens } : {}),
           ...(Number.isFinite(km.totalCachedTokens) ? { totalCachedTokens: km.totalCachedTokens } : {}),
           ...(Number.isFinite(km.totalCacheWriteTokens) ? { totalCacheWriteTokens: km.totalCacheWriteTokens } : {}),
@@ -5188,6 +5371,32 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       renderShieldRadar({ shieldState: isDone ? 'RECOVERED' : 'HEALING', lastEventText: isDone ? `Chaos Drill Completed (${vec}) · Grade ${state.shieldTelemetry.chaos?.grade || 'A+'}` : `Chaos Fault Injected (${vec})` });
       pushCockpitTrace({ ts: clock(), op: isDone ? 'VERIFY' : 'EXEC', p: isDone ? 'VERIFIED' : 'RETRY', diff: isDone ? `CHAOS ${state.shieldTelemetry.chaos?.grade || 'A+'}` : 'CHAOS INJ', msg: `${norm} · vector=${vec} (${event.strategy || 'loopback proof'})`, meta: `${Math.round(event.recoveryMs || 18)}ms`, kind: 'chaos', extra: event });
       triggerShieldSurge(isDone ? 'recovered' : 'healing');
+    } else if (norm === 'plugin_short_circuit' || norm === 'plugin_error' || norm === 'plugin_toggled') {
+      if (event.plugins && typeof event.plugins === 'object') {
+        renderCkPluginsUi(event.plugins);
+      } else if (norm === 'plugin_short_circuit' || norm === 'plugin_error') {
+        const cur = state.shieldTelemetry.plugins || { total: 2, active: 2, hookInvocations: 0, hookErrors: 0, shortCircuits: 0, list: [] };
+        const plgName = event.plugin || event.name || '';
+        const nextList = (cur.list || []).map(x => (x.name === plgName || (!plgName && x.enabled !== false))
+          ? { ...x, invocations: (Number(x.invocations) || 0) + 1, errors: (Number(x.errors) || 0) + (norm === 'plugin_error' ? 1 : 0) }
+          : x);
+        renderCkPluginsUi({
+          ...cur,
+          hookInvocations: (Number(cur.hookInvocations) || 0) + 1,
+          shortCircuits: (Number(cur.shortCircuits) || 0) + (norm === 'plugin_short_circuit' ? 1 : 0),
+          hookErrors: (Number(cur.hookErrors) || 0) + (norm === 'plugin_error' ? 1 : 0),
+          list: nextList,
+        });
+      }
+      const plgName = event.plugin || event.name || 'middleware';
+      const isErr = norm === 'plugin_error';
+      renderShieldRadar({ shieldState: isErr ? 'FALLBACK' : 'RECOVERED', lastEventText: `${norm} · ${plgName} (${event.reason || (event.enabled === false ? 'paused' : 'active')})` });
+      pushCockpitTrace({ ts: clock(), op: isErr ? 'EXEC' : 'VERIFY', p: isErr ? 'RETRY' : 'VERIFIED', diff: isErr ? 'PLG ERR' : norm === 'plugin_toggled' ? 'PLG SET' : 'PLG 0ms', msg: `${norm} · ${plgName} (${event.hook || event.reason || '4-stage sdk'})`, meta: `${Math.round(event.latencyMs || 1)}ms`, kind: 'plugin', extra: event });
+      if (norm === 'plugin_short_circuit') {
+        const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6000a1b2c3d44e5f9876`.slice(0, 32);
+        pushCkWaterfallSpan({ id: `ck-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'gpt-6-workflow', model: event.model || 'GPT-6.3 Astra', protocol: '/v1/responses', status: Number(event.status) || 200, totalMs: Math.max(2, Math.round(event.latencyMs || 12)), ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true } });
+      }
+      triggerShieldSurge(isErr ? 'healing' : 'recovered');
     } else if (norm === 'self_heal_exhausted') {
       renderShieldRadar({ shieldState: 'ALERT', lastEventText: `Self-Heal Exhausted (${event.reason || 'max attempts'}) -> Check Route` });
       setTNode('core', 'retry', 'EXHAUSTED', 'Self-Heal Retries Exhausted', 'Escalated to Fallback', 'ALERT', 'open');
@@ -5337,6 +5546,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   $('ck-chaos-scrim')?.addEventListener('click', closeCkChaosDrawer);
   $('ck-chaos-run-btn')?.addEventListener('click', () => { runCkChaosBattery(true); });
   $('ck-chaos-reset-btn')?.addEventListener('click', () => { resetCkChaosScorecard(); });
+  $('ck-plugins-btn')?.addEventListener('click', () => { if (state.pluginsOpen) closeCkPluginsDrawer(); else openCkPluginsDrawer(); });
+  $('ck-plugins-close')?.addEventListener('click', closeCkPluginsDrawer);
+  $('ck-plugins-scrim')?.addEventListener('click', closeCkPluginsDrawer);
+  $('ck-plugins-demo-btn')?.addEventListener('click', () => fireCockpitDemoScenario('plugin-pipeline', triggerCkPluginPipelineDemo));
+  $('ck-plugins-refresh-btn')?.addEventListener('click', () => { refreshCkPlugins(); toast('已刷新 v6.0 中间件插件列表'); });
   document.querySelectorAll('.ck-viz-btn').forEach(btn => {
     btn.addEventListener('click', () => setCkChartMode(btn.dataset.ckChart));
   });
@@ -5398,6 +5612,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       { id: 'ck-heal-pass', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => document.querySelector('[data-ck-heal-mode="passive"]')?.click() },
       { id: 'ck-heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈护盾直通', kbd: 'OFF', run: () => document.querySelector('[data-ck-heal-mode="off"]')?.click() },
       { id: 'ck-demo-tool', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireCockpitDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+      { id: 'ck-plg-open', cat: 'PLUGINS', label: 'Open Middleware Plugins Drawer', hint: '实时启停 v6.0 四阶段中间件插件并查看钩子耗时', kbd: 'v6.0', run: () => openCkPluginsDrawer() },
+      { id: 'ck-demo-plg', cat: 'DEMO', label: 'Fire v6.0 Demo: Plugin Pipeline', hint: '四阶段中间件插件短接与请求头标记演练', kbd: 'v6.0', run: () => fireCockpitDemoScenario('plugin-pipeline', triggerCkPluginPipelineDemo) },
       { id: 'ck-chaos-run', cat: 'CHAOS', label: '[RUN CHAOS BATTERY] 6-Fault Loopback Resilience Proof', hint: '执行 6 向量本机回环混沌自愈全套演练并生成 A+ 韧性评分卡', kbd: 'v5.9', run: () => runCkChaosBattery(true) },
       { id: 'ck-chaos-open', cat: 'CHAOS', label: 'Open Chaos-Sim Resilience Scorecard Drawer', hint: '查看 8 向量混沌演练矩阵与恢复率评分卡', kbd: 'CHAOS', run: () => openCkChaosDrawer() },
       { id: 'ck-demo-dlp', cat: 'DEMO', label: 'Fire v5.8 Demo: Egress DLP Redact', hint: '出站密钥与高熵敏感信息自动脱敏演练（零泄露）', kbd: 'v5.8', run: () => fireCockpitDemoScenario('egress-dlp', triggerCkEgressDlpDemo) },
@@ -5575,6 +5791,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const tag = String(e.target?.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
     if (e.key === 'Escape') {
+      if (state.pluginsOpen) { closeCkPluginsDrawer(); return; }
       if (state.chaosOpen) { closeCkChaosDrawer(); return; }
       if (state.drawerOpen) { closeCkDrawer(); return; }
       if (state.selectedNodeKey) renderNodeDrilldown(null);
@@ -5687,7 +5904,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         };
         telemetryEs.addEventListener('snapshot', e => onSseJson(e, 'snapshot'));
         telemetryEs.addEventListener('kernel:event', e => onSseJson(e, 'kernel:event'));
-        for (const evName of ['loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed']) {
+        for (const evName of ['loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_short_circuit', 'plugin_error', 'plugin_toggled']) {
           telemetryEs.addEventListener(evName, e => onSseJson(e, evName));
         }
         telemetryEs.onerror = () => { /* silent fallback to polling */ };
@@ -5707,7 +5924,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
   window.__applyCockpitSnapshot = applyStatus;
   window.__onCockpitKernelEvent = ingestKernelEvent;
-  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, triggerLoopBreakDemo: triggerCkLoopBreakDemo, triggerStreamContinueDemo: triggerCkStreamContinueDemo, triggerHeadroomShiftDemo: triggerCkHeadroomShiftDemo, triggerSchemaHealDemo: triggerCkSchemaHealDemo, triggerCascadeEscalateDemo: triggerCkCascadeEscalateDemo, triggerMemoCoalesceDemo: triggerCkMemoCoalesceDemo, triggerMediaRepairDemo: triggerCkMediaRepairDemo, triggerSloTunerDemo: triggerCkSloTunerDemo, triggerThinkingGuardDemo: triggerCkThinkingGuardDemo, triggerToolMinifyDemo: triggerCkToolMinifyDemo, triggerOtlpExportDemo: triggerCkOtlpExportDemo, triggerEgressDlpDemo: triggerCkEgressDlpDemo, triggerBudgetDowngradeDemo: triggerCkBudgetDowngradeDemo, resetSessionBudget: resetCkSessionBudget, openChaosDrawer: openCkChaosDrawer, closeChaosDrawer: closeCkChaosDrawer, runChaosBattery: runCkChaosBattery, resetChaosScorecard: resetCkChaosScorecard, setDrawerTab: setCkDrawerTab, exportOtlp: exportCkOtlp, renderWaterfall: renderCkWaterfall, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
+  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, triggerLoopBreakDemo: triggerCkLoopBreakDemo, triggerStreamContinueDemo: triggerCkStreamContinueDemo, triggerHeadroomShiftDemo: triggerCkHeadroomShiftDemo, triggerSchemaHealDemo: triggerCkSchemaHealDemo, triggerCascadeEscalateDemo: triggerCkCascadeEscalateDemo, triggerMemoCoalesceDemo: triggerCkMemoCoalesceDemo, triggerMediaRepairDemo: triggerCkMediaRepairDemo, triggerSloTunerDemo: triggerCkSloTunerDemo, triggerThinkingGuardDemo: triggerCkThinkingGuardDemo, triggerToolMinifyDemo: triggerCkToolMinifyDemo, triggerOtlpExportDemo: triggerCkOtlpExportDemo, triggerEgressDlpDemo: triggerCkEgressDlpDemo, triggerBudgetDowngradeDemo: triggerCkBudgetDowngradeDemo, resetSessionBudget: resetCkSessionBudget, openChaosDrawer: openCkChaosDrawer, closeChaosDrawer: closeCkChaosDrawer, runChaosBattery: runCkChaosBattery, resetChaosScorecard: resetCkChaosScorecard, openPluginsDrawer: openCkPluginsDrawer, closePluginsDrawer: closeCkPluginsDrawer, togglePluginEnabled: toggleCkPluginEnabled, triggerPluginPipelineDemo: triggerCkPluginPipelineDemo, setDrawerTab: setCkDrawerTab, exportOtlp: exportCkOtlp, renderWaterfall: renderCkWaterfall, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
 
   renderShieldRadar(state.shieldTelemetry);
   renderCkCacheEconomics(state.shieldTelemetry.cacheByProvider, state.shieldTelemetry.estimatedTokensSaved);

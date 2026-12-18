@@ -22,6 +22,8 @@ const {
   sanitizeTransformDiff,
   sanitizeChaosEngine,
   sanitizeChaosMetrics,
+  sanitizePluginEntry,
+  sanitizePluginsMetrics,
   CHAOS_VECTORS,
   buildOtlpPayloadFromWaterfall,
   sanitizeHeadroom,
@@ -40,6 +42,7 @@ const {
   V57_NAMED_EVENTS,
   V58_NAMED_EVENTS,
   V59_NAMED_EVENTS,
+  V60_NAMED_EVENTS,
 } = require('../src/lib/workbuddy-cockpit/cockpit-server.cjs');
 const { createColdCoffeeKernel, KERNEL_VERSION } = require('../src/lib/coldcoffee-kernel');
 const { VisualGateway } = require('../src/lib/visual-gateway/controller');
@@ -430,7 +433,7 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   // Verify cockpit /api/telemetry reflects real kernel v5.6.0 counters, waterfall, headroom, and recentOutcomes
   const tel = await (await fetch(`${cockpitOrigin}/api/telemetry`)).json();
   assert.equal(tel.kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.9.0');
+  assert.equal(KERNEL_VERSION, '6.0.0');
   assert.equal(tel.metrics.refusalsDetected, 1);
   assert.equal(tel.metrics.selfHealsAttempted, 1);
   assert.equal(tel.metrics.selfHealsSucceeded, 1);
@@ -555,16 +558,57 @@ test('end-to-end live integration: real ColdCoffeeKernel v5.1 refusal self-heal 
   assert.equal(gwChaos.chaos.grade, 'A+');
   assert.equal(gwChaos.chaos.recoveryRatePct, 100);
 
+  // Verify live v6.0 GET/POST /api/plugins (real MiddlewarePipeline built-in plugins + toggle + traces) through cockpit -> kernel /kernel/plugins -> VisualGateway!
+  const livePluginsGet = await (await fetch(`${cockpitOrigin}/api/plugins`)).json();
+  assert.equal(livePluginsGet.ok, true);
+  assert.equal(livePluginsGet.source, 'remote-kernel');
+  assert.equal(livePluginsGet.plugins.total, 2);
+  assert.equal(livePluginsGet.plugins.active, 2);
+  assert.ok(livePluginsGet.plugins.hookInvocations >= 2);
+  assert.deepEqual(livePluginsGet.list.map(p => p.name), ['trace-tagger', 'cost-header-tagger']);
+
+  const livePluginPause = await (await fetch(`${cockpitOrigin}/api/plugins`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'cost-header-tagger', enabled: false, failPolicy: 'closed', timeoutMs: 120 }),
+  })).json();
+  assert.equal(livePluginPause.ok, true);
+  assert.equal(livePluginPause.source, 'remote-kernel');
+  assert.equal(livePluginPause.plugin.enabled, false);
+  assert.equal(livePluginPause.plugin.failPolicy, 'closed');
+  assert.equal(livePluginPause.plugin.timeoutMs, 120);
+  assert.equal(livePluginPause.plugins.active, 1);
+
+  const gwPlugins = await gateway.execute('plugins-get');
+  assert.equal(gwPlugins.ok, true);
+  assert.equal(gwPlugins.plugins.active, 1);
+  assert.equal(gwPlugins.list.find(p => p.name === 'cost-header-tagger')?.enabled, false);
+
+  const livePluginResume = await (await fetch(`${cockpitOrigin}/api/plugins`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'cost-header-tagger', enabled: true, failPolicy: 'open', timeoutMs: 250 }),
+  })).json();
+  assert.equal(livePluginResume.ok, true);
+  assert.equal(livePluginResume.plugins.active, 2);
+
+  const livePluginTraces = await (await fetch(`${cockpitOrigin}/api/telemetry/traces?type=plugins`)).json();
+  assert.equal(livePluginTraces.ok, true);
+  assert.ok(livePluginTraces.countsByGroup.plugins >= 2);
+  assert.ok(livePluginTraces.traces.some(ev => ev.type === 'plugin_toggled'));
+
   // Verify live diagnostics export against real kernel
   const diagRes = await fetch(`${cockpitOrigin}/api/diagnostics/export`);
   assert.equal(diagRes.status, 200);
   const diagJson = await diagRes.json();
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.sanitized, true);
-  assert.equal(diagJson.schemaVersion, '5.9.0');
+  assert.equal(diagJson.schemaVersion, '6.0.0');
   assert.equal(diagJson.metrics.selfHealsSucceeded, 1);
   assert.equal(diagJson.metrics.chaos.grade, 'A+');
   assert.equal(diagJson.omni.shield.chaosGrade, 'A+');
+  assert.equal(diagJson.metrics.plugins.total, 2);
+  assert.equal(diagJson.omni.shield.pluginsTotal, 2);
   assert.equal(JSON.stringify(diagJson).includes(home), false);
 
   const liveChaosReset = await (await fetch(`${cockpitOrigin}/api/chaos`, {
@@ -829,7 +873,7 @@ test('GET /api/diagnostics/export scrubs all secret classes and host paths, supp
   const bundle = await res.json();
   assert.equal(bundle.ok, true);
   assert.equal(bundle.sanitized, true);
-  assert.equal(bundle.schemaVersion, '5.9.0');
+  assert.equal(bundle.schemaVersion, '6.0.0');
   assert.ok(typeof bundle.summaryMarkdown === 'string' && bundle.summaryMarkdown.includes('ColdCoffee'));
   const serialized = JSON.stringify(bundle);
   for (const forbidden of [secretSk, secretGhp, secretJwt, home, '/Users/alice', 'C:\\\\Users\\\\alice']) {
@@ -1236,7 +1280,7 @@ test('v5.4 demo scenarios (loop-break, stream-continue, headroom-low) stream nam
 
   // Diagnostics export includes v5.9 waterfall + headroom
   const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.schemaVersion, '6.0.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.waterfall.length, 3);
   assert.equal(diag.circuits.routes[0].headroom.status, 'low');
@@ -1376,7 +1420,7 @@ test('v5.5 telemetry forwarding: schema healing & cascade escalation metrics, es
   assert.equal(traces.countsByGroup.cascade, 2);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.schemaVersion, '6.0.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.schemaHealsLocal, 1);
   assert.equal(diag.metrics.escalationsTriggered, 1);
@@ -1498,7 +1542,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
 
   // Defense-in-depth: diagnostics export strips raw base64 data URIs
   const diagLive = await (await fetch(`${origin}/api/diagnostics/export`)).json();
-  assert.equal(diagLive.schemaVersion, '5.9.0');
+  assert.equal(diagLive.schemaVersion, '6.0.0');
   assert.equal(JSON.stringify(diagLive).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.match(diagLive.recentEvents[0].note, /\[redacted-base64\]/);
 
@@ -1589,7 +1633,7 @@ test('v5.6 telemetry forwarding: memo/coalescing, multimodal MIME repair, Gradie
   assert.equal(traces.countsByGroup.slo, 1);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.schemaVersion, '6.0.0');
   assert.equal(diag.sanitized, true);
   assert.equal(diag.metrics.memoHits, 1);
   assert.equal(diag.metrics.multimodalRepairs, 1);
@@ -1808,7 +1852,7 @@ test('v5.7 telemetry forwarding: OTLP/JSON GenAI export, MCP tool-schema minifie
   assert.equal(demoOtlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.schemaVersion, '6.0.0');
   assert.equal(diag.sanitized, true);
   assert.match(diag.summaryMarkdown, /thinkingRunaways=1/);
   assert.match(diag.summaryMarkdown, /otlp=4exp/);
@@ -2016,7 +2060,7 @@ test('v5.8 telemetry forwarding: session budget governor, GET/POST /api/budget, 
   assert.equal(resetDemoBudget.budget.status, 'ok');
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.schemaVersion, '6.0.0');
   assert.equal(diag.sanitized, true);
   assert.match(diag.summaryMarkdown, /dlp=2det\/2red/);
 });
@@ -2189,7 +2233,7 @@ test('v5.9 telemetry forwarding: Chaos-Sim Engine, GET/POST /api/chaos, loopback
   assert.equal(traces.countsByGroup.chaos, 2);
 
   const diag = await (await fetch(`${standaloneOrigin}/api/diagnostics/export`)).json();
-  assert.equal(diag.schemaVersion, '5.9.0');
+  assert.equal(diag.schemaVersion, '6.0.0');
   assert.equal(diag.sanitized, true);
   assert.match(diag.summaryMarkdown, /chaos=A\+ \(6\/6\)/);
 
@@ -2201,4 +2245,119 @@ test('v5.9 telemetry forwarding: Chaos-Sim Engine, GET/POST /api/chaos, loopback
   assert.equal(resetRes.ok, true);
   assert.equal(resetRes.chaos.grade, 'STANDBY');
   assert.equal(resetRes.chaos.faultsInjected, 0);
+});
+
+test('v6.0 telemetry forwarding: Middleware/Plugin Hook SDK, GET/POST /api/plugins, loopback security, and plugin-pipeline demos', async (t) => {
+  const home = makeTempHome(t, 'cc-cockpit-v60-');
+  assert.ok(DEMO_SCENARIOS.includes('plugin-pipeline'));
+  assert.ok(TRACE_FILTER_GROUPS.plugins.has('plugin_short_circuit'));
+  assert.ok(TRACE_FILTER_GROUPS.plugins.has('plugin_error'));
+  assert.ok(TRACE_FILTER_GROUPS.plugins.has('plugin_toggled'));
+  assert.ok(V60_NAMED_EVENTS.has('plugin_short_circuit'));
+  assert.ok(V60_NAMED_EVENTS.has('plugin_error'));
+  assert.ok(V60_NAMED_EVENTS.has('plugin_toggled'));
+
+  // Direct sanitizer checks
+  const cleanEntry = sanitizePluginEntry({ name: `plug-${home}`, failPolicy: 'BOGUS', timeoutMs: 99999, hooks: ['onRequest', 'evilHook', 'onResponse'], priority: 10 });
+  assert.equal(cleanEntry.failPolicy, 'open');
+  assert.equal(cleanEntry.timeoutMs, 2000);
+  assert.deepEqual(cleanEntry.hooks, ['onRequest', 'onResponse']);
+  assert.equal(cleanEntry.name.includes(home), false);
+  const cleanMetrics = sanitizePluginsMetrics({ list: [cleanEntry, { name: 'second', enabled: false, invocations: 3, errors: 1 }], shortCircuits: 2 });
+  assert.equal(cleanMetrics.total, 2);
+  assert.equal(cleanMetrics.active, 1);
+  assert.equal(cleanMetrics.hookInvocations, 3);
+  assert.equal(cleanMetrics.hookErrors, 1);
+  assert.equal(cleanMetrics.shortCircuits, 2);
+
+  // Standalone server GET/POST /api/plugins, validation, loopback security, SSE plugin-pipeline demo & OTLP export
+  const server = createCockpitServer({ workbuddyHome: home });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const pGet = await (await fetch(`${origin}/api/plugins`)).json();
+  assert.equal(pGet.ok, true);
+  assert.equal(pGet.source, 'local');
+  assert.equal(pGet.plugins.total, 2);
+  assert.equal(pGet.plugins.active, 2);
+  assert.deepEqual(pGet.list.map(p => p.name), ['trace-tagger', 'cost-header-tagger']);
+
+  // Validation: missing name -> 400, bad failPolicy -> 400, unknown plugin -> 404
+  assert.equal((await fetch(`${origin}/api/plugins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) })).status, 400);
+  assert.equal((await fetch(`${origin}/api/plugins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'trace-tagger', failPolicy: 'panic' }) })).status, 400);
+  assert.equal((await fetch(`${origin}/api/plugins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'does-not-exist', enabled: false }) })).status, 404);
+
+  // Loopback security: Origin: null and evil Host -> 403 with zero ACAO
+  const nullOriginPlugins = await fetch(`${origin}/api/plugins`, { headers: { Origin: 'null' } });
+  assert.equal(nullOriginPlugins.status, 403);
+  assert.equal(nullOriginPlugins.headers.get('access-control-allow-origin'), null);
+  const badHostPlugins = await new Promise((resolve, reject) => {
+    const req = http.get(`${origin}/api/plugins`, { headers: { Host: 'attacker.evil:4318' } }, (r) => {
+      r.resume();
+      resolve(r.statusCode);
+    });
+    req.on('error', reject);
+  });
+  assert.equal(badHostPlugins, 403);
+
+  // Standalone toggle mutates state and emits plugin_toggled SSE
+  const toggleSse = readSseFrames(`${origin}/api/telemetry/stream`, { stopOnEvent: 'plugin_toggled', timeoutMs: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const pSet = await (await fetch(`${origin}/api/plugins`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'trace-tagger', enabled: false, failPolicy: 'closed', timeoutMs: 9999, priority: 5 }),
+  })).json();
+  assert.equal(pSet.ok, true);
+  assert.equal(pSet.plugin.enabled, false);
+  assert.equal(pSet.plugin.failPolicy, 'closed');
+  assert.equal(pSet.plugin.timeoutMs, 2000);
+  assert.equal(pSet.plugin.priority, 5);
+  assert.equal(pSet.plugins.active, 1);
+  const tFrames = await toggleSse;
+  assert.ok(tFrames.frames.some(f => f.event === 'plugin_toggled'));
+
+  // Demo scenario plugin-pipeline streams all 3 v6.0 SSE events, populates waterfall.flags.pluginShortCircuit, traces?type=plugins, OTLP attr, and schemaVersion 6.0.0
+  const pipeSse = readSseFrames(`${origin}/api/telemetry/stream`, { stopOnEvent: 'plugin_short_circuit', timeoutMs: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const demoRes = await fetch(`${origin}/api/demo/inject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario: 'plugin-pipeline', intervalMs: 12 }),
+  });
+  assert.equal(demoRes.status, 202);
+  const pFrames = await pipeSse;
+  const evSet = new Set(pFrames.frames.map(f => f.event));
+  assert.ok(evSet.has('plugin_toggled'));
+  assert.ok(evSet.has('plugin_error'));
+  assert.ok(evSet.has('plugin_short_circuit'));
+
+  const tel = await (await fetch(`${origin}/api/telemetry`)).json();
+  assert.equal(tel.kernel.version, '6.0.0');
+  assert.equal(tel.metrics.plugins.total, 3);
+  assert.equal(tel.metrics.plugins.active, 3);
+  assert.equal(tel.metrics.plugins.shortCircuits, 1);
+  assert.equal(tel.metrics.plugins.hookErrors, 1);
+  assert.equal(tel.omni.shield.pluginsActive, 3);
+  assert.equal(tel.omni.shield.pluginsTotal, 3);
+  assert.equal(tel.omni.shield.pluginShortCircuits, 1);
+  assert.equal(tel.omni.shield.pluginErrors, 1);
+  assert.ok(tel.omni.waterfall.some(w => w.flags.pluginShortCircuit === true));
+
+  const traces = await (await fetch(`${origin}/api/telemetry/traces?type=plugins`)).json();
+  assert.equal(traces.ok, true);
+  assert.equal(traces.matched, 3);
+  assert.equal(traces.countsByGroup.plugins, 3);
+
+  const otlpRes = await fetch(`${origin}/api/telemetry/otlp?limit=8`);
+  assert.equal(otlpRes.headers.get('x-coldcoffee-schema-version'), '6.0.0');
+  const otlp = await otlpRes.json();
+  const scSpan = otlp.resourceSpans[0].scopeSpans[0].spans.find(s => s.attributes.some(a => a.key === 'coldcoffee.plugin_short_circuit' && a.value?.boolValue === true));
+  assert.ok(scSpan, 'OTLP export must include coldcoffee.plugin_short_circuit=true span attribute');
+
+  const diag = await (await fetch(`${origin}/api/diagnostics/export`)).json();
+  assert.equal(diag.schemaVersion, '6.0.0');
+  assert.equal(diag.sanitized, true);
+  assert.match(diag.summaryMarkdown, /plugins=3\/3/);
 });

@@ -59,6 +59,9 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   EGRESS_SECRET_DETECTED: 'egress_secret_detected',
   CHAOS_FAULT_INJECTED: 'chaos_fault_injected',
   CHAOS_DRILL_COMPLETED: 'chaos_drill_completed',
+  PLUGIN_SHORT_CIRCUIT: 'plugin_short_circuit',
+  PLUGIN_ERROR: 'plugin_error',
+  PLUGIN_TOGGLED: 'plugin_toggled',
 });
 
 const MEMO_MAX_ENTRY_BYTES = 128 * 1024;
@@ -339,6 +342,7 @@ class SessionScheduler extends EventEmitter {
     this._otlpStatsProvider = null;
     this._budgetStateProvider = null;
     this._chaosStateProvider = null;
+    this._pluginStatsProvider = null;
     this._onSpanFinished = null;
     this._onSpanUpdated = null;
     this._sloTuner = {
@@ -373,6 +377,36 @@ class SessionScheduler extends EventEmitter {
 
   setChaosStateProvider(fn) {
     this._chaosStateProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setPluginStatsProvider(fn) {
+    this._pluginStatsProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  getPluginStats() {
+    const fallback = {
+      total: 0,
+      active: 0,
+      hookInvocations: 0,
+      hookErrors: 0,
+      shortCircuits: 0,
+      list: [],
+    };
+    if (!this._pluginStatsProvider) return fallback;
+    try {
+      const st = this._pluginStatsProvider();
+      if (!st || typeof st !== 'object') return fallback;
+      return {
+        total: Math.max(0, Math.floor(Number(st.total) || 0)),
+        active: Math.max(0, Math.floor(Number(st.active) || 0)),
+        hookInvocations: Math.max(0, Math.floor(Number(st.hookInvocations) || 0)),
+        hookErrors: Math.max(0, Math.floor(Number(st.hookErrors) || 0)),
+        shortCircuits: Math.max(0, Math.floor(Number(st.shortCircuits) || 0)),
+        list: Array.isArray(st.list) ? st.list.slice(0, 64).map((p) => ({ ...p, hooks: Array.isArray(p.hooks) ? [...p.hooks] : [] })) : [],
+      };
+    } catch {
+      return fallback;
+    }
   }
 
   getChaosState() {
@@ -726,6 +760,7 @@ class SessionScheduler extends EventEmitter {
       dlpRedacted: session.dlpRedacted,
       budgetAction: session.budgetAction,
       chaosDrill: session.chaosDrill,
+      pluginShortCircuit: session.pluginShortCircuit,
       transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
@@ -826,6 +861,7 @@ class SessionScheduler extends EventEmitter {
       dlpRedacted: false,
       budgetAction: null,
       chaosDrill: false,
+      pluginShortCircuit: false,
       transformDiff: null,
       _countedThinkingTokens: 0,
       _cascadeRecorded: false,
@@ -2304,6 +2340,7 @@ class SessionScheduler extends EventEmitter {
           dlpRedacted: false,
           budgetAction: null,
           chaosDrill: true,
+          pluginShortCircuit: false,
         },
         transformDiff: null,
       });
@@ -2323,6 +2360,72 @@ class SessionScheduler extends EventEmitter {
       model: scrubText(model).slice(0, 96),
       grade: ['A+', 'A', 'B', 'C', 'STANDBY'].includes(grade) ? grade : 'STANDBY',
       recoveryRatePct: Math.max(0, Math.min(100, Number(recoveryRatePct) || 0)),
+    });
+  }
+
+  recordPluginShortCircuit({
+    plugin = '',
+    status = 200,
+    sessionId = '',
+    routeId = '',
+    model = '',
+  } = {}) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      session.pluginShortCircuit = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.pluginShortCircuit = true;
+        break;
+      }
+    }
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.PLUGIN_SHORT_CIRCUIT, {
+      plugin: scrubText(plugin).slice(0, 64),
+      status: Number(status) || 200,
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: scrubText(routeId || session?.routeId || '').slice(0, 64),
+      model: scrubText(model || session?.actualModel || session?.model || '').slice(0, 96),
+    });
+  }
+
+  recordPluginError({
+    plugin = '',
+    hook = '',
+    failPolicy = 'open',
+    error = '',
+    latencyMs = 0,
+    sessionId = '',
+    routeId = '',
+    model = '',
+  } = {}) {
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.PLUGIN_ERROR, {
+      plugin: scrubText(plugin).slice(0, 64),
+      hook: scrubText(hook).slice(0, 32),
+      failPolicy: failPolicy === 'closed' ? 'closed' : 'open',
+      error: scrubText(error).slice(0, 180),
+      latencyMs: Math.max(0, Number(latencyMs) || 0),
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: scrubText(routeId).slice(0, 64),
+      model: scrubText(model).slice(0, 96),
+    });
+  }
+
+  recordPluginToggled({
+    name = '',
+    enabled = true,
+    failPolicy = 'open',
+    timeoutMs = 250,
+    priority = 100,
+  } = {}) {
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.PLUGIN_TOGGLED, {
+      name: scrubText(name).slice(0, 64),
+      enabled: Boolean(enabled),
+      failPolicy: failPolicy === 'closed' ? 'closed' : 'open',
+      timeoutMs: Math.max(10, Math.min(2000, Math.floor(Number(timeoutMs) || 250))),
+      priority: Number.isFinite(Number(priority)) ? Math.round(Number(priority)) : 100,
     });
   }
 
@@ -2382,6 +2485,7 @@ class SessionScheduler extends EventEmitter {
         dlpRedacted: Boolean(session.dlpRedacted),
         budgetAction: session.budgetAction || null,
         chaosDrill: Boolean(session.chaosDrill),
+        pluginShortCircuit: Boolean(session.pluginShortCircuit),
       },
       transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
     };
@@ -2666,6 +2770,7 @@ class SessionScheduler extends EventEmitter {
     const otlpStats = this.getOtlpStats();
     const budgetState = this.getBudgetState();
     const chaosState = this.getChaosState();
+    const pluginStats = this.getPluginStats();
     let activeThinkingSessions = 0;
     for (const s of active) {
       if (s.thinkingActive) activeThinkingSessions += 1;
@@ -2720,6 +2825,11 @@ class SessionScheduler extends EventEmitter {
       chaosRecoveryPct: chaosState.recoveryRatePct,
       chaosFaultsInjected: chaosState.faultsInjected,
       chaosFaultsHealed: chaosState.faultsHealed,
+      pluginsActive: pluginStats.active,
+      pluginsTotal: pluginStats.total,
+      pluginHookInvocations: pluginStats.hookInvocations,
+      pluginShortCircuits: pluginStats.shortCircuits,
+      pluginErrors: pluginStats.hookErrors,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -2812,13 +2922,14 @@ class SessionScheduler extends EventEmitter {
     const otlpStats = this.getOtlpStats();
     const budgetState = this.getBudgetState();
     const chaosState = this.getChaosState();
+    const pluginStats = this.getPluginStats();
     const sloTuner = this.getSloTunerState();
     const activeThinkingSessions = activeSessions.filter((s) => s.thinkingActive).length;
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '5.9.0',
+        version: kernelMeta.version || '6.0.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -2876,6 +2987,7 @@ class SessionScheduler extends EventEmitter {
         egressSecretsRedacted: this._totals.egressSecretsRedacted,
         egressRequestsBlocked: this._totals.egressRequestsBlocked,
         chaos: chaosState,
+        plugins: pluginStats,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

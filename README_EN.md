@@ -18,14 +18,14 @@ All third-party notices are maintained cleanly in [THIRD_PARTY_NOTICES.md](THIRD
 
 </div>
 
-<p align="center"><a href="https://coldcoffeeai.com/"><strong>ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/KERNEL-V5.md"><strong>Native Kernel v5.9 Architecture ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>Downloads ↓</strong></a></p>
+<p align="center"><a href="https://coldcoffeeai.com/"><strong>ColdCoffee Paid API Relay ↗</strong></a> · <a href="docs/KERNEL-V5.md"><strong>Native Kernel v6.0 Architecture ↗</strong></a> · <a href="docs/TUTORIAL.md"><strong>Setup &amp; Troubleshooting Guide (CN) ↗</strong></a> · <a href="#coldcoffee-services"><strong>Closed-Source &amp; Custom Workflows ↓</strong></a> · <a href="#03--community-signal"><strong>4 QQ Groups &amp; Telegram ↓</strong></a> · <a href="#original-toolbox--downloads"><strong>Downloads ↓</strong></a></p>
 <p align="center"><a href="#v50-architecture--live-codex-ab-benchmark">v5.0 Live Benchmark ↓</a> · <a href="#desktop-interface--neon-obsidian-live-ai-visualizer">Neon Obsidian UI ↓</a> · <a href="#02--16-installation-entries">16 Installation Entries ↓</a> · <a href="#android--coldcoffee-on-your-phone">Android ↓</a> · <a href="#ios--coldcoffee-on-your-iphone">iPhone / iOS ↓</a></p>
 
 ## v5.0 Architecture & Live Codex A/B Benchmark
 
 <p align="center"><img src="docs/assets/coldcoffee-v5-architecture.svg" width="100%" alt="ColdCoffee v5.0 four architecture breakthroughs and verified Codex CLI A/B metrics" /></p>
 
-**Self-Developed ColdCoffee Native Kernel v5.9.0 & Exclusive Relay Visual Linkage** ([docs/KERNEL-V5.md](docs/KERNEL-V5.md)): a zero-dependency pure Node.js loopback multi-protocol streaming kernel supporting `/v1/responses`, `/v1/chat/completions`, `/v1/messages`, and `/v1beta/models/*`, with failure-classified 3-state EWMA circuit breaking + header-aware rate-limit headroom routing (`CLOSED / OPEN / HALF_OPEN`), transparent pre-first-token self-healing, zero-corruption streaming tool-call JSON repair, degenerate loop breaking, seamless mid-stream continuation, 4-provider prompt-cache economics, cross-provider `json_schema` normalization with 2-stage schema healing, opt-in deterministic fast-to-frontier cascade escalation, multi-tenant singleflight coalescing & 0ms exact LRU memoization (`X-ColdCoffee-Cache`), 12-byte O(1) multimodal vision/PDF MIME sniffing & normalization (mirrored into `mobile/src/core.js`), Envoy/Netflix Gradient2 closed-loop adaptive SLO tuning, zero-dep W3C OpenTelemetry OTLP/HTTP JSON GenAI tracing (`GET /v1/kernel/traces/otlp`), deterministic prefix-cache-safe MCP tool-schema minification, streaming thinking-token runaway budget guarding, interactive session cost/token budget governance (`GET|POST /kernel/budget`), outbound secret/PII egress DLP guard (`egress-guard.js`) with SSE-delta-aware reversible unmasking, live scrubbed `[TRANSFORM DIFF]` inspection, opt-in loopback 8-vector Chaos-Sim Engine (`chaos-engine.js`, `CHAOS A+` Resilience Scorecard Drawer) backed by `1,500+` seeded property/fuzz assertions, 7-phase `omni.waterfall` tracing, ironclad secret scrubbing, and **Exclusive ColdCoffee Relay (`coldcoffeeai.com`) Visual Linkage (`ColdCoffeeRelayLink`)**.
+**Self-Developed ColdCoffee Native Kernel v6.0.0 & Exclusive Relay Visual Linkage** ([docs/KERNEL-V5.md](docs/KERNEL-V5.md)): a zero-dependency pure Node.js loopback multi-protocol streaming kernel (12 core modules) supporting `/v1/responses`, `/v1/chat/completions`, `/v1/messages`, and `/v1beta/models/*`, with failure-classified 3-state EWMA circuit breaking + header-aware rate-limit headroom routing (`CLOSED / OPEN / HALF_OPEN`), transparent pre-first-token self-healing, zero-corruption streaming tool-call JSON repair, degenerate loop breaking, seamless mid-stream continuation, 4-provider prompt-cache economics, cross-provider `json_schema` normalization with 2-stage schema healing, opt-in deterministic fast-to-frontier cascade escalation, multi-tenant singleflight coalescing & 0ms exact LRU memoization (`X-ColdCoffee-Cache`), 12-byte O(1) multimodal vision/PDF MIME sniffing & normalization (mirrored into `mobile/src/core.js`), Envoy/Netflix Gradient2 closed-loop adaptive SLO tuning, zero-dep W3C OpenTelemetry OTLP/HTTP JSON GenAI tracing (`GET /v1/kernel/traces/otlp`), deterministic prefix-cache-safe MCP tool-schema minification, streaming thinking-token runaway budget guarding, interactive session cost/token budget governance (`GET|POST /kernel/budget`), outbound secret/PII egress DLP guard (`egress-guard.js`) with SSE-delta-aware reversible unmasking, live scrubbed `[TRANSFORM DIFF]` inspection, opt-in loopback 8-vector Chaos-Sim Engine (`chaos-engine.js`, `CHAOS A+` Scorecard Drawer) backed by `1,800+` seeded property/fuzz assertions, composable 4-stage Middleware/Plugin Hook SDK (`middleware-pipeline.js`, `GET|POST /kernel/plugins`, live `PLUGINS 2/2` Drawer), offline Golden-Cassette Replay & Eval CLI (`desktop/scripts/kernel-replay-cli.cjs`), 7-phase `omni.waterfall` tracing, ironclad secret scrubbing, and **Exclusive ColdCoffee Relay (`coldcoffeeai.com`) Visual Linkage (`ColdCoffeeRelayLink`)**.
 
 All 11 public seat packs (`codex`, `claude`, `cursor`, `deepseek`, `gemini`, `kimi`, `glm53`, `grok`, `doubao`, `workbuddy`, `mimo`) and 11 workflows were upgraded to a **Compact On-Demand Dispatch Index** (11/11 Python/JS byte parity, 83/83 unit tests + 3/3 selftests PASS). Verified live on local `codex-cli` (`model_reasoning_effort="high"`, isolated `CODEX_HOME`, 5 real engineering/RE/kernel tasks × 2 models × 2 packs = 20 live runs):
 
@@ -41,38 +41,38 @@ All 11 public seat packs (`codex`, `claude`, `cursor`, `deepseek`, `gemini`, `ki
 | ASCII Diagrams / Verification Steps Coverage | `20.0%` (1/5) / `83.3%` (5/6) | **`100.0%` (6/6) / `100.0%` (8/8)** | **`+80.0 pp` / `+16.7 pp`** |
 | Refusals / `403` / TODOs / Emojis | `0 / 0 / 0 / 0` | **`0 / 0 / 0 / 0`** | Clean `0` |
 
-### Native Kernel v5.9 Dual-Theme Showcase & Verified v5.0 -> v5.9 Scorecard
+### Native Kernel v6.0 Flagship Dual-Theme Showcase & Verified v5.0 -> v6.0 10-Milestone Scorecard
 
 Both Workbench and WorkBuddy Cockpit support **Dark Neon Obsidian and High-Contrast Light themes** (auto-switching via GitHub `<picture>` `prefers-color-scheme` below; strictly synthetic telemetry, zero keys):
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/coldcoffee-v55-workbench-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/coldcoffee-v55-workbench-light.png" />
-    <img src="docs/assets/coldcoffee-v55-workbench-dark.png" width="100%" alt="ColdCoffee Desktop Workbench dual-theme live showcase with 7-phase request waterfall, SCHEMA HEAL and CASCADE ESC shield metrics, and 4-provider cache economics" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/coldcoffee-v60-workbench-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/coldcoffee-v60-workbench-light.png" />
+    <img src="docs/assets/coldcoffee-v60-workbench-dark.png" width="100%" alt="ColdCoffee v6.0 Desktop Workbench dual-theme showcase featuring 7-phase request waterfall, PLUGINS 2/2 and CHAOS A+ controls, BUDGET and EGRESS DLP shield metrics, and 4-provider cache economics" />
   </picture><br />
-  <sub><strong>Workbench (Auto Dark / Light)</strong> · 7-Phase Request Waterfall × Schema Healing &amp; Cascade Escalation Shield × 4-Provider Cache Economics</sub>
+  <sub><strong>Workbench v6.0 (Auto Dark / Light)</strong> · 7-Phase Request Waterfall × Plugin Pipeline &amp; Chaos Resilience × Budget / DLP Shield</sub>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/coldcoffee-v55-cockpit-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/coldcoffee-v55-cockpit-light.png" />
-    <img src="docs/assets/coldcoffee-v55-cockpit-dark.png" width="100%" alt="ColdCoffee WorkBuddy Cockpit dual-theme live showcase with 5-node topology, rate-limit headroom gauges, and SCH/ESC telemetry shield" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/coldcoffee-v60-cockpit-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/coldcoffee-v60-cockpit-light.png" />
+    <img src="docs/assets/coldcoffee-v60-cockpit-dark.png" width="100%" alt="ColdCoffee WorkBuddy Cockpit v6.0 dual-theme showcase featuring NATIVE KERNEL v6.0 5-node topology, PLUGINS 2/2 and CHAOS A+ toolbar, rate-limit headroom gauges, and full telemetry shield" />
   </picture><br />
-  <sub><strong>WorkBuddy Cockpit (Auto Dark / Light)</strong> · 5-Node Live Topology × Rate-Limit Headroom Bars × <code>SCH</code> / <code>ESC</code> Telemetry Shield</sub>
+  <sub><strong>WorkBuddy Cockpit v6.0 (Auto Dark / Light)</strong> · <code>NATIVE KERNEL v6.0</code> Topology × Plugins / Chaos Controls × Rate-Limit Headroom</sub>
 </p>
 
-| v5.0 -> v5.9 Verification Dimension | Verified Result (Local Zero-Network Loopback Suite & CI) | Coverage |
+| v5.0 -> v6.0 10-Milestone Verification Dimension | Verified Result (Local Zero-Network Loopback Suite & CI) | Coverage |
 |---|---|---|
-| **Concurrent SSE Stress (Tiers 100 / 200 / 300)** | **`300/300 PASS`** (`392.6 req/s`, `active=0`, `inFlight=0`; Tier 100 `1,081.1 req/s`) | Pure Node.js loopback stability & zero connection leaks |
-| **Native Kernel v5.8.0 Functional Suite** | **`25/25` scenarios (`100/100`)** · **`52/52` telemetry keys** (3-tier budget governor, 11-rule egress DLP + multi-frame SSE unmask + zero leak, `[TRANSFORM DIFF]`, OTLP + 14/14 SSRF guard, MCP minify `-76%`, thinking guard, singleflight, 12B MIME, Gradient2) | Self-heal, protocol bridge, compaction, loop break, 0ms memo, MIME, SLO, OTLP, budget & DLP |
-| **Native Kernel v5.9.0 Chaos-Sim & Fuzz Hardening** | **8-Vector Loopback Chaos-Sim Engine (`chaos-engine.js`)** (opt-in, auto-disarms, 6-vector proof battery, `CHAOS A+` Scorecard Drawer) · **`1,500+` Seeded Property/Fuzz Assertions (`coldcoffee-kernel-fuzz.test.js`)** | Random 1..7B UTF-8 SSE slicing, depth-24 JSON/schema repair, cross-protocol compaction, linear-time ReDoS & zero-leak scrubbing |
-| **Open-Source Pack Hygiene (25 files)** | Hygiene score **`76.5 -> 100.0/100`** (`0` emojis, `0` leaks, `0` removable triggers, `0` duplicates, `25/25` contract coverage) | 11 seat packs + 11 workflows + 6 v5 skills + shared contract helpers |
-| **Seat Prompt Compactness (11 seats)** | Rendered compact tokens **`2,059 -> 1,251` (`-39.2%`)** with byte-identical `<engineering_contract>` prefix across all 11 seats | Higher cross-provider prompt-cache hit ratio & lower over-refusal friction |
-| **Unit Tests & Cross-Runtime Parity** | **Desktop `403+` + Mobile `29/29` unit tests PASS** + Python/JS 11/11 byte-parity + Mobile/iOS 0 privacy findings | `cd desktop && npm run check` · `cd mobile && npm test` · `node desktop/scripts/eval-kernel-bench.cjs` |
+| **Concurrent SSE Stress (Tiers 100 / 200 / 300)** | **`300/300 PASS`** (`391.5 req/s`, `active=0`, `inFlight=0`; Tier 100 `100/100`, Tier 200 `200/200`) | Pure Node.js loopback stability & zero connection leaks |
+| **Native Kernel v6.0.0 Full Functional Suite** | **`27/27` scenarios (`100/100`)** · **`54/54` telemetry keys** (4-stage Middleware/Plugin SDK `6/6`, 8-vector Chaos-Sim `Grade A+ 100%`, 3-tier Budget, 11-rule Egress DLP + multi-frame SSE unmask, `[TRANSFORM DIFF]`, OTLP + 14/14 SSRF guard, MCP minify `-76%`, Thinking Guard, Singleflight, 12B MIME, Gradient2, Schema, Cascade) | Self-heal, bridge, compaction, 0ms memo, MIME, SLO, OTLP, budget, DLP, chaos & plugin pipeline |
+| **Offline Golden-Cassette Replay CLI (`kernel-replay-cli.cjs`)** | **`8/8 PASS (100/100)`** (`~290ms`, zero network/spend; `+100.0 pt` recovery delta vs `0/8` bare proxy `--mode=off`; rejects unredacted secret cassettes pre-execution) | `node desktop/scripts/kernel-replay-cli.cjs --assert-min-score=100` |
+| **Seeded Property/Fuzz Hardening (`coldcoffee-kernel-fuzz.test.js`)** | **`1,800+` deterministic assertions (`4/4 PASS`, `~158ms`, 0 flakes across multiple seeds)**: 1..7B random UTF-8 SSE slicing, depth-24 JSON/schema repair, cross-protocol compaction, linear-time ReDoS & zero-leak scrubbing | `FUZZ_SEED=0xC0FFEE59 node --test desktop/tests/coldcoffee-kernel-fuzz.test.js` |
+| **Open-Source Pack Hygiene & Compactness (25 files)** | Hygiene score **`76.5 -> 100.0/100`** (`0` emojis, `0` leaks, `0` removable triggers, `0` duplicates, `25/25` coverage); 11-seat rendered tokens **`2,059 -> 1,251` (`-39.2%`)** | Shared byte-identical `<engineering_contract>` KV-cache prefix + 6 specialist skills |
+| **Full Unit, Playwright UI & Privacy Verification** | **Desktop `411/411` + Mobile `29/29` + Tools `13/13` tests PASS** · **6/6 Playwright desktop suites PASS** · **Mobile (68 files) & iOS (26 files) `0` privacy findings** | `cd desktop && npm run check` · `cd mobile && npm test` · `node desktop/scripts/eval-kernel-bench.cjs` |
 
-Full v5.0–v5.9 module breakdown (`chaos-engine.js`, `budget-guard.js`, `egress-guard.js`, `otlp-exporter.js` + 7 core modules), 39+ scrubbed telemetry events, and 6-client quick-connect table (`Codex CLI`, `Claude Code`, `Cursor`, `Cline / Roo Code`, `OpenCode`, `Gemini CLI`): [docs/KERNEL-V5.md](docs/KERNEL-V5.md).
+Full v5.0–v6.0 10-milestone module breakdown (12 pure-Node modules incl. `middleware-pipeline.js`, `chaos-engine.js`, `budget-guard.js`, `egress-guard.js`, `otlp-exporter.js`), plugin authoring example, offline replay CLI guide, 42+ scrubbed telemetry events, and 6-client quick-connect table: [docs/KERNEL-V5.md](docs/KERNEL-V5.md).
 
 ### 6 New ColdCoffee v5.0 Specialist Open-Source Skill Packs (105 Open-Source Skills Total)
 Combining `94` SHA-256 pinned upstream skills (`REA` 5 + `reverse-skill` 89) + `5` local Agent profiles (`grok-bot`, `claude-duet`, `chatgpt-dot`, `meta-muse`, `opencode`) + **6 new v5.0 specialist packs** (targeting `codex`, `claude`, `gemini`, `cursor`, `opencode`, see [docs/UPSTREAM-SKILLS.md](docs/UPSTREAM-SKILLS.md)):

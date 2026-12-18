@@ -81,6 +81,8 @@ const {
   normalizeChaosEngineOptions,
   computeResilienceGrade,
   ChaosSimEngine,
+  PLUGIN_FAIL_POLICIES,
+  MiddlewarePipeline,
   captureRequestMetadataSnapshot,
   buildScrubbedTransformDiff,
   normalizeRequestForModel,
@@ -2007,7 +2009,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '5.9.0');
+  assert.equal(KERNEL_VERSION, '6.0.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3639,7 +3641,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '5.9.0');
+  assert.equal(midSnap.kernel.version, '6.0.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -5866,6 +5868,254 @@ test('v5.9 Opt-In Loopback Chaos-Sim Engine: Auto-Disarm, Loopback Guard, Armed 
   assert.equal(extraBat.chaos.faultsHealed, 8);
 
   assert.equal(kernel.circuitBreaker.getState('ch-r1').inFlight, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+test('v6.0 Composable 4-Stage Middleware/Plugin Hook SDK: Priority Ordering, onRouteSelect, Fail-Open/Closed Isolation, Short-Circuit & /kernel/plugins Guard', async (t) => {
+  // 1. Unit: Ascending priority sorting with registration-order tie-break + timeout clamping
+  const pipe = new MiddlewarePipeline();
+  const orderLog = [];
+  pipe.use({ name: 'p-late', priority: 50, onRequest() { orderLog.push('late'); } });
+  pipe.use({ name: 'p-early-b', priority: 10, onRequest() { orderLog.push('early-b'); } });
+  pipe.use({ name: 'p-early-a', priority: 10, onRequest() { orderLog.push('early-a'); } });
+  pipe.use({ name: 'p-clamp', priority: 20, timeoutMs: 999999 });
+  assert.equal(pipe.getState().list.find((p) => p.name === 'p-clamp').timeoutMs, 2000);
+  await pipe.runOnRequest({ headers: {}, body: {}, responseHeaders: {}, state: {} });
+  assert.deepEqual(orderLog, ['early-b', 'early-a', 'late'], 'ascending priority + registration-order tie-break');
+
+  // 2. Live Loopback E2E: built-in plugins + onRouteSelect reorder + fail-open throw/timeout + fail-closed 503 + shortCircuit + /kernel/plugins toggle & 403 guard
+  let routeAHits = 0;
+  let routeBHits = 0;
+  const upA = await startMockServer((_req, res, body) => {
+    routeAHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_plg_a',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Served by route A.' }, finish_reason: 'stop' }],
+    }));
+  });
+  const upB = await startMockServer((_req, res, body) => {
+    routeBHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl_plg_b',
+      object: 'chat.completion',
+      model: body.model,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Served by route B via onRouteSelect.' }, finish_reason: 'stop' }],
+    }));
+  });
+  t.after(() => Promise.all([upA.close(), upB.close()]));
+
+  const kernel = createColdCoffeeKernel({
+    routes: [
+      { id: 'plg-a', baseUrl: upA.url, priority: 1 },
+      { id: 'plg-b', baseUrl: upB.url, priority: 2 },
+    ],
+  });
+
+  const observedEvents = [];
+  const kernelEvents = [];
+  kernel.onEvent((ev) => kernelEvents.push(ev));
+
+  // Verify 2 built-in reference plugins enabled by default (trace-tagger + cost-header-tagger)
+  const initPlugins = kernel.getPlugins().plugins;
+  assert.equal(initPlugins.total, 2);
+  assert.equal(initPlugins.active, 2);
+  assert.deepEqual(initPlugins.list.map((p) => p.name), ['trace-tagger', 'cost-header-tagger']);
+
+  // Register custom plugins exercising all 4 hooks + isolation modes
+  kernel.use({
+    name: 'route-prefer-b',
+    version: '1.0.0',
+    priority: 20,
+    onRouteSelect(ctx, candidates) {
+      if (ctx.headers['x-prefer-b'] === '1') {
+        return [...candidates].reverse();
+      }
+      return candidates;
+    },
+    onEvent(ev) {
+      observedEvents.push(ev.type);
+    },
+  });
+
+  kernel.use({
+    name: 'flaky-open-throw',
+    priority: 30,
+    failPolicy: PLUGIN_FAIL_POLICIES.OPEN,
+    onRequest(ctx) {
+      if (ctx.headers['x-trigger-open-throw'] === '1') {
+        throw new Error('Synthetic fail-open hook explosion');
+      }
+    },
+  });
+
+  kernel.use({
+    name: 'flaky-open-timeout',
+    priority: 35,
+    failPolicy: PLUGIN_FAIL_POLICIES.OPEN,
+    timeoutMs: 25,
+    async onRequest(ctx) {
+      if (ctx.headers['x-trigger-open-timeout'] === '1') {
+        await delay(120);
+      }
+    },
+  });
+
+  kernel.use({
+    name: 'strict-closed-gate',
+    priority: 40,
+    failPolicy: PLUGIN_FAIL_POLICIES.CLOSED,
+    onRequest(ctx) {
+      if (ctx.headers['x-trigger-closed'] === '1') {
+        throw new Error('Mandatory compliance gate failed');
+      }
+    },
+  });
+
+  kernel.use({
+    name: 'semantic-short-circuit',
+    priority: 15,
+    onRequest(ctx) {
+      if (ctx.headers['x-trigger-short-circuit'] === '1') {
+        ctx.shortCircuit({
+          status: 200,
+          headers: {
+            'X-Custom-SC': 'hit',
+            'X-CRLF-Test': 'ok\r\nInjected: evil',
+            'Bad Header Name': 'dropped',
+          },
+          body: {
+            id: 'chatcmpl_sc_1',
+            object: 'chat.completion',
+            model: ctx.model,
+            choices: [{ index: 0, message: { role: 'assistant', content: 'Instant plugin short-circuit response.' }, finish_reason: 'stop' }],
+          },
+        });
+      }
+    },
+    onResponse(ctx, resInfo) {
+      if (ctx.headers['x-trigger-resp-crlf'] === '1') {
+        resInfo.headers['X-Resp-Clean'] = 'safe\r\nX-Injected: bad';
+        resInfo.headers['Invalid Key'] = 'ignored';
+      }
+    },
+  });
+
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // 2A. Built-in trace-tagger + cost-header-tagger headers + onRouteSelect routing to plg-b + CRLF header guard on onResponse
+  const r1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-request-id': 'req-custom-600', 'x-prefer-b': '1', 'x-trigger-resp-crlf': '1' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'route to B' }] },
+  });
+  assert.equal(r1.statusCode, 200);
+  assert.equal(r1.headers['x-coldcoffee-route'], 'plg-b');
+  assert.equal(r1.headers['x-request-id'], 'req-custom-600');
+  assert.equal(r1.headers['x-coldcoffee-kernel'], '6.0.0');
+  assert.equal(r1.headers['x-coldcoffee-cache-status'], 'MISS');
+  assert.equal(r1.headers['x-resp-clean'], 'safe X-Injected: bad');
+  assert.equal(r1.headers['x-injected'], undefined, 'CRLF header injection MUST be stripped');
+  assert.equal(r1.headers['invalid key'], undefined, 'invalid RFC 7230 header names MUST be dropped');
+  assert.match(String(r1.headers['x-coldcoffee-est-usd'] || ''), /^\d+\.\d{6}$/);
+  assert.equal(routeBHits, 1);
+  assert.equal(routeAHits, 0);
+
+  // 2B. Fail-open throw + fail-open timeout BOTH isolate cleanly & still deliver 200 with 0 inFlight leak!
+  const rOpen = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-trigger-open-throw': '1', 'x-trigger-open-timeout': '1' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'survive open errors' }] },
+  });
+  assert.equal(rOpen.statusCode, 200);
+  assert.equal(routeAHits, 1);
+  assert.equal(kernel.circuitBreaker.getState('plg-a').inFlight, 0);
+
+  // 2C. Fail-closed throws -> HTTP 503 plugin_failed_closed, ZERO upstream hits!
+  const hitsBeforeClosed = routeAHits + routeBHits;
+  const rClosed = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-trigger-closed': '1' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'fail closed' }] },
+  });
+  assert.equal(rClosed.statusCode, 503);
+  assert.equal(rClosed.json.error.type, 'plugin_failed_closed');
+  assert.equal(rClosed.json.error.plugin, 'strict-closed-gate');
+  assert.equal(routeAHits + routeBHits, hitsBeforeClosed, 'fail-closed must NEVER hit upstream');
+
+  // 2D. Pre-upstream shortCircuit -> instant 200, ZERO upstream hits, flags.pluginShortCircuit + OTLP attr!
+  const hitsBeforeSc = routeAHits + routeBHits;
+  const rSc = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-trigger-short-circuit': '1' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'short circuit me' }] },
+  });
+  assert.equal(rSc.statusCode, 200);
+  assert.equal(rSc.headers['x-coldcoffee-plugin-short-circuit'], 'semantic-short-circuit');
+  assert.equal(rSc.headers['x-custom-sc'], 'hit');
+  assert.equal(rSc.headers['x-crlf-test'], 'ok Injected: evil');
+  assert.equal(rSc.headers['injected'], undefined, 'shortCircuit CRLF injection MUST be stripped');
+  assert.equal(rSc.headers['bad header name'], undefined, 'shortCircuit invalid header name MUST be dropped');
+  assert.equal(rSc.json.choices[0].message.content, 'Instant plugin short-circuit response.');
+  assert.equal(routeAHits + routeBHits, hitsBeforeSc, 'shortCircuit must NEVER hit upstream');
+
+  // 2E. GET/POST /kernel/plugins loopback Host+Origin 403 security guard + live toggle
+  const badOrigin = await httpRequest(`${kernel.url}/kernel/plugins`, {
+    method: 'POST',
+    headers: { Origin: 'null' },
+    body: { name: 'trace-tagger', enabled: false },
+  });
+  assert.equal(badOrigin.statusCode, 403);
+  const evilHost = await httpRequest(`${kernel.url}/kernel/plugins`, {
+    method: 'GET',
+    headers: { Host: 'evil.example:8888' },
+  });
+  assert.equal(evilHost.statusCode, 403);
+
+  const toggleOff = await httpRequest(`${kernel.url}/kernel/plugins`, {
+    method: 'POST',
+    body: { name: 'semantic-short-circuit', enabled: false },
+  });
+  assert.equal(toggleOff.statusCode, 200);
+  assert.equal(toggleOff.json.plugin.enabled, false);
+
+  // Now same short-circuit header reaches upstream plg-a since plugin is paused!
+  const rAfterToggle = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'x-trigger-short-circuit': '1' },
+    body: { model: 'gpt-6.3-astra', stream: false, messages: [{ role: 'user', content: 'now goes upstream' }] },
+  });
+  assert.equal(rAfterToggle.statusCode, 200);
+  assert.equal(rAfterToggle.headers['x-coldcoffee-route'], 'plg-a');
+
+  // Verify snapshot metrics.plugins, omni.shield, omni.waterfall[].flags.pluginShortCircuit, events, and OTLP!
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.plugins.total, 7);
+  assert.equal(snap.metrics.plugins.active, 6);
+  assert.equal(snap.metrics.plugins.shortCircuits, 1);
+  assert.ok(snap.metrics.plugins.hookErrors >= 3);
+  assert.ok(snap.metrics.plugins.hookInvocations >= 15);
+  assert.equal(snap.omni.shield.pluginsTotal, 7);
+  assert.equal(snap.omni.shield.pluginsActive, 6);
+  assert.equal(snap.omni.shield.pluginShortCircuits, 1);
+  assert.ok(snap.omni.shield.pluginErrors >= 3);
+  assert.ok(snap.omni.waterfall.some((w) => w.flags.pluginShortCircuit === true));
+  assert.ok(kernelEvents.some((e) => e.type === TELEMETRY_EVENT_TYPES.PLUGIN_SHORT_CIRCUIT && e.plugin === 'semantic-short-circuit'));
+  assert.ok(kernelEvents.some((e) => e.type === TELEMETRY_EVENT_TYPES.PLUGIN_ERROR && e.plugin === 'flaky-open-throw'));
+  assert.ok(kernelEvents.some((e) => e.type === TELEMETRY_EVENT_TYPES.PLUGIN_TOGGLED && e.name === 'semantic-short-circuit' && e.enabled === false));
+  assert.ok(observedEvents.length > 0, 'onEvent hook must receive kernel events');
+
+  const otlp = kernel.exportOtlp({ limit: 10 });
+  const scSpan = otlp.resourceSpans[0].scopeSpans[0].spans.find((sp) =>
+    sp.attributes.some((a) => a.key === 'coldcoffee.plugin_short_circuit' && a.value.boolValue === true)
+  );
+  assert.ok(scSpan, 'OTLP span must carry coldcoffee.plugin_short_circuit=true');
+  assert.equal(kernel.circuitBreaker.getState('plg-a').inFlight, 0);
+  assert.equal(kernel.circuitBreaker.getState('plg-b').inFlight, 0);
   assert.equal(kernel.router._activeTimers.size, 0);
 });
 

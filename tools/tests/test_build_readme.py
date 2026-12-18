@@ -48,12 +48,12 @@ class BuildReadmePathRebaseTest(unittest.TestCase):
     def test_readme_previews_match_current_source(self) -> None:
         build_readme.generate(ROOT, check=True)
 
-    def test_v55_dual_theme_picture_assets_exist_and_are_rebased(self) -> None:
+    def test_v60_dual_theme_picture_assets_exist_and_are_rebased(self) -> None:
         assets = (
-            "coldcoffee-v55-workbench-dark.png",
-            "coldcoffee-v55-workbench-light.png",
-            "coldcoffee-v55-cockpit-dark.png",
-            "coldcoffee-v55-cockpit-light.png",
+            "coldcoffee-v60-workbench-dark.png",
+            "coldcoffee-v60-workbench-light.png",
+            "coldcoffee-v60-cockpit-dark.png",
+            "coldcoffee-v60-cockpit-light.png",
         )
         readme_zh = (ROOT / "README.md").read_text(encoding="utf-8")
         readme_en = (ROOT / "README_EN.md").read_text(encoding="utf-8")
@@ -64,6 +64,7 @@ class BuildReadmePathRebaseTest(unittest.TestCase):
             asset_path = ROOT / "docs/assets" / name
             self.assertTrue(asset_path.is_file(), f"Missing showcase asset: {asset_path}")
             self.assertGreater(asset_path.stat().st_size, 1024)
+            self.assertLessEqual(asset_path.stat().st_size, 921600)
             self.assertIn(f'srcset="docs/assets/{name}"', readme_zh)
             self.assertIn(f'srcset="docs/assets/{name}"', readme_en)
             self.assertIn(f'srcset="assets/{name}"', index_html)
