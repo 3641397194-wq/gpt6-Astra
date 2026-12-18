@@ -1387,3 +1387,5 @@
 @media (prefers-reduced-motion: reduce) {
   .cc-intro-art, .cc-intro-orbit, .cc-intro-scan, .cc-intro-flash, .cc-intro-wave, .cc-bolt-main, .cc-bolt-crown, .cc-bolt-lower, .cc-bolt-sparks circle, .cc-subsys-track i, .cc-hud-dot { animation: none !important; }
 }
+.cc-shield-stat.ws b { color: #67e8f9; }
+.cc-shield-stat.loc b { color: #6ee7b7; }

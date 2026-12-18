@@ -265,7 +265,7 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   const diag = await gateway.execute('export-diagnostics');
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '6.0.0');
+  assert.equal(diag.schemaVersion, '6.1.0');
   assert.equal(diag.metrics.reasoningStarvationsHealed, 3);
   assert.equal(diag.metrics.contextCompactions, 2);
   assert.equal(diag.metrics.toolJsonRepaired, 4);
@@ -391,16 +391,23 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   await assert.rejects(() => gateway.execute('plugins-set', { name: 'trace-tagger', failPolicy: 'bogus' }), /failPolicy/);
   await assert.rejects(() => gateway.execute('plugins-set', { name: 'missing-plugin', enabled: false }), /不存在/);
 
-  // v5.2..v6.0 demo scenarios emit v6.0 events
-  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'thinking-guard', 'tool-minify', 'otlp-export', 'egress-dlp', 'budget-guard', 'chaos-battery', 'plugin-pipeline', 'full-cycle']) {
+  const leGet = await gateway.execute('local-engines-get');
+  assert.equal(leGet.ok, true);
+  assert.equal(leGet.engines.length, 5);
+  const leProbe = await gateway.execute('local-engines-probe', { timeoutMs: 200 });
+  assert.equal(leProbe.ok, true);
+  assert.ok(typeof leProbe.localEngines.lastProbeAt === 'string');
+
+  // v5.2..v6.1 demo scenarios emit v6.1 events
+  for (const sc of ['reasoning-starvation', 'context-compact', 'hedge-race', 'tool-json-repair', 'loop-break', 'stream-continue', 'headroom-low', 'schema-heal', 'cascade-escalate', 'memo-coalesce', 'media-repair', 'slo-tuner', 'thinking-guard', 'tool-minify', 'otlp-export', 'egress-dlp', 'budget-guard', 'chaos-battery', 'plugin-pipeline', 'realtime-voice', 'local-hybrid', 'full-cycle']) {
     const res = await gateway.execute('demo-self-heal', { scenario: sc, instant: true });
     assert.equal(res.ok, true);
     assert.equal(res.scenario, sc);
   }
-  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted', 'thinking_runaway_stopped', 'tool_schema_minified', 'otlp_batch_exported', 'egress_secret_detected', 'budget_warning', 'budget_downgraded', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_toggled', 'plugin_error', 'plugin_short_circuit']) {
+  for (const evType of ['reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'request_coalesced', 'cache_memo_hit', 'multimodal_repaired', 'slo_tuner_adjusted', 'thinking_runaway_stopped', 'tool_schema_minified', 'otlp_batch_exported', 'egress_secret_detected', 'budget_warning', 'budget_downgraded', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_toggled', 'plugin_error', 'plugin_short_circuit', 'realtime_cswsh_blocked', 'realtime_connected', 'realtime_closed', 'local_engines_probed', 'hybrid_local_fallback']) {
     assert.ok(events.some(e => e.type === evType && e.demo === true), `missing gateway demo event ${evType}`);
   }
-  const v59Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo,otlp,thinking,minify,dlp,budget,chaos,plugins' });
+  const v59Traces = await gateway.execute('query-traces', { type: 'loop,continue,headroom,schema,cascade,memo,media,slo,otlp,thinking,minify,dlp,budget,chaos,plugins,realtime,local' });
   assert.equal(v59Traces.ok, true);
   assert.ok(v59Traces.countsByGroup.loop >= 2);
   assert.ok(v59Traces.countsByGroup.continue >= 1);
@@ -417,7 +424,9 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.ok(v59Traces.countsByGroup.budget >= 2);
   assert.ok(v59Traces.countsByGroup.chaos >= 2);
   assert.ok(v59Traces.countsByGroup.plugins >= 3);
-  assert.ok(Array.isArray(v59Traces.waterfall) && v59Traces.waterfall.length >= 14);
+  assert.ok(v59Traces.countsByGroup.realtime >= 3);
+  assert.ok(v59Traces.countsByGroup.local >= 2);
+  assert.ok(Array.isArray(v59Traces.waterfall) && v59Traces.waterfall.length >= 16);
   assert.ok(v59Traces.waterfall.some(w => w.flags.schemaHealed === true));
   assert.ok(v59Traces.waterfall.some(w => w.flags.escalated === true));
   assert.ok(v59Traces.waterfall.some(w => w.flags.memoHit === true && w.flags.coalesced === true));
@@ -428,6 +437,8 @@ test('VisualGateway v5.2 telemetry, recentOutcomes, v5.2 demo scenarios, and san
   assert.ok(v59Traces.waterfall.some(w => w.flags.budgetAction === 'downgraded' && w.transformDiff?.after?.budgetAction === 'downgraded'));
   assert.ok(v59Traces.waterfall.some(w => w.flags.chaosDrill === true));
   assert.ok(v59Traces.waterfall.some(w => w.flags.pluginShortCircuit === true));
+  assert.ok(v59Traces.waterfall.some(w => w.flags.realtimeSession === true));
+  assert.ok(v59Traces.waterfall.some(w => w.flags.localFallback === true));
   assert.ok(Array.isArray(v59Traces.routeHeadroom));
   const otlp = await gateway.execute('export-otlp', { limit: 16 });
   assert.ok(Array.isArray(otlp.resourceSpans) && otlp.resourceSpans[0].scopeSpans[0].spans.length >= 10);
@@ -458,7 +469,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
     getSelfHealConfig: () => ({ ...selfHeal }),
     setSelfHealConfig: (patch) => { selfHeal = { ...selfHeal, ...patch }; return { ...selfHeal }; },
     snapshot: () => ({
-      kernel: { running: true, version: '6.0.0', port: 14955 },
+      kernel: { running: true, version: '6.1.0', port: 14955 },
       selfHeal,
       circuits: {
         summary: { total: 1, closed: 1, halfOpen: 0, open: 0 },
@@ -630,16 +641,20 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   assert.equal(boot.budget, '/api/budget');
   assert.equal(boot.chaos, '/api/chaos');
   assert.equal(boot.plugins, '/api/plugins');
+  assert.equal(boot.localEngines, '/api/local-engines');
+  assert.equal(boot.localEnginesProbe, '/api/local-engines/probe');
   assert.equal(boot.selfHeal, '/api/self-heal');
   assert.equal(boot.diagnostics, '/api/diagnostics/export');
 
-  // Unauthenticated access rejected on telemetry, traces, otlp, budget, chaos, plugins, and diagnostics export
+  // Unauthenticated access rejected on telemetry, traces, otlp, budget, chaos, plugins, local-engines, and diagnostics export
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry/traces`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/telemetry/otlp`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/budget`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/chaos`)).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/plugins`)).status, 403);
+  assert.equal((await fetch(`${boot.apiBase}/api/local-engines`)).status, 403);
+  assert.equal((await fetch(`${boot.apiBase}/api/local-engines/probe`, { method: 'POST' })).status, 403);
   assert.equal((await fetch(`${boot.apiBase}/api/diagnostics/export`)).status, 403);
 
   const headers = { 'X-ColdCoffee-Session': boot.token };
@@ -769,6 +784,17 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
     body: JSON.stringify({ name: 'ghost-plugin', enabled: false }),
   })).status, 404);
 
+  const hLocalGet = await (await fetch(`${boot.apiBase}/api/local-engines`, { headers })).json();
+  assert.equal(hLocalGet.ok, true);
+  assert.equal(hLocalGet.engines.length, 5);
+  const hLocalProbe = await (await fetch(`${boot.apiBase}/api/local-engines/probe`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timeoutMs: 200 }),
+  })).json();
+  assert.equal(hLocalProbe.ok, true);
+  assert.ok(typeof hLocalProbe.localEngines.lastProbeAt === 'string');
+
   const otlpRes = await fetch(`${boot.apiBase}/api/telemetry/otlp?limit=16&download=1`, { headers });
   assert.equal(otlpRes.status, 200);
   assert.equal(otlpRes.headers.get('x-coldcoffee-sanitized'), 'true');
@@ -784,7 +810,7 @@ test('harness-plugin exposes capability-gated /api/telemetry, /api/self-heal, an
   const diag = await diagRes.json();
   assert.equal(diag.ok, true);
   assert.equal(diag.sanitized, true);
-  assert.equal(diag.schemaVersion, '6.0.0');
+  assert.equal(diag.schemaVersion, '6.1.0');
   assert.equal(JSON.stringify(diag).includes(leakedSecret), false);
   assert.equal(JSON.stringify(diag).includes('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='), false);
   assert.equal(JSON.stringify(diag).includes(home), false);
@@ -847,8 +873,10 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/egress-guard.js'), 'package.json check must verify egress-guard.js');
   assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/chaos-engine.js'), 'package.json check must verify chaos-engine.js');
   assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/middleware-pipeline.js'), 'package.json check must verify middleware-pipeline.js');
+  assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/realtime-proxy.js'), 'package.json check must verify realtime-proxy.js');
+  assert.ok(pkgJson.scripts.check.includes('node --check src/lib/coldcoffee-kernel/local-discovery.js'), 'package.json check must verify local-discovery.js');
 
-  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-budget', 'coldbrew:kernel-chaos', 'coldbrew:kernel-plugins', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export', 'coldbrew:kernel-otlp', 'coldbrew:kernel-traces']) {
+  for (const ch of ['coldbrew:kernel-snapshot', 'coldbrew:kernel-self-heal', 'coldbrew:kernel-budget', 'coldbrew:kernel-chaos', 'coldbrew:kernel-plugins', 'coldbrew:kernel-local-engines', 'coldbrew:kernel-demo-inject', 'coldbrew:kernel-diagnostics-export', 'coldbrew:kernel-otlp', 'coldbrew:kernel-traces']) {
     assert.ok(mainSrc.includes(`"${ch}"`), `main.js missing IPC handler ${ch}`);
     assert.ok(preloadSrc.includes(`"${ch}"`), `preload.js missing IPC invoke ${ch}`);
   }
@@ -860,6 +888,8 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(preloadSrc.includes('runChaos:'));
   assert.ok(preloadSrc.includes('getPlugins:'));
   assert.ok(preloadSrc.includes('setPlugin:'));
+  assert.ok(preloadSrc.includes('getLocalEngines:'));
+  assert.ok(preloadSrc.includes('probeLocalEngines:'));
   assert.ok(preloadSrc.includes('injectDemo:'));
   assert.ok(preloadSrc.includes('exportDiagnostics:'));
   assert.ok(preloadSrc.includes('exportOtlp:'));
@@ -884,6 +914,8 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('scenario === "budget-guard"'), 'main.js must handle budget-guard demo scenario');
   assert.ok(mainSrc.includes('scenario === "chaos-battery"'), 'main.js must handle chaos-battery demo scenario');
   assert.ok(mainSrc.includes('scenario === "plugin-pipeline"'), 'main.js must handle plugin-pipeline demo scenario');
+  assert.ok(mainSrc.includes('scenario === "realtime-voice"'), 'main.js must handle realtime-voice demo scenario');
+  assert.ok(mainSrc.includes('scenario === "local-hybrid"'), 'main.js must handle local-hybrid demo scenario');
   assert.ok(mainSrc.includes('type: "demo_reset"'), 'main.js must broadcast demo_reset on reset scenario');
   assert.ok(mainSrc.includes('enableContextCompaction'), 'main.js must preserve v5.2 enableContextCompaction');
   assert.ok(mainSrc.includes('enableReasoningStarvationHeal'), 'main.js must preserve v5.2 enableReasoningStarvationHeal');
@@ -904,7 +936,8 @@ test('main.js, preload.js, and package.json wire v5.3 kernel snapshot, self-heal
   assert.ok(mainSrc.includes('budgetGuard'), 'main.js must preserve v5.8 budgetGuard');
   assert.ok(mainSrc.includes('egressGuard'), 'main.js must preserve v5.8 egressGuard');
   assert.ok(mainSrc.includes('chaosEngine'), 'main.js must preserve v5.9 chaosEngine');
-  assert.ok(mainSrc.includes('schemaVersion: "6.0.0"'), 'main.js diagnostics export must stamp schemaVersion 6.0.0');
+  assert.ok(mainSrc.includes('localHybrid'), 'main.js must preserve v6.1 localHybrid');
+  assert.ok(mainSrc.includes('schemaVersion: "6.1.0"'), 'main.js diagnostics export must stamp schemaVersion 6.1.0');
   assert.ok(mainSrc.includes('sanitized: true'), 'main.js diagnostics export must stamp sanitized: true');
   assert.equal(mainSrc.includes('scrubDiagnosticsText(JSON.stringify'), false, 'main.js must never regex-scrub raw serialized JSON (#160)');
 });
@@ -959,6 +992,8 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   gateway.triggerDemoSelfHeal({ scenario: 'budget-guard', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'chaos-battery', instant: true });
   gateway.triggerDemoSelfHeal({ scenario: 'plugin-pipeline', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'realtime-voice', instant: true });
+  gateway.triggerDemoSelfHeal({ scenario: 'local-hybrid', instant: true });
   const v59 = gateway.telemetry([]);
   assert.equal(v59.metrics.loopsDetected, 1);
   assert.equal(v59.metrics.loopsBroken, 1);
@@ -1002,7 +1037,13 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   assert.equal(v59.metrics.plugins.shortCircuits, 1);
   assert.equal(v59.omni.shield.pluginsActive, 3);
   assert.equal(v59.omni.shield.pluginShortCircuits, 1);
-  assert.equal(v59.omni.waterfall.length, 13);
+  assert.equal(v59.metrics.realtime.cswshBlocked, 1);
+  assert.equal(v59.metrics.realtime.totalTurns, 4);
+  assert.equal(v59.metrics.localEngines.onlineCount, 2);
+  assert.equal(v59.metrics.localEngines.hybridFallbacks, 1);
+  assert.equal(v59.omni.shield.cswshBlocked, 1);
+  assert.equal(v59.omni.shield.localEnginesOnline, 2);
+  assert.equal(v59.omni.waterfall.length, 15);
   assert.equal(v59.omni.waterfall[2].flags.schemaHealed, true);
   assert.equal(v59.omni.waterfall[3].flags.escalated, true);
   assert.equal(v59.omni.waterfall[4].flags.memoHit, true);
@@ -1016,11 +1057,13 @@ test('regression #178: idle real ColdCoffeeKernel + tool-json-repair demo popula
   assert.equal(v59.omni.waterfall[10].flags.budgetAction, 'downgraded');
   assert.equal(v59.omni.waterfall[11].flags.chaosDrill, true);
   assert.equal(v59.omni.waterfall[12].flags.pluginShortCircuit, true);
+  assert.equal(v59.omni.waterfall[13].flags.realtimeSession, true);
+  assert.equal(v59.omni.waterfall[14].flags.localFallback, true);
   assert.equal(v59.circuits.routes[0].headroom.status, 'low');
   assert.equal(v59.circuits.routes[0].minTtftMs, 92);
   assert.equal(v59.circuits.routes[0].latencyGradient, 0.94);
   const idleOtlp = await gateway.execute('export-otlp', { limit: 16 });
-  assert.equal(idleOtlp.resourceSpans[0].scopeSpans[0].spans.length, 13);
+  assert.equal(idleOtlp.resourceSpans[0].scopeSpans[0].spans.length, 15);
   const resetBudget = await gateway.execute('budget-set', { reset: true });
   assert.equal(resetBudget.ok, true);
   assert.equal(resetBudget.budget.estimatedUsd, 0);

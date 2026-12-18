@@ -30,15 +30,15 @@ keywords:
 - **占位与零空壳**：缺失预览地址、脚本路径或截图路径用 `TARGET`、`HOST`、`TARGET_URL`、`JS_FILE`、`SHOT_PATH` 占位，严禁 `// TODO` 或不安全 `innerHTML` 拼接。
 - **视觉与回归核验**：每轮变更须通过语法检查、零 `pageerror`/CSP 报错、双主题对比度核查、零横向溢出及全窗截图复核，改动前留备份可回滚。
 
-## 1. 暗曜紫绯 / 亮色双主题令牌与 v6.0 交互组件
+## 1. 暗曜紫绯 / 亮色双主题令牌与 v6.1 交互组件
 
 ```text
 暗色底 #07060B | 面板 rgba(18,15,28,0.82) | 主/次字 #F8F7FC / #A19BB8 | 亮色正文对比度 >= 4.5:1
 霓虹紫 #A855F7 (光晕 #C084FC) | 绯红 #F43F5E | 数据青 #22D3EE | 翠绿 #10B981
 ```
 
-- **7 阶段零抖动瀑布、`[TRANSFORM DIFF]` 抽屉、`PLUGINS 2/2` 与 `CHAOS A+` 折叠舱**：`omni.waterfall` 最多复用 20 行（`contain: layout paint` + 吸顶标尺），渲染 7 阶段条与 `PLG` / `CHS` / `DLP` / `BDG` / `THK` / `MIN` / `MEMO` / `SCH` / `ESC` 徽章；点击开纯 DOM Replay Drawer（`[TRANSFORM DIFF]` 对照、`traceId` 复制、`[EXPORT OTLP]`）；主工具栏保持克制，设 `PLUGINS 2/2`（点开纯 DOM 插件抽屉实时启停 `[ENABLED/PAUSED]`）与 `CHAOS A+ · 100%`（点开 8 向量混沌矩阵与 `[RUN 6-FAULT BATTERY]`）；盾牌区展示 `BUDGET`、`EGRESS DLP`、`THINKING`、`MCP`、`OTLP`、`GRADIENT2`（全用 `tabular-nums`）。
-- **Cyber Command Palette (`Cmd/Ctrl+K`) & 过滤暂停**：零依赖 DOM 模糊命令面板支持 `ArrowUp/Down/Enter/Esc` 切换 `WAVEFORM/SCATTER`、Self-Heal 档位、`Open Middleware Plugins Drawer`、`[RUN CHAOS BATTERY]`、`[EXPORT OTLP]`、`[EXPORT DIAG]`、重置预算与 v6.0 演练（`plugin-pipeline`/`chaos-battery`/`egress-dlp`/`budget-guard`/`thinking-guard`/`tool-minify`）；事件区配过滤胶囊与 `Space` 暂停（`+N NEW` 缓冲，对接 `/api/telemetry/traces`）。
+- **7 阶段瀑布、双会话对比（`PIN A`/`COMPARE B`）、`[SAVE AS CASSETTE]` 与折叠舱**：`omni.waterfall` 最多复用 20 行（`contain: layout paint` + 吸顶标尺），渲染 7 阶段条与 `WS` / `LOC` / `PLG` / `CHS` / `DLP` / `BDG` / `THK` / `MIN` 徽章，支持点 `PIN A` / `COMPARE B` 纯 DOM 展示双会话 KPI 差值卡；点击行开 Replay Drawer（`[TRANSFORM DIFF]`、`[SAVE AS CASSETTE]` 导出可回放磁带、`[EXPORT OTLP]`）；工具栏保克制（`PLUGINS 2/2`、`CHAOS A+`），状态区含 `WS LIVE · TTFA` 与 `LOCAL <n>`（全用 `tabular-nums`）。
+- **Cyber Command Palette (`Cmd/Ctrl+K`) & 过滤暂停**：零依赖 DOM 模糊命令面板支持 `ArrowUp/Down/Enter/Esc` 切换视图、Self-Heal 档位、`Probe Local Engines (127.0.0.1)`、`Open Middleware Plugins Drawer`、`[RUN CHAOS BATTERY]`、`[EXPORT OTLP]` 与 v6.1 演练（`realtime-voice`/`local-hybrid`/`plugin-pipeline`/`chaos-battery`/`egress-dlp`/`budget-guard`）；事件区配过滤胶囊与 `Space` 暂停（对接 `/api/telemetry/traces`）。
 - **严守 CSP 与 60fps 渲染**：禁内联 `<style>` 与外部 `innerHTML` 拼接（一律 `textContent`）；热绘用双遍矢量辉光替代 `shadowBlur`，`dpr <= 2` 且 1px 对齐 `Math.floor(x) + 0.5`，`document.hidden` 暂停 `rAF`，在 `1440x900`/`800x1000`/`430x932` 保持 `scrollWidth <= innerWidth`。
 
 ## 2. 安全 DOM 与 Playwright 双主题验收模板
@@ -76,5 +76,5 @@ const { chromium } = require('playwright');
 ## 3. 三步验收清单
 
 1. **语法与零报错**：执行 `node --check "${JS_FILE}"`，确认浏览器 `pageerror` 与 CSP 控制台报错均为 `0`。
-2. **交互与瀑布核验**：验证 `PLUGINS 2/2` 启停抽屉、`CHAOS A+` 抽屉与 `[RUN CHAOS BATTERY]`、7 阶段瀑布（`PLG`/`CHS`/`DLP`/`BDG`/`THK`/`MIN`/`SCH`/`ESC`）点击回放（含 `[TRANSFORM DIFF]`、`traceId`、`[EXPORT OTLP]`）、`Cmd/Ctrl+K` 与窄屏缩放正常且原 DOM ID 100% 保留。
+2. **交互与瀑布核验**：验证 `[SAVE AS CASSETTE]`、双会话对比（`PIN A`/`COMPARE B`）、`WS LIVE`/`LOCAL`/`PLUGINS`/`CHAOS A+` 控件、7 阶段瀑布与 `[TRANSFORM DIFF]` 抽屉正常且原 DOM ID 100% 保留。
 3. **双主题实图复核**：检查暗色与亮色全窗截图，核对对比度、零标签截断、零数值遮挡重叠。

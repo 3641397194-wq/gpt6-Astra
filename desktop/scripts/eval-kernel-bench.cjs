@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
@@ -18,7 +20,7 @@ const localAgentSkills = require('../src/lib/local-agent-skills');
 const V5_SKILL_IDS = new Set((localAgentSkills.V5_SKILL_PACKS || []).map((p) => p.id));
 const SEAT_PACK_IDS = new Set(seatPacks.PACK_IDS || []);
 
-const V60_TELEMETRY_FIELDS = [
+const V61_TELEMETRY_FIELDS = [
   'refusalsDetected',
   'selfHealsAttempted',
   'selfHealsSucceeded',
@@ -73,6 +75,8 @@ const V60_TELEMETRY_FIELDS = [
   'egressRequestsBlocked',
   'chaos',
   'plugins',
+  'realtime',
+  'localEngines',
 ];
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
@@ -415,6 +419,7 @@ async function runAnomalySuite() {
   const hasV58Guards = typeof kernelMod.SessionBudgetGovernor === 'function' && typeof kernelMod.inspectAndGuardEgressPayload === 'function';
   const hasV59Chaos = typeof kernelMod.ChaosSimEngine === 'function' && typeof kernelMod.createMulberry32 === 'function';
   const hasV60Plugins = typeof kernelMod.MiddlewarePipeline === 'function' && typeof kernelMod.createBuiltinPlugins === 'function';
+  const hasV61RealtimeLocal = typeof kernelMod.RealtimeWebSocketProxy === 'function' && typeof kernelMod.LocalInferenceDiscovery === 'function';
   const scenarios = [];
   let telemetryFieldsPresent = [];
 
@@ -450,7 +455,7 @@ async function runAnomalySuite() {
       });
       const snap = kernel.snapshot();
       const metrics = snap.metrics || {};
-      telemetryFieldsPresent = V60_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
+      telemetryFieldsPresent = V61_TELEMETRY_FIELDS.filter((f) => Object.prototype.hasOwnProperty.call(metrics, f));
       const pass = res.statusCode === 200 && res.text.includes('Recovered via backup route') && primaryHits >= 1 && backupHits >= 1;
       scenarios.push({
         id: '5xx_failover',
@@ -1251,8 +1256,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'degenerate_loop_auto_break',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} fpGuards=${fpGuardsOk} sent=${chunksSent}/${totalScheduledChunks} detected=${m.loopsDetected || 0} broken=${m.loopsBroken || 0} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -1309,8 +1314,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'seamless_mid_stream_continuation',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `http=${res.statusCode} attempts=${attempts} overlapMatches=${matchCount} conts=${m.streamContinuations || 0} trimmed=${m.continuationOverlapTrimmedChars || 0} event=${sawContEvent}`,
       });
     } finally {
@@ -1416,8 +1421,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'header_aware_headroom_routing',
         status: pass ? 'PASS' : (hasV54Loops ? 'FAIL' : 'PENDING_V54'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `parser=${parserOk} shifted=${shiftedPre429} primaryStatus=${primaryRoute?.headroom?.status ?? 'n/a'}(${primaryRoute?.headroom?.pct ?? 'n/a'}%) lowEv=${m.headroomLowEvents || 0} wf=${wf.length}`,
       });
     } finally {
@@ -1566,8 +1571,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'structured_output_schema_heal',
         status: pass ? 'PASS' : (hasV55Schema ? 'FAIL' : 'PENDING_V55'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `norm=${crossProviderNormOk} s0=${s0Ok}(hits=${req1Hits}) s1=${s1Ok}(hits=${req2Hits}) local=${m.schemaHealsLocal || 0} retry=${m.schemaHealsRetry || 0} wfFlag=${wfSchemaFlag}`,
       });
     } finally {
@@ -1671,8 +1676,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'deterministic_cascade_escalation',
         status: pass ? 'PASS' : (hasV55Schema ? 'FAIL' : 'PENDING_V55'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `bypass=${bypassOk} esc=${escOk} trig=${m.escalationsTriggered || 0} rate=${m.escalationRate ?? 'n/a'} warn=${sawBudgetWarn} wfFlag=${wfEscFlag} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -1771,8 +1776,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'singleflight_memo_isolation',
         status: pass ? 'PASS' : (hasV56Memo ? 'FAIL' : 'PENDING_V56'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `iso=${tenantIsolationOk} hit=${memoHitOk} survive=${leaderSurviveOk} hits=${upstreamHits} memo=${m.memoHits || 0} coal=${m.coalescedRequests || 0} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -1845,8 +1850,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'multimodal_mime_normalization',
         status: pass ? 'PASS' : (hasV56Memo ? 'FAIL' : 'PENDING_V56'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `mime=${fixedMime} stripPrefix=${strippedDataPrefix} unwrapText=${unwrappedTextDoc} repairs=${m.multimodalRepairs || 0} zeroB64Leak=${zeroBase64Leak}`,
       });
     } finally {
@@ -1931,8 +1936,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'gradient2_adaptive_slo_tuner',
         status: pass ? 'PASS' : (hasV56Memo ? 'FAIL' : 'PENDING_V56'),
-        weight: 4,
-        score: pass ? 4 : 0,
+        weight: 3,
+        score: pass ? 3 : 0,
         detail: `tight=${tightenedOk}(${afterClean.effectiveBufferMs}ms) snap=${snapBackOk}(${afterRefusal.effectiveBufferMs}ms) throttle=${throttleOk}(G=${afterSlow.globalGradient},refill=${afterSlow.effectiveHedgeRefillRate})`,
       });
     } finally {
@@ -2637,8 +2642,8 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'chaos_sim_resilience_battery',
         status: pass ? 'PASS' : (hasV59Chaos ? 'FAIL' : 'PENDING_V59'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `autoDisarm=${autoDisarmOk} guard403=${guard403Ok} grade=${ch.grade || 'n/a'}(${ch.faultsHealed || 0}/${ch.faultsInjected || 0},${ch.recoveryRatePct || 0}%) reset=${resetOk} inFlight=${inFlightLeft}`,
       });
     } finally {
@@ -2842,14 +2847,330 @@ async function runAnomalySuite() {
       scenarios.push({
         id: 'middleware_plugin_pipeline',
         status: pass ? 'PASS' : (hasV60Plugins ? 'FAIL' : 'PENDING_V60'),
-        weight: 6,
-        score: pass ? 6 : 0,
+        weight: 5,
+        score: pass ? 5 : 0,
         detail: `builtins=${builtinsOk} guard403=${guard403Ok} routeHdr=${routeAndHeadersOk} sc=${scOk} closed503=${closedToggleOk} inv=${pm.hookInvocations || 0} err=${pm.hookErrors || 0} inFlight=${inFlightLeft}`,
       });
     } finally {
       await kernel.stop();
       await primaryUp.close();
       await preferredUp.close();
+    }
+  }
+
+  // 28. v6.1 Zero-dep RFC 6455 WebSocket Realtime Proxy (CSWSH 403 + pre-upgrade failover + subproto strip + zero-copy audio + TTFA) (5 pts)
+  {
+    const makeMaskedWsFrame = (opcode, payloadBuf) => {
+      const mask = crypto.randomBytes(4);
+      const len = payloadBuf.length;
+      let header;
+      if (len < 126) {
+        header = Buffer.from([0x80 | opcode, 0x80 | len]);
+      } else {
+        header = Buffer.alloc(4);
+        header[0] = 0x80 | opcode;
+        header[1] = 0x80 | 126;
+        header.writeUInt16BE(len, 2);
+      }
+      const masked = Buffer.alloc(len);
+      for (let i = 0; i < len; i += 1) masked[i] = payloadBuf[i] ^ mask[i % 4];
+      return Buffer.concat([header, mask, masked]);
+    };
+    const makeServerWsFrame = (opcode, payloadBuf) => {
+      const len = payloadBuf.length;
+      let header;
+      if (len < 126) {
+        header = Buffer.from([0x80 | opcode, len]);
+      } else {
+        header = Buffer.alloc(4);
+        header[0] = 0x80 | opcode;
+        header[1] = 126;
+        header.writeUInt16BE(len, 2);
+      }
+      return Buffer.concat([header, payloadBuf]);
+    };
+    const rawWsProbe = (port, rawReqStr, { sendFrames = null, expectBytes = 0 } = {}) => new Promise((resolve, reject) => {
+      const sock = net.connect(port, '127.0.0.1');
+      let dataBuf = Buffer.alloc(0);
+      let headParsed = false;
+      let statusLine = '';
+      let headEndIdx = -1;
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { sock.destroy(); } catch { /* ignore */ }
+        resolve(val);
+      };
+      const timer = setTimeout(() => done({ statusLine, head: dataBuf.toString('utf8'), bodyBuf: headEndIdx >= 0 ? dataBuf.subarray(headEndIdx + 4) : Buffer.alloc(0) }), 1500);
+      timer.unref();
+      sock.once('error', (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+      sock.on('connect', () => sock.write(rawReqStr));
+      sock.on('data', (chunk) => {
+        dataBuf = Buffer.concat([dataBuf, chunk]);
+        if (!headParsed) {
+          headEndIdx = dataBuf.indexOf('\r\n\r\n');
+          if (headEndIdx !== -1) {
+            headParsed = true;
+            const headText = dataBuf.subarray(0, headEndIdx).toString('utf8');
+            statusLine = headText.split('\r\n')[0] || '';
+            if (statusLine.includes('101') && Array.isArray(sendFrames)) {
+              for (const f of sendFrames) sock.write(f);
+            } else if (!statusLine.includes('101')) {
+              done({ statusLine, head: headText, bodyBuf: dataBuf.subarray(headEndIdx + 4) });
+              return;
+            }
+          }
+        }
+        if (headParsed && expectBytes > 0 && dataBuf.length - (headEndIdx + 4) >= expectBytes) {
+          done({ statusLine, head: dataBuf.subarray(0, headEndIdx).toString('utf8'), bodyBuf: dataBuf.subarray(headEndIdx + 4) });
+        }
+      });
+      sock.on('end', () => done({ statusLine, head: headEndIdx >= 0 ? dataBuf.subarray(0, headEndIdx).toString('utf8') : dataBuf.toString('utf8'), bodyBuf: headEndIdx >= 0 ? dataBuf.subarray(headEndIdx + 4) : Buffer.alloc(0) }));
+    });
+
+    let wsPrimaryHits = 0;
+    let wsBackupHits = 0;
+    let backupSawInsecure = false;
+    let backupSawServerAuth = false;
+    const audioSample = Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22]);
+
+    const wsPrimarySrv = http.createServer((_req, res) => { res.writeHead(426); res.end(); });
+    wsPrimarySrv.on('upgrade', (_req, socket) => {
+      wsPrimaryHits += 1;
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    });
+    await new Promise((r) => wsPrimarySrv.listen(0, '127.0.0.1', r));
+    const wsPrimaryPort = wsPrimarySrv.address().port;
+
+    const wsBackupSockets = new Set();
+    const wsBackupSrv = http.createServer((_req, res) => { res.writeHead(426); res.end(); });
+    wsBackupSrv.on('upgrade', (req, socket) => {
+      wsBackupHits += 1;
+      wsBackupSockets.add(socket);
+      socket.on('close', () => wsBackupSockets.delete(socket));
+      const sub = String(req.headers['sec-websocket-protocol'] || '');
+      if (sub.includes('openai-insecure-api-key')) backupSawInsecure = true;
+      if (String(req.headers.authorization || '').includes('server-injected-ws-auth')) backupSawServerAuth = true;
+      const accept = typeof kernelMod.computeWebSocketAccept === 'function'
+        ? kernelMod.computeWebSocketAccept(req.headers['sec-websocket-key'])
+        : '';
+      socket.write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: realtime\r\n\r\n`
+      );
+      socket.once('data', () => {
+        const jsonMsg = Buffer.from(JSON.stringify({ type: 'response.audio.delta', delta: 'AA==' }), 'utf8');
+        const doneMsg = Buffer.from(JSON.stringify({ type: 'response.done' }), 'utf8');
+        socket.write(makeServerWsFrame(0x1, jsonMsg));
+        socket.write(makeServerWsFrame(0x2, audioSample));
+        socket.write(makeServerWsFrame(0x1, doneMsg));
+      });
+    });
+    await new Promise((r) => wsBackupSrv.listen(0, '127.0.0.1', r));
+    const wsBackupPort = wsBackupSrv.address().port;
+
+    const synthWsInsecureTok = 'ws-client-temp-987654';
+    const kernel = createColdCoffeeKernel({
+      routes: [
+        { id: 'ws-primary', name: 'WS Primary 503', baseUrl: `http://127.0.0.1:${wsPrimaryPort}/v1`, apiKey: 'server-injected-ws-auth', priority: 1, models: ['*'] },
+        { id: 'ws-backup', name: 'WS Backup OK', baseUrl: `http://127.0.0.1:${wsBackupPort}/v1`, apiKey: 'server-injected-ws-auth', priority: 2, models: ['*'] },
+      ],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+    const kPort = Number(new URL(kernel.url).port);
+
+    try {
+      const wsKey = crypto.randomBytes(16).toString('base64');
+      const rEvilOrigin = await rawWsProbe(
+        kPort,
+        `GET /v1/realtime?model=gpt-6.3-astra HTTP/1.1\r\nHost: 127.0.0.1:${kPort}\r\nOrigin: https://evil.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${wsKey}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+      );
+      const rNullOrigin = await rawWsProbe(
+        kPort,
+        `GET /v1/realtime?model=gpt-6.3-astra HTTP/1.1\r\nHost: 127.0.0.1:${kPort}\r\nOrigin: null\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${wsKey}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+      );
+      const rEvilHost = await rawWsProbe(
+        kPort,
+        `GET /v1/realtime?model=gpt-6.3-astra HTTP/1.1\r\nHost: evil.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${wsKey}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+      );
+      const cswsh403Ok = rEvilOrigin.statusLine.includes('403') &&
+        rNullOrigin.statusLine.includes('403') &&
+        rEvilHost.statusLine.includes('403') &&
+        !rEvilOrigin.head.includes('Sec-WebSocket-Accept');
+
+      const clientTurnFrame = makeMaskedWsFrame(0x1, Buffer.from(JSON.stringify({ type: 'response.create' }), 'utf8'));
+      const rLive = await rawWsProbe(
+        kPort,
+        `GET /v1/realtime?model=gpt-6.3-astra HTTP/1.1\r\nHost: 127.0.0.1:${kPort}\r\nOrigin: http://127.0.0.1:${kPort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${wsKey}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: realtime, openai-insecure-api-key.${synthWsInsecureTok}\r\n\r\n`,
+        { sendFrames: [clientTurnFrame], expectBytes: 75 }
+      );
+      await delay(30);
+
+      const snap = kernel.snapshot();
+      const rt = snap.metrics?.realtime || {};
+      const sh = snap.omni?.shield || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const audioIntact = rLive.statusLine.includes('101') && rLive.bodyBuf.includes(audioSample);
+      const failoverAndAuthOk = wsPrimaryHits === 1 && wsBackupHits === 1 && !backupSawInsecure && backupSawServerAuth;
+      const dump = JSON.stringify({ snap, events });
+      const zeroLeak = !dump.includes(synthWsInsecureTok);
+      const telemetryOk = (rt.cswshBlocked || 0) >= 3 &&
+        (rt.totalSessions || 0) >= 1 &&
+        (rt.activeSessions || 0) === 0 &&
+        (rt.totalTurns || 0) >= 1 &&
+        rt.lastVoiceTtfaMs !== null &&
+        (sh.cswshBlocked || 0) >= 3 &&
+        wf.some((row) => row?.flags?.realtimeSession === true) &&
+        events.some((e) => e.type === 'realtime_cswsh_blocked') &&
+        events.some((e) => e.type === 'realtime_connected') &&
+        events.some((e) => e.type === 'realtime_closed');
+      const pass = cswsh403Ok && audioIntact && failoverAndAuthOk && zeroLeak && telemetryOk;
+      scenarios.push({
+        id: 'realtime_ws_cswsh_and_failover',
+        status: pass ? 'PASS' : (hasV61RealtimeLocal ? 'FAIL' : 'PENDING_V61'),
+        weight: 5,
+        score: pass ? 5 : 0,
+        detail: `cswsh403=${cswsh403Ok} failover=${failoverAndAuthOk} audio=${audioIntact} ttfa=${rt.lastVoiceTtfaMs ?? 'n/a'}ms active=${rt.activeSessions || 0} zeroLeak=${zeroLeak}`,
+      });
+    } finally {
+      for (const s of wsBackupSockets) {
+        try { s.destroy(); } catch { /* ignore */ }
+      }
+      await kernel.stop();
+      await new Promise((r) => wsPrimarySrv.close(() => r()));
+      await new Promise((r) => wsBackupSrv.close(() => r()));
+    }
+  }
+
+  // 29. v6.1 Strict 127.0.0.1-only local inference discovery & hybrid failover with num_ctx compaction (5 pts)
+  {
+    let targetGuardOk = false;
+    if (typeof kernelMod.isStrictLocalDiscoveryTarget === 'function') {
+      targetGuardOk = kernelMod.isStrictLocalDiscoveryTarget({ host: '127.0.0.1', port: 11434, probePath: '/api/tags' }) === true &&
+        kernelMod.isStrictLocalDiscoveryTarget({ host: '192.168.1.50', port: 11434, probePath: '/api/tags' }) === false &&
+        kernelMod.isStrictLocalDiscoveryTarget({ host: '10.0.0.2', port: 1234, probePath: '/v1/models' }) === false &&
+        kernelMod.isStrictLocalDiscoveryTarget({ host: '0.0.0.0', port: 8000, probePath: '/v1/models' }) === false &&
+        kernelMod.isStrictLocalDiscoveryTarget({ host: '127.0.0.1', port: 11434, probePath: '/../etc/passwd' }) === false;
+    }
+
+    let seenLocalModel = '';
+    let seenNumCtx = 0;
+    let seenLocalChars = 0;
+    let cloudHits = 0;
+    const cloudSrv = await startMockServer((_req, res) => {
+      cloudHits += 1;
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'cloud route temporarily unavailable' } }));
+    });
+    const ollamaSrv = await startMockServer((req, res, body) => {
+      if (req.method === 'GET' && req.url === '/api/tags') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ models: [{ name: 'qwen3-coder:14b' }] }));
+        return;
+      }
+      seenLocalModel = String(body?.model || '');
+      seenNumCtx = Number(body?.options?.num_ctx || 0);
+      seenLocalChars = JSON.stringify(body?.messages || []).length;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'local-ollama-1',
+        model: seenLocalModel || 'qwen3-coder:14b',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'served-by-local-ollama' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 180, completion_tokens: 12, total_tokens: 192 },
+      }));
+    });
+    const ollamaPort = Number(new URL(ollamaSrv.url).port);
+
+    const kernel = createColdCoffeeKernel({
+      selfHeal: {
+        enabled: true,
+        localHybrid: {
+          enabled: true,
+          mode: 'cloud-first-local-fallback',
+          maxContextTokens: 2048,
+        },
+      },
+      routes: [{ id: 'cloud-503', name: 'Cloud 503', baseUrl: `${cloudSrv.url}/v1`, priority: 1, models: ['*'] }],
+    });
+    await kernel.start();
+    const events = [];
+    kernel.onEvent((ev) => events.push(ev));
+
+    try {
+      const badHost = await sendHttp(`${kernel.url}/kernel/local-engines`, {
+        method: 'GET',
+        headers: { Host: 'evil.example' },
+      });
+      const badOrigin = await sendHttp(`${kernel.url}/kernel/local-engines/probe`, {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example' },
+        body: {},
+      });
+      const guard403Ok = badHost.statusCode === 403 && badOrigin.statusCode === 403;
+
+      const probeRes = await sendHttp(`${kernel.url}/kernel/local-engines/probe`, {
+        method: 'POST',
+        body: {
+          targets: [
+            { id: 'ollama', label: 'Ollama', host: '127.0.0.1', port: ollamaPort, probePath: '/api/tags', isOllama: true },
+            { id: 'lan-blocked', label: 'LAN Blocked', host: '192.168.1.50', port: 11434, probePath: '/api/tags', isOllama: true },
+          ],
+        },
+      });
+      const probeOk = probeRes.statusCode === 200 &&
+        probeRes.json?.rejectedNonLoopback === 1 &&
+        probeRes.json?.localEngines?.onlineCount === 1 &&
+        probeRes.json?.localEngines?.totalModels === 1;
+
+      const hugePayload = 'SECTION_DUMP_BLOCK_0123456789ABCDEF '.repeat(720);
+      const rFallback = await sendHttp(`${kernel.url}/v1/chat/completions`, {
+        body: {
+          model: 'gpt-6.3-astra',
+          stream: false,
+          messages: [{ role: 'user', content: `Analyze dump:\n${hugePayload}` }],
+        },
+      });
+      await delay(20);
+
+      const snap = kernel.snapshot();
+      const le = snap.metrics?.localEngines || {};
+      const sh = snap.omni?.shield || {};
+      const wf = Array.isArray(snap.omni?.waterfall) ? snap.omni.waterfall : [];
+      const inFlightLeft = (snap.circuits?.routes || []).reduce((acc, r) => acc + Number(r.inFlight || 0), 0);
+      const compactedOk = seenLocalChars > 0 && seenLocalChars < hugePayload.length * 0.5 && seenNumCtx === 2048;
+      const fallbackOk = rFallback.statusCode === 200 &&
+        rFallback.text.includes('served-by-local-ollama') &&
+        cloudHits >= 1 &&
+        seenLocalModel === 'qwen3-coder:14b' &&
+        compactedOk &&
+        (le.hybridFallbacks || 0) >= 1 &&
+        sh.localEnginesOnline === 1 &&
+        (sh.hybridFallbacks || 0) >= 1 &&
+        wf.some((row) => row?.flags?.localFallback === true) &&
+        events.some((e) => e.type === 'local_engines_probed') &&
+        events.some((e) => e.type === 'hybrid_local_fallback');
+
+      const pass = targetGuardOk && guard403Ok && probeOk && fallbackOk && inFlightLeft === 0;
+      scenarios.push({
+        id: 'local_engine_discovery_and_hybrid_compaction',
+        status: pass ? 'PASS' : (hasV61RealtimeLocal ? 'FAIL' : 'PENDING_V61'),
+        weight: 5,
+        score: pass ? 5 : 0,
+        detail: `guard=${targetGuardOk}/${guard403Ok} probe=${probeOk} model=${seenLocalModel || 'none'} numCtx=${seenNumCtx} chars=${hugePayload.length}->${seenLocalChars} fb=${le.hybridFallbacks || 0} inFlight=${inFlightLeft}`,
+      });
+    } finally {
+      await kernel.stop();
+      await cloudSrv.close();
+      await ollamaSrv.close();
     }
   }
 
@@ -2869,8 +3190,9 @@ async function runAnomalySuite() {
     hasV58Guards,
     hasV59Chaos,
     hasV60Plugins,
-    telemetryCoverage: `${telemetryFieldsPresent.length}/${V60_TELEMETRY_FIELDS.length}`,
-    telemetryMissing: V60_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
+    hasV61RealtimeLocal,
+    telemetryCoverage: `${telemetryFieldsPresent.length}/${V61_TELEMETRY_FIELDS.length}`,
+    telemetryMissing: V61_TELEMETRY_FIELDS.filter((f) => !telemetryFieldsPresent.includes(f)),
     score: totalScore,
     maxScore,
     hardPass,
@@ -3069,7 +3391,7 @@ function formatTextReport(report) {
 
   if (report.anomaly) {
     const a = report.anomaly;
-    lines.push(`[2] Kernel v6.0 Resilience, Plugins, Chaos-Sim, Budget & Egress-DLP Score: ${a.score}/${a.maxScore} (v5.1..v6.0=${a.hasV60Plugins}, telemetry=${a.telemetryCoverage})`);
+    lines.push(`[2] Kernel v6.1 Resilience, Realtime-WS, Local-Hybrid, Plugins & Chaos Score: ${a.score}/${a.maxScore} (v5.1..v6.1=${a.hasV61RealtimeLocal}, telemetry=${a.telemetryCoverage})`);
     for (const sc of a.scenarios) {
       lines.push(`  - ${sc.id.padEnd(32)} ${sc.status.padEnd(11)} ${String(sc.score).padStart(2)}/${sc.weight} | ${sc.detail}`);
     }

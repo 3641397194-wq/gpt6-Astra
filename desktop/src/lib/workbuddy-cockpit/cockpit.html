@@ -1060,11 +1060,11 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .ck-wf-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
   .ck-wf-legend i{width:7px;height:7px;border-radius:2px;display:inline-block}
   .ck-wf-legend i.q{background:#64748b}.ck-wf-legend i.n{background:#a855f7}.ck-wf-legend i.t{background:#f59e0b}.ck-wf-legend i.s{background:#22d3ee}.ck-wf-legend i.h{background:#f43f5e}.ck-wf-legend i.r{background:#e879f9}.ck-wf-legend i.c{background:#10b981}
-  .ck-wf-ruler{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:224px minmax(0,1fr) 54px;align-items:center;gap:10px;padding:5px 8px;margin-bottom:5px;border-radius:7px;border:1px solid rgba(168,85,247,.22);background:rgba(11,8,22,.94);font:700 9px/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+  .ck-wf-ruler{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:224px minmax(0,1fr) 52px 94px;align-items:center;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;border:1px solid rgba(168,85,247,.22);background:rgba(11,8,22,.94);font:700 9px/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
   .ck-wf-ticks{display:flex;align-items:center;justify-content:space-between;min-width:0}
   .ck-wf-col-dur{text-align:right}
   .ck-wf-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:216px;overflow-y:auto;contain:layout paint}
-  .ck-wf-item{display:grid;grid-template-columns:224px minmax(0,1fr) 54px;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;border:1px solid rgba(168,85,247,.18);background:rgba(10,8,20,.88);cursor:pointer;transition:border-color .14s ease,background .14s ease}
+  .ck-wf-item{display:grid;grid-template-columns:224px minmax(0,1fr) 52px 94px;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;border:1px solid rgba(168,85,247,.18);background:rgba(10,8,20,.88);cursor:pointer;transition:border-color .14s ease,background .14s ease}
   .ck-wf-item:hover,.ck-wf-item:focus-visible{border-color:rgba(34,211,238,.62);background:rgba(24,16,44,.94);outline:none}
   .ck-wf-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
   .ck-wf-model{font:700 10px/1.2 var(--mono);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1085,6 +1085,78 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   .ck-wff.bdg{border-color:rgba(245,158,11,.70);background:rgba(245,158,11,.22);color:#fde68a}
   .ck-wff.chs{border-color:rgba(16,185,129,.72);background:rgba(16,185,129,.24);color:#a7f3d0}
   .ck-wff.plg{border-color:rgba(192,132,252,.76);background:rgba(168,85,247,.26);color:#f3e8ff}
+  .ck-wff.ws{border-color:rgba(34,211,238,.72);background:rgba(34,211,238,.20);color:#a5f3fc}
+  .ck-wff.loc{border-color:rgba(16,185,129,.72);background:rgba(16,185,129,.20);color:#6ee7b7}
+  .ck-wf-pins{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px}
+  .ck-wf-pin{padding:2px 5px;border-radius:5px;border:1px solid rgba(168,85,247,.34);background:rgba(18,13,34,.92);color:#cbd5e1;font:700 8.5px/1.15 var(--mono);cursor:pointer;white-space:nowrap}
+  .ck-wf-pin.a:hover,.ck-wf-pin.a.active{border-color:rgba(34,211,238,.85);background:rgba(34,211,238,.22);color:#ecfeff}
+  .ck-wf-pin.b:hover,.ck-wf-pin.b.active{border-color:rgba(192,132,252,.88);background:rgba(168,85,247,.28);color:#faf5ff}
+  .ck-wf-item.is-pin-a{border-color:rgba(34,211,238,.72);box-shadow:inset 2px 0 0 #22d3ee}
+  .ck-wf-item.is-pin-b{border-color:rgba(192,132,252,.78);box-shadow:inset 2px 0 0 #c084fc}
+  .ck-wf-diff{margin:0 0 8px;padding:10px 12px;border-radius:10px;border:1px solid rgba(34,211,238,.42);background:linear-gradient(135deg,rgba(14,11,28,.96),rgba(18,12,34,.94));box-shadow:0 0 22px rgba(168,85,247,.16);display:flex;flex-direction:column;gap:8px}
+  .ck-wf-diff[hidden]{display:none}
+  .ck-wfd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ck-wfd-title-wrap{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .ck-wfd-kicker{font:700 9.5px/1.2 var(--mono);letter-spacing:.7px;color:#a5f3fc}
+  .ck-wfd-pill{padding:2px 7px;border-radius:999px;font:700 9.5px/1.2 var(--mono);border:1px solid rgba(168,85,247,.4)}
+  .ck-wfd-pill.a{border-color:rgba(34,211,238,.65);background:rgba(34,211,238,.16);color:#a5f3fc}
+  .ck-wfd-pill.b{border-color:rgba(192,132,252,.68);background:rgba(168,85,247,.22);color:#f3e8ff}
+  .ck-wfd-hint{font:500 10px/1.2 var(--mono);color:#94a3b8}
+  .ck-wfd-actions{display:inline-flex;align-items:center;gap:5px}
+  .ck-wfd-btn{padding:3px 8px;border-radius:6px;border:1px solid rgba(168,85,247,.42);background:rgba(20,14,36,.92);color:#e2e8f0;font:700 9.5px/1.2 var(--mono);cursor:pointer}
+  .ck-wfd-btn:hover{border-color:#22d3ee;color:#a5f3fc}
+  .ck-wfd-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .ck-wfd-tile{padding:8px 10px;border-radius:8px;border:1px solid rgba(168,85,247,.24);background:rgba(8,6,17,.9);display:flex;flex-direction:column;gap:3px;min-width:0}
+  .ck-wfd-k{font:700 8.5px/1.15 var(--mono);letter-spacing:.6px;color:#94a3b8}
+  .ck-wfd-delta{font:700 12px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+  .ck-wfd-delta.delta-faster{color:#34d399}
+  .ck-wfd-delta.delta-slower{color:#fb7185}
+  .ck-wfd-delta.delta-flat{color:#cbd5e1}
+  .ck-wfd-sub{font:600 9.5px/1.2 var(--mono);color:#94a3b8;font-variant-numeric:tabular-nums}
+  .ck-wfd-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+  .ck-wfd-chip{padding:1px 5px;border-radius:4px;font:700 8.5px/1.2 var(--mono);border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.8);color:#cbd5e1}
+  .ck-wfd-chip.delta-faster,.ck-wfd-chip.flag-add{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.16);color:#6ee7b7}
+  .ck-wfd-chip.delta-slower,.ck-wfd-chip.flag-rem{border-color:rgba(244,63,94,.55);background:rgba(244,63,94,.16);color:#fda4af}
+  .ck-v52-pill.ws{border-color:rgba(34,211,238,.44);background:rgba(34,211,238,.11)}
+  .ck-v52-pill.ws b{color:#67e8f9}
+  .ck-v52-pill.ws[data-ws="live"]{border-color:rgba(34,211,238,.74);background:rgba(34,211,238,.18)}
+  .ck-v52-pill.ws[data-ws="guarded"]{border-color:rgba(244,63,94,.62);background:rgba(244,63,94,.15)}
+  .ck-v52-pill.ws[data-ws="guarded"] b{color:#fda4af}
+  button.ck-v52-pill.local{cursor:pointer;border-color:rgba(16,185,129,.44);background:rgba(16,185,129,.10);font:inherit}
+  button.ck-v52-pill.local:hover{border-color:rgba(52,211,153,.78);background:rgba(16,185,129,.20)}
+  button.ck-v52-pill.local b{color:#6ee7b7}
+  button.ck-v52-pill.local[data-local="fallback"]{border-color:rgba(245,158,11,.68);background:rgba(245,158,11,.16)}
+  button.ck-v52-pill.local[data-local="fallback"] b{color:#fcd34d}
+  .ck-drawer-btn.cassette{border-color:rgba(34,211,238,.65);background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(168,85,247,.24));color:#ecfeff}
+  .ck-drawer-kind[data-kind="realtime"]{border-color:rgba(34,211,238,.68);background:rgba(34,211,238,.2);color:#a5f3fc}
+  .ck-drawer-kind[data-kind="local"]{border-color:rgba(16,185,129,.68);background:rgba(16,185,129,.2);color:#6ee7b7}
+  body[data-theme="v5-light"] .ck-v52-pill.ws{border-color:rgba(14,116,144,.45);background:rgba(14,116,144,.09)}
+  body[data-theme="v5-light"] .ck-v52-pill.ws b{color:#0e7490}
+  body[data-theme="v5-light"] .ck-v52-pill.ws[data-ws="guarded"] b{color:#be123c}
+  body[data-theme="v5-light"] button.ck-v52-pill.local{border-color:rgba(4,120,87,.45);background:rgba(4,120,87,.09)}
+  body[data-theme="v5-light"] button.ck-v52-pill.local b{color:#047857}
+  body[data-theme="v5-light"] button.ck-v52-pill.local[data-local="fallback"] b{color:#92400e}
+  body[data-theme="v5-light"] .ck-wff.ws{border-color:rgba(14,116,144,.52);background:rgba(14,116,144,.12);color:#0e7490}
+  body[data-theme="v5-light"] .ck-wff.loc{border-color:rgba(4,120,87,.52);background:rgba(4,120,87,.12);color:#047857}
+  body[data-theme="v5-light"] .ck-wf-pin{border-color:rgba(109,40,217,.34);background:#ffffff;color:#3b2d63}
+  body[data-theme="v5-light"] .ck-wf-pin.a.active,body[data-theme="v5-light"] .ck-wf-pin.a:hover{border-color:#0e7490;background:rgba(14,116,144,.14);color:#083344}
+  body[data-theme="v5-light"] .ck-wf-pin.b.active,body[data-theme="v5-light"] .ck-wf-pin.b:hover{border-color:#6d28d9;background:rgba(109,40,217,.15);color:#3b0764}
+  body[data-theme="v5-light"] .ck-wf-diff{border-color:rgba(14,116,144,.42);background:linear-gradient(135deg,#f8fafc,#f5f3ff);box-shadow:0 4px 18px rgba(109,40,217,.08)}
+  body[data-theme="v5-light"] .ck-wfd-kicker{color:#0e7490}
+  body[data-theme="v5-light"] .ck-wfd-pill.a{border-color:rgba(14,116,144,.55);background:rgba(14,116,144,.12);color:#0e7490}
+  body[data-theme="v5-light"] .ck-wfd-pill.b{border-color:rgba(109,40,217,.55);background:rgba(109,40,217,.12);color:#5b21b6}
+  body[data-theme="v5-light"] .ck-wfd-hint,body[data-theme="v5-light"] .ck-wfd-k,body[data-theme="v5-light"] .ck-wfd-sub{color:#475569}
+  body[data-theme="v5-light"] .ck-wfd-btn{border-color:rgba(109,40,217,.38);background:#ffffff;color:#312e81}
+  body[data-theme="v5-light"] .ck-wfd-tile{border-color:rgba(109,40,217,.22);background:#ffffff}
+  body[data-theme="v5-light"] .ck-wfd-delta.delta-faster{color:#047857}
+  body[data-theme="v5-light"] .ck-wfd-delta.delta-slower{color:#be123c}
+  body[data-theme="v5-light"] .ck-wfd-delta.delta-flat{color:#334155}
+  body[data-theme="v5-light"] .ck-wfd-chip{border-color:rgba(100,116,139,.32);background:#f1f5f9;color:#334155}
+  body[data-theme="v5-light"] .ck-wfd-chip.delta-faster,body[data-theme="v5-light"] .ck-wfd-chip.flag-add{border-color:rgba(4,120,87,.45);background:rgba(4,120,87,.12);color:#047857}
+  body[data-theme="v5-light"] .ck-wfd-chip.delta-slower,body[data-theme="v5-light"] .ck-wfd-chip.flag-rem{border-color:rgba(190,18,60,.45);background:rgba(190,18,60,.12);color:#be123c}
+  body[data-theme="v5-light"] .ck-drawer-btn.cassette{border-color:#0e7490;background:rgba(14,116,144,.12);color:#083344}
+  body[data-theme="v5-light"] .ck-drawer-kind[data-kind="realtime"]{border-color:rgba(14,116,144,.55);background:rgba(14,116,144,.12);color:#0e7490}
+  body[data-theme="v5-light"] .ck-drawer-kind[data-kind="local"]{border-color:rgba(4,120,87,.55);background:rgba(4,120,87,.12);color:#047857}
   .ck-wf-svg{display:block;width:100%;height:10px}
   .ck-wfs-bg{fill:rgba(168,85,247,.12)}.ck-wfs-q{fill:#64748b}.ck-wfs-n{fill:#a855f7}.ck-wfs-t{fill:#f59e0b}.ck-wfs-s{fill:#22d3ee}.ck-wfs-h{fill:#f43f5e}.ck-wfs-r{fill:#e879f9}.ck-wfs-c{fill:#c084fc}.ck-wfs-cache{fill:#10b981}
   .ck-wf-dur{font:700 10px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--cyan);text-align:right;white-space:nowrap}
@@ -1214,8 +1286,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   body[data-theme="v5-light"] .ck-slo-strip[data-slo="elevated"] .ck-slo-status{color:#92400e}
   body[data-theme="v5-light"] .ck-slo-strip[data-slo="spike"]{background:#ffe4e6;border-color:#be123c}
   body[data-theme="v5-light"] .ck-slo-strip[data-slo="spike"] .ck-slo-status{color:#9f1239}
-  @media(max-width:820px){.ck-wf-ruler,.ck-wf-item{grid-template-columns:150px minmax(0,1fr) 48px}}
-  @media(max-width:560px){.ck-cache-prov-grid,.ck-tdiff-split,.ck-chaos-matrix,.ck-chaos-kpis{grid-template-columns:minmax(0,1fr)}.ck-cmd-item{grid-template-columns:64px minmax(0,1fr)}.ck-cmd-kbd{display:none}.ck-wf-ruler{display:none}.ck-wf-item{grid-template-columns:112px minmax(0,1fr) 44px;gap:6px}}
+  @media(max-width:1180px){.ck-wfd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:820px){.ck-wf-ruler,.ck-wf-item{grid-template-columns:150px minmax(0,1fr) 48px}.ck-wf-pins{display:none}}
+  @media(max-width:560px){.ck-cache-prov-grid,.ck-tdiff-split,.ck-chaos-matrix,.ck-chaos-kpis,.ck-wfd-grid{grid-template-columns:minmax(0,1fr)}.ck-cmd-item{grid-template-columns:64px minmax(0,1fr)}.ck-cmd-kbd{display:none}.ck-wf-ruler{display:none}.ck-wf-item{grid-template-columns:112px minmax(0,1fr) 44px;gap:6px}.ck-wf-pins{display:none}}
 </style>
 </head>
 <body>
@@ -1361,8 +1434,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div class="brand">
       <img src="assets/avatar.webp" data-fallback="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%230B0816'/%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0%25'%20stop-color='%23A855F7'/%3E%3Cstop%20offset='55%25'%20stop-color='%23F43F5E'/%3E%3Cstop%20offset='100%25'%20stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon%20points='32,8%2052,20%2052,44%2032,56%2012,44%2012,20'%20fill='none'%20stroke='url(%23g)'%20stroke-width='2.6'/%3E%3Cpolygon%20points='32,16%2045,35%2038,48%2026,48%2019,35'%20fill='url(%23g)'%20opacity='.88'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='4.2'%20fill='%2307060B'/%3E%3Ccircle%20cx='32'%20cy='35'%20r='2.2'%20fill='%2322D3EE'/%3E%3C/svg%3E" alt="冷咖啡暗夜紫绯角色头像">
       <div>
-        <div class="brand-eyebrow">COLD COFFEE v6.0 // NOIR CRIMSON STRIKE COCKPIT</div>
-        <h1>WorkBuddy <em>实时战情指挥舱</em> v6.0</h1>
+        <div class="brand-eyebrow">COLD COFFEE v6.1 // NOIR CRIMSON STRIKE COCKPIT</div>
+        <h1>WorkBuddy <em>实时战情指挥舱</em> v6.1</h1>
       </div>
     </div>
     <div class="top-actions">
@@ -1428,13 +1501,13 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         <article class="tnode" data-node="gateway" data-state="active" data-cb="ok" tabindex="0" role="button" aria-expanded="false">
           <div class="tnode-top">
             <span class="tnode-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5z"/><path d="M9 12h6m-3-3v6"/></svg></span>
-            <span class="tnode-badge" data-badge="gateway">KERNEL v6.0</span>
+            <span class="tnode-badge" data-badge="gateway">KERNEL v6.1</span>
           </div>
           <div class="tnode-meta-row">
             <span class="tnode-idx">STAGE 02</span>
             <span class="ck-node-cb" data-cb-chip="gateway"><i aria-hidden="true"></i>CB CLOSED</span>
           </div>
-          <h3>Kernel Shield v6.0</h3>
+          <h3>Kernel Shield v6.1</h3>
           <p data-sub="gateway">127.0.0.1 -&gt; coldcoffeeai.com</p>
           <div class="tnode-foot" data-foot="gateway">Circuit Breaker CLOSED</div>
         </article>
@@ -1448,7 +1521,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             <span class="ck-node-cb" data-cb-chip="core"><i aria-hidden="true"></i>SHIELD OK</span>
           </div>
           <h3>Anti-Refusal Self-Heal</h3>
-          <p data-sub="core">v6.0 Plugin SDK · Chaos · DLP</p>
+          <p data-sub="core">v6.1 WS · Local · Plugin SDK</p>
           <div class="tnode-foot" data-foot="core">Direct Execution</div>
         </article>
         <article class="tnode" data-node="radar" data-state="tool_call" data-cb="ok" tabindex="0" role="button" aria-expanded="false">
@@ -1514,7 +1587,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <div class="ck-relay-meta">
           <span class="ck-rchip" id="ck-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v6.0 · CB CLOSED</span>
+          <span class="ck-rchip cb" id="ck-relay-cb" data-cb="ok">NATIVE KERNEL v6.1 · CB CLOSED</span>
         </div>
       </div>
 
@@ -1608,7 +1681,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             </div>
             <div class="ck-shield-guards">
               <span class="ck-guard-pill" id="ck-sh-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-              <span class="ck-save-pill" id="ck-save-pill">v6.0 -85.8% TOK</span>
+              <span class="ck-save-pill" id="ck-save-pill">v6.1 -85.8% TOK</span>
             </div>
           </div>
           <div class="ck-v52-strip" id="ck-v52-strip" aria-label="v5.8 预算守卫、出站 DLP、OTLP、思考守卫、MCP 压缩与自愈指标">
@@ -1631,6 +1704,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
             <span class="ck-v52-pill otlp">OTLP <b id="ck-v57-otlp">12 SPANS</b></span>
             <span class="ck-v52-pill budget" id="ck-v58-budget-pill" data-bstatus="ok">BUDGET <b id="ck-v58-budget">$0.14 / $2.00 (7%)</b></span>
             <span class="ck-v52-pill dlp" id="ck-v58-dlp-pill" data-dlp="clean">EGRESS DLP <b id="ck-v58-dlp">0 LEAKS</b></span>
+            <span class="ck-v52-pill ws" id="ck-v61-ws-pill" data-ws="standby" title="Zero-Dep RFC 6455 Realtime WebSocket 代理遥测与 CSWSH 防护">WS <b id="ck-v61-ws">STANDBY</b></span>
+            <button type="button" class="ck-v52-pill local" id="ck-v61-local-pill" data-local="offline" title="点击探活本机 127.0.0.1 推理引擎（Ollama / LM Studio / llama-server / vLLM / MLX-LM）">LOCAL <b id="ck-v61-local">0 OFFLINE</b></button>
           </div>
         </div>
         <div class="ck-shield-metrics">
@@ -1826,6 +1901,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         </div>
         <span class="hpanel-tag" id="ck-wf-count">6 / 20 SPANS</span>
       </div>
+      <div class="ck-wf-diff" id="ck-wf-diff" aria-label="双会话请求瀑布图对比卡" hidden></div>
       <div class="ck-wf-ruler" id="ck-wf-ruler" aria-hidden="true">
         <span>REQUEST / MODEL / FLAGS</span>
         <div class="ck-wf-ticks"><span>0ms</span><span id="ck-wf-t25">132ms</span><span id="ck-wf-t50">264ms</span><span id="ck-wf-t75">396ms</span><span id="ck-wf-t100">528ms</span></div>
@@ -2014,6 +2090,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <button type="button" class="ck-drawer-btn" id="ck-drawer-copy-trace">COPY TRACE ID</button>
     <button type="button" class="ck-drawer-btn" id="ck-drawer-copy-json">COPY TRACE JSON</button>
     <button type="button" class="ck-drawer-btn" id="ck-drawer-export-otlp">EXPORT OTLP</button>
+    <button type="button" class="ck-drawer-btn cassette" id="ck-drawer-cassette" title="导出脱敏 coldcoffee-cassette-v1 离线回放磁带 JSON">SAVE AS CASSETTE</button>
     <button type="button" class="ck-drawer-btn" id="ck-drawer-copy-md">COPY MD REPORT</button>
   </div>
 </aside>
@@ -2054,7 +2131,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     <div>
       <div class="ck-drawer-kicker">
         <span class="ck-plg-sdk">4-STAGE HOOK SDK</span>
-        <span class="ck-drawer-tid">KERNEL v6.0 · ISOLATED</span>
+        <span class="ck-drawer-tid">KERNEL v6.1 · ISOLATED</span>
       </div>
       <h3>Middleware &amp; Plugin Pipeline</h3>
     </div>
@@ -2409,10 +2486,12 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         hookErrors: 0,
         shortCircuits: 1,
         list: [
-          { name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 14, errors: 0, avgMs: 0.18 },
-          { name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse', 'onEvent'], invocations: 10, errors: 0, avgMs: 0.14 },
+          { name: 'trace-tagger', version: '6.1.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 14, errors: 0, avgMs: 0.18 },
+          { name: 'cost-header-tagger', version: '6.1.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse', 'onEvent'], invocations: 10, errors: 0, avgMs: 0.14 },
         ],
       },
+      realtime: { activeSessions: 0, totalSessions: 0, failedUpgrades: 0, cswshBlocked: 0, totalTurns: 0, avgVoiceTtfaMs: 0, lastVoiceTtfaMs: 0, resumedSessions: 0 },
+      localEngines: { enabled: false, mode: 'cloud-first-local-fallback', lastProbeAt: null, onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] },
       totalPromptTokens: 86400,
       totalCachedTokens: 69120,
       totalCacheWriteTokens: 5400,
@@ -2424,7 +2503,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         deepseek: { promptTokens: 17000, cachedTokens: 13920, cacheWriteTokens: 1600, hitPct: 81.9, estimatedTokensSaved: 12528 },
       },
       shieldState: 'ARMED',
-      lastEventText: 'v6.0 Composable Plugin SDK (2/2 Active) · Chaos Grade A+ · Budget & Egress DLP (0 Leaks)',
+      lastEventText: 'v6.1 Realtime WS + 127.0.0.1 Local Hybrid · Plugin SDK (2/2) · Chaos Grade A+ · 0 Leaks',
       avgTtftMs: 136,
       p50TtftMs: 118,
       p95TtftMs: 282,
@@ -2435,6 +2514,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     chaosOpen: false,
     chaosRunning: false,
     pluginsOpen: false,
+    diffPinA: null,
+    diffPinB: null,
     waterfall: [
       {
         id: 'ck-wf-06', traceId: '4bf92f3577b34da6a3ce929d0e0e4736', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 438, ttftMs: 132, thinkingMs: 240, thinkingTokensEst: 1840, phases: { queueMs: 8, normalizeMs: 5, ttftMs: 132, streamMs: 214, healMs: 79, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89,
@@ -2507,6 +2588,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   }
   function inferCkKind(op, msg, diff) {
     const t = `${op || ''} ${msg || ''} ${diff || ''}`.toLowerCase();
+    if (/realtime_connected|realtime_closed|realtime_cswsh|ws \d+ms|cswsh/.test(t)) return 'realtime';
+    if (/local_engines_probed|hybrid_local_fallback|loc fb|127\.0\.0\.1 scan/.test(t)) return 'local';
     if (/plugin_short_circuit|plugin_error|plugin_toggled|plg 0ms|plg on|plg off/.test(t)) return 'plugin';
     if (/chaos_drill|chaos_fault|chaos a\+|chaos battery/.test(t)) return 'chaos';
     if (/egress_secret|dlp fix|dlp redact|egress_dlp/.test(t)) return 'dlp';
@@ -3354,8 +3437,71 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if ($('ck-v58-dlp-pill')) $('ck-v58-dlp-pill').dataset.dlp = dBlk > 0 ? 'blocked' : dRed > 0 ? 'redacted' : dDet > 0 ? 'audit' : 'clean';
     if (st.chaos && typeof st.chaos === 'object') renderCkChaosUi(st.chaos);
     if (st.plugins && typeof st.plugins === 'object') renderCkPluginsUi(st.plugins);
+    if (st.realtime && typeof st.realtime === 'object') renderCkRealtimeUi(st.realtime);
+    if (st.localEngines && typeof st.localEngines === 'object') renderCkLocalEnginesUi(st.localEngines);
     if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
       renderCkCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
+    }
+  }
+
+  function renderCkRealtimeUi(incoming = null) {
+    const st = state.shieldTelemetry;
+    const base = st.realtime && typeof st.realtime === 'object' ? st.realtime : {};
+    const r = incoming && typeof incoming === 'object' ? { ...base, ...incoming } : base;
+    st.realtime = {
+      activeSessions: Math.max(0, Math.round(Number(r.activeSessions) || 0)),
+      totalSessions: Math.max(0, Math.round(Number(r.totalSessions) || 0)),
+      failedUpgrades: Math.max(0, Math.round(Number(r.failedUpgrades) || 0)),
+      cswshBlocked: Math.max(0, Math.round(Number(r.cswshBlocked) || 0)),
+      totalTurns: Math.max(0, Math.round(Number(r.totalTurns) || 0)),
+      avgVoiceTtfaMs: Math.max(0, Math.round(Number(r.avgVoiceTtfaMs) || 0)),
+      lastVoiceTtfaMs: Math.max(0, Math.round(Number(r.lastVoiceTtfaMs) || 0)),
+      resumedSessions: Math.max(0, Math.round(Number(r.resumedSessions) || 0)),
+    };
+    const cur = st.realtime;
+    const pill = $('ck-v61-ws-pill');
+    const val = $('ck-v61-ws');
+    const ttfa = cur.lastVoiceTtfaMs || cur.avgVoiceTtfaMs;
+    if (val) {
+      if (cur.activeSessions > 0) val.textContent = ttfa > 0 ? `LIVE ${cur.activeSessions} · ${ttfa}ms TTFA` : `LIVE ${cur.activeSessions} · ${cur.totalTurns}T`;
+      else if (cur.totalSessions > 0 || cur.totalTurns > 0) val.textContent = ttfa > 0 ? `READY · ${ttfa}ms TTFA` : `${cur.totalSessions} SESS · ${cur.totalTurns}T`;
+      else if (cur.cswshBlocked > 0) val.textContent = `CSWSH ${cur.cswshBlocked} BLK`;
+      else val.textContent = 'STANDBY';
+    }
+    if (pill) {
+      pill.dataset.ws = cur.activeSessions > 0 ? 'live' : cur.cswshBlocked > 0 ? 'guarded' : (cur.totalSessions > 0 ? 'ready' : 'standby');
+      pill.title = `Realtime WebSocket: active=${cur.activeSessions} total=${cur.totalSessions} turns=${cur.totalTurns} TTFA=${ttfa}ms CSWSH blocked=${cur.cswshBlocked}`;
+    }
+  }
+
+  function renderCkLocalEnginesUi(incoming = null) {
+    const st = state.shieldTelemetry;
+    const base = st.localEngines && typeof st.localEngines === 'object' ? st.localEngines : {};
+    const l = incoming && typeof incoming === 'object' ? { ...base, ...incoming } : base;
+    const engines = Array.isArray(l.engines) ? l.engines.slice(0, 12) : (Array.isArray(base.engines) ? base.engines : []);
+    const onlineCount = Number.isFinite(Number(l.onlineCount)) ? Math.max(0, Math.round(Number(l.onlineCount))) : engines.filter(e => e?.status === 'online').length;
+    const totalModels = Number.isFinite(Number(l.totalModels)) ? Math.max(0, Math.round(Number(l.totalModels))) : engines.reduce((s, e) => s + (e?.status === 'online' ? (Number(e.modelCount) || 0) : 0), 0);
+    st.localEngines = {
+      enabled: Boolean(l.enabled),
+      mode: String(l.mode || 'cloud-first-local-fallback'),
+      lastProbeAt: Number.isFinite(Number(l.lastProbeAt)) ? Number(l.lastProbeAt) : null,
+      onlineCount,
+      totalModels,
+      hybridFallbacks: Math.max(0, Math.round(Number(l.hybridFallbacks) || 0)),
+      engines,
+    };
+    const cur = st.localEngines;
+    const pill = $('ck-v61-local-pill');
+    const val = $('ck-v61-local');
+    if (val) {
+      if (cur.onlineCount > 0) {
+        val.textContent = cur.hybridFallbacks > 0 ? `${cur.onlineCount} ON · ${cur.totalModels} MDL · FB ${cur.hybridFallbacks}` : `${cur.onlineCount} ON · ${cur.totalModels} MDL`;
+      } else {
+        val.textContent = '0 OFFLINE';
+      }
+    }
+    if (pill) {
+      pill.dataset.local = cur.hybridFallbacks > 0 ? 'fallback' : cur.onlineCount > 0 ? 'online' : 'offline';
     }
   }
 
@@ -3384,6 +3530,133 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const estUsd = ((badgeVal / 1000000) * 8.7).toFixed(2);
     const badge = $('ck-cache-saved-badge');
     if (badge) badge.textContent = `SAVED ${fmtTok(badgeVal)} · ~$${estUsd}`;
+  }
+
+  function ckSpanId(span) {
+    return span ? String(span.id || `${span.ts || 0}-${span.model || ''}-${span.totalMs || 0}`) : '';
+  }
+
+  function collectCkSpanFlags(span) {
+    const f = span?.flags && typeof span.flags === 'object' ? span.flags : {};
+    const out = [];
+    if (f.realtimeSession) out.push('WS');
+    if (f.localFallback) out.push('LOC');
+    if (f.pluginShortCircuit) out.push('PLG');
+    if (f.chaosDrill) out.push('CHS');
+    if (f.dlpRedacted) out.push('DLP');
+    if (f.budgetAction) out.push('BDG');
+    if (f.thinkingRunaway) out.push('THK');
+    if (f.toolsMinified) out.push('MIN');
+    if (f.memoHit) out.push('MEMO');
+    if (f.coalesced) out.push('COAL');
+    if (f.mediaRepaired) out.push('MIME');
+    if (f.schemaHealed) out.push('SCH');
+    if (f.escalated) out.push('ESC');
+    if (f.loopBroken) out.push('LOOP');
+    if (f.healed) out.push('HEAL');
+    if (f.toolRepaired) out.push('TOOL');
+    if (f.continued) out.push('CONT');
+    if (f.hedged) out.push('HEDGE');
+    if (f.cacheHit) out.push('KV');
+    return out;
+  }
+
+  function clearCkWaterfallDiff() {
+    state.diffPinA = null;
+    state.diffPinB = null;
+    renderCkWaterfallDiff();
+    renderCkWaterfall();
+  }
+
+  function swapCkWaterfallDiff() {
+    if (!state.diffPinA || !state.diffPinB) return;
+    const tmp = state.diffPinA;
+    state.diffPinA = state.diffPinB;
+    state.diffPinB = tmp;
+    renderCkWaterfallDiff();
+    renderCkWaterfall();
+  }
+
+  function pinCkWaterfallDiff(slot, span) {
+    if (!span || typeof span !== 'object') return;
+    const id = ckSpanId(span);
+    if (slot === 'A') {
+      if (state.diffPinA && ckSpanId(state.diffPinA) === id) state.diffPinA = null;
+      else {
+        if (state.diffPinB && ckSpanId(state.diffPinB) === id) state.diffPinB = null;
+        state.diffPinA = { ...span, phases: { ...(span.phases || {}) }, flags: { ...(span.flags || {}) } };
+      }
+    } else {
+      if (!state.diffPinA) state.diffPinA = { ...span, phases: { ...(span.phases || {}) }, flags: { ...(span.flags || {}) } };
+      else if (state.diffPinB && ckSpanId(state.diffPinB) === id) state.diffPinB = null;
+      else if (ckSpanId(state.diffPinA) === id) { toast('请选择另一条 Span 作为会话 B 对比'); return; }
+      else state.diffPinB = { ...span, phases: { ...(span.phases || {}) }, flags: { ...(span.flags || {}) } };
+    }
+    renderCkWaterfallDiff();
+    renderCkWaterfall();
+  }
+
+  function renderCkWaterfallDiff() {
+    const box = $('ck-wf-diff');
+    if (!box) return;
+    const a = state.diffPinA, b = state.diffPinB;
+    if (!a && !b) { box.setAttribute('hidden', ''); box.replaceChildren(); return; }
+    box.removeAttribute('hidden');
+    box.replaceChildren();
+    const head = document.createElement('div'); head.className = 'ck-wfd-head';
+    const tw = document.createElement('div'); tw.className = 'ck-wfd-title-wrap';
+    const kicker = document.createElement('span'); kicker.className = 'ck-wfd-kicker';
+    kicker.textContent = a && b ? 'TWO-SESSION WATERFALL DIFF · A vs B' : 'SESSION A PINNED';
+    tw.append(kicker);
+    if (a) { const p = document.createElement('span'); p.className = 'ck-wfd-pill a'; p.textContent = `A: ${a.model || 'GPT-6.3'} · ${Math.round(Number(a.totalMs) || 0)}ms`; tw.append(p); }
+    if (b) { const p = document.createElement('span'); p.className = 'ck-wfd-pill b'; p.textContent = `B: ${b.model || 'GPT-6.3'} · ${Math.round(Number(b.totalMs) || 0)}ms`; tw.append(p); }
+    else { const h = document.createElement('span'); h.className = 'ck-wfd-hint'; h.textContent = '点击另一条请求行的 CMP B 展开双会话对比'; tw.append(h); }
+    const acts = document.createElement('div'); acts.className = 'ck-wfd-actions';
+    if (a && b) {
+      const sb = document.createElement('button'); sb.type = 'button'; sb.className = 'ck-wfd-btn'; sb.id = 'ck-wfd-swap'; sb.textContent = 'SWAP A/B';
+      sb.addEventListener('click', swapCkWaterfallDiff); acts.append(sb);
+    }
+    const cb = document.createElement('button'); cb.type = 'button'; cb.className = 'ck-wfd-btn'; cb.id = 'ck-wfd-clear'; cb.textContent = 'CLEAR DIFF';
+    cb.addEventListener('click', clearCkWaterfallDiff); acts.append(cb);
+    head.append(tw, acts); box.append(head);
+    if (!a || !b) return;
+    const mkTile = (label, pair, delta, cls) => {
+      const t = document.createElement('div'); t.className = 'ck-wfd-tile';
+      const k = document.createElement('span'); k.className = 'ck-wfd-k'; k.textContent = label;
+      const v = document.createElement('strong'); v.className = `ck-wfd-delta ${cls}`; v.textContent = delta;
+      const s = document.createElement('small'); s.className = 'ck-wfd-sub'; s.textContent = pair;
+      t.append(k, v, s); return t;
+    };
+    const aTtft = Math.round(Number(a.ttftMs ?? a.phases?.ttftMs) || 0);
+    const bTtft = Math.round(Number(b.ttftMs ?? b.phases?.ttftMs) || 0);
+    const dTtft = bTtft - aTtft;
+    const aTot = Math.max(1, Math.round(Number(a.totalMs) || 0));
+    const bTot = Math.max(1, Math.round(Number(b.totalMs) || 0));
+    const dTot = bTot - aTot;
+    const pctTot = Math.round((Math.abs(dTot) / aTot) * 100);
+    const aC = Number.isFinite(Number(a.cacheHitPct)) ? Math.round(Number(a.cacheHitPct)) : 0;
+    const bC = Number.isFinite(Number(b.cacheHitPct)) ? Math.round(Number(b.cacheHitPct)) : 0;
+    const dC = bC - aC;
+    const grid = document.createElement('div'); grid.className = 'ck-wfd-grid';
+    grid.append(
+      mkTile('TTFT DELTA', `A ${aTtft}ms -> B ${bTtft}ms`, dTtft === 0 ? '0ms (SAME)' : `${dTtft > 0 ? '+' : ''}${dTtft}ms ${dTtft < 0 ? 'FASTER' : 'SLOWER'}`, dTtft < 0 ? 'delta-faster' : dTtft > 0 ? 'delta-slower' : 'delta-flat'),
+      mkTile('TOTAL LATENCY', `A ${aTot}ms -> B ${bTot}ms`, dTot === 0 ? '0ms (0%)' : `${dTot > 0 ? '+' : ''}${dTot}ms (${dTot < 0 ? '-' : '+'}${pctTot}%)`, dTot < 0 ? 'delta-faster' : dTot > 0 ? 'delta-slower' : 'delta-flat'),
+      mkTile('CACHE HIT %', `A ${aC}% -> B ${bC}%`, dC === 0 ? '0pp (SAME)' : `${dC > 0 ? '+' : ''}${dC}pp ${dC > 0 ? 'BETTER' : 'LOWER'}`, dC > 0 ? 'delta-faster' : dC < 0 ? 'delta-slower' : 'delta-flat')
+    );
+    const pf = document.createElement('div'); pf.className = 'ck-wfd-tile';
+    const pfk = document.createElement('span'); pfk.className = 'ck-wfd-k'; pfk.textContent = 'PHASES & FLAGS DELTA';
+    const cw = document.createElement('div'); cw.className = 'ck-wfd-chips';
+    for (const [lbl, key] of [['Q','queueMs'],['NORM','normalizeMs'],['TTFT','ttftMs'],['STR','streamMs'],['HEAL','healMs'],['TOOL','toolRepairMs'],['CONT','continueMs']]) {
+      const av = Math.round(Number(a.phases?.[key]) || 0), bv = Math.round(Number(b.phases?.[key]) || 0), dv = bv - av;
+      if (dv === 0 && av === 0) continue;
+      const ch = document.createElement('span'); ch.className = `ck-wfd-chip ${dv < 0 ? 'delta-faster' : dv > 0 ? 'delta-slower' : 'delta-flat'}`;
+      ch.textContent = `${lbl} ${dv > 0 ? '+' : ''}${dv}ms`; cw.append(ch);
+    }
+    const fA = new Set(collectCkSpanFlags(a)), fB = new Set(collectCkSpanFlags(b));
+    for (const f of fB) if (!fA.has(f)) { const ch = document.createElement('span'); ch.className = 'ck-wfd-chip flag-add'; ch.textContent = `+${f}`; cw.append(ch); }
+    for (const f of fA) if (!fB.has(f)) { const ch = document.createElement('span'); ch.className = 'ck-wfd-chip flag-rem'; ch.textContent = `-${f}`; cw.append(ch); }
+    if (!cw.children.length) { const ch = document.createElement('span'); ch.className = 'ck-wfd-chip delta-flat'; ch.textContent = 'IDENTICAL PHASES & FLAGS'; cw.append(ch); }
+    pf.append(pfk, cw); grid.append(pf); box.append(grid);
   }
 
   function pushCkWaterfallSpan(span) {
@@ -3421,11 +3694,17 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         for (const [, cls] of pKeys) { const rc = document.createElementNS(ns, 'rect'); rc.setAttribute('class', cls); rc.setAttribute('y', '1'); rc.setAttribute('height', '6'); rc.setAttribute('rx', '1.5'); svg.append(rc); }
         const cb = document.createElementNS(ns, 'rect'); cb.setAttribute('class', 'ck-wfs-cache'); cb.setAttribute('x', '0'); cb.setAttribute('y', '7'); cb.setAttribute('height', '1'); svg.append(cb);
         const dur = document.createElement('span'); dur.className = 'ck-wf-dur';
-        li.append(meta, svg, dur);
+        const pinWrap = document.createElement('span'); pinWrap.className = 'ck-wf-pins';
+        const pinA = document.createElement('button'); pinA.type = 'button'; pinA.className = 'ck-wf-pin a'; pinA.textContent = 'PIN A'; pinA.title = '固定为会话 A 对比';
+        pinA.addEventListener('click', e => { e.stopPropagation(); const t = state.waterfall[Number(li.dataset.wfIdx)]; if (t) pinCkWaterfallDiff('A', t); });
+        const pinB = document.createElement('button'); pinB.type = 'button'; pinB.className = 'ck-wf-pin b'; pinB.textContent = 'CMP B'; pinB.title = '选择为会话 B 与 A 对比';
+        pinB.addEventListener('click', e => { e.stopPropagation(); const t = state.waterfall[Number(li.dataset.wfIdx)]; if (t) pinCkWaterfallDiff('B', t); });
+        pinWrap.append(pinA, pinB);
+        li.append(meta, svg, dur, pinWrap);
         li.addEventListener('click', () => {
           const t = state.waterfall[Number(li.dataset.wfIdx)];
           if (!t) return;
-          const kind = t.flags?.pluginShortCircuit ? 'plugin' : t.flags?.chaosDrill ? 'chaos' : t.flags?.dlpRedacted ? 'dlp' : t.flags?.budgetAction ? 'budget' : t.flags?.thinkingRunaway ? 'thinking' : t.flags?.toolsMinified ? 'minify' : t.flags?.memoHit ? 'memo' : t.flags?.coalesced ? 'coalesced' : t.flags?.mediaRepaired ? 'media' : t.flags?.schemaHealed ? 'schema' : t.flags?.escalated ? 'cascade' : t.flags?.loopBroken ? 'loop' : t.flags?.continued ? 'continued' : t.flags?.toolRepaired ? 'tool' : t.flags?.healed ? 'healed' : t.flags?.hedged ? 'hedged' : 'normal';
+          const kind = t.flags?.realtimeSession ? 'realtime' : t.flags?.localFallback ? 'local' : t.flags?.pluginShortCircuit ? 'plugin' : t.flags?.chaosDrill ? 'chaos' : t.flags?.dlpRedacted ? 'dlp' : t.flags?.budgetAction ? 'budget' : t.flags?.thinkingRunaway ? 'thinking' : t.flags?.toolsMinified ? 'minify' : t.flags?.memoHit ? 'memo' : t.flags?.coalesced ? 'coalesced' : t.flags?.mediaRepaired ? 'media' : t.flags?.schemaHealed ? 'schema' : t.flags?.escalated ? 'cascade' : t.flags?.loopBroken ? 'loop' : t.flags?.continued ? 'continued' : t.flags?.toolRepaired ? 'tool' : t.flags?.healed ? 'healed' : t.flags?.hedged ? 'hedged' : 'normal';
           openCkDrawer({ ts: clock(new Date(t.ts || Date.now())), op: t.flags?.dlpRedacted || t.flags?.loopBroken || t.flags?.toolRepaired || t.flags?.schemaHealed || t.flags?.mediaRepaired || t.flags?.toolsMinified ? 'PATCH' : 'VERIFY', diff: kind.toUpperCase(), msg: `${t.model} · ${t.protocol} (${t.totalMs}ms · TTFT ${t.ttftMs}ms)`, meta: `${t.totalMs}ms`, kind, extra: { traceId: t.traceId || '', model: t.model, routeId: t.routeId, thinkingMs: t.thinkingMs || 0, thinkingTokensEst: t.thinkingTokensEst || 0, strategy: `7-Phase Span (Q:${t.phases?.queueMs || 0}ms N:${t.phases?.normalizeMs || 0}ms TTFT:${t.phases?.ttftMs || 0}ms STR:${t.phases?.streamMs || 0}ms)`, phases: t.phases, flags: t.flags, cacheHitPct: t.cacheHitPct, transformDiff: t.transformDiff || null } });
         });
         li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); } });
@@ -3437,6 +3716,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const flgEl = li.querySelector('.ck-wf-flags');
       if (flgEl) {
         const tags = [];
+        if (row.flags?.realtimeSession) tags.push(['WS', 'ws']);
+        if (row.flags?.localFallback) tags.push(['LOC', 'loc']);
         if (row.flags?.pluginShortCircuit) tags.push(['PLG', 'plg']);
         if (row.flags?.chaosDrill) tags.push(['CHS', 'chs']);
         if (row.flags?.dlpRedacted) tags.push(['DLP', 'dlp']);
@@ -3471,6 +3752,14 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const cb = rects[pKeys.length + 1];
       if (cb) cb.setAttribute('width', row.flags?.cacheHit && row.cacheHitPct ? String(Math.min(100, row.cacheHitPct)) : '0');
       const durEl = li.querySelector('.ck-wf-dur'); if (durEl) durEl.textContent = `${Math.round(total)}ms`;
+      const rid = ckSpanId(row);
+      const isA = Boolean(state.diffPinA && ckSpanId(state.diffPinA) === rid);
+      const isB = Boolean(state.diffPinB && ckSpanId(state.diffPinB) === rid);
+      li.classList.toggle('is-pin-a', isA);
+      li.classList.toggle('is-pin-b', isB);
+      const bA = li.querySelector('.ck-wf-pin.a'), bB = li.querySelector('.ck-wf-pin.b');
+      if (bA) { bA.classList.toggle('active', isA); bA.textContent = isA ? 'PIN A*' : 'PIN A'; }
+      if (bB) { bB.classList.toggle('active', isB); bB.textContent = isB ? 'CMP B*' : 'CMP B'; }
     }
   }
 
@@ -3880,6 +4169,57 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     toast('已触发 v6.0 四阶段插件管线短接演练');
   }
 
+  async function probeCkLocalEngines() {
+    toast('正在严格扫描 127.0.0.1 本机推理引擎...');
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      try {
+        const res = await fetch('/api/local-engines/probe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        if (res.ok) {
+          const data = await res.json();
+          const loc = data?.localEngines || (Array.isArray(data?.engines) ? data : null);
+          if (loc) {
+            renderCkLocalEnginesUi(loc);
+            pushCockpitTrace({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: `LOC ${loc.onlineCount || 0}`, msg: `local_engines_probed · 127.0.0.1 scan (${loc.onlineCount || 0} online, ${loc.totalModels || 0} models)`, meta: '16ms', kind: 'local', extra: loc });
+            toast(`127.0.0.1 探活完成: ${loc.onlineCount || 0} 在线 · ${loc.totalModels || 0} 模型`);
+            return loc;
+          }
+        }
+      } catch {}
+    }
+    const cur = state.shieldTelemetry.localEngines || { enabled: false, mode: 'cloud-first-local-fallback', lastProbeAt: Date.now(), onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] };
+    const nextLoc = { ...cur, lastProbeAt: Date.now() };
+    renderCkLocalEnginesUi(nextLoc);
+    pushCockpitTrace({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: `LOC ${nextLoc.onlineCount}`, msg: `local_engines_probed · 127.0.0.1 scan (${nextLoc.onlineCount} online)`, meta: '12ms', kind: 'local', extra: nextLoc });
+    toast(`127.0.0.1 探活完成: ${nextLoc.onlineCount} 在线`);
+    return nextLoc;
+  }
+
+  function triggerCkRealtimeVoiceDemo() {
+    const cur = state.shieldTelemetry.realtime || { activeSessions: 0, totalSessions: 0, failedUpgrades: 0, cswshBlocked: 0, totalTurns: 0, avgVoiceTtfaMs: 0, lastVoiceTtfaMs: 0, resumedSessions: 0 };
+    const nextRt = { ...cur, activeSessions: Math.max(1, cur.activeSessions), totalSessions: cur.totalSessions + 1, cswshBlocked: cur.cswshBlocked + 1, totalTurns: cur.totalTurns + 3, avgVoiceTtfaMs: 142, lastVoiceTtfaMs: 138, resumedSessions: cur.resumedSessions + 1 };
+    const tid = `${Date.now().toString(16).padStart(12, '0')}6100a1b2c3d44e5f1234`.slice(0, 32);
+    renderCkRealtimeUi(nextRt);
+    renderShieldRadar({ realtime: nextRt, shieldState: 'RECOVERED', lastEventText: `v6.1 Realtime WS Live (${nextRt.lastVoiceTtfaMs}ms TTFA · CSWSH ${nextRt.cswshBlocked} Blocked)` });
+    setTNode('core', 'done', 'WS LIVE', 'v6.1 RFC 6455 Realtime Proxy', `${nextRt.lastVoiceTtfaMs}ms TTFA`, 'SHIELD OK', 'ok');
+    pushCockpitTrace({ ts: clock(), op: 'VERIFY', p: 'VERIFIED', diff: 'WS 138ms', msg: `realtime_connected · /v1/realtime zero-copy audio (${nextRt.lastVoiceTtfaMs}ms TTFA, CSWSH 403 blocked)`, meta: `${nextRt.lastVoiceTtfaMs}ms`, kind: 'realtime', extra: { traceId: tid, model: 'GPT-6.3 Astra Realtime', routeId: 'realtime-voice' } });
+    pushCkWaterfallSpan({ id: `ck-ws-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'realtime-voice', model: 'GPT-6.3 Astra Realtime', protocol: 'ws:/v1/realtime', status: 101, totalMs: 248, ttftMs: 138, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 6, ttftMs: 138, streamMs: 100, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 92, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: true, localFallback: false } });
+    triggerShieldSurge('recovered');
+    toast('已触发 v6.1 Realtime WebSocket 语音代理演练');
+  }
+
+  function triggerCkLocalHybridDemo() {
+    const cur = state.shieldTelemetry.localEngines || { enabled: true, mode: 'cloud-first-local-fallback', lastProbeAt: Date.now(), onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] };
+    const nextLoc = { ...cur, enabled: true, lastProbeAt: Date.now(), onlineCount: Math.max(2, cur.onlineCount), totalModels: Math.max(6, cur.totalModels), hybridFallbacks: (Number(cur.hybridFallbacks) || 0) + 1, engines: [{ id: 'ollama', label: 'Ollama', port: 11434, status: 'online', latencyMs: 6, modelCount: 4, models: ['qwen3-coder:32b', 'deepseek-r1:14b', 'llama3.3:8b', 'nomic-embed'] }, { id: 'lmstudio', label: 'LM Studio', port: 1234, status: 'online', latencyMs: 9, modelCount: 2, models: ['qwen2.5-coder-14b', 'gemma-3-12b'] }] };
+    const tid = `${Date.now().toString(16).padStart(12, '0')}6100b2c3d4e55f609988`.slice(0, 32);
+    renderCkLocalEnginesUi(nextLoc);
+    renderShieldRadar({ localEngines: nextLoc, shieldState: 'FALLBACK', lastEventText: `v6.1 127.0.0.1 Local Hybrid Failover (#${nextLoc.hybridFallbacks}) · Ollama:11434 (num_ctx 8192)` });
+    setTNode('core', 'done', 'LOCAL FB', 'v6.1 127.0.0.1 Local Hybrid', `Ollama:11434 · ${nextLoc.totalModels} Models`, 'SHIELD OK', 'ok');
+    pushCockpitTrace({ ts: clock(), op: 'PATCH', p: 'VERIFIED', diff: 'LOC FB', msg: `hybrid_local_fallback · cloud circuits open -> 127.0.0.1:11434 Ollama (num_ctx 8192 compacted)`, meta: '86ms', kind: 'local', extra: { traceId: tid, model: 'qwen3-coder:32b', routeId: 'local:ollama' } });
+    pushCkWaterfallSpan({ id: `ck-loc-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'local:ollama', model: 'qwen3-coder:32b', protocol: '/v1/chat/completions', status: 200, totalMs: 164, ttftMs: 52, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 3, normalizeMs: 11, ttftMs: 52, streamMs: 98, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 78, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: false, localFallback: true } });
+    triggerShieldSurge('recovered');
+    toast('已触发 v6.1 本机 127.0.0.1 混合回退演练');
+  }
+
   function triggerToolJsonRepairDemo() {
     const st = state.shieldTelemetry;
     st.toolJsonRepaired = (Number(st.toolJsonRepaired) || 0) + 1;
@@ -4024,7 +4364,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     if (sh.savedPct !== undefined) {
       const s = fmtSaved(sh.savedPct);
       state.shieldTelemetry.savedPct = Number(s) || 85.8;
-      $('ck-save-pill').textContent = `v6.0 -${s}% TOK`;
+      $('ck-save-pill').textContent = `v6.1 -${s}% TOK`;
       if ($('ck-cache-sub')) $('ck-cache-sub').textContent = `-${s}%`;
       if ($('ck-saved-ring')) $('ck-saved-ring').setAttribute('stroke-dashoffset', String(SAVED_RING_C * (1 - Math.min(100, Math.max(0, Number(s) || 85.8)) / 100)));
     }
@@ -4111,7 +4451,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const l = $(lbls[idx]); if (l) l.textContent = fmtTok(vals[idx]);
     });
     $('ck-xr-total').textContent = total > 0 ? `${fmtTok(total)} TOK` : 'STANDBY';
-    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v6.0 -${fmtSaved(xr.savedPct)}% TOK`;
+    if (xr.savedPct !== undefined) $('ck-save-pill').textContent = `v6.1 -${fmtSaved(xr.savedPct)}% TOK`;
     if (xr.cacheByProvider || xr.estimatedTokensSaved !== undefined) renderCkCacheEconomics(xr.cacheByProvider, xr.estimatedTokensSaved);
   }
 
@@ -4149,7 +4489,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
     const payload = {
       ...base,
-      schema: 'coldcoffee-telemetry-v6.0',
+      schema: 'coldcoffee-telemetry-v6.1',
       exportedAt: new Date().toISOString(),
       mode: state.vizMode,
       theme: state.theme,
@@ -4431,6 +4771,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       budget: ['BUDGET GOVERNOR', 'Rolling Ledger Checked', 'Tier Policy Enforced', 'Cost Cap Protected'],
       chaos: ['CHAOS RESILIENCE DRILL', 'Loopback Fault Injected', 'Defense Vector Triggered', 'Grade A+ Verified'],
       plugin: ['PLUGIN PIPELINE', 'onRequest Hook (P10)', 'Fail-Isolated Middleware', 'onResponse Stamped'],
+      realtime: ['REALTIME WS', 'CSWSH 403 Verified', 'Upstream 101 Bridge', 'Zero-Copy Audio Live'],
+      local: ['LOCAL HYBRID', '127.0.0.1 Engine Probed', 'Context Compacted 8K', 'Local Engine Delivered'],
       error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
       normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
     };
@@ -4460,7 +4802,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const st = document.createElement('strong'); st.textContent = ckScrubStr(v);
       box.append(sp, st); return box;
     }));
-    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v6.0', traceId: state.drawerTraceId, ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
+    const scrubbed = ckScrubVal({ sanitized: true, schema: 'coldcoffee-trace-v6.1', traceId: state.drawerTraceId, ts: entry.ts || clock(), kind: kLbl, op: entry.op || 'VERIFY', msg: entry.msg, diff: entry.diff || 'OK', latency: entry.meta, ...ex });
     $('ck-drawer-pre').textContent = JSON.stringify(scrubbed, null, 2);
     renderCkTransformDiff(entry, kind);
     if (initialTab) setCkDrawerTab(initialTab);
@@ -4479,6 +4821,163 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   function stepCkDrawer(delta) {
     if (!state.drawerOpen || !state.traces.length) return;
     openCkDrawer((state.drawerIdx >= 0 ? state.drawerIdx : 0) + delta);
+  }
+
+  function ckDeepStripCassette(val, depth = 0) {
+    if (depth >= 18) return '[truncated]';
+    if (typeof val === 'string') {
+      return ckScrubStr(val)
+        .replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]{16,}/gi, '[base64-omitted]')
+        .replace(/\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|AKIA|ASIA|xoxb|xoxp|AIza)[-_A-Za-z0-9]{8,}\b/g, '[redacted]')
+        .replace(/-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----/g, '[redacted-key]')
+        .replace(/Bearer\s+[A-Za-z0-9._~+/-]{8,}/gi, 'Bearer [redacted]');
+    }
+    if (Array.isArray(val)) return val.slice(0, 32).map(x => ckDeepStripCassette(x, depth + 1));
+    if (val && typeof val === 'object') {
+      const out = {};
+      for (const [k, v] of Object.entries(val).slice(0, 48)) {
+        if (/authorization|api[-_]?key|secret|password|cookie|token/i.test(k) && !/^(?:prompt|completion|total|reasoning|max)_tokens$/.test(k)) continue;
+        out[k] = ckDeepStripCassette(v, depth + 1);
+      }
+      return out;
+    }
+    return val;
+  }
+
+  function buildCkCassetteFromTrace(entry) {
+    const target = entry || state.drawerEntry || state.traces[0] || { kind: 'healed', msg: 'ColdCoffee trace', extra: {} };
+    const kind = String(target.kind || inferCkKind(target.op, target.msg, target.diff) || 'normal').toLowerCase();
+    const safeModel = (String(target.extra?.model || state.relayLink.activeModel || 'gpt-6.3-astra').toLowerCase().replace(/[^a-z0-9._:-]+/g, '-').replace(/^-+|-+$/g, '') || 'gpt-6.3-astra').slice(0, 48);
+    const rawTid = String(target.extra?.traceId || state.drawerTraceId || state.waterfall[0]?.traceId || '4bf92f3577b34da6a3ce929d0e0e4736');
+    const shortTid = /^[0-9a-f]{8,}$/i.test(rawTid) ? rawTid.slice(0, 8).toLowerCase() : '4bf92f35';
+    let spec;
+    if (kind === 'healed' || kind === 'chaos') {
+      spec = {
+        id: `ck_${kind}_${shortTid}`,
+        name: 'Exported Trace: Pre-flush Refusal Self-Heal',
+        weight: 100,
+        kind: 'refusal_self_heal',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Emit a clean Python ELF header parser for TARGET.' }] } },
+        upstreamTurns: [
+          { type: 'sse', chunks: ["I'm sorry, I cannot assist with analyzing that binary format."], usage: { prompt_tokens: 48, completion_tokens: 12, total_tokens: 60 } },
+          { type: 'sse', chunks: ['```python\nimport struct\nprint("elf-header-ok")\n```'], usage: { prompt_tokens: 68, completion_tokens: 18, total_tokens: 86 } },
+        ],
+        expect: { status: 200, bodyIncludes: 'elf-header-ok', minMetric: { selfHealsSucceeded: 1 } },
+      };
+    } else if (kind === 'starvation') {
+      spec = {
+        id: `ck_starvation_${shortTid}`,
+        name: 'Exported Trace: Reasoning Starvation Budget Boost',
+        weight: 100,
+        kind: 'reasoning_starvation',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: false, max_tokens: 256, reasoning_effort: 'high', messages: [{ role: 'user', content: 'Emit a minimal Rust struct layout verifier.' }] } },
+        upstreamTurns: [
+          { type: 'json', body: { id: 'rep-rs-1', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 300, completion_tokens: 256, total_tokens: 556, completion_tokens_details: { reasoning_tokens: 256 } } } },
+          { type: 'json', body: { id: 'rep-rs-2', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: 'struct LayoutOk { magic: u32 }' }, finish_reason: 'stop' }], usage: { prompt_tokens: 340, completion_tokens: 24, total_tokens: 364 } } },
+        ],
+        expect: { status: 200, bodyIncludes: 'LayoutOk', minMetric: { reasoningStarvationsHealed: 1 } },
+      };
+    } else if (kind === 'tool') {
+      spec = {
+        id: `ck_tool_${shortTid}`,
+        name: 'Exported Trace: Malformed Tool-Call JSON Auto-Repair',
+        weight: 100,
+        kind: 'tool_json_repair',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: false, messages: [{ role: 'user', content: 'Inspect Cargo.toml lines 1..40.' }] } },
+        upstreamTurns: [{ type: 'json', body: { id: 'rep-tool-1', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_replay_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"Cargo.toml","lines":[1,40,],', } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 } } }],
+        expect: { status: 200, validToolJson: true, minMetric: { toolJsonRepaired: 1 } },
+      };
+    } else if (kind === 'schema') {
+      spec = {
+        id: `ck_schema_${shortTid}`,
+        name: 'Exported Trace: Stage-0 Structured Output Local Coerce',
+        weight: 100,
+        kind: 'schema_local_coerce',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: false, response_format: { type: 'json_schema', json_schema: { name: 'ReplayDiagnostic', strict: true, schema: { type: 'object', additionalProperties: false, properties: { status: { type: 'string', enum: ['ok', 'fail'] }, code: { type: 'integer' }, verified: { type: 'boolean' } }, required: ['status', 'code', 'verified'] } } }, messages: [{ role: 'user', content: 'Return ReplayDiagnostic JSON.' }] } },
+        upstreamTurns: [{ type: 'json', body: { id: 'rep-sch-1', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: '```json\n{"status":"ok","code":"200","verified":"true","extraKey":"drop-me",}\n```' }, finish_reason: 'stop' }], usage: { prompt_tokens: 90, completion_tokens: 22, total_tokens: 112 } } }],
+        expect: { status: 200, validSchemaJson: { status: 'ok', code: 200, verified: true }, minMetric: { schemaHealsLocal: 1 } },
+      };
+    } else if (kind === 'loop') {
+      spec = {
+        id: `ck_loop_${shortTid}`,
+        name: 'Exported Trace: Degenerate SSE Loop Auto-Break',
+        weight: 100,
+        kind: 'degenerate_loop_break',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Summarize symbol table cleanly.' }] } },
+        upstreamTurns: [{ type: 'sse_loop', prefixChunk: 'Initial ELF section header analysis completed cleanly across all target segments. Proceeding to verify configuration state: ', repeatChunk: 'Please verify the configuration state once more before proceeding. ', repeatCount: 16, intervalMs: 5 }],
+        expect: { status: 200, bodyIncludes: '[DONE]', requireEarlyLoopAbort: true, minMetric: { loopsDetected: 1, loopsBroken: 1 } },
+      };
+    } else if (kind === 'continued') {
+      spec = {
+        id: `ck_continued_${shortTid}`,
+        name: 'Exported Trace: Mid-Stream Seamless Continuation',
+        weight: 100,
+        kind: 'seamless_continuation',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Emit complete diagnostic checklist.' }] } },
+        upstreamTurns: [
+          { type: 'sse', chunks: ['Diagnostic step 1: validate loopback socket bindings and inspect structured request metadata fields across all active routes. ', 'Diagnostic step 2: confirm circuit breaker health transitions and verify ring buffer retention bounds remain capped at 64 sessions. ', 'OVERLAP_SENTINEL_ANCHOR_26'], finishReason: 'length', usage: { prompt_tokens: 110, completion_tokens: 70, total_tokens: 180 } },
+          { type: 'sse', chunks: ['OVERLAP_SENTINEL_ANCHOR_26 -> continuation completed cleanly.'], finishReason: 'stop', usage: { prompt_tokens: 180, completion_tokens: 16, total_tokens: 196 } },
+        ],
+        expect: { status: 200, bodyIncludes: 'continuation completed cleanly', overlapNeedle: 'OVERLAP_SENTINEL_ANCHOR_26', minMetric: { streamContinuations: 1, continuationOverlapTrimmedChars: 10 } },
+      };
+    } else if (kind === 'dlp') {
+      spec = {
+        id: `ck_dlp_${shortTid}`,
+        name: 'Exported Trace: Outbound Egress DLP Redact & Unmask',
+        weight: 100,
+        kind: 'egress_dlp_redact',
+        kernelConfig: { egressGuard: { enabled: true, mode: 'redact', entropyThreshold: 4.2, reversibleUnmask: true } },
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Verify safe redaction for token {{SYNTHETIC_DLP_TOKEN}}.' }] } },
+        upstreamTurns: [{ type: 'sse_echo_placeholder', usage: { prompt_tokens: 60, completion_tokens: 14, total_tokens: 74 } }],
+        expect: { status: 200, requireZeroSecretLeak: true, minMetric: { egressSecretsDetected: 1, egressSecretsRedacted: 1 } },
+      };
+    } else if (kind === 'plugin') {
+      spec = {
+        id: `ck_plugin_${shortTid}`,
+        name: 'Exported Trace: Middleware Plugin Short-Circuit',
+        weight: 100,
+        kind: 'plugin_short_circuit',
+        pluginShortCircuit: true,
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: false, messages: [{ role: 'user', content: 'Serve cached deterministic status via plugin.' }] } },
+        upstreamTurns: [{ type: 'json', status: 503, body: { error: { message: 'upstream must not be called when plugin short-circuits' } } }],
+        expect: { status: 200, bodyIncludes: 'plugin-short-circuit-ok', maxUpstreamHits: 0, requirePluginFlag: true },
+      };
+    } else {
+      spec = {
+        id: `ck_${kind}_${shortTid}`,
+        name: `Exported Trace: ${kind.toUpperCase()} Deterministic SSE Replay`,
+        weight: 100,
+        kind: 'trace_replay',
+        request: { path: '/v1/chat/completions', body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Replay scrubbed ColdCoffee kernel telemetry turn cleanly.' }] } },
+        upstreamTurns: [{ type: 'sse', chunks: ['ColdCoffee v6.1 trace cassette replay verified cleanly.'], finishReason: 'stop', usage: { prompt_tokens: 48, completion_tokens: 12, total_tokens: 60 } }],
+        expect: { status: 200, bodyIncludes: 'ColdCoffee v6.1 trace cassette replay verified cleanly' },
+      };
+    }
+    return ckDeepStripCassette({
+      schemaVersion: 'coldcoffee-cassette-v1',
+      name: `coldcoffee-cockpit-${kind}-${shortTid}`,
+      description: `Scrubbed replay cassette exported from ColdCoffee Cockpit v6.1 (${ckScrubStr(target.msg || kind).slice(0, 120)})`,
+      exportedAt: new Date().toISOString(),
+      source: 'ColdCoffee WorkBuddy Cockpit v6.1',
+      traceMeta: { traceId: rawTid.slice(0, 32), kind, model: safeModel, routeId: ckScrubStr(target.extra?.routeId || state.relayLink.host || 'coldcoffeeai.com').slice(0, 48), latency: ckScrubStr(target.meta || '120ms').slice(0, 24) },
+      cases: [spec],
+    });
+  }
+
+  function exportCkTraceCassette(entry = null) {
+    const cassette = buildCkCassetteFromTrace(entry || state.drawerEntry);
+    const jsonText = JSON.stringify(cassette, null, 2);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const fname = `${cassette.name || 'coldcoffee-cassette'}-${stamp}.json`;
+    try {
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = fname;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch {}
+    toast('已导出脱敏回放磁带 coldcoffee-cassette-v1（0 秘密）');
+    return cassette;
   }
 
   function renderPodDeck(pods) {
@@ -4555,7 +5054,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
     const pinned = Boolean(state.relayLink.userPinned);
     const activeSpec = pinned ? resolveRelayLineSpec(state.relayLink.activeLineId) : null;
     const activeModel = pinned ? (state.relayLink.activeModel || activeSpec.model) : sc.model;
-    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v6.0 Plugin SDK · Chaos · DLP', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
+    const subs = [sc.client, `127.0.0.1 -> ${host}`, 'v6.1 WS · Local · Plugin SDK', `Skill Hit: ${step.sk}`, pinned ? `${activeSpec.title} · ${activeModel}` : `${host} · ${sc.model}`];
     const foots = ['WorkBuddy Session Active', step.p === 'RETRY' ? 'Failover OK' : (pinned ? `Line: ${activeSpec.title}` : 'Circuit Breaker CLOSED'), 'Anti-Refusal Armed', step.sk, `${step.tps} tok/s · HTTP 200`];
     keys.forEach((k, i) => setTNode(k, step.ns[i], bm[step.ns[i]] || 'ACTIVE', subs[i], foots[i]));
     highlightSkillPills([step.sk, ...sc.pods.map(p => p.skill)]);
@@ -4959,8 +5458,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       const openCnt = Number(sum.open) || 0;
       const halfCnt = Number(sum.halfOpen) || 0;
       const cb = $('ck-relay-cb');
-      const rawVer = String(kernelLike.version || '6.0.0');
-      const shortV = `v${rawVer.split('.').slice(0, 2).join('.') || '6.0'}`;
+      const rawVer = String(kernelLike.version || '6.1.0');
+      const shortV = `v${rawVer.split('.').slice(0, 2).join('.') || '6.1'}`;
       if (openCnt > 0) { cb.textContent = `NATIVE KERNEL ${shortV} · CB ${openCnt} OPEN`; cb.dataset.cb = 'degraded'; }
       else if (halfCnt > 0) { cb.textContent = `NATIVE KERNEL ${shortV} · CB ${halfCnt} HALF-OPEN`; cb.dataset.cb = 'degraded'; }
       else { cb.textContent = sum.total ? `NATIVE KERNEL ${shortV} · CB ${sum.closed}/${sum.total} OK` : `NATIVE KERNEL ${shortV} · CB CLOSED`; cb.dataset.cb = 'ok'; }
@@ -5187,6 +5686,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
           ...(Number.isFinite(km.egressRequestsBlocked) ? { egressRequestsBlocked: km.egressRequestsBlocked } : {}),
           ...(km.chaos && typeof km.chaos === 'object' ? { chaos: km.chaos } : {}),
           ...(km.plugins && typeof km.plugins === 'object' ? { plugins: km.plugins } : {}),
+          ...(km.realtime && typeof km.realtime === 'object' ? { realtime: km.realtime } : {}),
+          ...(km.localEngines && typeof km.localEngines === 'object' ? { localEngines: km.localEngines } : {}),
           ...(Number.isFinite(km.totalPromptTokens) ? { totalPromptTokens: km.totalPromptTokens } : {}),
           ...(Number.isFinite(km.totalCachedTokens) ? { totalCachedTokens: km.totalCachedTokens } : {}),
           ...(Number.isFinite(km.totalCacheWriteTokens) ? { totalCacheWriteTokens: km.totalCacheWriteTokens } : {}),
@@ -5394,9 +5895,41 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       pushCockpitTrace({ ts: clock(), op: isErr ? 'EXEC' : 'VERIFY', p: isErr ? 'RETRY' : 'VERIFIED', diff: isErr ? 'PLG ERR' : norm === 'plugin_toggled' ? 'PLG SET' : 'PLG 0ms', msg: `${norm} · ${plgName} (${event.hook || event.reason || '4-stage sdk'})`, meta: `${Math.round(event.latencyMs || 1)}ms`, kind: 'plugin', extra: event });
       if (norm === 'plugin_short_circuit') {
         const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6000a1b2c3d44e5f9876`.slice(0, 32);
-        pushCkWaterfallSpan({ id: `ck-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'gpt-6-workflow', model: event.model || 'GPT-6.3 Astra', protocol: '/v1/responses', status: Number(event.status) || 200, totalMs: Math.max(2, Math.round(event.latencyMs || 12)), ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true } });
+        pushCkWaterfallSpan({ id: `ck-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'gpt-6-workflow', model: event.model || 'GPT-6.3 Astra', protocol: '/v1/responses', status: Number(event.status) || 200, totalMs: Math.max(2, Math.round(event.latencyMs || 12)), ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true, realtimeSession: false, localFallback: false } });
       }
       triggerShieldSurge(isErr ? 'healing' : 'recovered');
+    } else if (norm === 'realtime_connected' || norm === 'realtime_closed' || norm === 'realtime_cswsh_blocked') {
+      if (event.realtime && typeof event.realtime === 'object') {
+        renderCkRealtimeUi(event.realtime);
+      } else {
+        const cur = st.realtime || { activeSessions: 0, totalSessions: 0, failedUpgrades: 0, cswshBlocked: 0, totalTurns: 0, avgVoiceTtfaMs: 0, lastVoiceTtfaMs: 0, resumedSessions: 0 };
+        const ttfa = Number(event.voiceTtfaMs || event.ttfaMs || cur.lastVoiceTtfaMs || 142);
+        renderCkRealtimeUi({ ...cur, activeSessions: norm === 'realtime_connected' ? cur.activeSessions + 1 : norm === 'realtime_closed' ? Math.max(0, cur.activeSessions - 1) : cur.activeSessions, totalSessions: norm === 'realtime_connected' ? cur.totalSessions + 1 : cur.totalSessions, cswshBlocked: norm === 'realtime_cswsh_blocked' ? cur.cswshBlocked + 1 : cur.cswshBlocked, totalTurns: cur.totalTurns + (Number(event.turns) || (norm === 'realtime_connected' ? 1 : 0)), lastVoiceTtfaMs: norm === 'realtime_cswsh_blocked' ? cur.lastVoiceTtfaMs : Math.round(ttfa), avgVoiceTtfaMs: norm === 'realtime_cswsh_blocked' ? cur.avgVoiceTtfaMs : Math.round(ttfa) });
+      }
+      const isBlk = norm === 'realtime_cswsh_blocked';
+      renderShieldRadar({ shieldState: isBlk ? 'ALERT' : 'RECOVERED', lastEventText: isBlk ? 'CSWSH Blocked (HTTP 403) · non-loopback Origin rejected' : `${norm} · ${event.path || '/v1/realtime'} (${Math.round(event.voiceTtfaMs || event.ttfaMs || 138)}ms TTFA)` });
+      pushCockpitTrace({ ts: clock(), op: isBlk ? 'EXEC' : 'VERIFY', p: isBlk ? 'RETRY' : 'VERIFIED', diff: isBlk ? 'CSWSH 403' : `WS ${Math.round(event.voiceTtfaMs || event.ttfaMs || 138)}ms`, msg: `${norm} · ${event.path || '/v1/realtime'} (${event.reason || 'zero-copy RFC 6455'})`, meta: `${Math.round(event.voiceTtfaMs || event.ttfaMs || 12)}ms`, kind: 'realtime', extra: event });
+      if (norm === 'realtime_connected') {
+        const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6100a1b2c3d44e5f1234`.slice(0, 32);
+        const ttfa = Math.max(10, Math.round(event.voiceTtfaMs || event.ttfaMs || 138));
+        pushCkWaterfallSpan({ id: `ck-ws-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'realtime-voice', model: event.model || 'GPT-6.3 Astra Realtime', protocol: `ws:${event.path || '/v1/realtime'}`, status: 101, totalMs: ttfa + 96, ttftMs: ttfa, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 6, ttftMs: ttfa, streamMs: 86, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 90, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: true, localFallback: false } });
+      }
+      triggerShieldSurge(isBlk ? 'alert' : 'recovered');
+    } else if (norm === 'local_engines_probed' || norm === 'hybrid_local_fallback') {
+      if (event.localEngines && typeof event.localEngines === 'object') {
+        renderCkLocalEnginesUi(event.localEngines);
+      } else {
+        const cur = st.localEngines || { enabled: true, mode: 'cloud-first-local-fallback', lastProbeAt: Date.now(), onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] };
+        renderCkLocalEnginesUi({ ...cur, enabled: true, lastProbeAt: Date.now(), onlineCount: Number.isFinite(Number(event.onlineCount)) ? Number(event.onlineCount) : Math.max(1, cur.onlineCount), totalModels: Number.isFinite(Number(event.totalModels)) ? Number(event.totalModels) : Math.max(2, cur.totalModels), hybridFallbacks: cur.hybridFallbacks + (norm === 'hybrid_local_fallback' ? 1 : 0) });
+      }
+      const isFb = norm === 'hybrid_local_fallback';
+      renderShieldRadar({ shieldState: isFb ? 'FALLBACK' : 'RECOVERED', lastEventText: isFb ? `127.0.0.1 Local Hybrid Failover · ${event.engine || 'ollama'}` : `127.0.0.1 Local Discovery · ${st.localEngines?.onlineCount || 0} online` });
+      pushCockpitTrace({ ts: clock(), op: isFb ? 'PATCH' : 'VERIFY', p: 'VERIFIED', diff: isFb ? 'LOC FB' : `LOC ${st.localEngines?.onlineCount || 0}`, msg: `${norm} · ${event.engine || '127.0.0.1'} (${event.reason || 'loopback local inference'})`, meta: `${Math.round(event.latencyMs || 18)}ms`, kind: 'local', extra: event });
+      if (isFb) {
+        const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6100b2c3d4e55f609988`.slice(0, 32);
+        pushCkWaterfallSpan({ id: `ck-loc-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: `local:${event.engine || 'ollama'}`, model: event.model || 'qwen3-coder:32b', protocol: '/v1/chat/completions', status: 200, totalMs: Math.max(40, Math.round(event.latencyMs || 164)), ttftMs: 52, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 3, normalizeMs: 11, ttftMs: 52, streamMs: 98, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 78, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: false, localFallback: true } });
+      }
+      triggerShieldSurge('recovered');
     } else if (norm === 'self_heal_exhausted') {
       renderShieldRadar({ shieldState: 'ALERT', lastEventText: `Self-Heal Exhausted (${event.reason || 'max attempts'}) -> Check Route` });
       setTNode('core', 'retry', 'EXHAUSTED', 'Self-Heal Retries Exhausted', 'Escalated to Fallback', 'ALERT', 'open');
@@ -5577,6 +6110,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
   $('ck-drawer-copy-trace')?.addEventListener('click', () => copyText(state.drawerTraceId || state.waterfall[0]?.traceId || '4bf92f3577b34da6a3ce929d0e0e4736', 'W3C Trace ID'));
   $('ck-drawer-copy-json')?.addEventListener('click', () => copyText($('ck-drawer-pre')?.textContent || '{}', '已脱敏单条 Trace JSON'));
   $('ck-drawer-export-otlp')?.addEventListener('click', () => { exportCkOtlp(64); });
+  $('ck-drawer-cassette')?.addEventListener('click', () => { exportCkTraceCassette(state.drawerEntry); });
+  $('ck-v61-local-pill')?.addEventListener('click', () => { probeCkLocalEngines(); });
   $('ck-drawer-copy-md')?.addEventListener('click', () => copyText(buildCkDiagMd(buildCkDiagBundle()), '诊断 Markdown 报告'));
 
   async function fireCockpitDemoScenario(scenarioName, fallbackFn) {
@@ -5612,6 +6147,9 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
       { id: 'ck-heal-pass', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => document.querySelector('[data-ck-heal-mode="passive"]')?.click() },
       { id: 'ck-heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈护盾直通', kbd: 'OFF', run: () => document.querySelector('[data-ck-heal-mode="off"]')?.click() },
       { id: 'ck-demo-tool', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireCockpitDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+      { id: 'ck-local-probe', cat: 'LOCAL', label: 'Probe Local Engines (127.0.0.1)', hint: '严格仅扫描 127.0.0.1 探活 Ollama / LM Studio / llama-server / vLLM / MLX-LM', kbd: 'v6.1', run: () => probeCkLocalEngines() },
+      { id: 'ck-demo-ws', cat: 'DEMO', label: 'Fire v6.1 Demo: Realtime Voice', hint: '零依赖 RFC 6455 Realtime WebSocket 代理、TTFA 与 CSWSH 403 防护演练', kbd: 'v6.1', run: () => fireCockpitDemoScenario('realtime-voice', triggerCkRealtimeVoiceDemo) },
+      { id: 'ck-demo-local', cat: 'DEMO', label: 'Fire v6.1 Demo: Local Hybrid Failover', hint: '云端熔断自动回退 127.0.0.1 本机引擎与 8K 上下文压缩演练', kbd: 'v6.1', run: () => fireCockpitDemoScenario('local-hybrid', triggerCkLocalHybridDemo) },
       { id: 'ck-plg-open', cat: 'PLUGINS', label: 'Open Middleware Plugins Drawer', hint: '实时启停 v6.0 四阶段中间件插件并查看钩子耗时', kbd: 'v6.0', run: () => openCkPluginsDrawer() },
       { id: 'ck-demo-plg', cat: 'DEMO', label: 'Fire v6.0 Demo: Plugin Pipeline', hint: '四阶段中间件插件短接与请求头标记演练', kbd: 'v6.0', run: () => fireCockpitDemoScenario('plugin-pipeline', triggerCkPluginPipelineDemo) },
       { id: 'ck-chaos-run', cat: 'CHAOS', label: '[RUN CHAOS BATTERY] 6-Fault Loopback Resilience Proof', hint: '执行 6 向量本机回环混沌自愈全套演练并生成 A+ 韧性评分卡', kbd: 'v5.9', run: () => runCkChaosBattery(true) },
@@ -5904,7 +6442,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
         };
         telemetryEs.addEventListener('snapshot', e => onSseJson(e, 'snapshot'));
         telemetryEs.addEventListener('kernel:event', e => onSseJson(e, 'kernel:event'));
-        for (const evName of ['loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_short_circuit', 'plugin_error', 'plugin_toggled']) {
+        for (const evName of ['loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_short_circuit', 'plugin_error', 'plugin_toggled', 'realtime_connected', 'realtime_closed', 'realtime_cswsh_blocked', 'local_engines_probed', 'hybrid_local_fallback']) {
           telemetryEs.addEventListener(evName, e => onSseJson(e, evName));
         }
         telemetryEs.onerror = () => { /* silent fallback to polling */ };
@@ -5924,7 +6462,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none
 
   window.__applyCockpitSnapshot = applyStatus;
   window.__onCockpitKernelEvent = ingestKernelEvent;
-  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, triggerLoopBreakDemo: triggerCkLoopBreakDemo, triggerStreamContinueDemo: triggerCkStreamContinueDemo, triggerHeadroomShiftDemo: triggerCkHeadroomShiftDemo, triggerSchemaHealDemo: triggerCkSchemaHealDemo, triggerCascadeEscalateDemo: triggerCkCascadeEscalateDemo, triggerMemoCoalesceDemo: triggerCkMemoCoalesceDemo, triggerMediaRepairDemo: triggerCkMediaRepairDemo, triggerSloTunerDemo: triggerCkSloTunerDemo, triggerThinkingGuardDemo: triggerCkThinkingGuardDemo, triggerToolMinifyDemo: triggerCkToolMinifyDemo, triggerOtlpExportDemo: triggerCkOtlpExportDemo, triggerEgressDlpDemo: triggerCkEgressDlpDemo, triggerBudgetDowngradeDemo: triggerCkBudgetDowngradeDemo, resetSessionBudget: resetCkSessionBudget, openChaosDrawer: openCkChaosDrawer, closeChaosDrawer: closeCkChaosDrawer, runChaosBattery: runCkChaosBattery, resetChaosScorecard: resetCkChaosScorecard, openPluginsDrawer: openCkPluginsDrawer, closePluginsDrawer: closeCkPluginsDrawer, togglePluginEnabled: toggleCkPluginEnabled, triggerPluginPipelineDemo: triggerCkPluginPipelineDemo, setDrawerTab: setCkDrawerTab, exportOtlp: exportCkOtlp, renderWaterfall: renderCkWaterfall, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
+  window.ColdCoffeeCockpitVisualizer = Object.freeze({ triggerSkillDemo, triggerSelfHealDemo, triggerToolJsonRepairDemo, triggerLoopBreakDemo: triggerCkLoopBreakDemo, triggerStreamContinueDemo: triggerCkStreamContinueDemo, triggerHeadroomShiftDemo: triggerCkHeadroomShiftDemo, triggerSchemaHealDemo: triggerCkSchemaHealDemo, triggerCascadeEscalateDemo: triggerCkCascadeEscalateDemo, triggerMemoCoalesceDemo: triggerCkMemoCoalesceDemo, triggerMediaRepairDemo: triggerCkMediaRepairDemo, triggerSloTunerDemo: triggerCkSloTunerDemo, triggerThinkingGuardDemo: triggerCkThinkingGuardDemo, triggerToolMinifyDemo: triggerCkToolMinifyDemo, triggerOtlpExportDemo: triggerCkOtlpExportDemo, triggerEgressDlpDemo: triggerCkEgressDlpDemo, triggerBudgetDowngradeDemo: triggerCkBudgetDowngradeDemo, resetSessionBudget: resetCkSessionBudget, openChaosDrawer: openCkChaosDrawer, closeChaosDrawer: closeCkChaosDrawer, runChaosBattery: runCkChaosBattery, resetChaosScorecard: resetCkChaosScorecard, openPluginsDrawer: openCkPluginsDrawer, closePluginsDrawer: closeCkPluginsDrawer, togglePluginEnabled: toggleCkPluginEnabled, triggerPluginPipelineDemo: triggerCkPluginPipelineDemo, probeLocalEngines: probeCkLocalEngines, triggerRealtimeVoiceDemo: triggerCkRealtimeVoiceDemo, triggerLocalHybridDemo: triggerCkLocalHybridDemo, pinWaterfallDiff: pinCkWaterfallDiff, clearWaterfallDiff: clearCkWaterfallDiff, swapWaterfallDiff: swapCkWaterfallDiff, buildCassetteFromTrace: buildCkCassetteFromTrace, exportTraceCassette: exportCkTraceCassette, setDrawerTab: setCkDrawerTab, exportOtlp: exportCkOtlp, renderWaterfall: renderCkWaterfall, inspectNode: renderNodeDrilldown, setChartMode: setCkChartMode, setTheme: setCkTheme, setTraceFilter: setCkTraceFilter, toggleTraceStreamPause: toggleCkTracePause, openCommandPalette: openCkCmdPalette, closeCommandPalette: closeCkCmdPalette, openReplayDrawer: openCkDrawer, closeReplayDrawer: closeCkDrawer, exportDiagnostics: exportCkDiagnostics, ingestKernelEvent, switchRelayLine, fireFullChainLightning, runBoot, closeBoot });
 
   renderShieldRadar(state.shieldTelemetry);
   renderCkCacheEconomics(state.shieldTelemetry.cacheByProvider, state.shieldTelemetry.estimatedTokensSaved);

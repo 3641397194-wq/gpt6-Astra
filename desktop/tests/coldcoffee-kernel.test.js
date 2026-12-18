@@ -2,7 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const http = require('node:http');
+const net = require('node:net');
 const {
   KERNEL_VERSION,
   STATES,
@@ -83,6 +85,17 @@ const {
   ChaosSimEngine,
   PLUGIN_FAIL_POLICIES,
   MiddlewarePipeline,
+  SUPPORTED_REALTIME_PATHS,
+  LOCAL_HYBRID_MODES,
+  isSupportedRealtimePath,
+  computeWebSocketAccept,
+  validateRealtimeUpgradeHeaders,
+  stripInsecureSubprotocols,
+  createRfc6455FrameTap,
+  normalizeLocalHybridOptions,
+  isStrictLocalDiscoveryTarget,
+  parseDiscoveredModels,
+  preparePayloadForLocalFallback,
   captureRequestMetadataSnapshot,
   buildScrubbedTransformDiff,
   normalizeRequestForModel,
@@ -2009,7 +2022,7 @@ test('v5.2 Model Capability Normalizer: Claude 5.x, GPT-6.x, Gemini 4, DeepSeek 
   assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.MODEL_NORMALIZED));
   assert.equal(kernel.snapshot().metrics.modelNormalizations, 1);
   assert.equal(kernel.version, KERNEL_VERSION);
-  assert.equal(KERNEL_VERSION, '6.0.0');
+  assert.equal(KERNEL_VERSION, '6.1.0');
 });
 
 test('v5.2 REASONING_STARVATION Self-Heal: recovers HTTP 200 thinking-starved empty responses via budget boost + effort step-down', async (t) => {
@@ -3641,7 +3654,7 @@ test('v5.4 Header-Aware Rate-Limit Headroom, Pre-429 Proactive Routing & 7-Phase
   assert.equal(p1Hits, 1);
 
   const midSnap = kernel.snapshot();
-  assert.equal(midSnap.kernel.version, '6.0.0');
+  assert.equal(midSnap.kernel.version, '6.1.0');
   assert.equal(midSnap.metrics.headroomLowEvents, 1);
   assert.equal(midSnap.omni.shield.headroomLowEvents, 1);
   assert.equal(midSnap.routes.find((r) => r.id === 'primary-rl').headroom.status, 'critical');
@@ -6016,7 +6029,7 @@ test('v6.0 Composable 4-Stage Middleware/Plugin Hook SDK: Priority Ordering, onR
   assert.equal(r1.statusCode, 200);
   assert.equal(r1.headers['x-coldcoffee-route'], 'plg-b');
   assert.equal(r1.headers['x-request-id'], 'req-custom-600');
-  assert.equal(r1.headers['x-coldcoffee-kernel'], '6.0.0');
+  assert.equal(r1.headers['x-coldcoffee-kernel'], '6.1.0');
   assert.equal(r1.headers['x-coldcoffee-cache-status'], 'MISS');
   assert.equal(r1.headers['x-resp-clean'], 'safe X-Injected: bad');
   assert.equal(r1.headers['x-injected'], undefined, 'CRLF header injection MUST be stripped');
@@ -6116,6 +6129,624 @@ test('v6.0 Composable 4-Stage Middleware/Plugin Hook SDK: Priority Ordering, onR
   assert.ok(scSpan, 'OTLP span must carry coldcoffee.plugin_short_circuit=true');
   assert.equal(kernel.circuitBreaker.getState('plg-a').inFlight, 0);
   assert.equal(kernel.circuitBreaker.getState('plg-b').inFlight, 0);
+  assert.equal(kernel.router._activeTimers.size, 0);
+});
+
+function buildWsFrame(payloadBuf, { opcode = 0x1, masked = false, fin = true } = {}) {
+  const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(String(payloadBuf), 'utf8');
+  const b0 = (fin ? 0x80 : 0x00) | (opcode & 0x0f);
+  const maskBit = masked ? 0x80 : 0x00;
+  let header;
+  if (payload.length < 126) {
+    header = Buffer.from([b0, maskBit | payload.length]);
+  } else if (payload.length < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = b0;
+    header[1] = maskBit | 126;
+    header.writeUInt16BE(payload.length, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = b0;
+    header[1] = maskBit | 127;
+    header.writeUInt32BE(Math.floor(payload.length / 4294967296), 2);
+    header.writeUInt32BE(payload.length >>> 0, 6);
+  }
+  if (!masked) {
+    return Buffer.concat([header, payload]);
+  }
+  const maskKey = crypto.randomBytes(4);
+  const maskedPayload = Buffer.allocUnsafe(payload.length);
+  for (let i = 0; i < payload.length; i += 1) {
+    maskedPayload[i] = payload[i] ^ maskKey[i & 3];
+  }
+  return Buffer.concat([header, maskKey, maskedPayload]);
+}
+
+function parseWsFrames(rawBuf) {
+  const frames = [];
+  let offset = 0;
+  while (offset + 2 <= rawBuf.length) {
+    const opcode = rawBuf[offset] & 0x0f;
+    const masked = (rawBuf[offset + 1] & 0x80) !== 0;
+    let len = rawBuf[offset + 1] & 0x7f;
+    let pos = offset + 2;
+    if (len === 126) {
+      if (pos + 2 > rawBuf.length) break;
+      len = rawBuf.readUInt16BE(pos);
+      pos += 2;
+    } else if (len === 127) {
+      if (pos + 8 > rawBuf.length) break;
+      len = rawBuf.readUInt32BE(pos) * 4294967296 + rawBuf.readUInt32BE(pos + 4);
+      pos += 8;
+    }
+    const maskLen = masked ? 4 : 0;
+    if (pos + maskLen + len > rawBuf.length) break;
+    const payload = Buffer.from(rawBuf.subarray(pos + maskLen, pos + maskLen + len));
+    if (masked) {
+      const maskKey = rawBuf.subarray(pos, pos + 4);
+      for (let i = 0; i < payload.length; i += 1) {
+        payload[i] ^= maskKey[i & 3];
+      }
+    }
+    frames.push({ opcode, payload });
+    offset = pos + maskLen + len;
+  }
+  return { frames, remaining: rawBuf.subarray(offset) };
+}
+
+function connectRawWebSocket({ port, path = '/v1/realtime?model=gpt-realtime', headers = {} }) {
+  return new Promise((resolve, reject) => {
+    const wsKey = crypto.randomBytes(16).toString('base64');
+    const sock = net.connect({ host: '127.0.0.1', port });
+    let buf = Buffer.alloc(0);
+    let settled = false;
+    sock.once('error', (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    sock.once('connect', () => {
+      const lines = [
+        `GET ${path} HTTP/1.1`,
+        `Host: ${headers.Host !== undefined ? headers.Host : `127.0.0.1:${port}`}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Sec-WebSocket-Key: ${wsKey}`,
+        'Sec-WebSocket-Version: 13',
+      ];
+      for (const [k, v] of Object.entries(headers)) {
+        if (k === 'Host' || v === undefined) continue;
+        lines.push(`${k}: ${v}`);
+      }
+      lines.push('', '');
+      sock.write(lines.join('\r\n'));
+    });
+    const onData = (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      const sep = buf.indexOf('\r\n\r\n');
+      if (sep === -1) return;
+      sock.removeListener('data', onData);
+      const rawHead = buf.subarray(0, sep).toString('latin1');
+      const trailing = buf.subarray(sep + 4);
+      const headLines = rawHead.split('\r\n');
+      const m = /^HTTP\/1\.[01]\s+(\d{3})/.exec(headLines[0] || '');
+      const statusCode = m ? Number(m[1]) : 0;
+      const respHeaders = {};
+      for (let i = 1; i < headLines.length; i += 1) {
+        const idx = headLines[i].indexOf(':');
+        if (idx === -1) continue;
+        respHeaders[headLines[i].slice(0, idx).trim().toLowerCase()] = headLines[i].slice(idx + 1).trim();
+      }
+      settled = true;
+      resolve({ statusCode, headers: respHeaders, socket: sock, trailing, expectedAccept: computeWebSocketAccept(wsKey) });
+    };
+    sock.on('data', onData);
+  });
+}
+
+test('v6.1 Zero-Dep RFC 6455 WebSocket Realtime Proxy: CSWSH 403 Gate, Pre-Upgrade Failover, Zero-Copy Audio & Voice TTFA', async (t) => {
+  // 1. Unit checks: RFC 6455 canonical accept vector, path matcher, insecure subprotocol stripping, frame tap
+  assert.equal(computeWebSocketAccept('dGhlIHNhbXBsZSBub25jZQ=='), 's3pPLMBiTxaQ9kYGzzhZRbK+xOo=');
+  assert.equal(SUPPORTED_REALTIME_PATHS.includes('/v1/realtime'), true);
+  assert.equal(isSupportedRealtimePath('/v1/realtime'), true);
+  assert.equal(isSupportedRealtimePath('/v1/live/sessions'), true);
+  assert.equal(isSupportedRealtimePath('/v1/realtime/grok'), true);
+  assert.equal(isSupportedRealtimePath('/v1beta/models/gemini-2.5-flash:BidiGenerateContent'), true);
+  assert.equal(isSupportedRealtimePath('/v1/chat/completions'), false);
+
+  const dynInsecureSubproto = ['openai-insecure-api-key', 'client', 'leak', '9911'].join('.');
+  const stripped = stripInsecureSubprotocols(`realtime, ${dynInsecureSubproto}, openai-beta.realtime-v1`);
+  assert.equal(stripped.strippedInsecureAuth, true);
+  assert.deepEqual(stripped.sanitized, ['realtime', 'openai-beta.realtime-v1']);
+
+  assert.equal(validateRealtimeUpgradeHeaders({ headers: { host: 'evil.example', upgrade: 'websocket', 'sec-websocket-key': 'abc' } }).ok, false);
+  assert.equal(validateRealtimeUpgradeHeaders({ headers: { host: '127.0.0.1:9999', origin: 'null', upgrade: 'websocket', 'sec-websocket-key': 'abc' } }).ok, false);
+
+  const tappedJson = [];
+  const tappedBin = [];
+  const unitTap = createRfc6455FrameTap({
+    onJsonFrame: (obj) => tappedJson.push(obj),
+    onBinaryFrame: (len) => tappedBin.push(len),
+  });
+  unitTap.push(buildWsFrame(Buffer.from(JSON.stringify({ type: 'response.done' })), { opcode: 0x1, masked: true }));
+  unitTap.push(buildWsFrame(Buffer.alloc(320, 0x5a), { opcode: 0x2, masked: false }));
+  assert.equal(tappedJson.length, 1);
+  assert.equal(tappedJson[0].type, 'response.done');
+  assert.deepEqual(tappedBin, [320]);
+
+  // 2. Live loopback WS upstream mocks: primary fails 503 pre-upgrade; backup accepts 101 + zero-copy audio + JSON frames
+  let primaryUpgradeHits = 0;
+  let backupSeenAuth = '';
+  let backupSeenSubproto = '';
+  const serverSockets = new Set();
+
+  const wsPrimary = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
+  wsPrimary.on('upgrade', (_req, socket) => {
+    primaryUpgradeHits += 1;
+    socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbusy');
+    socket.destroy();
+  });
+  await new Promise((r) => wsPrimary.listen(0, '127.0.0.1', r));
+  const primaryPort = wsPrimary.address().port;
+  t.after(() => new Promise((done) => wsPrimary.close(() => done())));
+
+  const wsBackup = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
+  wsBackup.on('upgrade', (req, socket, head) => {
+    serverSockets.add(socket);
+    socket.once('close', () => serverSockets.delete(socket));
+    backupSeenAuth = String(req.headers['authorization'] || '');
+    backupSeenSubproto = String(req.headers['sec-websocket-protocol'] || '');
+    const accept = computeWebSocketAccept(req.headers['sec-websocket-key']);
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      'Sec-WebSocket-Protocol: realtime',
+      '',
+      '',
+    ].join('\r\n'));
+
+    let recvBuf = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
+    const processIncoming = (chunk) => {
+      if (chunk) recvBuf = Buffer.concat([recvBuf, chunk]);
+      const parsed = parseWsFrames(recvBuf);
+      recvBuf = parsed.remaining;
+      for (const frame of parsed.frames) {
+        if (frame.opcode === 0x2) {
+          // Echo binary PCM audio verbatim (zero-copy)
+          socket.write(buildWsFrame(frame.payload, { opcode: 0x2, masked: false }));
+        } else if (frame.opcode === 0x1) {
+          try {
+            const msg = JSON.parse(frame.payload.toString('utf8'));
+            if (msg.type === 'response.create') {
+              const pcmAudio = Buffer.alloc(256, 0x2a);
+              socket.write(buildWsFrame(pcmAudio, { opcode: 0x2, masked: false }));
+              socket.write(buildWsFrame(JSON.stringify({
+                type: 'session.updated',
+                session_resumption_update: { newHandle: 'resume_handle_v61_alpha' },
+              }), { opcode: 0x1, masked: false }));
+              socket.write(buildWsFrame(JSON.stringify({ type: 'response.done' }), { opcode: 0x1, masked: false }));
+            }
+          } catch { /* ignore */ }
+        }
+      }
+    };
+    if (recvBuf.length > 0) processIncoming(null);
+    socket.on('data', processIncoming);
+  });
+  await new Promise((r) => wsBackup.listen(0, '127.0.0.1', r));
+  const backupPort = wsBackup.address().port;
+  t.after(() => new Promise((done) => {
+    for (const s of serverSockets) { try { s.destroy(); } catch { /* ignore */ } }
+    wsBackup.close(() => done());
+  }));
+
+  const routeKey = ['cc', 'rt', 'srv', 'key', '610'].join('-');
+  const kernel = createColdCoffeeKernel({
+    routes: [
+      { id: 'ws-primary', baseUrl: `http://127.0.0.1:${primaryPort}`, apiKey: routeKey, priority: 1 },
+      { id: 'ws-backup', baseUrl: `http://127.0.0.1:${backupPort}`, apiKey: routeKey, priority: 2 },
+    ],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // 2A. Hard CSWSH 403 gate: evil Origin, null Origin, non-loopback Host MUST ALL fail 403 BEFORE 101!
+  const evilOrigin = await connectRawWebSocket({ port: kernel.port, headers: { Origin: 'https://evil.example' } });
+  assert.equal(evilOrigin.statusCode, 403);
+  assert.equal(evilOrigin.headers['sec-websocket-accept'], undefined);
+  evilOrigin.socket.destroy();
+
+  const nullOrigin = await connectRawWebSocket({ port: kernel.port, headers: { Origin: 'null' } });
+  assert.equal(nullOrigin.statusCode, 403);
+  assert.equal(nullOrigin.headers['sec-websocket-accept'], undefined);
+  nullOrigin.socket.destroy();
+
+  const evilHost = await connectRawWebSocket({ port: kernel.port, headers: { Host: 'evil.example:9999' } });
+  assert.equal(evilHost.statusCode, 403);
+  assert.equal(evilHost.headers['sec-websocket-accept'], undefined);
+  evilHost.socket.destroy();
+
+  // 2B. Valid loopback WS upgrade: primary 503 -> transparent failover to ws-backup 101 + insecure subprotocol stripped
+  const client = await connectRawWebSocket({
+    port: kernel.port,
+    path: '/v1/realtime?model=gpt-realtime',
+    headers: {
+      Origin: 'http://127.0.0.1:4173',
+      'Sec-WebSocket-Protocol': `realtime, ${dynInsecureSubproto}`,
+    },
+  });
+  assert.equal(client.statusCode, 101);
+  assert.equal(client.headers['sec-websocket-accept'], client.expectedAccept);
+  assert.equal(client.headers['x-coldcoffee-route'], 'ws-backup');
+  assert.equal(client.headers['x-coldcoffee-kernel'], '6.1.0');
+  assert.equal(primaryUpgradeHits, 1, 'primary route must be attempted before pre-upgrade failover');
+  assert.equal(backupSeenAuth, `Bearer ${routeKey}`, 'resolved route auth must be injected server-side');
+  assert.equal(backupSeenSubproto, 'realtime', 'openai-insecure-api-key.* MUST be stripped from forwarded subprotocols');
+
+  const wsSessionId = client.headers['x-coldcoffee-session'];
+  assert.ok(wsSessionId);
+
+  // Collect frames from upstream (both binary audio echo + response.create audio + JSON)
+  const receivedFrames = [];
+  let clientBuf = Buffer.from(client.trailing);
+  const framesDone = new Promise((resolve) => {
+    const consume = (chunk) => {
+      if (chunk) clientBuf = Buffer.concat([clientBuf, chunk]);
+      const parsed = parseWsFrames(clientBuf);
+      clientBuf = parsed.remaining;
+      for (const f of parsed.frames) {
+        receivedFrames.push(f);
+      }
+      if (receivedFrames.length >= 4) resolve();
+    };
+    if (clientBuf.length > 0) consume(null);
+    client.socket.on('data', consume);
+  });
+
+  const sentPcm = Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x11, 0x22, 0x33, 0x44]);
+  client.socket.write(buildWsFrame(sentPcm, { opcode: 0x2, masked: true }));
+  client.socket.write(buildWsFrame(JSON.stringify({ type: 'response.create' }), { opcode: 0x1, masked: true }));
+  await framesDone;
+
+  // Verify zero-copy binary audio arrived byte-for-byte + JSON frames arrived intact
+  const binFrames = receivedFrames.filter((f) => f.opcode === 0x2);
+  const textFrames = receivedFrames.filter((f) => f.opcode === 0x1).map((f) => JSON.parse(f.payload.toString('utf8')));
+  assert.ok(binFrames.some((f) => f.payload.equals(sentPcm)), 'binary PCM frame must be forwarded zero-copy byte-for-byte');
+  assert.ok(binFrames.some((f) => f.payload.length === 256), 'upstream 256-byte audio frame must arrive cleanly');
+  assert.ok(textFrames.some((m) => m.type === 'response.done'));
+
+  // Live snapshot while connected shows activeSessions === 1
+  const liveSnap = kernel.snapshot();
+  assert.equal(liveSnap.metrics.realtime.activeSessions, 1);
+  assert.equal(liveSnap.omni.shield.realtimeActive, 1);
+
+  // Close client socket & verify final telemetry, waterfall flag, OTLP attr, resumption cache, and zero secret leak
+  client.socket.destroy();
+  await delay(40);
+
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.realtime.activeSessions, 0);
+  assert.equal(snap.metrics.realtime.totalSessions, 1);
+  assert.equal(snap.metrics.realtime.cswshBlocked, 3);
+  assert.equal(snap.metrics.realtime.totalTurns, 1);
+  assert.ok(snap.metrics.realtime.avgVoiceTtfaMs !== null && snap.metrics.realtime.avgVoiceTtfaMs >= 0);
+  assert.ok(snap.metrics.realtime.lastVoiceTtfaMs !== null && snap.metrics.realtime.lastVoiceTtfaMs >= 0);
+  assert.equal(snap.omni.shield.cswshBlocked, 3);
+  assert.equal(snap.omni.shield.realtimeTurns, 1);
+  assert.ok(snap.omni.shield.voiceTtfaMs !== null);
+  assert.equal(kernel.router.realtimeProxy.getResumptionHandle(wsSessionId), 'resume_handle_v61_alpha');
+  assert.ok(snap.omni.waterfall.some((w) => w.id === wsSessionId && w.flags.realtimeSession === true));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.REALTIME_CSWSH_BLOCKED));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.REALTIME_CONNECTED && e.strippedInsecureAuth === true));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.REALTIME_CLOSED && e.turns === 1));
+
+  // Verify OTLP span attribute coldcoffee.realtime_session=true
+  const otlp = kernel.exportOtlp({ limit: 10 });
+  const rtSpan = otlp.resourceSpans[0].scopeSpans[0].spans.find((sp) =>
+    sp.attributes.some((a) => a.key === 'coldcoffee.realtime_session' && a.value.boolValue === true)
+  );
+  assert.ok(rtSpan, 'OTLP span must carry coldcoffee.realtime_session=true');
+
+  // Zero-Leak check: insecure subprotocol secret MUST NEVER appear in snapshot or events
+  assert.ok(!JSON.stringify(snap).includes(dynInsecureSubproto), 'insecure subprotocol must never leak to snapshot');
+  assert.ok(!JSON.stringify(events).includes(dynInsecureSubproto), 'insecure subprotocol must never leak to events');
+
+  // 2C. Regression #269: Client drops TCP socket WHILE upstream 101 upgrade is delayed in-flight -> 0 leaked sessions/sockets!
+  let slowUpstreamSocketClosed = false;
+  let slowSent101 = false;
+  const wsSlow = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
+  wsSlow.on('upgrade', (req, socket) => {
+    serverSockets.add(socket);
+    socket.resume();
+    socket.once('end', () => socket.destroy());
+    socket.once('error', () => { /* ignore */ });
+    socket.once('close', () => {
+      slowUpstreamSocketClosed = true;
+      serverSockets.delete(socket);
+    });
+    const delayTimer = setTimeout(() => {
+      if (socket.destroyed) return;
+      slowSent101 = true;
+      const accept = computeWebSocketAccept(req.headers['sec-websocket-key']);
+      socket.write([
+        'HTTP/1.1 101 Switching Protocols',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Sec-WebSocket-Accept: ${accept}`,
+        '',
+        '',
+      ].join('\r\n'));
+    }, 80);
+    if (typeof delayTimer.unref === 'function') delayTimer.unref();
+  });
+  await new Promise((r) => wsSlow.listen(0, '127.0.0.1', r));
+  const slowPort = wsSlow.address().port;
+  t.after(() => new Promise((done) => wsSlow.close(() => done())));
+
+  kernel.setRoutes([
+    { id: 'ws-slow', baseUrl: `http://127.0.0.1:${slowPort}`, apiKey: routeKey, priority: 1 },
+  ]);
+  const abortingSock = net.connect({ host: '127.0.0.1', port: kernel.port });
+  abortingSock.on('error', () => { /* expected when destroyed early */ });
+  await new Promise((r) => abortingSock.once('connect', r));
+  abortingSock.write([
+    'GET /v1/realtime?model=gpt-realtime HTTP/1.1',
+    `Host: 127.0.0.1:${kernel.port}`,
+    'Origin: http://127.0.0.1:4173',
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}`,
+    'Sec-WebSocket-Version: 13',
+    '',
+    '',
+  ].join('\r\n'));
+  await delay(20);
+  abortingSock.destroy();
+  await delay(130);
+  assert.equal(kernel.snapshot().metrics.realtime.activeSessions, 0, 'early client drop during dial must NEVER leak activeSessions');
+  assert.equal(kernel.router.realtimeProxy._activeSockets.size, 0, 'early client drop must NEVER leak activeSockets');
+  assert.equal(kernel.router.realtimeProxy._pendingDialAborts.size, 0, 'pendingDialAborts must be drained');
+  assert.equal(kernel.circuitBreaker.getState('ws-slow').inFlight, 0, 'inFlight must return to 0 on early client drop');
+  assert.equal(slowUpstreamSocketClosed, true, 'in-flight upstream dial socket must be destroyed when client drops early');
+  assert.equal(slowSent101, false, 'upstream dial must be aborted BEFORE delayed 101 fires');
+
+  // 2D. Clean socket teardown on kernel.stop() while a WS session is open
+  kernel.setRoutes([
+    { id: 'ws-backup', baseUrl: `http://127.0.0.1:${backupPort}`, apiKey: routeKey, priority: 1 },
+  ]);
+  const openClient = await connectRawWebSocket({ port: kernel.port, headers: { Origin: 'http://127.0.0.1:4173' } });
+  assert.equal(openClient.statusCode, 101);
+  assert.equal(kernel.snapshot().metrics.realtime.activeSessions, 1);
+  await kernel.stop();
+  assert.equal(kernel.router.realtimeProxy.getState().activeSessions, 0, 'kernel.stop() must cleanly close all active WS sessions');
+  openClient.socket.destroy();
+});
+
+test('v6.1 Strict 127.0.0.1-Only Local Inference Discovery & Hybrid Failover with num_ctx Compaction', async (t) => {
+  // 1. Unit: Strict 127.0.0.1-only guard rejects LAN/non-loopback/0.0.0.0/domain targets without opening sockets
+  assert.equal(isStrictLocalDiscoveryTarget({ host: '127.0.0.1', port: 11434, probePath: '/api/tags' }), true);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: '192.168.1.50', port: 11434, probePath: '/api/tags' }), false);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: '10.0.0.1', port: 1234, probePath: '/v1/models' }), false);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: '0.0.0.0', port: 8080, probePath: '/v1/models' }), false);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: 'localhost', port: 11434, probePath: '/api/tags' }), false);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: 'evil.example', port: 80, probePath: '/v1/models' }), false);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: '127.0.0.1', port: 0, probePath: '/v1/models' }), false);
+  assert.equal(isStrictLocalDiscoveryTarget({ host: '127.0.0.1', port: 11434, probePath: '/../etc/passwd' }), false);
+
+  const normHybrid = normalizeLocalHybridOptions({ enabled: true, mode: 'invalid-mode', maxContextTokens: 999999 });
+  assert.equal(normHybrid.enabled, true);
+  assert.equal(normHybrid.mode, LOCAL_HYBRID_MODES.CLOUD_FIRST_LOCAL_FALLBACK);
+  assert.equal(normHybrid.maxContextTokens, 131072);
+
+  assert.deepEqual(
+    parseDiscoveredModels({ models: [{ name: 'qwen3:32b' }, { model: 'deepseek-r1:14b' }] }),
+    ['qwen3:32b', 'deepseek-r1:14b']
+  );
+  assert.deepEqual(
+    parseDiscoveredModels({ data: [{ id: 'llama-4-scout' }] }),
+    ['llama-4-scout']
+  );
+
+  // Unit: preparePayloadForLocalFallback compacts context + clamps Ollama options.num_ctx
+  const hugeMessages = [
+    { role: 'system', content: 'You are a concise coding assistant.' },
+    ...Array.from({ length: 12 }, (_, idx) => ([
+      { role: 'user', content: `Turn ${idx}: analyze module-${idx}.js ${'x'.repeat(1200)}` },
+      { role: 'assistant', content: `Analyzed module-${idx}.js ${'y'.repeat(1200)}` },
+    ])).flat(),
+    { role: 'user', content: 'Summarize the final bug.' },
+  ];
+  const localPrep = preparePayloadForLocalFallback(
+    { model: 'gpt-6.3-astra', messages: hugeMessages },
+    'openai-chat',
+    { engine: { id: 'ollama', label: 'Ollama', port: 11434, isOllama: true, models: ['qwen3:32b'] }, maxContextTokens: 2048 }
+  );
+  assert.equal(localPrep.compacted, true);
+  assert.ok(localPrep.savedTokens > 0);
+  assert.equal(localPrep.numCtx, 2048);
+  assert.equal(localPrep.numCtxClamped, true);
+  assert.equal(localPrep.payload.options.num_ctx, 2048);
+  assert.equal(localPrep.payload.model, 'qwen3:32b');
+
+  // 2. Live Loopback E2E: Mock Ollama + Mock LM Studio + Failing Cloud Upstream
+  let ollamaChatBodies = [];
+  const mockOllama = await startMockServer((req, res, body) => {
+    if (req.method === 'GET' && req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ models: [{ name: 'qwen3:32b' }, { name: 'deepseek-r1:14b' }] }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      ollamaChatBodies.push(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'chatcmpl_local_ollama',
+        object: 'chat.completion',
+        model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Local Ollama hybrid fallback succeeded.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 420, completion_tokens: 18 },
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  t.after(() => mockOllama.close());
+
+  const mockLmStudio = await startMockServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'llama-4-scout-local' }] }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  t.after(() => mockLmStudio.close());
+
+  let cloudDownHits = 0;
+  const cloudDown = await startMockServer((_req, res) => {
+    cloudDownHits += 1;
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Cloud region outage' } }));
+  });
+  t.after(() => cloudDown.close());
+
+  const ollamaPort = Number(new URL(mockOllama.url).port);
+  const lmPort = Number(new URL(mockLmStudio.url).port);
+
+  const kernel = createColdCoffeeKernel({
+    failureThreshold: 1,
+    cooldownMs: 30000,
+    routes: [{ id: 'cloud-primary', baseUrl: cloudDown.url, priority: 1 }],
+    localTargets: [
+      { id: 'ollama', label: 'Ollama', host: '127.0.0.1', port: ollamaPort, probePath: '/api/tags', isOllama: true },
+      { id: 'lm-studio', label: 'LM Studio', host: '127.0.0.1', port: lmPort, probePath: '/v1/models', isOllama: false },
+    ],
+  });
+  const events = [];
+  kernel.onEvent((ev) => events.push(ev));
+  await kernel.start();
+  t.after(() => kernel.stop());
+
+  // 2A. Loopback Host+Origin 403 guard on GET /kernel/local-engines & POST /kernel/local-engines/probe
+  const evilGet = await httpRequest(`${kernel.url}/kernel/local-engines`, {
+    method: 'GET',
+    headers: { Host: 'evil.example:8888' },
+  });
+  assert.equal(evilGet.statusCode, 403);
+  const badOriginProbe = await httpRequest(`${kernel.url}/kernel/local-engines/probe`, {
+    method: 'POST',
+    headers: { Origin: 'https://evil.example' },
+    body: {},
+  });
+  assert.equal(badOriginProbe.statusCode, 403);
+  const nullOriginProbe = await httpRequest(`${kernel.url}/kernel/local-engines/probe`, {
+    method: 'POST',
+    headers: { Origin: 'null' },
+    body: {},
+  });
+  assert.equal(nullOriginProbe.statusCode, 403);
+
+  // 2B. Probe with mixed valid 127.0.0.1 + forbidden LAN targets (LAN MUST be rejected without opening sockets!)
+  const probeRes = await httpRequest(`${kernel.url}/kernel/local-engines/probe`, {
+    method: 'POST',
+    body: {
+      targets: [
+        { id: 'ollama', label: 'Ollama', host: '127.0.0.1', port: ollamaPort, probePath: '/api/tags', isOllama: true },
+        { id: 'lm-studio', label: 'LM Studio', host: '127.0.0.1', port: lmPort, probePath: '/v1/models', isOllama: false },
+        { id: 'lan-evil-1', label: 'LAN Blocked', host: '192.168.1.99', port: 11434, probePath: '/api/tags' },
+        { id: 'lan-evil-2', label: 'LAN Blocked 2', host: '10.0.0.5', port: 1234, probePath: '/v1/models' },
+      ],
+    },
+  });
+  assert.equal(probeRes.statusCode, 200);
+  assert.equal(probeRes.json.rejectedNonLoopback, 2);
+  assert.equal(probeRes.json.localEngines.onlineCount, 2);
+  assert.equal(probeRes.json.localEngines.totalModels, 3);
+  assert.equal(probeRes.json.localEngines.engines.length, 2);
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.LOCAL_ENGINES_PROBED && e.onlineCount === 2 && e.rejectedNonLoopback === 2));
+
+  // Verify GET /kernel/local-engines reflects cached probe result
+  const getLocalRes = await httpRequest(`${kernel.url}/kernel/local-engines`);
+  assert.equal(getLocalRes.statusCode, 200);
+  assert.equal(getLocalRes.json.localEngines.onlineCount, 2);
+
+  // 2C. Enable opt-in localHybrid failover & verify cloud-503 -> compacted + num_ctx=2048 local Ollama fallback!
+  const cfgRes = await httpRequest(`${kernel.url}/kernel/self-heal`, {
+    method: 'POST',
+    body: {
+      localHybrid: {
+        enabled: true,
+        mode: 'cloud-first-local-fallback',
+        maxContextTokens: 2048,
+      },
+    },
+  });
+  assert.equal(cfgRes.statusCode, 200);
+  assert.equal(cfgRes.json.selfHeal.localHybrid.enabled, true);
+  assert.equal(cfgRes.json.selfHeal.localHybrid.maxContextTokens, 2048);
+
+  const fbRes1 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: false,
+      messages: hugeMessages,
+    },
+  });
+  assert.equal(fbRes1.statusCode, 200);
+  assert.equal(fbRes1.json.choices[0].message.content, 'Local Ollama hybrid fallback succeeded.');
+  assert.equal(fbRes1.headers['x-coldcoffee-route'], 'local:ollama');
+  assert.equal(fbRes1.headers['x-coldcoffee-local-fallback'], 'ollama;num_ctx=2048');
+  assert.equal(cloudDownHits, 1);
+  assert.equal(ollamaChatBodies.length, 1);
+  assert.equal(ollamaChatBodies[0].options.num_ctx, 2048, 'Ollama fallback MUST clamp options.num_ctx');
+  assert.equal(ollamaChatBodies[0].model, 'qwen3:32b');
+  assert.ok(
+    ollamaChatBodies[0].messages.length < hugeMessages.length,
+    'oversized cloud conversation MUST be compacted before sending to local Ollama'
+  );
+
+  // 2D. Second request when cloud-primary circuit is already OPEN -> routes directly to local Ollama (0 extra cloud hits)!
+  const fbRes2 = await httpRequest(`${kernel.url}/v1/chat/completions`, {
+    method: 'POST',
+    body: {
+      model: 'gpt-6.3-astra',
+      stream: false,
+      messages: [{ role: 'user', content: 'Quick check while cloud circuit is OPEN' }],
+    },
+  });
+  assert.equal(fbRes2.statusCode, 200);
+  assert.equal(fbRes2.headers['x-coldcoffee-route'], 'local:ollama');
+  assert.equal(cloudDownHits, 1, 'OPEN cloud circuit must bypass cloud and go straight to local Ollama');
+  assert.equal(ollamaChatBodies.length, 2);
+
+  // Verify snapshot metrics.localEngines, omni.shield, omni.waterfall[].flags.localFallback, transformDiff, events, and OTLP!
+  const snap = kernel.snapshot();
+  assert.equal(snap.metrics.localEngines.enabled, true);
+  assert.equal(snap.metrics.localEngines.onlineCount, 2);
+  assert.equal(snap.metrics.localEngines.totalModels, 3);
+  assert.equal(snap.metrics.localEngines.hybridFallbacks, 2);
+  assert.equal(snap.omni.shield.localEnginesOnline, 2);
+  assert.equal(snap.omni.shield.localModelsCount, 3);
+  assert.equal(snap.omni.shield.hybridFallbacks, 2);
+  assert.ok(snap.omni.waterfall.some((w) => w.flags.localFallback === true && w.transformDiff?.after?.numCtx === 2048));
+  assert.ok(events.some((e) => e.type === TELEMETRY_EVENT_TYPES.HYBRID_LOCAL_FALLBACK && e.engineId === 'ollama' && e.numCtx === 2048));
+
+  const otlp = kernel.exportOtlp({ limit: 10 });
+  const localSpan = otlp.resourceSpans[0].scopeSpans[0].spans.find((sp) =>
+    sp.attributes.some((a) => a.key === 'coldcoffee.local_fallback' && a.value.boolValue === true)
+  );
+  assert.ok(localSpan, 'OTLP span must carry coldcoffee.local_fallback=true');
+
+  assert.equal(kernel.circuitBreaker.getState('cloud-primary').inFlight, 0);
+  assert.equal(kernel.circuitBreaker.getState('local:ollama').inFlight, 0);
   assert.equal(kernel.router._activeTimers.size, 0);
 });
 

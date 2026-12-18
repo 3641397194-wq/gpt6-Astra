@@ -62,6 +62,11 @@ const TELEMETRY_EVENT_TYPES = Object.freeze({
   PLUGIN_SHORT_CIRCUIT: 'plugin_short_circuit',
   PLUGIN_ERROR: 'plugin_error',
   PLUGIN_TOGGLED: 'plugin_toggled',
+  REALTIME_CONNECTED: 'realtime_connected',
+  REALTIME_CLOSED: 'realtime_closed',
+  REALTIME_CSWSH_BLOCKED: 'realtime_cswsh_blocked',
+  LOCAL_ENGINES_PROBED: 'local_engines_probed',
+  HYBRID_LOCAL_FALLBACK: 'hybrid_local_fallback',
 });
 
 const MEMO_MAX_ENTRY_BYTES = 128 * 1024;
@@ -343,6 +348,8 @@ class SessionScheduler extends EventEmitter {
     this._budgetStateProvider = null;
     this._chaosStateProvider = null;
     this._pluginStatsProvider = null;
+    this._realtimeStateProvider = null;
+    this._localEnginesStateProvider = null;
     this._onSpanFinished = null;
     this._onSpanUpdated = null;
     this._sloTuner = {
@@ -381,6 +388,88 @@ class SessionScheduler extends EventEmitter {
 
   setPluginStatsProvider(fn) {
     this._pluginStatsProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setRealtimeStateProvider(fn) {
+    this._realtimeStateProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  setLocalEnginesStateProvider(fn) {
+    this._localEnginesStateProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  getRealtimeState() {
+    const fallback = {
+      activeSessions: 0,
+      totalSessions: 0,
+      failedUpgrades: 0,
+      cswshBlocked: 0,
+      totalTurns: 0,
+      avgVoiceTtfaMs: null,
+      lastVoiceTtfaMs: null,
+      resumedSessions: 0,
+    };
+    if (!this._realtimeStateProvider) return fallback;
+    try {
+      const st = this._realtimeStateProvider();
+      if (!st || typeof st !== 'object') return fallback;
+      return {
+        activeSessions: Math.max(0, Math.floor(Number(st.activeSessions) || 0)),
+        totalSessions: Math.max(0, Math.floor(Number(st.totalSessions) || 0)),
+        failedUpgrades: Math.max(0, Math.floor(Number(st.failedUpgrades) || 0)),
+        cswshBlocked: Math.max(0, Math.floor(Number(st.cswshBlocked) || 0)),
+        totalTurns: Math.max(0, Math.floor(Number(st.totalTurns) || 0)),
+        avgVoiceTtfaMs: st.avgVoiceTtfaMs !== null && st.avgVoiceTtfaMs !== undefined && Number.isFinite(Number(st.avgVoiceTtfaMs))
+          ? round1(Number(st.avgVoiceTtfaMs))
+          : null,
+        lastVoiceTtfaMs: st.lastVoiceTtfaMs !== null && st.lastVoiceTtfaMs !== undefined && Number.isFinite(Number(st.lastVoiceTtfaMs))
+          ? round1(Number(st.lastVoiceTtfaMs))
+          : null,
+        resumedSessions: Math.max(0, Math.floor(Number(st.resumedSessions) || 0)),
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  getLocalEnginesState() {
+    const fallback = {
+      enabled: false,
+      mode: 'cloud-first-local-fallback',
+      lastProbeAt: null,
+      onlineCount: 0,
+      totalModels: 0,
+      hybridFallbacks: 0,
+      engines: [],
+    };
+    if (!this._localEnginesStateProvider) return fallback;
+    try {
+      const st = this._localEnginesStateProvider();
+      if (!st || typeof st !== 'object') return fallback;
+      return {
+        enabled: Boolean(st.enabled),
+        mode: String(st.mode || 'cloud-first-local-fallback'),
+        lastProbeAt: st.lastProbeAt || null,
+        onlineCount: Math.max(0, Math.floor(Number(st.onlineCount) || 0)),
+        totalModels: Math.max(0, Math.floor(Number(st.totalModels) || 0)),
+        hybridFallbacks: Math.max(0, Math.floor(Number(st.hybridFallbacks) || 0)),
+        engines: Array.isArray(st.engines)
+          ? st.engines.slice(0, 16).map((e) => ({
+              id: scrubText(String(e?.id || '')).slice(0, 40),
+              label: scrubText(String(e?.label || '')).slice(0, 48),
+              port: Math.max(0, Math.floor(Number(e?.port) || 0)),
+              status: e?.status === 'online' ? 'online' : 'offline',
+              latencyMs: e?.latencyMs !== null && e?.latencyMs !== undefined && Number.isFinite(Number(e.latencyMs))
+                ? Math.max(0, Math.round(Number(e.latencyMs)))
+                : null,
+              modelCount: Math.max(0, Math.floor(Number(e?.modelCount) || 0)),
+              models: Array.isArray(e?.models) ? e.models.slice(0, 32).map((m) => scrubText(String(m)).slice(0, 96)) : [],
+            }))
+          : [],
+      };
+    } catch {
+      return fallback;
+    }
   }
 
   getPluginStats() {
@@ -761,6 +850,8 @@ class SessionScheduler extends EventEmitter {
       budgetAction: session.budgetAction,
       chaosDrill: session.chaosDrill,
       pluginShortCircuit: session.pluginShortCircuit,
+      realtimeSession: session.realtimeSession,
+      localFallback: session.localFallback,
       transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
       attempts: session.attempts.map((a) => ({ ...a })),
       progressPct: session.progressPct,
@@ -862,6 +953,8 @@ class SessionScheduler extends EventEmitter {
       budgetAction: null,
       chaosDrill: false,
       pluginShortCircuit: false,
+      realtimeSession: false,
+      localFallback: false,
       transformDiff: null,
       _countedThinkingTokens: 0,
       _cascadeRecorded: false,
@@ -2341,6 +2434,8 @@ class SessionScheduler extends EventEmitter {
           budgetAction: null,
           chaosDrill: true,
           pluginShortCircuit: false,
+          realtimeSession: false,
+          localFallback: false,
         },
         transformDiff: null,
       });
@@ -2429,6 +2524,135 @@ class SessionScheduler extends EventEmitter {
     });
   }
 
+  markSessionRealtime(sessionId) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      session.realtimeSession = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.realtimeSession = true;
+        break;
+      }
+    }
+  }
+
+  markSessionLocalFallback(sessionId) {
+    const session = this._sessions.get(sessionId);
+    if (session) {
+      session.localFallback = true;
+      session.updatedAtMs = this.now();
+      session.updatedAtIso = new Date(session.updatedAtMs).toISOString();
+    }
+    for (let i = this._waterfall.length - 1; i >= 0; i -= 1) {
+      if (this._waterfall[i].id === sessionId) {
+        this._waterfall[i].flags.localFallback = true;
+        break;
+      }
+    }
+  }
+
+  recordRealtimeCswshBlocked({ path = '', reason = '', host = '', origin = '' } = {}) {
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.REALTIME_CSWSH_BLOCKED, {
+      path: scrubText(path).slice(0, 96),
+      reason: scrubText(reason).slice(0, 120),
+      host: scrubText(host).slice(0, 64),
+      origin: scrubText(origin).slice(0, 96),
+    });
+  }
+
+  recordRealtimeConnected({
+    sessionId = '',
+    routeId = '',
+    path = '',
+    model = '',
+    strippedInsecureAuth = false,
+    subprotocols = [],
+  } = {}) {
+    if (sessionId) this.markSessionRealtime(sessionId);
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.REALTIME_CONNECTED, {
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: scrubText(routeId).slice(0, 64),
+      path: scrubText(path).slice(0, 96),
+      model: scrubText(model).slice(0, 96),
+      strippedInsecureAuth: Boolean(strippedInsecureAuth),
+      subprotocols: Array.isArray(subprotocols) ? subprotocols.slice(0, 8).map((s) => scrubText(String(s)).slice(0, 48)) : [],
+    });
+  }
+
+  recordRealtimeClosed({
+    sessionId = '',
+    routeId = '',
+    model = '',
+    durationMs = 0,
+    turns = 0,
+    voiceTtfaMs = null,
+    binaryBytes = 0,
+    reason = 'closed',
+  } = {}) {
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.REALTIME_CLOSED, {
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: scrubText(routeId).slice(0, 64),
+      model: scrubText(model).slice(0, 96),
+      durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
+      turns: Math.max(0, Math.floor(Number(turns) || 0)),
+      voiceTtfaMs: voiceTtfaMs !== null && voiceTtfaMs !== undefined && Number.isFinite(Number(voiceTtfaMs))
+        ? round1(Number(voiceTtfaMs))
+        : null,
+      binaryBytes: Math.max(0, Math.floor(Number(binaryBytes) || 0)),
+      reason: scrubText(reason).slice(0, 80),
+    });
+  }
+
+  recordLocalEnginesProbed({
+    onlineCount = 0,
+    totalModels = 0,
+    rejectedNonLoopback = 0,
+    engines = [],
+  } = {}) {
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.LOCAL_ENGINES_PROBED, {
+      onlineCount: Math.max(0, Math.floor(Number(onlineCount) || 0)),
+      totalModels: Math.max(0, Math.floor(Number(totalModels) || 0)),
+      rejectedNonLoopback: Math.max(0, Math.floor(Number(rejectedNonLoopback) || 0)),
+      engines: Array.isArray(engines)
+        ? engines.slice(0, 12).map((e) => ({
+            id: scrubText(String(e?.id || '')).slice(0, 40),
+            port: Math.max(0, Math.floor(Number(e?.port) || 0)),
+            status: e?.status === 'online' ? 'online' : 'offline',
+            modelCount: Math.max(0, Math.floor(Number(e?.modelCount) || 0)),
+          }))
+        : [],
+    });
+  }
+
+  recordHybridLocalFallback(sessionId, {
+    engineId = '',
+    enginePort = 0,
+    localModel = '',
+    trigger = 'cloud_exhausted',
+    numCtx = 8192,
+    compacted = false,
+    savedTokens = 0,
+  } = {}) {
+    if (sessionId) this.markSessionLocalFallback(sessionId);
+    this._pendingHealEvents += 1;
+    const session = this._sessions.get(sessionId);
+    this._recordThroughputSample({ ttftMs: session?.ttftMs ?? null, force: true });
+    return this._pushEvent(TELEMETRY_EVENT_TYPES.HYBRID_LOCAL_FALLBACK, {
+      sessionId: scrubText(sessionId).slice(0, 48),
+      routeId: `local:${scrubText(engineId).slice(0, 40)}`,
+      engineId: scrubText(engineId).slice(0, 40),
+      enginePort: Math.max(0, Math.floor(Number(enginePort) || 0)),
+      model: scrubText(localModel).slice(0, 96),
+      trigger: scrubText(trigger).slice(0, 48),
+      numCtx: Math.max(1024, Math.floor(Number(numCtx) || 8192)),
+      compacted: Boolean(compacted),
+      savedTokens: Math.max(0, Math.floor(Number(savedTokens) || 0)),
+    });
+  }
+
   _pushWaterfallEntry(session) {
     if (!session) return;
     const totalMs = Math.max(0, Math.round(Number(session.latencyMs) || 0));
@@ -2486,6 +2710,8 @@ class SessionScheduler extends EventEmitter {
         budgetAction: session.budgetAction || null,
         chaosDrill: Boolean(session.chaosDrill),
         pluginShortCircuit: Boolean(session.pluginShortCircuit),
+        realtimeSession: Boolean(session.realtimeSession),
+        localFallback: Boolean(session.localFallback),
       },
       transformDiff: session.transformDiff ? scrubValue(session.transformDiff) : null,
     };
@@ -2771,6 +2997,8 @@ class SessionScheduler extends EventEmitter {
     const budgetState = this.getBudgetState();
     const chaosState = this.getChaosState();
     const pluginStats = this.getPluginStats();
+    const realtimeState = this.getRealtimeState();
+    const localEnginesState = this.getLocalEnginesState();
     let activeThinkingSessions = 0;
     for (const s of active) {
       if (s.thinkingActive) activeThinkingSessions += 1;
@@ -2830,6 +3058,13 @@ class SessionScheduler extends EventEmitter {
       pluginHookInvocations: pluginStats.hookInvocations,
       pluginShortCircuits: pluginStats.shortCircuits,
       pluginErrors: pluginStats.hookErrors,
+      realtimeActive: realtimeState.activeSessions,
+      realtimeTurns: realtimeState.totalTurns,
+      voiceTtfaMs: realtimeState.lastVoiceTtfaMs ?? realtimeState.avgVoiceTtfaMs,
+      cswshBlocked: realtimeState.cswshBlocked,
+      localEnginesOnline: localEnginesState.onlineCount,
+      localModelsCount: localEnginesState.totalModels,
+      hybridFallbacks: localEnginesState.hybridFallbacks,
       blocks: focus && focus.statusCode === 403 ? 1 : 0,
       failoverReady: healthyRoutes > 1 || (circuitSnapshot?.summary?.total || 0) > 1,
       savedPct: contextXray.savedPct,
@@ -2923,13 +3158,15 @@ class SessionScheduler extends EventEmitter {
     const budgetState = this.getBudgetState();
     const chaosState = this.getChaosState();
     const pluginStats = this.getPluginStats();
+    const realtimeState = this.getRealtimeState();
+    const localEnginesState = this.getLocalEnginesState();
     const sloTuner = this.getSloTunerState();
     const activeThinkingSessions = activeSessions.filter((s) => s.thinkingActive).length;
 
     return scrubValue({
       kernel: {
         name: kernelMeta.name || 'ColdCoffee Native Kernel',
-        version: kernelMeta.version || '6.0.0',
+        version: kernelMeta.version || '6.1.0',
         running: Boolean(kernelMeta.running),
         host: kernelMeta.host || '127.0.0.1',
         port: kernelMeta.port || 0,
@@ -2988,6 +3225,8 @@ class SessionScheduler extends EventEmitter {
         egressRequestsBlocked: this._totals.egressRequestsBlocked,
         chaos: chaosState,
         plugins: pluginStats,
+        realtime: realtimeState,
+        localEngines: localEnginesState,
         totalInputTokens: this._totals.totalInputTokens,
         totalPromptTokens: this._totals.totalPromptTokens,
         totalCachedTokens: this._totals.totalCachedTokens,

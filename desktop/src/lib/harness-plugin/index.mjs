@@ -69,6 +69,8 @@ const TRACE_FILTER_GROUPS = Object.freeze({
   budget: new Set(['budget_warning', 'budget_downgraded', 'budget_exceeded']),
   chaos: new Set(['chaos_fault_injected', 'chaos_drill_completed']),
   plugins: new Set(['plugin_short_circuit', 'plugin_error', 'plugin_toggled']),
+  realtime: new Set(['realtime_connected', 'realtime_closed', 'realtime_cswsh_blocked']),
+  local: new Set(['local_engines_probed', 'hybrid_local_fallback']),
 });
 const SENSITIVE_KEY_RE = /^(?:authorization|proxy[-_]?authorization|x[-_]?api[-_]?key|api[-_]?key|apikey|auth[-_]?token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|private[-_]?key|password|passwd|cookie|set[-_]?cookie|bearer|session[-_]?token|credential|webkey|token)$/i;
 const DEFAULT_ESCALATION_POLICY = Object.freeze({
@@ -133,8 +135,17 @@ const DEFAULT_CHAOS_ENGINE = Object.freeze({ enabled: false, vectors: Object.fre
 const PLUGIN_FAIL_POLICIES = Object.freeze(['open', 'closed']);
 const PLUGIN_HOOK_NAMES = Object.freeze(['onRequest', 'onRouteSelect', 'onResponse', 'onEvent']);
 const DEFAULT_BUILTIN_PLUGINS = Object.freeze([
-  Object.freeze({ name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: Object.freeze(['onRequest', 'onResponse']), invocations: 0, errors: 0, avgMs: 0 }),
-  Object.freeze({ name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: Object.freeze(['onResponse']), invocations: 0, errors: 0, avgMs: 0 }),
+  Object.freeze({ name: 'trace-tagger', version: '6.1.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: Object.freeze(['onRequest', 'onResponse']), invocations: 0, errors: 0, avgMs: 0 }),
+  Object.freeze({ name: 'cost-header-tagger', version: '6.1.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: Object.freeze(['onResponse']), invocations: 0, errors: 0, avgMs: 0 }),
+]);
+const LOCAL_HYBRID_MODES = Object.freeze(['off', 'cloud-first-local-fallback', 'local-first-cloud-escalate']);
+const DEFAULT_LOCAL_HYBRID = Object.freeze({ enabled: false, mode: 'cloud-first-local-fallback', maxContextTokens: 8192 });
+const DEFAULT_LOCAL_ENGINES_LIST = Object.freeze([
+  Object.freeze({ id: 'ollama', label: 'Ollama', port: 11434, status: 'offline', latencyMs: null, modelCount: 0, models: Object.freeze([]) }),
+  Object.freeze({ id: 'lmstudio', label: 'LM Studio', port: 1234, status: 'offline', latencyMs: null, modelCount: 0, models: Object.freeze([]) }),
+  Object.freeze({ id: 'llamacpp', label: 'llama-server', port: 8080, status: 'offline', latencyMs: null, modelCount: 0, models: Object.freeze([]) }),
+  Object.freeze({ id: 'vllm', label: 'vLLM', port: 8000, status: 'offline', latencyMs: null, modelCount: 0, models: Object.freeze([]) }),
+  Object.freeze({ id: 'mlx', label: 'MLX-LM', port: 8081, status: 'offline', latencyMs: null, modelCount: 0, models: Object.freeze([]) }),
 ]);
 const DEFAULT_SELF_HEAL = Object.freeze({
   enabled: true,
@@ -170,6 +181,7 @@ const DEFAULT_SELF_HEAL = Object.freeze({
   budgetGuard: DEFAULT_BUDGET_GUARD,
   egressGuard: DEFAULT_EGRESS_GUARD,
   chaosEngine: DEFAULT_CHAOS_ENGINE,
+  localHybrid: DEFAULT_LOCAL_HYBRID,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -379,6 +391,38 @@ function createDefaultLocalPlugins(extraPaths = []) {
     list: DEFAULT_BUILTIN_PLUGINS.map(p => ({ ...p, hooks: [...p.hooks] })),
   }, extraPaths);
 }
+function sanitizeLocalHybrid(raw, fallback = DEFAULT_LOCAL_HYBRID) {
+  const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_LOCAL_HYBRID, ...fallback } : { ...DEFAULT_LOCAL_HYBRID };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawMode = String(src.mode ?? base.mode ?? DEFAULT_LOCAL_HYBRID.mode).trim().toLowerCase();
+  const mode = LOCAL_HYBRID_MODES.includes(rawMode) ? rawMode : DEFAULT_LOCAL_HYBRID.mode;
+  return { enabled: typeof src.enabled === 'boolean' ? src.enabled : Boolean(base.enabled), mode, maxContextTokens: clampInt(src.maxContextTokens ?? base.maxContextTokens, 1024, 131072, DEFAULT_LOCAL_HYBRID.maxContextTokens) };
+}
+function sanitizeRealtimeMetrics(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
+  return { activeSessions: Math.max(0, Math.round(Number(r.activeSessions) || 0)), totalSessions: Math.max(0, Math.round(Number(r.totalSessions) || 0)), failedUpgrades: Math.max(0, Math.round(Number(r.failedUpgrades) || 0)), cswshBlocked: Math.max(0, Math.round(Number(r.cswshBlocked) || 0)), totalTurns: Math.max(0, Math.round(Number(r.totalTurns) || 0)), avgVoiceTtfaMs: optNum(r.avgVoiceTtfaMs), lastVoiceTtfaMs: optNum(r.lastVoiceTtfaMs), resumedSessions: Math.max(0, Math.round(Number(r.resumedSessions) || 0)) };
+}
+function sanitizeLocalEnginesMetrics(raw, fallbackConfig = DEFAULT_LOCAL_HYBRID, extraPaths = []) {
+  const l = raw && typeof raw === 'object' ? raw : {};
+  const cfg = fallbackConfig && typeof fallbackConfig === 'object' ? fallbackConfig : DEFAULT_LOCAL_HYBRID;
+  const rawMode = String(l.mode ?? cfg.mode ?? DEFAULT_LOCAL_HYBRID.mode).trim().toLowerCase();
+  const mode = LOCAL_HYBRID_MODES.includes(rawMode) ? rawMode : DEFAULT_LOCAL_HYBRID.mode;
+  const rawEngines = Array.isArray(l.engines) ? l.engines : [];
+  const engines = rawEngines.slice(0, 16).filter(e => e && typeof e === 'object').map((e, idx) => {
+    const models = Array.isArray(e.models) ? [...new Set(e.models.slice(0, 64).filter(m => typeof m === 'string' && m.trim()).map(m => scrubDiagText(m.trim(), extraPaths).slice(0, 96)))] : [];
+    const status = String(e.status || '').trim().toLowerCase() === 'online' ? 'online' : 'offline';
+    const latencyMs = e.latencyMs !== null && e.latencyMs !== undefined && Number.isFinite(Number(e.latencyMs)) ? round1(Math.max(0, Number(e.latencyMs))) : null;
+    return { id: scrubDiagText(e.id || `local-${idx + 1}`, extraPaths).slice(0, 32) || `local-${idx + 1}`, label: scrubDiagText(e.label || e.id || 'Local Engine', extraPaths).slice(0, 48) || 'Local Engine', port: clampInt(e.port, 1, 65535, 11434), status, latencyMs, modelCount: Math.max(models.length, Math.max(0, Math.round(Number(e.modelCount) || 0))), models };
+  });
+  const computedOnline = engines.filter(e => e.status === 'online').length;
+  const computedModels = engines.reduce((acc, e) => acc + e.modelCount, 0);
+  const lastProbeAt = typeof l.lastProbeAt === 'string' && l.lastProbeAt.trim() ? scrubDiagText(l.lastProbeAt.trim(), extraPaths).slice(0, 40) : null;
+  return { enabled: typeof l.enabled === 'boolean' ? l.enabled : Boolean(cfg.enabled), mode, lastProbeAt, onlineCount: engines.length > 0 ? computedOnline : Math.max(0, Math.round(Number(l.onlineCount) || 0)), totalModels: engines.length > 0 ? computedModels : Math.max(0, Math.round(Number(l.totalModels) || 0)), hybridFallbacks: Math.max(0, Math.round(Number(l.hybridFallbacks) || 0)), engines };
+}
+function createDefaultLocalEnginesState(fallbackConfig = DEFAULT_LOCAL_HYBRID, extraPaths = []) {
+  return sanitizeLocalEnginesMetrics({ enabled: Boolean(fallbackConfig?.enabled), mode: fallbackConfig?.mode || DEFAULT_LOCAL_HYBRID.mode, lastProbeAt: null, onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: DEFAULT_LOCAL_ENGINES_LIST.map(e => ({ ...e, models: [] })) }, fallbackConfig, extraPaths);
+}
 function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const base = fallback && typeof fallback === 'object' ? { ...DEFAULT_SELF_HEAL, ...fallback } : { ...DEFAULT_SELF_HEAL };
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -445,6 +489,7 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
   const budgetGuard = sanitizeBudgetGuard(src.budgetGuard, base.budgetGuard);
   const egressGuard = sanitizeEgressGuard(src.egressGuard, base.egressGuard);
   const chaosEngine = sanitizeChaosEngine(src.chaosEngine, base.chaosEngine);
+  const localHybrid = sanitizeLocalHybrid(src.localHybrid, base.localHybrid);
   const autoCacheBreakpoints = typeof src.autoCacheBreakpoints === 'boolean'
     ? src.autoCacheBreakpoints
     : Boolean(base.autoCacheBreakpoints);
@@ -510,6 +555,7 @@ function sanitizeSelfHealConfig(raw, fallback = DEFAULT_SELF_HEAL) {
     budgetGuard,
     egressGuard,
     chaosEngine,
+    localHybrid,
     autoCacheBreakpoints,
     contextBudgetTokens,
   };
@@ -654,7 +700,7 @@ function sanitizeWaterfall(raw, extraPaths = []) {
       thinkingTokensEst: Math.max(0, Math.round(Number(item.thinkingTokensEst) || 0)),
       phases: { queueMs: numMs(p.queueMs), normalizeMs: numMs(p.normalizeMs), ttftMs: numMs(p.ttftMs ?? item.ttftMs), streamMs: numMs(p.streamMs), healMs: numMs(p.healMs), toolRepairMs: numMs(p.toolRepairMs), continueMs: numMs(p.continueMs) },
       cacheHitPct: optPct(item.cacheHitPct),
-      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated), memoHit: Boolean(f.memoHit), coalesced: Boolean(f.coalesced), mediaRepaired: Boolean(f.mediaRepaired), thinkingRunaway: Boolean(f.thinkingRunaway), toolsMinified: Boolean(f.toolsMinified), dlpRedacted: Boolean(f.dlpRedacted), budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim() ? scrubDiagText(f.budgetAction.trim(), extraPaths).slice(0, 24) : null, chaosDrill: Boolean(f.chaosDrill), pluginShortCircuit: Boolean(f.pluginShortCircuit) },
+      flags: { healed: Boolean(f.healed), loopBroken: Boolean(f.loopBroken), toolRepaired: Boolean(f.toolRepaired), continued: Boolean(f.continued), cacheHit: Boolean(f.cacheHit), hedged: Boolean(f.hedged), schemaHealed: Boolean(f.schemaHealed), escalated: Boolean(f.escalated), memoHit: Boolean(f.memoHit), coalesced: Boolean(f.coalesced), mediaRepaired: Boolean(f.mediaRepaired), thinkingRunaway: Boolean(f.thinkingRunaway), toolsMinified: Boolean(f.toolsMinified), dlpRedacted: Boolean(f.dlpRedacted), budgetAction: typeof f.budgetAction === 'string' && f.budgetAction.trim() ? scrubDiagText(f.budgetAction.trim(), extraPaths).slice(0, 24) : null, chaosDrill: Boolean(f.chaosDrill), pluginShortCircuit: Boolean(f.pluginShortCircuit), realtimeSession: Boolean(f.realtimeSession), localFallback: Boolean(f.localFallback) },
       transformDiff: item.transformDiff && typeof item.transformDiff === 'object' && !Array.isArray(item.transformDiff) ? {
         before: item.transformDiff.before && typeof item.transformDiff.before === 'object' ? scrubDiagValue(item.transformDiff.before, extraPaths) : {},
         after: item.transformDiff.after && typeof item.transformDiff.after === 'object' ? scrubDiagValue(item.transformDiff.after, extraPaths) : {},
@@ -787,7 +833,7 @@ function eventMatchesTraceToken(ev, token) {
 }
 function filterTraces(events, { type = '', route = '', q = '', limit = 50, order = 'asc', waterfall = null, routes = null } = {}) {
   const all = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
-  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0, plugins: 0 };
+  const countsByGroup = { all: all.length, heal: 0, fallback: 0, compact: 0, hedge: 0, tool: 0, loop: 0, continue: 0, headroom: 0, schema: 0, cascade: 0, memo: 0, media: 0, slo: 0, otlp: 0, thinking: 0, minify: 0, dlp: 0, budget: 0, chaos: 0, plugins: 0, realtime: 0, local: 0 };
   for (const ev of all) {
     for (const grp of Object.keys(TRACE_FILTER_GROUPS)) {
       if (eventMatchesTraceToken(ev, grp)) countsByGroup[grp] += 1;
@@ -884,6 +930,8 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
   const egressRequestsBlocked = Math.max(0, Math.round(Number(m.egressRequestsBlocked) || 0));
   const chaos = sanitizeChaosMetrics(m.chaos);
   const plugins = sanitizePluginsMetrics(m.plugins);
+  const realtime = sanitizeRealtimeMetrics(m.realtime);
+  const localEngines = sanitizeLocalEnginesMetrics(m.localEngines);
   const healRates = normalizeRateAndPct(m.selfHealSuccessRate, m.selfHealSuccessPct, selfHealsSucceeded, selfHealsAttempted);
   const optNum = v => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? round1(Math.max(0, Number(v))) : null);
   const totalInputTokens = Math.max(0, Math.round(Number(m.totalInputTokens) || 0));
@@ -963,6 +1011,8 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     egressRequestsBlocked,
     chaos,
     plugins,
+    realtime,
+    localEngines,
     avgTtftMs: optNum(m.avgTtftMs),
     p50TtftMs: optNum(m.p50TtftMs),
     p95TtftMs: optNum(m.p95TtftMs),
@@ -973,7 +1023,7 @@ function sanitizeKernelMetrics(rawMetrics, fallbackHistory = []) {
     throughputHistory,
   };
 }
-function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '6.0.0', limit = 64, extraPaths = [] } = {}) {
+function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '6.1.0', limit = 64, extraPaths = [] } = {}) {
   const safeLimit = clampInt(limit, 1, 200, 64);
   const rows = Array.isArray(waterfall) ? waterfall.slice(-safeLimit) : [];
   const inferProvider = (protocol, model) => {
@@ -1015,6 +1065,8 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '6.0.0', lim
       { key: 'coldcoffee.thinking_runaway', value: { boolValue: Boolean(flags.thinkingRunaway) } },
       { key: 'coldcoffee.chaos_drill', value: { boolValue: Boolean(flags.chaosDrill) } },
       { key: 'coldcoffee.plugin_short_circuit', value: { boolValue: Boolean(flags.pluginShortCircuit) } },
+      { key: 'coldcoffee.realtime_session', value: { boolValue: Boolean(flags.realtimeSession) } },
+      { key: 'coldcoffee.local_fallback', value: { boolValue: Boolean(flags.localFallback) } },
       { key: 'coldcoffee.cache.status', value: { stringValue: flags.memoHit ? 'HIT' : (flags.coalesced ? 'COALESCED' : (flags.cacheHit ? 'PREFIX_HIT' : 'MISS')) } },
     ];
     if (Number(w.thinkingTokensEst) > 0) {
@@ -1031,7 +1083,7 @@ function buildOtlpPayloadFromWaterfall(waterfall, { kernelVersion = '6.0.0', lim
       status: { code: status >= 400 ? 2 : 1 },
     };
   });
-  const version = scrubDiagText(String(kernelVersion || '6.0.0'), extraPaths);
+  const version = scrubDiagText(String(kernelVersion || '6.1.0'), extraPaths);
   const rawPayload = {
     resourceSpans: [{
       resource: { attributes: [{ key: 'service.name', value: { stringValue: 'coldcoffee-kernel' } }, { key: 'service.version', value: { stringValue: version } }] },
@@ -1130,6 +1182,7 @@ export function createPluginRuntime(ctx, config = {}) {
     selfHeal: sanitizeSelfHealConfig(config.selfHeal || readKernelSelfHeal(kernel)),
   };
   let localPlugins = createDefaultLocalPlugins([home, upstream, here]);
+  let localEnginesState = createDefaultLocalEnginesState(settings.selfHeal.localHybrid, [home, upstream, here]);
   const tasks = [];
   const observations = [];
   let activated = false;
@@ -1279,6 +1332,9 @@ export function createPluginRuntime(ctx, config = {}) {
     if (!metrics.plugins || metrics.plugins.total === 0) {
       metrics.plugins = sanitizePluginsMetrics(localPlugins, extraPaths);
     }
+    if (!metrics.localEngines || metrics.localEngines.engines.length === 0) {
+      metrics.localEngines = sanitizeLocalEnginesMetrics(localEnginesState, settings.selfHeal.localHybrid, extraPaths);
+    }
     const circuits = sanitizeCircuits(raw?.circuits, extraPaths, raw?.routes);
     const waterfall = sanitizeWaterfall(raw?.omni?.waterfall, extraPaths);
     const omni = raw?.omni && typeof raw.omni === 'object'
@@ -1293,7 +1349,7 @@ export function createPluginRuntime(ctx, config = {}) {
       source,
       kernel: {
         running: Boolean(raw?.kernel?.running ?? raw?.running),
-        version: String(raw?.kernel?.version || '6.0.0'),
+        version: String(raw?.kernel?.version || '6.1.0'),
         port: Number(raw?.kernel?.port || 0) || 0,
       },
       selfHeal: { ...settings.selfHeal },
@@ -1314,19 +1370,19 @@ export function createPluginRuntime(ctx, config = {}) {
     const exportedAt = new Date().toISOString();
     const m = tel.metrics;
     const summaryMarkdown = [
-      '# ColdCoffee Harness Diagnostics (v6.0.0)',
+      '# ColdCoffee Harness Diagnostics (v6.1.0)',
       `- Exported: ${exportedAt}`,
       `- Source: ${tel.source}`,
       `- Kernel: ${tel.kernel.running ? 'RUNNING' : 'IDLE'} v${tel.kernel.version} (port ${tel.kernel.port})`,
       `- Self-Heal: ${tel.selfHeal.enabled ? 'ON' : 'OFF'} (mode=${tel.selfHeal.mode})`,
-      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} memo=${m.memoHits}H/${m.coalescedRequests}C mediaRepairs=${m.multimodalRepairs} toolMinified=${m.toolSchemasMinified} thinkingRunaways=${m.thinkingRunawaysStopped} otlpExported=${m.otlpSpansExported} budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red chaos=${m.chaos?.grade || 'STANDBY'} plugins=${m.plugins?.active ?? 0}/${m.plugins?.total ?? 0}`,
+      `- Counters: req=${m.totalRequests} refusals=${m.refusalsDetected} heals=${m.selfHealsSucceeded}/${m.selfHealsAttempted} fallbacks=${m.protocolFallbacks} starvation=${m.reasoningStarvationsHealed} compactions=${m.contextCompactions} normalizations=${m.modelNormalizations} hedgesWon=${m.hedgesWon} toolJsonRepaired=${m.toolJsonRepaired} loopsBroken=${m.loopsBroken}/${m.loopsDetected} continuations=${m.streamContinuations} headroomLow=${m.headroomLowEvents} schemaHeals=${m.schemaHealsLocal}L+${m.schemaHealsRetry}R/${m.schemaValidationsFailed}F escalations=${m.escalationsSucceeded}/${m.escalationsTriggered} memo=${m.memoHits}H/${m.coalescedRequests}C mediaRepairs=${m.multimodalRepairs} toolMinified=${m.toolSchemasMinified} thinkingRunaways=${m.thinkingRunawaysStopped} otlpExported=${m.otlpSpansExported} budget=$${m.budget?.estimatedUsd ?? 0}/$${m.budget?.maxUsd ?? 2} dlp=${m.egressSecretsDetected}det/${m.egressSecretsRedacted}red chaos=${m.chaos?.grade || 'STANDBY'} plugins=${m.plugins?.active ?? 0}/${m.plugins?.total ?? 0} realtime=${m.realtime?.activeSessions ?? 0}/${m.realtime?.totalSessions ?? 0} local=${m.localEngines?.onlineCount ?? 0}on/${m.localEngines?.totalModels ?? 0}mod`,
       `- Latency/Cache: avg=${m.avgTtftMs ?? '-'}ms p95=${m.p95TtftMs ?? '-'}ms p99=${m.p99TtftMs ?? '-'}ms | TPS=${m.currentTps} (peak ${m.peakTps}) | savedTokens=${m.estimatedTokensSaved}`,
       `- Routes: ${tel.circuits.routes.length} (closed=${tel.circuits.summary.closed}, halfOpen=${tel.circuits.summary.halfOpen}, open=${tel.circuits.summary.open}, waterfallSpans=${(tel.waterfall || []).length})`,
     ].join('\n');
     const rawBundle = {
       ok: true,
       sanitized: true,
-      schemaVersion: '6.0.0',
+      schemaVersion: '6.1.0',
       exportedAt,
       source: tel.source,
       environment: {
@@ -1399,10 +1455,10 @@ export function createPluginRuntime(ctx, config = {}) {
         )));
       } else {
         const tel = await resolveTelemetry();
-        payload = buildOtlpPayloadFromWaterfall(tel.waterfall || [], { kernelVersion: tel.kernel?.version || '6.0.0', limit, extraPaths });
+        payload = buildOtlpPayloadFromWaterfall(tel.waterfall || [], { kernelVersion: tel.kernel?.version || '6.1.0', limit, extraPaths });
       }
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const extraHeaders = { 'X-ColdCoffee-Sanitized': 'true', 'X-ColdCoffee-Schema-Version': '6.0.0' };
+      const extraHeaders = { 'X-ColdCoffee-Sanitized': 'true', 'X-ColdCoffee-Schema-Version': '6.1.0' };
       if (download) extraHeaders['Content-Disposition'] = `attachment; filename="coldcoffee-harness-otlp-${stamp}.json"`;
       return { status: 200, body: payload, headers: extraHeaders };
     }
@@ -1585,6 +1641,55 @@ export function createPluginRuntime(ctx, config = {}) {
       localPlugins = sanitizePluginsMetrics({ ...localPlugins, total: list.length, active: list.filter(x => x.enabled).length, list }, extraPaths);
       return { status: 200, body: { ok: true, plugin: updated, plugins: localPlugins, list: localPlugins.list, source } };
     }
+    if (method === 'GET' && route === '/api/local-engines') {
+      const extraPaths = [home, upstream, here];
+      let liveLocal = null;
+      let source = 'local';
+      if (kernel) {
+        try {
+          if (typeof kernel.getLocalEngines === 'function') liveLocal = kernel.getLocalEngines();
+          else if (typeof kernel.router?.getLocalEngines === 'function') liveLocal = kernel.router.getLocalEngines();
+        } catch {}
+        source = 'kernel';
+      } else if (isLoopbackUrl(kernelUrl)) {
+        liveLocal = await loopbackKernelRequest(kernelUrl, '/kernel/local-engines');
+        if (liveLocal) source = 'remote-kernel';
+      }
+      const tel = await resolveTelemetry();
+      const rawLocal = liveLocal?.localEngines || (liveLocal && Array.isArray(liveLocal.engines) ? liveLocal : null);
+      const localEngines = sanitizeLocalEnginesMetrics(rawLocal || tel.metrics.localEngines || localEnginesState, settings.selfHeal.localHybrid, extraPaths);
+      return { status: 200, body: { ok: true, localEngines, engines: localEngines.engines, config: settings.selfHeal.localHybrid, source } };
+    }
+    if (method === 'POST' && route === '/api/local-engines/probe') {
+      const extraPaths = [home, upstream, here];
+      const cleanOpts = {
+        ...(body.timeoutMs !== undefined ? { timeoutMs: clampInt(body.timeoutMs, 50, 2000, 300) } : {}),
+      };
+      let source = 'local';
+      let live = null;
+      if (kernel) {
+        try {
+          if (typeof kernel.probeLocalEngines === 'function') live = await kernel.probeLocalEngines(cleanOpts);
+          else if (typeof kernel.router?.probeLocalEngines === 'function') live = await kernel.router.probeLocalEngines(cleanOpts);
+        } catch {}
+        source = 'kernel';
+      } else if (isLoopbackUrl(kernelUrl)) {
+        live = await loopbackKernelRequest(kernelUrl, '/kernel/local-engines/probe', { method: 'POST', body: cleanOpts, timeoutMs: 3000 });
+        if (live) source = 'remote-kernel';
+      }
+      if (live && typeof live === 'object') {
+        const tel = await resolveTelemetry();
+        const rawLocal = live.localEngines || (Array.isArray(live.engines) ? live : null);
+        const localEngines = sanitizeLocalEnginesMetrics(rawLocal || tel.metrics.localEngines, settings.selfHeal.localHybrid, extraPaths);
+        return { status: 200, body: { ok: live.ok !== false, localEngines, engines: localEngines.engines, config: settings.selfHeal.localHybrid, source } };
+      }
+      localEnginesState = sanitizeLocalEnginesMetrics({
+        ...localEnginesState,
+        lastProbeAt: new Date().toISOString(),
+        engines: localEnginesState.engines?.length ? localEnginesState.engines : DEFAULT_LOCAL_ENGINES_LIST.map(e => ({ ...e, models: [] })),
+      }, settings.selfHeal.localHybrid, extraPaths);
+      return { status: 200, body: { ok: true, localEngines: localEnginesState, engines: localEnginesState.engines, config: settings.selfHeal.localHybrid, source } };
+    }
     if (method === 'GET' && route === '/api/diagnostics/export') {
       const tel = await resolveTelemetry();
       const bundle = buildDiagnosticsBundle(tel);
@@ -1723,7 +1828,7 @@ export function createPluginRuntime(ctx, config = {}) {
     const apiOrigin = origin();
     table.push({ kind: 'global', name: 'COLDCOFFEE_HARNESS', value: {
       basePath, apiBase: apiOrigin ? `${apiOrigin}${basePath}` : null, token,
-      status: '/api/status', telemetry: '/api/telemetry', traces: '/api/telemetry/traces', otlp: '/api/telemetry/otlp', budget: '/api/budget', chaos: '/api/chaos', plugins: '/api/plugins', selfHeal: '/api/self-heal', diagnostics: '/api/diagnostics/export',
+      status: '/api/status', telemetry: '/api/telemetry', traces: '/api/telemetry/traces', otlp: '/api/telemetry/otlp', budget: '/api/budget', chaos: '/api/chaos', plugins: '/api/plugins', localEngines: '/api/local-engines', localEnginesProbe: '/api/local-engines/probe', selfHeal: '/api/self-heal', diagnostics: '/api/diagnostics/export',
       dispatch: '/api/tasks', welcome: '/api/welcome', history: '/api/history', settings: '/api/settings',
       version: VERSION, preview: config.preview === true, styleText: `${panelStyle}\n${themeStyle}`,
       assetUrl, backgroundUrl, qqFourUrl,

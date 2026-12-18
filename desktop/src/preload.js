@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld("coldbrew", {
     runChaos: (payload) => ipcRenderer.invoke("coldbrew:kernel-chaos", payload),
     getPlugins: () => ipcRenderer.invoke("coldbrew:kernel-plugins"),
     setPlugin: (patch) => ipcRenderer.invoke("coldbrew:kernel-plugins", patch),
+    getLocalEngines: () => ipcRenderer.invoke("coldbrew:kernel-local-engines"),
+    probeLocalEngines: (options) => ipcRenderer.invoke("coldbrew:kernel-local-engines", { probe: true, ...(options && typeof options === "object" ? options : {}) }),
     injectDemo: (options) => ipcRenderer.invoke("coldbrew:kernel-demo-inject", options),
     exportDiagnostics: (options) => ipcRenderer.invoke("coldbrew:kernel-diagnostics-export", options),
     exportOtlp: (options) => ipcRenderer.invoke("coldbrew:kernel-otlp", options),

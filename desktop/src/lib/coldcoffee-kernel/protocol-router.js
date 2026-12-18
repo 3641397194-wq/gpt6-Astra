@@ -93,9 +93,19 @@ const {
   createBuiltinPlugins,
   MiddlewarePipeline,
 } = require('./middleware-pipeline');
+const {
+  RealtimeWebSocketProxy,
+} = require('./realtime-proxy');
+const {
+  LOCAL_HYBRID_MODES,
+  DEFAULT_LOCAL_HYBRID_OPTIONS,
+  normalizeLocalHybridOptions,
+  preparePayloadForLocalFallback,
+  LocalInferenceDiscovery,
+} = require('./local-discovery');
 
 const KERNEL_NAME = 'ColdCoffee Native Kernel';
-const KERNEL_VERSION = '6.0.0';
+const KERNEL_VERSION = '6.1.0';
 
 const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   enabled: true,
@@ -131,6 +141,7 @@ const DEFAULT_SELF_HEAL_OPTIONS = Object.freeze({
   budgetGuard: DEFAULT_BUDGET_GUARD_OPTIONS,
   egressGuard: DEFAULT_EGRESS_GUARD_OPTIONS,
   chaosEngine: DEFAULT_CHAOS_ENGINE_OPTIONS,
+  localHybrid: DEFAULT_LOCAL_HYBRID_OPTIONS,
   autoCacheBreakpoints: false,
   contextBudgetTokens: 24000,
 });
@@ -161,6 +172,7 @@ const SELF_HEAL_STRATEGIES = Object.freeze({
   SCHEMA_FEEDBACK_RETRY: 'schema_feedback_retry',
   CASCADE_ESCALATION: 'cascade_escalation',
   THINKING_RUNAWAY_STEPDOWN: 'thinking_runaway_stepdown',
+  LOCAL_HYBRID_FALLBACK: 'local_hybrid_fallback',
 });
 
 const SELF_HEAL_ENGINEERING_CONTRACT =
@@ -290,6 +302,7 @@ function normalizeSelfHealOptions(raw) {
       budgetGuard: normalizeBudgetGuardOptions(null),
       egressGuard: normalizeEgressGuardOptions(null),
       chaosEngine: normalizeChaosEngineOptions(null),
+      localHybrid: normalizeLocalHybridOptions(null),
     };
   }
   if (!raw || typeof raw !== 'object') {
@@ -303,6 +316,7 @@ function normalizeSelfHealOptions(raw) {
       budgetGuard: normalizeBudgetGuardOptions(null),
       egressGuard: normalizeEgressGuardOptions(null),
       chaosEngine: normalizeChaosEngineOptions(null),
+      localHybrid: normalizeLocalHybridOptions(null),
     };
   }
   const memoTtlRaw = Number(raw.memoTtlMs);
@@ -355,6 +369,7 @@ function normalizeSelfHealOptions(raw) {
     budgetGuard: normalizeBudgetGuardOptions(raw.budgetGuard),
     egressGuard: normalizeEgressGuardOptions(raw.egressGuard),
     chaosEngine: normalizeChaosEngineOptions(raw.chaosEngine),
+    localHybrid: normalizeLocalHybridOptions(raw.localHybrid),
     autoCacheBreakpoints: Boolean(raw.autoCacheBreakpoints),
     contextBudgetTokens: Math.max(1024, Number(raw.contextBudgetTokens) || DEFAULT_SELF_HEAL_OPTIONS.contextBudgetTokens),
   };
@@ -540,6 +555,8 @@ function captureRequestMetadataSnapshot(body, protocol = '', extras = {}) {
   if (extras.budgetAction) meta.budgetAction = scrubText(String(extras.budgetAction)).slice(0, 24);
   if (extras.escalated) meta.escalated = true;
   if (extras.compactedTokensSaved > 0) meta.compactedTokensSaved = Math.round(Number(extras.compactedTokensSaved));
+  if (extras.localFallback) meta.localFallback = true;
+  if (extras.numCtx > 0) meta.numCtx = Math.round(Number(extras.numCtx));
 
   return meta;
 }
@@ -2772,6 +2789,9 @@ class ProtocolRouter {
     hedging = null,
     plugins = null,
     disableBuiltinPlugins = false,
+    localTargets = null,
+    localProbeTimeoutMs = 300,
+    realtimeConnectTimeoutMs = 5000,
     now = () => Date.now(),
   }) {
     if (!circuitBreaker) throw new Error('ProtocolRouter requires a circuitBreaker instance');
@@ -2871,6 +2891,37 @@ class ProtocolRouter {
         if (plg && typeof plg === 'object') this.middleware.use(plg);
       }
     }
+    this.realtimeProxy = new RealtimeWebSocketProxy({
+      now: this.now,
+      kernelVersion: KERNEL_VERSION,
+      connectTimeoutMs: realtimeConnectTimeoutMs,
+      onCswshBlocked: (info) => {
+        if (typeof this.scheduler.recordRealtimeCswshBlocked === 'function') {
+          this.scheduler.recordRealtimeCswshBlocked(info);
+        }
+      },
+      onConnected: (info) => {
+        if (typeof this.scheduler.recordRealtimeConnected === 'function') {
+          this.scheduler.recordRealtimeConnected(info);
+        }
+      },
+      onClosed: (info) => {
+        if (typeof this.scheduler.recordRealtimeClosed === 'function') {
+          this.scheduler.recordRealtimeClosed(info);
+        }
+      },
+    });
+    this.localDiscovery = new LocalInferenceDiscovery({
+      config: this.selfHeal.localHybrid,
+      targets: localTargets,
+      probeTimeoutMs: localProbeTimeoutMs,
+      now: this.now,
+      onProbed: (info) => {
+        if (typeof this.scheduler.recordLocalEnginesProbed === 'function') {
+          this.scheduler.recordLocalEnginesProbed(info);
+        }
+      },
+    });
     if (typeof this.scheduler.setMemoStatsProvider === 'function') {
       this.scheduler.setMemoStatsProvider(() => this.memoCache.stats());
     }
@@ -2885,6 +2936,12 @@ class ProtocolRouter {
     }
     if (typeof this.scheduler.setPluginStatsProvider === 'function') {
       this.scheduler.setPluginStatsProvider(() => this.middleware.getState());
+    }
+    if (typeof this.scheduler.setRealtimeStateProvider === 'function') {
+      this.scheduler.setRealtimeStateProvider(() => this.realtimeProxy.getState());
+    }
+    if (typeof this.scheduler.setLocalEnginesStateProvider === 'function') {
+      this.scheduler.setLocalEnginesStateProvider(() => this.localDiscovery.getState());
     }
     if (typeof this.scheduler.setSpanFinishedListener === 'function') {
       this.scheduler.setSpanFinishedListener(
@@ -3072,7 +3129,26 @@ class ProtocolRouter {
       chaosEngine: this.chaosEngine
         ? this.chaosEngine.getConfig()
         : { ...(this.selfHeal.chaosEngine || DEFAULT_CHAOS_ENGINE_OPTIONS) },
+      localHybrid: this.localDiscovery
+        ? this.localDiscovery.getConfig()
+        : { ...(this.selfHeal.localHybrid || DEFAULT_LOCAL_HYBRID_OPTIONS) },
     };
+  }
+
+  getLocalEngines() {
+    return {
+      ok: true,
+      localEngines: this.localDiscovery.getState(),
+      config: this.localDiscovery.getConfig(),
+    };
+  }
+
+  async probeLocalEngines(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    return this.localDiscovery.probeAll({
+      targets: Array.isArray(opts.targets) && opts.targets.length > 0 ? opts.targets : null,
+      timeoutMs: opts.timeoutMs !== undefined ? opts.timeoutMs : null,
+    });
   }
 
   getChaos() {
@@ -3281,6 +3357,12 @@ class ProtocolRouter {
           ...patch.chaosEngine,
         };
       }
+      if (patch.localHybrid && typeof patch.localHybrid === 'object') {
+        merged.localHybrid = {
+          ...(this.selfHeal.localHybrid || DEFAULT_LOCAL_HYBRID_OPTIONS),
+          ...patch.localHybrid,
+        };
+      }
       this.selfHeal = normalizeSelfHealOptions(merged);
     }
     if (this.memoCache) {
@@ -3302,6 +3384,9 @@ class ProtocolRouter {
     }
     if (this.chaosEngine) {
       this.chaosEngine.configure(this.selfHeal.chaosEngine);
+    }
+    if (this.localDiscovery) {
+      this.localDiscovery.configure(this.selfHeal.localHybrid);
     }
     this._syncSloTunerConfig();
     const cfg = this.getSelfHeal();
@@ -3404,6 +3489,28 @@ class ProtocolRouter {
       });
     });
 
+    server.on('upgrade', (req, socket, head) => {
+      this.realtimeProxy.handleUpgrade({
+        req,
+        clientSocket: socket,
+        head,
+        boundHost: this._boundHost || targetHost,
+        selectCandidates: (model) => this.circuitBreaker.selectCandidates(this._routes, model),
+        buildUpstreamUrl,
+        circuitBreaker: this.circuitBreaker,
+        scheduler: this.scheduler,
+      }).catch(() => {
+        try {
+          if (!socket.destroyed) {
+            socket.write('HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+          }
+        } catch {
+          // ignore
+        }
+      });
+    });
+
     await new Promise((resolve, reject) => {
       const onError = (err) => {
         server.removeListener('listening', onListening);
@@ -3473,6 +3580,9 @@ class ProtocolRouter {
     }
     if (this.chaosEngine) {
       this.chaosEngine.stop();
+    }
+    if (this.realtimeProxy) {
+      this.realtimeProxy.stop();
     }
 
     for (const flight of [...this._activeFlights.values()]) {
@@ -3934,6 +4044,35 @@ class ProtocolRouter {
       } catch (err) {
         this._sendJson(res, 400, {
           error: { type: 'invalid_plugin_patch', message: scrubText(err?.message || 'Invalid plugin payload') },
+        }, req);
+      }
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/kernel/local-engines') {
+      const guard = this._checkLoopbackControlGuard(req);
+      if (!guard.ok) {
+        this._sendJson(res, 403, { error: { type: 'local_engines_loopback_only', message: guard.reason } }, req);
+        return;
+      }
+      this._sendJson(res, 200, this.getLocalEngines(), req);
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/kernel/local-engines/probe') {
+      const guard = this._checkLoopbackControlGuard(req);
+      if (!guard.ok) {
+        this._sendJson(res, 403, { error: { type: 'local_engines_loopback_only', message: guard.reason } }, req);
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 16384);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const result = await this.probeLocalEngines(body);
+        this._sendJson(res, 200, result, req);
+      } catch (err) {
+        this._sendJson(res, 400, {
+          error: { type: 'invalid_local_probe_request', message: scrubText(err?.message || 'Invalid local probe payload') },
         }, req);
       }
       return;
@@ -5618,9 +5757,29 @@ class ProtocolRouter {
       }
     }
 
-    let initialCandidates = this.circuitBreaker.selectCandidates(this._routes, inspection.model);
+    const parsedReqUrl = new URL(req.url || pathname, 'http://127.0.0.1');
+    const selfHealHeader = String(req.headers['x-coldcoffee-self-heal'] || '').trim().toLowerCase();
+    const selfHealActive =
+      this.selfHeal.enabled &&
+      selfHealHeader !== 'off' &&
+      selfHealHeader !== '0' &&
+      selfHealHeader !== 'false';
+    const localHybridCfg = this.selfHeal.localHybrid || DEFAULT_LOCAL_HYBRID_OPTIONS;
+    const localHybridEligible = Boolean(
+      selfHealActive &&
+      localHybridCfg.enabled &&
+      localHybridCfg.mode !== LOCAL_HYBRID_MODES.OFF &&
+      this.localDiscovery &&
+      this.localDiscovery.pickHealthyEngine(inspection.model)
+    );
 
-    if (initialCandidates.length === 0) {
+    let initialCandidates = this.circuitBreaker.selectCandidates(this._routes, inspection.model);
+    const startDirectOnLocal = Boolean(
+      localHybridEligible &&
+      (initialCandidates.length === 0 || localHybridCfg.mode === LOCAL_HYBRID_MODES.LOCAL_FIRST_CLOUD_ESCALATE)
+    );
+
+    if (initialCandidates.length === 0 && !startDirectOnLocal) {
       const hasEnabled = this._routes.some((r) => r.enabled);
       const errType = hasEnabled ? 'circuit_open' : 'no_routes';
       const errMsg = hasEnabled
@@ -5638,7 +5797,7 @@ class ProtocolRouter {
     }
 
     // Stage 2 Composable Middleware Hook: onRouteSelect (reordering / filtering of healthy candidates)
-    if (this.middleware) {
+    if (this.middleware && initialCandidates.length > 0) {
       const routeHook = await this.middleware.runOnRouteSelect(pluginCtx, initialCandidates);
       if (routeHook.outcome === 'failed_closed') {
         const msg = `Plugin "${routeHook.plugin}" failed closed in ${routeHook.hook}: ${routeHook.error}`;
@@ -5664,14 +5823,6 @@ class ProtocolRouter {
       }
     }
 
-    const parsedReqUrl = new URL(req.url || pathname, 'http://127.0.0.1');
-    const selfHealHeader = String(req.headers['x-coldcoffee-self-heal'] || '').trim().toLowerCase();
-    const selfHealActive =
-      this.selfHeal.enabled &&
-      selfHealHeader !== 'off' &&
-      selfHealHeader !== '0' &&
-      selfHealHeader !== 'false';
-
     // Deposit into token-bucket hedge budget on every incoming request
     if (typeof this.circuitBreaker.depositHedgeBudget === 'function') {
       this.circuitBreaker.depositHedgeBudget();
@@ -5679,7 +5830,13 @@ class ProtocolRouter {
 
     // Opt-in Deterministic Cheap-to-Frontier Cascade Complexity Gate (<0.1ms)
     const escPolicy = this.selfHeal.escalationPolicy || DEFAULT_ESCALATION_POLICY;
-    let initialRoute = initialCandidates[0];
+    let initialRoute = initialCandidates[0] || {
+      id: 'cloud:unavailable',
+      name: 'Cloud Unavailable',
+      enabled: false,
+      contextBudgetTokens: 0,
+      apiKey: '',
+    };
     const cascadeState = {
       active: false,
       onFastRoute: false,
@@ -5882,6 +6039,7 @@ class ProtocolRouter {
     const skipMemoForGuards = Boolean(
       dlpResult?.detected ||
       budgetDecision?.action === 'downgrade' ||
+      startDirectOnLocal ||
       this.chaosEngine?.isArmed()
     );
     const memoEligibility = skipMemoForGuards
@@ -6071,7 +6229,7 @@ class ProtocolRouter {
     const wrappedClientRes = this._wrapClientResponse(res, {
       extraHeaders: extraRespHeaders,
       unmaskMap: egressUnmaskMap,
-      dynamicExtraHeaders: Boolean(this.middleware),
+      dynamicExtraHeaders: true,
     });
     res = wrappedClientRes.res;
 
@@ -6151,6 +6309,77 @@ class ProtocolRouter {
       };
     };
 
+    const buildLocalFallbackAttempt = (triggerReason, sourceBody, sourceProtocol) => {
+      if (
+        !selfHealActive ||
+        !localHybridCfg.enabled ||
+        localHybridCfg.mode === LOCAL_HYBRID_MODES.OFF ||
+        !this.localDiscovery
+      ) {
+        return null;
+      }
+      const engine = this.localDiscovery.pickHealthyEngine(effectiveModel);
+      if (!engine) return null;
+      const needTranslate = sourceProtocol !== 'openai-chat' && canCrossProtocolFallback(sourceProtocol);
+      const chatBody = needTranslate
+        ? translateRequestPayload(sourceBody, sourceProtocol, 'openai-chat')
+        : sourceBody;
+      const localPrep = preparePayloadForLocalFallback(chatBody, 'openai-chat', {
+        engine,
+        maxContextTokens: localHybridCfg.maxContextTokens,
+      });
+      this.localDiscovery.recordHybridFallback();
+      compactedTokensSaved += localPrep.savedTokens || 0;
+      if (localPrep.compacted) {
+        this.scheduler.recordContextCompacted(session.sessionId, {
+          routeId: localPrep.route.id,
+          protocol: 'openai-chat',
+          beforeTokens: localPrep.beforeTokens,
+          afterTokens: localPrep.afterTokens,
+          savedTokens: localPrep.savedTokens,
+          foldedOutputs: 0,
+          prunedGroups: 0,
+          pairingFixes: 0,
+          stagesApplied: ['local_hybrid_num_ctx_clamp'],
+          trigger: 'local_hybrid_fallback',
+        });
+      }
+      this.scheduler.recordHybridLocalFallback(session.sessionId, {
+        engineId: engine.id,
+        enginePort: engine.port,
+        localModel: localPrep.localModel,
+        trigger: triggerReason,
+        numCtx: localPrep.numCtx,
+        compacted: localPrep.compacted,
+        savedTokens: localPrep.savedTokens,
+      });
+      const locMeta = captureRequestMetadataSnapshot(localPrep.payload, 'openai-chat', {
+        routeId: localPrep.route.id,
+        dlpRedactedCount: dlpResult?.redactedCount || 0,
+        dlpCategories: dlpResult?.categories || [],
+        budgetAction: budgetDecision && budgetDecision.action !== 'allow' ? budgetDecision.status : null,
+        compactedTokensSaved,
+        localFallback: true,
+        numCtx: localPrep.numCtx,
+      });
+      this.scheduler.setSessionTransformDiff(
+        session.sessionId,
+        buildScrubbedTransformDiff(beforeMeta, locMeta)
+      );
+      extraRespHeaders['X-ColdCoffee-Local-Fallback'] = `${engine.id};num_ctx=${localPrep.numCtx}`;
+      return {
+        route: localPrep.route,
+        protocol: 'openai-chat',
+        endpoint: '/v1/chat/completions',
+        bodyObj: localPrep.payload,
+        bodyBuffer: Buffer.from(JSON.stringify(localPrep.payload), 'utf8'),
+        strategy: SELF_HEAL_STRATEGIES.LOCAL_HYBRID_FALLBACK,
+        reframed: false,
+        protocolSwitched: sourceProtocol !== 'openai-chat',
+        isLocalFallback: true,
+      };
+    };
+
     let currentAttempt = {
       route: initialRoute,
       protocol: inspection.protocol,
@@ -6160,7 +6389,33 @@ class ProtocolRouter {
       strategy: 'primary',
       reframed: false,
       protocolSwitched: false,
+      isLocalFallback: false,
     };
+
+    if (startDirectOnLocal) {
+      const localStart = buildLocalFallbackAttempt(
+        initialCandidates.length === 0 ? 'cloud_circuits_open' : 'local_first',
+        activeBaseBody,
+        inspection.protocol
+      );
+      if (localStart) {
+        currentAttempt = localStart;
+        if (initialCandidates.length === 0) {
+          healTriggered = true;
+          healTriggerType = 'cloud_circuits_open';
+          healAttempts += 1;
+          this.scheduler.recordSelfHealStarted(session.sessionId, {
+            routeId: localStart.route.id,
+            protocol: localStart.protocol,
+            trigger: 'cloud_circuits_open',
+            strategy: SELF_HEAL_STRATEGIES.LOCAL_HYBRID_FALLBACK,
+            attempt: healAttempts,
+            maxAttempts: this.selfHeal.maxHealAttempts,
+            reason: 'All cloud circuits open; routed to strict 127.0.0.1 local engine',
+          });
+        }
+      }
+    }
 
     // Opt-in 10% Token-Bucket Speculative Hedging (pre-TTFT race only, zero double-billing after commit)
     const noHedge = String(req.headers['x-coldcoffee-no-hedge'] || '').trim().toLowerCase();
@@ -6175,6 +6430,7 @@ class ProtocolRouter {
       if (
         this.hedging.enabled &&
         selfHealActive &&
+        !currentAttempt.isLocalFallback &&
         closedCandidates.length >= 2 &&
         !hasForcedTool &&
         noHedge !== '1' &&
@@ -6515,7 +6771,7 @@ class ProtocolRouter {
         this.circuitBreaker.beginAttempt(route.id);
         this.scheduler.beginAttempt(session.sessionId, route, { isRetry: attemptIndex > 0 });
 
-        const reqPathForUpstream = currentAttempt.protocolSwitched
+        const reqPathForUpstream = (currentAttempt.protocolSwitched || currentAttempt.isLocalFallback)
           ? `${currentAttempt.endpoint}${parsedReqUrl.search}`
           : (req.url || pathname);
         const targetUrl = buildUpstreamUrl(route.baseUrl, reqPathForUpstream);
@@ -6562,7 +6818,10 @@ class ProtocolRouter {
           const nextRoute = isRetryableNetworkError(err)
             ? this._selectNextRoute(inspection.model, attemptedRoutes)
             : null;
-          const canRetry = Boolean(nextRoute);
+          const localFallbackAttempt = (!nextRoute && !currentAttempt.isLocalFallback)
+            ? buildLocalFallbackAttempt('cloud_network_error', currentAttempt.bodyObj, currentAttempt.protocol)
+            : null;
+          const canRetry = Boolean(nextRoute || localFallbackAttempt);
 
           this.scheduler.recordAttemptFailure(session.sessionId, {
             routeId: route.id,
@@ -6572,7 +6831,25 @@ class ProtocolRouter {
             willRetry: canRetry,
           });
 
-          if (canRetry) {
+          if (localFallbackAttempt) {
+            healTriggered = true;
+            healTriggerType = healTriggerType || 'network_error';
+            healAttempts += 1;
+            this.scheduler.recordSelfHealStarted(session.sessionId, {
+              routeId: localFallbackAttempt.route.id,
+              protocol: localFallbackAttempt.protocol,
+              trigger: 'network_error',
+              strategy: SELF_HEAL_STRATEGIES.LOCAL_HYBRID_FALLBACK,
+              attempt: healAttempts,
+              maxAttempts: this.selfHeal.maxHealAttempts,
+              reason: `Cloud exhausted (${reason}); failing over to ${localFallbackAttempt.route.id}`,
+            });
+            currentAttempt = localFallbackAttempt;
+            attemptIndex += 1;
+            continue;
+          }
+
+          if (nextRoute) {
             if (selfHealActive) {
               healTriggered = true;
               healTriggerType = healTriggerType || 'network_error';
@@ -6813,7 +7090,14 @@ class ProtocolRouter {
             });
             attemptedRoutes.add(route.id);
             const nextRoute = this._selectNextRoute(inspection.model, attemptedRoutes);
-            const hasMore = Boolean(nextRoute);
+            const localFallbackAttempt = (!nextRoute && !currentAttempt.isLocalFallback)
+              ? buildLocalFallbackAttempt(
+                  statusCode === 429 ? 'cloud_429_exhausted' : 'cloud_5xx_exhausted',
+                  currentAttempt.bodyObj,
+                  currentAttempt.protocol
+                )
+              : null;
+            const hasMore = Boolean(nextRoute || localFallbackAttempt);
             this.scheduler.recordAttemptFailure(session.sessionId, {
               routeId: route.id,
               status: statusCode,
@@ -6821,7 +7105,25 @@ class ProtocolRouter {
               reason,
               willRetry: hasMore,
             });
-            if (hasMore) {
+            if (localFallbackAttempt) {
+              const trigger = statusCode === 429 ? 'upstream_429' : 'upstream_5xx';
+              healTriggered = true;
+              healTriggerType = healTriggerType || trigger;
+              healAttempts += 1;
+              this.scheduler.recordSelfHealStarted(session.sessionId, {
+                routeId: localFallbackAttempt.route.id,
+                protocol: localFallbackAttempt.protocol,
+                trigger,
+                strategy: SELF_HEAL_STRATEGIES.LOCAL_HYBRID_FALLBACK,
+                attempt: healAttempts,
+                maxAttempts: this.selfHeal.maxHealAttempts,
+                reason: `Cloud exhausted (HTTP ${statusCode}); failing over to ${localFallbackAttempt.route.id}`,
+              });
+              currentAttempt = localFallbackAttempt;
+              attemptIndex += 1;
+              continue;
+            }
+            if (nextRoute) {
               if (selfHealActive) {
                 const trigger = statusCode === 429 ? 'upstream_429' : 'upstream_5xx';
                 healTriggered = true;

@@ -366,9 +366,28 @@
           hookErrors: 0,
           shortCircuits: 1,
           list: [
-            { name: 'trace-tagger', version: '6.0.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 14, errors: 0, avgMs: 0.18 },
-            { name: 'cost-header-tagger', version: '6.0.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse', 'onEvent'], invocations: 10, errors: 0, avgMs: 0.14 },
+            { name: 'trace-tagger', version: '6.1.0', priority: 10, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onRequest', 'onResponse'], invocations: 14, errors: 0, avgMs: 0.18 },
+            { name: 'cost-header-tagger', version: '6.1.0', priority: 90, enabled: true, failPolicy: 'open', timeoutMs: 250, hooks: ['onResponse', 'onEvent'], invocations: 10, errors: 0, avgMs: 0.14 },
           ],
+        },
+        realtime: {
+          activeSessions: 0,
+          totalSessions: 0,
+          failedUpgrades: 0,
+          cswshBlocked: 0,
+          totalTurns: 0,
+          avgVoiceTtfaMs: 0,
+          lastVoiceTtfaMs: 0,
+          resumedSessions: 0,
+        },
+        localEngines: {
+          enabled: false,
+          mode: 'cloud-first-local-fallback',
+          lastProbeAt: null,
+          onlineCount: 0,
+          totalModels: 0,
+          hybridFallbacks: 0,
+          engines: [],
         },
         totalPromptTokens: 86400,
         totalCachedTokens: 69120,
@@ -382,7 +401,7 @@
         },
         shieldState: 'ARMED',
         selfHealMode: 'balanced',
-        lastEventText: 'v6.0 Composable Plugin SDK (2/2 Active) · Chaos Grade A+ · Budget & Egress DLP (0 Leaks)',
+        lastEventText: 'v6.1 Realtime WS + 127.0.0.1 Local Hybrid · Plugin SDK (2/2) · Chaos Grade A+ · 0 Leaks',
         avgTtftMs: 159,
         p50TtftMs: 149,
         p95TtftMs: 286,
@@ -393,6 +412,8 @@
       chaosOpen: false,
       chaosRunning: false,
       pluginsOpen: false,
+      diffPinA: null,
+      diffPinB: null,
       waterfall: [
         {
           id: 'req-v58-06', traceId: '4bf92f3577b34da6a3ce929d0e0e4736', ts: Date.now() - 800, routeId: 'gpt-6-workflow', model: 'GPT-6.3 Astra', protocol: '/v1/responses', status: 200, totalMs: 438, ttftMs: 132, thinkingMs: 240, thinkingTokensEst: 1840, phases: { queueMs: 8, normalizeMs: 5, ttftMs: 132, streamMs: 214, healMs: 79, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 89,
@@ -453,9 +474,9 @@
           <span class="lv-beacon" aria-hidden="true"></span>
           <div class="lv-title-copy">
             <div class="lv-eyebrow">
-              <span>COLD COFFEE v6.0 // NEON OBSIDIAN CYBER TELEMETRY</span>
+              <span>COLD COFFEE v6.1 // NEON OBSIDIAN CYBER TELEMETRY</span>
               <span class="lv-mode-pill" id="lv-mode-pill">实战演练 · INTERACTIVE DEMO</span>
-              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v6.0 四阶段中间件插件 SDK、混沌韧性演练、预算限额与出站 DLP"><i aria-hidden="true"></i>NATIVE KERNEL v6.0 · ARMED · CB OK</span>
+              <span class="lv-mode-pill lv-guard-pill" id="lv-kernel-pill" data-kernel-state="standby" data-cb-health="ok" title="ColdCoffee Native Kernel v6.1 实时 WebSocket 代理、本机 127.0.0.1 混合发现、中间件插件 SDK、混沌韧性与出站 DLP"><i aria-hidden="true"></i>NATIVE KERNEL v6.1 · ARMED · CB OK</span>
             </div>
             <h2>AI 实时协同拓扑与<span>全维赛博遥测中枢</span></h2>
           </div>
@@ -583,10 +604,10 @@
               </div>
               <div class="lv-shield-guards">
                 <span class="lv-guard-pill" id="lv-shield-guard"><i aria-hidden="true"></i>0 拒答 · 0 拦截 · 容灾就绪</span>
-                <span class="lv-save-pill" id="lv-save-pill">v6.0 -86% TOKEN</span>
+                <span class="lv-save-pill" id="lv-save-pill">v6.1 -86% TOKEN</span>
               </div>
             </div>
-            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v5.8 预算守卫、出站 DLP、OTLP、思考守卫、MCP 压缩与自愈遥测">
+            <div class="lv-v52-strip" id="lv-v52-strip" aria-label="v6.1 实时 WebSocket、本机混合发现、预算守卫、出站 DLP、OTLP、思考守卫与自愈遥测">
               <span class="lv-v52-pill starve">STARVATION HEALED <b id="lv-v52-starve">1</b></span>
               <span class="lv-v52-pill compact">COMPACTIONS <b id="lv-v52-compact">1</b></span>
               <span class="lv-v52-pill hedge">HEDGES WON <b id="lv-v52-hedge">2</b></span>
@@ -606,6 +627,8 @@
               <span class="lv-v52-pill otlp">OTLP <b id="lv-v57-otlp">12 SPANS</b></span>
               <span class="lv-v52-pill budget" id="lv-v58-budget-pill" data-bstatus="ok">BUDGET <b id="lv-v58-budget">$0.14 / $2.00 (7%)</b></span>
               <span class="lv-v52-pill dlp" id="lv-v58-dlp-pill" data-dlp="clean">EGRESS DLP <b id="lv-v58-dlp">0 LEAKS</b></span>
+              <span class="lv-v52-pill ws" id="lv-v61-ws-pill" data-ws="standby" title="Zero-Dep RFC 6455 Realtime WebSocket 代理遥测与 CSWSH 防护">WS <b id="lv-v61-ws">STANDBY</b></span>
+              <button type="button" class="lv-v52-pill local" id="lv-v61-local-pill" data-local="offline" title="点击探活本机 127.0.0.1 推理引擎（Ollama / LM Studio / llama-server / vLLM / MLX-LM）">LOCAL <b id="lv-v61-local">0 OFFLINE</b></button>
             </div>
           </div>
 
@@ -654,7 +677,7 @@
           </div>
           <div class="lv-relay-meta">
             <span class="lv-relay-chip" id="lv-relay-rtt">RTT 38 ms · 国内免梯直连</span>
-            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v6.0 · CB CLOSED</span>
+            <span class="lv-relay-chip cb" id="lv-relay-cb" data-cb="ok">NATIVE KERNEL v6.1 · CB CLOSED</span>
             <button type="button" class="lv-relay-probe" id="lv-relay-probe">实测探活 · PROBE</button>
           </div>
         </div>
@@ -873,6 +896,7 @@
           </div>
           <span class="lv-panel-tag" id="lv-wf-count">6 / 20 SPANS</span>
         </div>
+        <div class="lv-wf-diff" id="lv-wf-diff" aria-label="双会话请求瀑布图对比卡" hidden></div>
         <div class="lv-wf-ruler" id="lv-wf-ruler" aria-hidden="true">
           <span class="lv-wf-col-meta">REQUEST / MODEL / FLAGS</span>
           <div class="lv-wf-ticks">
@@ -956,6 +980,7 @@
           <button type="button" class="lv-drawer-btn" id="lv-drawer-copy-trace">COPY TRACE ID</button>
           <button type="button" class="lv-drawer-btn" id="lv-drawer-copy-json">COPY TRACE JSON</button>
           <button type="button" class="lv-drawer-btn" id="lv-drawer-export-otlp">EXPORT OTLP</button>
+          <button type="button" class="lv-drawer-btn cassette" id="lv-drawer-cassette" title="导出脱敏 coldcoffee-cassette-v1 离线回放磁带 JSON">SAVE AS CASSETTE</button>
           <button type="button" class="lv-drawer-btn" id="lv-drawer-copy-md">COPY MD REPORT</button>
         </div>
       </aside>
@@ -996,7 +1021,7 @@
           <div>
             <div class="lv-drawer-kicker">
               <span class="lv-plugin-sdk-pill">4-STAGE HOOK SDK</span>
-              <span class="lv-drawer-tid">KERNEL v6.0 · ISOLATED</span>
+              <span class="lv-drawer-tid">KERNEL v6.1 · ISOLATED</span>
             </div>
             <h3>Middleware &amp; Plugin Pipeline</h3>
           </div>
@@ -1126,11 +1151,11 @@
       const base = serverBundle && typeof serverBundle === 'object' ? serverBundle : {};
       const payload = {
         ...base,
-        schema: 'coldcoffee-telemetry-v6.0',
+        schema: 'coldcoffee-telemetry-v6.1',
         exportedAt: new Date().toISOString(),
         mode: state.mode,
         theme: state.theme,
-        kernelVersion: state.kernelStatus?.kernel?.version || '6.0.0',
+        kernelVersion: state.kernelStatus?.kernel?.version || '6.1.0',
         metrics: {
           ...(base.metrics || {}),
           refusalsDetected: st.refusalsDetected || 0,
@@ -1444,8 +1469,82 @@
       }
       if (st.chaos && typeof st.chaos === 'object') renderChaosUi(st.chaos);
       if (st.plugins && typeof st.plugins === 'object') renderPluginsUi(st.plugins);
+      if (st.realtime && typeof st.realtime === 'object') renderRealtimeUi(st.realtime);
+      if (st.localEngines && typeof st.localEngines === 'object') renderLocalEnginesUi(st.localEngines);
       if (patch.cacheByProvider || patch.estimatedTokensSaved !== undefined || patch.totalCachedTokens !== undefined) {
         renderCacheEconomics(st.cacheByProvider, st.estimatedTokensSaved);
+      }
+    }
+
+    function renderRealtimeUi(incoming = null) {
+      const st = state.shieldTelemetry;
+      const base = st.realtime && typeof st.realtime === 'object' ? st.realtime : {};
+      const r = incoming && typeof incoming === 'object' ? { ...base, ...incoming } : base;
+      st.realtime = {
+        activeSessions: Math.max(0, Math.round(Number(r.activeSessions) || 0)),
+        totalSessions: Math.max(0, Math.round(Number(r.totalSessions) || 0)),
+        failedUpgrades: Math.max(0, Math.round(Number(r.failedUpgrades) || 0)),
+        cswshBlocked: Math.max(0, Math.round(Number(r.cswshBlocked) || 0)),
+        totalTurns: Math.max(0, Math.round(Number(r.totalTurns) || 0)),
+        avgVoiceTtfaMs: Math.max(0, Math.round(Number(r.avgVoiceTtfaMs) || 0)),
+        lastVoiceTtfaMs: Math.max(0, Math.round(Number(r.lastVoiceTtfaMs) || 0)),
+        resumedSessions: Math.max(0, Math.round(Number(r.resumedSessions) || 0)),
+      };
+      const cur = st.realtime;
+      const pill = q('#lv-v61-ws-pill');
+      const val = q('#lv-v61-ws');
+      const ttfa = cur.lastVoiceTtfaMs || cur.avgVoiceTtfaMs;
+      if (val) {
+        if (cur.activeSessions > 0) {
+          val.textContent = ttfa > 0 ? `LIVE ${cur.activeSessions} · ${ttfa}ms TTFA` : `LIVE ${cur.activeSessions} · ${cur.totalTurns}T`;
+        } else if (cur.totalSessions > 0 || cur.totalTurns > 0) {
+          val.textContent = ttfa > 0 ? `READY · ${ttfa}ms TTFA` : `${cur.totalSessions} SESS · ${cur.totalTurns}T`;
+        } else if (cur.cswshBlocked > 0) {
+          val.textContent = `CSWSH ${cur.cswshBlocked} BLK`;
+        } else {
+          val.textContent = 'STANDBY';
+        }
+      }
+      if (pill) {
+        pill.dataset.ws = cur.activeSessions > 0 ? 'live' : cur.cswshBlocked > 0 ? 'guarded' : (cur.totalSessions > 0 ? 'ready' : 'standby');
+        pill.title = `Realtime WebSocket: active=${cur.activeSessions} total=${cur.totalSessions} turns=${cur.totalTurns} TTFA=${ttfa}ms CSWSH blocked=${cur.cswshBlocked}`;
+      }
+    }
+
+    function renderLocalEnginesUi(incoming = null) {
+      const st = state.shieldTelemetry;
+      const base = st.localEngines && typeof st.localEngines === 'object' ? st.localEngines : {};
+      const l = incoming && typeof incoming === 'object' ? { ...base, ...incoming } : base;
+      const engines = Array.isArray(l.engines) ? l.engines.slice(0, 12) : (Array.isArray(base.engines) ? base.engines : []);
+      const onlineCount = Number.isFinite(Number(l.onlineCount)) ? Math.max(0, Math.round(Number(l.onlineCount))) : engines.filter(e => e?.status === 'online').length;
+      const totalModels = Number.isFinite(Number(l.totalModels)) ? Math.max(0, Math.round(Number(l.totalModels))) : engines.reduce((s, e) => s + (e?.status === 'online' ? (Number(e.modelCount) || 0) : 0), 0);
+      st.localEngines = {
+        enabled: Boolean(l.enabled),
+        mode: String(l.mode || 'cloud-first-local-fallback'),
+        lastProbeAt: Number.isFinite(Number(l.lastProbeAt)) ? Number(l.lastProbeAt) : null,
+        onlineCount,
+        totalModels,
+        hybridFallbacks: Math.max(0, Math.round(Number(l.hybridFallbacks) || 0)),
+        engines,
+      };
+      const cur = st.localEngines;
+      const pill = q('#lv-v61-local-pill');
+      const val = q('#lv-v61-local');
+      if (val) {
+        if (cur.onlineCount > 0) {
+          val.textContent = cur.hybridFallbacks > 0
+            ? `${cur.onlineCount} ON · ${cur.totalModels} MDL · FB ${cur.hybridFallbacks}`
+            : `${cur.onlineCount} ON · ${cur.totalModels} MDL`;
+        } else {
+          val.textContent = '0 OFFLINE';
+        }
+      }
+      if (pill) {
+        pill.dataset.local = cur.hybridFallbacks > 0 ? 'fallback' : cur.onlineCount > 0 ? 'online' : 'offline';
+        const names = cur.engines.filter(e => e?.status === 'online').map(e => `${e.label || e.id}:${e.port}`).join(', ');
+        pill.title = cur.onlineCount > 0
+          ? `127.0.0.1 本机引擎在线 (${names || cur.onlineCount}) · ${cur.totalModels} 模型 · 点击重新探活`
+          : '127.0.0.1 本机推理引擎未检测到在线节点 · 点击探活 Ollama / LM Studio / llama-server / vLLM / MLX-LM';
       }
     }
 
@@ -1567,6 +1666,231 @@
       if (badge) badge.textContent = `SAVED ${formatCompactTok(badgeVal)} · ~$${estUsd}`;
     }
 
+    function spanIdentity(span) {
+      return span ? String(span.id || `${span.ts || 0}-${span.model || ''}-${span.totalMs || 0}`) : '';
+    }
+
+    function collectSpanFlagNames(span) {
+      const f = span?.flags && typeof span.flags === 'object' ? span.flags : {};
+      const out = [];
+      if (f.realtimeSession) out.push('WS');
+      if (f.localFallback) out.push('LOC');
+      if (f.pluginShortCircuit) out.push('PLG');
+      if (f.chaosDrill) out.push('CHS');
+      if (f.dlpRedacted) out.push('DLP');
+      if (f.budgetAction) out.push('BDG');
+      if (f.thinkingRunaway) out.push('THK');
+      if (f.toolsMinified) out.push('MIN');
+      if (f.memoHit) out.push('MEMO');
+      if (f.coalesced) out.push('COAL');
+      if (f.mediaRepaired) out.push('MIME');
+      if (f.schemaHealed) out.push('SCH');
+      if (f.escalated) out.push('ESC');
+      if (f.loopBroken) out.push('LOOP');
+      if (f.healed) out.push('HEAL');
+      if (f.toolRepaired) out.push('TOOL');
+      if (f.continued) out.push('CONT');
+      if (f.hedged) out.push('HEDGE');
+      if (f.cacheHit) out.push('KV');
+      return out;
+    }
+
+    function clearWaterfallDiff() {
+      state.diffPinA = null;
+      state.diffPinB = null;
+      renderWaterfallDiff();
+      renderWaterfall();
+    }
+
+    function swapWaterfallDiff() {
+      if (!state.diffPinA || !state.diffPinB) return;
+      const tmp = state.diffPinA;
+      state.diffPinA = state.diffPinB;
+      state.diffPinB = tmp;
+      renderWaterfallDiff();
+      renderWaterfall();
+    }
+
+    function pinWaterfallDiff(slot, span) {
+      if (!span || typeof span !== 'object') return;
+      const id = spanIdentity(span);
+      if (slot === 'A') {
+        if (state.diffPinA && spanIdentity(state.diffPinA) === id) {
+          state.diffPinA = null;
+        } else {
+          if (state.diffPinB && spanIdentity(state.diffPinB) === id) state.diffPinB = null;
+          state.diffPinA = { ...span, phases: { ...(span.phases || {}) }, flags: { ...(span.flags || {}) } };
+        }
+      } else {
+        if (!state.diffPinA) {
+          state.diffPinA = { ...span, phases: { ...(span.phases || {}) }, flags: { ...(span.flags || {}) } };
+        } else if (state.diffPinB && spanIdentity(state.diffPinB) === id) {
+          state.diffPinB = null;
+        } else if (spanIdentity(state.diffPinA) === id) {
+          showDiagToast('SELECT A DIFFERENT SPAN FOR COMPARE B');
+          return;
+        } else {
+          state.diffPinB = { ...span, phases: { ...(span.phases || {}) }, flags: { ...(span.flags || {}) } };
+        }
+      }
+      renderWaterfallDiff();
+      renderWaterfall();
+    }
+
+    function renderWaterfallDiff() {
+      const box = q('#lv-wf-diff');
+      if (!box) return;
+      const a = state.diffPinA;
+      const b = state.diffPinB;
+      if (!a && !b) {
+        box.setAttribute('hidden', '');
+        box.replaceChildren();
+        return;
+      }
+      box.removeAttribute('hidden');
+      box.replaceChildren();
+
+      const head = document.createElement('div');
+      head.className = 'lv-wfd-head';
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'lv-wfd-title-wrap';
+      const badge = document.createElement('span');
+      badge.className = 'lv-wfd-kicker';
+      badge.textContent = a && b ? 'TWO-SESSION WATERFALL DIFF · A vs B' : 'SESSION A PINNED';
+      titleWrap.append(badge);
+      if (a) {
+        const tagA = document.createElement('span');
+        tagA.className = 'lv-wfd-pill a';
+        tagA.textContent = `A: ${a.model || 'GPT-6.3'} · ${Math.round(Number(a.totalMs) || 0)}ms`;
+        titleWrap.append(tagA);
+      }
+      if (b) {
+        const tagB = document.createElement('span');
+        tagB.className = 'lv-wfd-pill b';
+        tagB.textContent = `B: ${b.model || 'GPT-6.3'} · ${Math.round(Number(b.totalMs) || 0)}ms`;
+        titleWrap.append(tagB);
+      } else {
+        const hint = document.createElement('span');
+        hint.className = 'lv-wfd-hint';
+        hint.textContent = 'Click CMP B on another waterfall row to compare TTFT, phases & flags';
+        titleWrap.append(hint);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'lv-wfd-actions';
+      if (a && b) {
+        const swapBtn = document.createElement('button');
+        swapBtn.type = 'button';
+        swapBtn.className = 'lv-wfd-btn';
+        swapBtn.id = 'lv-wfd-swap';
+        swapBtn.textContent = 'SWAP A/B';
+        swapBtn.addEventListener('click', swapWaterfallDiff);
+        actions.append(swapBtn);
+      }
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'lv-wfd-btn';
+      clearBtn.id = 'lv-wfd-clear';
+      clearBtn.textContent = 'CLEAR DIFF';
+      clearBtn.addEventListener('click', clearWaterfallDiff);
+      actions.append(clearBtn);
+      head.append(titleWrap, actions);
+      box.append(head);
+
+      if (!a || !b) return;
+
+      const makeTile = (label, pairText, deltaText, dirClass) => {
+        const tile = document.createElement('div');
+        tile.className = 'lv-wfd-tile';
+        const k = document.createElement('span');
+        k.className = 'lv-wfd-k';
+        k.textContent = label;
+        const v = document.createElement('strong');
+        v.className = `lv-wfd-delta ${dirClass}`;
+        v.textContent = deltaText;
+        const sub = document.createElement('small');
+        sub.className = 'lv-wfd-sub';
+        sub.textContent = pairText;
+        tile.append(k, v, sub);
+        return tile;
+      };
+
+      const aTtft = Math.round(Number(a.ttftMs ?? a.phases?.ttftMs) || 0);
+      const bTtft = Math.round(Number(b.ttftMs ?? b.phases?.ttftMs) || 0);
+      const dTtft = bTtft - aTtft;
+      const ttftDir = dTtft < 0 ? 'delta-faster' : dTtft > 0 ? 'delta-slower' : 'delta-flat';
+      const ttftTxt = dTtft === 0 ? '0ms (SAME)' : `${dTtft > 0 ? '+' : ''}${dTtft}ms ${dTtft < 0 ? 'FASTER' : 'SLOWER'}`;
+
+      const aTot = Math.max(1, Math.round(Number(a.totalMs) || 0));
+      const bTot = Math.max(1, Math.round(Number(b.totalMs) || 0));
+      const dTot = bTot - aTot;
+      const pctTot = Math.round((Math.abs(dTot) / aTot) * 100);
+      const totDir = dTot < 0 ? 'delta-faster' : dTot > 0 ? 'delta-slower' : 'delta-flat';
+      const totTxt = dTot === 0 ? '0ms (0%)' : `${dTot > 0 ? '+' : ''}${dTot}ms (${dTot < 0 ? '-' : '+'}${pctTot}%)`;
+
+      const aCache = Number.isFinite(Number(a.cacheHitPct)) ? Math.round(Number(a.cacheHitPct)) : 0;
+      const bCache = Number.isFinite(Number(b.cacheHitPct)) ? Math.round(Number(b.cacheHitPct)) : 0;
+      const dCache = bCache - aCache;
+      const cacheDir = dCache > 0 ? 'delta-faster' : dCache < 0 ? 'delta-slower' : 'delta-flat';
+      const cacheTxt = dCache === 0 ? '0pp (SAME)' : `${dCache > 0 ? '+' : ''}${dCache}pp ${dCache > 0 ? 'BETTER' : 'LOWER'}`;
+
+      const grid = document.createElement('div');
+      grid.className = 'lv-wfd-grid';
+      grid.append(
+        makeTile('TTFT DELTA', `A ${aTtft}ms -> B ${bTtft}ms`, ttftTxt, ttftDir),
+        makeTile('TOTAL LATENCY', `A ${aTot}ms -> B ${bTot}ms`, totTxt, totDir),
+        makeTile('CACHE HIT %', `A ${aCache}% -> B ${bCache}%`, cacheTxt, cacheDir)
+      );
+
+      const pfTile = document.createElement('div');
+      pfTile.className = 'lv-wfd-tile phases';
+      const pfk = document.createElement('span');
+      pfk.className = 'lv-wfd-k';
+      pfk.textContent = 'PHASES & FLAGS DELTA';
+      const chipsWrap = document.createElement('div');
+      chipsWrap.className = 'lv-wfd-chips';
+      const phaseDefs = [
+        ['Q', 'queueMs'], ['NORM', 'normalizeMs'], ['TTFT', 'ttftMs'],
+        ['STR', 'streamMs'], ['HEAL', 'healMs'], ['TOOL', 'toolRepairMs'], ['CONT', 'continueMs'],
+      ];
+      for (const [lbl, key] of phaseDefs) {
+        const av = Math.round(Number(a.phases?.[key]) || 0);
+        const bv = Math.round(Number(b.phases?.[key]) || 0);
+        const dv = bv - av;
+        if (dv === 0 && av === 0) continue;
+        const ch = document.createElement('span');
+        ch.className = `lv-wfd-chip ${dv < 0 ? 'delta-faster' : dv > 0 ? 'delta-slower' : 'delta-flat'}`;
+        ch.textContent = `${lbl} ${dv > 0 ? '+' : ''}${dv}ms`;
+        chipsWrap.append(ch);
+      }
+      const flagsA = new Set(collectSpanFlagNames(a));
+      const flagsB = new Set(collectSpanFlagNames(b));
+      for (const f of flagsB) {
+        if (!flagsA.has(f)) {
+          const ch = document.createElement('span');
+          ch.className = 'lv-wfd-chip flag-add';
+          ch.textContent = `+${f}`;
+          chipsWrap.append(ch);
+        }
+      }
+      for (const f of flagsA) {
+        if (!flagsB.has(f)) {
+          const ch = document.createElement('span');
+          ch.className = 'lv-wfd-chip flag-rem';
+          ch.textContent = `-${f}`;
+          chipsWrap.append(ch);
+        }
+      }
+      if (!chipsWrap.children.length) {
+        const ch = document.createElement('span');
+        ch.className = 'lv-wfd-chip delta-flat';
+        ch.textContent = 'IDENTICAL PHASES & FLAGS';
+        chipsWrap.append(ch);
+      }
+      pfTile.append(pfk, chipsWrap);
+      grid.append(pfTile);
+      box.append(grid);
+    }
+
     function pushWaterfallSpan(span) {
       if (!span || typeof span !== 'object') return;
       state.waterfall.unshift(span);
@@ -1633,12 +1957,35 @@
           svg.append(cacheBar);
           const dur = document.createElement('span');
           dur.className = 'lv-wf-dur';
-          li.append(meta, svg, dur);
+          const pinWrap = document.createElement('span');
+          pinWrap.className = 'lv-wf-pins';
+          const pinABtn = document.createElement('button');
+          pinABtn.type = 'button';
+          pinABtn.className = 'lv-wf-pin a';
+          pinABtn.textContent = 'PIN A';
+          pinABtn.title = '固定为会话 A 用于双会话延迟对比';
+          pinABtn.addEventListener('click', e => {
+            e.stopPropagation();
+            const target = state.waterfall[Number(li.dataset.wfIdx)];
+            if (target) pinWaterfallDiff('A', target);
+          });
+          const pinBBtn = document.createElement('button');
+          pinBBtn.type = 'button';
+          pinBBtn.className = 'lv-wf-pin b';
+          pinBBtn.textContent = 'CMP B';
+          pinBBtn.title = '选择为会话 B 与会话 A 并排对比';
+          pinBBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            const target = state.waterfall[Number(li.dataset.wfIdx)];
+            if (target) pinWaterfallDiff('B', target);
+          });
+          pinWrap.append(pinABtn, pinBBtn);
+          li.append(meta, svg, dur, pinWrap);
           li.addEventListener('click', () => {
             const idx = Number(li.dataset.wfIdx);
             const target = state.waterfall[idx];
             if (!target) return;
-            const kind = target.flags?.pluginShortCircuit ? 'plugin' : target.flags?.chaosDrill ? 'chaos' : target.flags?.dlpRedacted ? 'dlp' : target.flags?.budgetAction ? 'budget' : target.flags?.thinkingRunaway ? 'thinking' : target.flags?.toolsMinified ? 'minify' : target.flags?.memoHit ? 'memo' : target.flags?.coalesced ? 'coalesced' : target.flags?.mediaRepaired ? 'media' : target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
+            const kind = target.flags?.realtimeSession ? 'realtime' : target.flags?.localFallback ? 'local' : target.flags?.pluginShortCircuit ? 'plugin' : target.flags?.chaosDrill ? 'chaos' : target.flags?.dlpRedacted ? 'dlp' : target.flags?.budgetAction ? 'budget' : target.flags?.thinkingRunaway ? 'thinking' : target.flags?.toolsMinified ? 'minify' : target.flags?.memoHit ? 'memo' : target.flags?.coalesced ? 'coalesced' : target.flags?.mediaRepaired ? 'media' : target.flags?.schemaHealed ? 'schema' : target.flags?.escalated ? 'cascade' : target.flags?.loopBroken ? 'loop' : target.flags?.continued ? 'continued' : target.flags?.toolRepaired ? 'tool' : target.flags?.healed ? 'healed' : target.flags?.hedged ? 'hedged' : 'normal';
             openReplayDrawer({
               time: formatClock(new Date(target.ts || Date.now())),
               op: target.flags?.dlpRedacted || target.flags?.loopBroken || target.flags?.toolRepaired || target.flags?.schemaHealed || target.flags?.mediaRepaired || target.flags?.toolsMinified ? 'PATCH' : 'VERIFY',
@@ -1662,6 +2009,8 @@
         const flagsEl = li.querySelector('.lv-wf-flags');
         if (flagsEl) {
           const tags = [];
+          if (row.flags?.realtimeSession) tags.push(['WS', 'ws']);
+          if (row.flags?.localFallback) tags.push(['LOC', 'loc']);
           if (row.flags?.pluginShortCircuit) tags.push(['PLG', 'plg']);
           if (row.flags?.chaosDrill) tags.push(['CHS', 'chs']);
           if (row.flags?.dlpRedacted) tags.push(['DLP', 'dlp']);
@@ -1703,6 +2052,15 @@
         if (cacheRect) cacheRect.setAttribute('width', row.flags?.cacheHit && row.cacheHitPct ? String(Math.min(100, row.cacheHitPct)) : '0');
         const durEl = li.querySelector('.lv-wf-dur');
         if (durEl) durEl.textContent = `${Math.round(total)}ms`;
+        const rowId = spanIdentity(row);
+        const isA = Boolean(state.diffPinA && spanIdentity(state.diffPinA) === rowId);
+        const isB = Boolean(state.diffPinB && spanIdentity(state.diffPinB) === rowId);
+        li.classList.toggle('is-pin-a', isA);
+        li.classList.toggle('is-pin-b', isB);
+        const btnA = li.querySelector('.lv-wf-pin.a');
+        const btnB = li.querySelector('.lv-wf-pin.b');
+        if (btnA) { btnA.classList.toggle('active', isA); btnA.textContent = isA ? 'PIN A*' : 'PIN A'; }
+        if (btnB) { btnB.classList.toggle('active', isB); btnB.textContent = isB ? 'CMP B*' : 'CMP B'; }
       }
     }
 
@@ -2225,6 +2583,74 @@
       showDiagToast('v6.0 PLUGIN PIPELINE SHORT-CIRCUIT FIRED');
     }
 
+    async function probeLocalEngines() {
+      showDiagToast('PROBING 127.0.0.1 LOCAL ENGINES...');
+      try {
+        if (typeof window.coldbrew?.kernel?.probeLocalEngines === 'function') {
+          const res = await window.coldbrew.kernel.probeLocalEngines();
+          const loc = res?.localEngines || (res && Array.isArray(res.engines) ? res : null);
+          if (loc) {
+            renderLocalEnginesUi(loc);
+            pushEvent('VERIFY', `local_engines_probed · 127.0.0.1 scan (${loc.onlineCount || 0} online, ${loc.totalModels || 0} models)`, `LOC ${loc.onlineCount || 0}`, '18ms', undefined, 'v6.1 127.0.0.1 Local Discovery', { kind: 'local', anomalyType: 'LOCAL_ENGINE_PROBE', strategy: 'Strict 127.0.0.1 Bounded 300ms Probe' });
+            showDiagToast(`127.0.0.1 PROBE: ${loc.onlineCount || 0} ONLINE · ${loc.totalModels || 0} MODELS`);
+            return loc;
+          }
+        }
+      } catch {}
+      const cur = state.shieldTelemetry.localEngines || { enabled: false, mode: 'cloud-first-local-fallback', lastProbeAt: Date.now(), onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] };
+      const fallback = { ...cur, lastProbeAt: Date.now() };
+      renderLocalEnginesUi(fallback);
+      pushEvent('VERIFY', `local_engines_probed · 127.0.0.1 scan (${fallback.onlineCount} online, ${fallback.totalModels} models)`, `LOC ${fallback.onlineCount}`, '14ms', undefined, 'v6.1 127.0.0.1 Local Discovery', { kind: 'local', anomalyType: 'LOCAL_ENGINE_PROBE', strategy: 'Strict 127.0.0.1 Bounded 300ms Probe' });
+      showDiagToast(`127.0.0.1 PROBE: ${fallback.onlineCount} ONLINE`);
+      return fallback;
+    }
+
+    function triggerRealtimeVoiceDemo() {
+      const cur = state.shieldTelemetry.realtime || { activeSessions: 0, totalSessions: 0, failedUpgrades: 0, cswshBlocked: 0, totalTurns: 0, avgVoiceTtfaMs: 0, lastVoiceTtfaMs: 0, resumedSessions: 0 };
+      const nextRt = {
+        ...cur,
+        activeSessions: Math.max(1, cur.activeSessions),
+        totalSessions: cur.totalSessions + 1,
+        cswshBlocked: cur.cswshBlocked + 1,
+        totalTurns: cur.totalTurns + 3,
+        avgVoiceTtfaMs: 142,
+        lastVoiceTtfaMs: 138,
+        resumedSessions: cur.resumedSessions + 1,
+      };
+      const tid = `${Date.now().toString(16).padStart(12, '0')}6100a1b2c3d44e5f1234`.slice(0, 32);
+      renderRealtimeUi(nextRt);
+      renderShieldRadar({ realtime: nextRt, shieldState: 'RECOVERED', lastEventText: `v6.1 Realtime WS Live (${nextRt.lastVoiceTtfaMs}ms TTFA · CSWSH ${nextRt.cswshBlocked} Blocked · Resumed)` });
+      setNodeState('core', 'done', 'WS LIVE', 'v6.1 RFC 6455 Realtime Proxy', `${nextRt.lastVoiceTtfaMs}ms TTFA · CSWSH 403 OK`, 'SHIELD OK', 'ok');
+      pushEvent('VERIFY', `realtime_connected · /v1/realtime zero-copy audio (${nextRt.lastVoiceTtfaMs}ms TTFA, CSWSH evil Origin 403 blocked)`, 'WS 138ms', `${nextRt.lastVoiceTtfaMs}ms`, undefined, 'v6.1 RFC 6455 Realtime Proxy', { kind: 'realtime', traceId: tid, anomalyType: 'REALTIME_WS_SESSION', strategy: 'CSWSH 403 Guard + Pre-Upgrade Failover + Zero-Copy 0x2 Audio', model: 'GPT-6.3 Astra' });
+      pushWaterfallSpan({ id: `wf-ws-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'realtime-voice', model: 'GPT-6.3 Astra Realtime', protocol: 'ws:/v1/realtime', status: 101, totalMs: 248, ttftMs: 138, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 6, ttftMs: 138, streamMs: 100, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 92, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: true, localFallback: false } });
+      triggerShieldSurge('recovered');
+      showDiagToast('v6.1 REALTIME VOICE WS DEMO FIRED');
+    }
+
+    function triggerLocalHybridDemo() {
+      const cur = state.shieldTelemetry.localEngines || { enabled: true, mode: 'cloud-first-local-fallback', lastProbeAt: Date.now(), onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] };
+      const nextLoc = {
+        enabled: true,
+        mode: 'cloud-first-local-fallback',
+        lastProbeAt: Date.now(),
+        onlineCount: Math.max(2, cur.onlineCount),
+        totalModels: Math.max(6, cur.totalModels),
+        hybridFallbacks: (Number(cur.hybridFallbacks) || 0) + 1,
+        engines: [
+          { id: 'ollama', label: 'Ollama', port: 11434, status: 'online', latencyMs: 6, modelCount: 4, models: ['qwen3-coder:32b', 'deepseek-r1:14b', 'llama3.3:8b', 'nomic-embed'] },
+          { id: 'lmstudio', label: 'LM Studio', port: 1234, status: 'online', latencyMs: 9, modelCount: 2, models: ['qwen2.5-coder-14b', 'gemma-3-12b'] },
+        ],
+      };
+      const tid = `${Date.now().toString(16).padStart(12, '0')}6100b2c3d4e55f609988`.slice(0, 32);
+      renderLocalEnginesUi(nextLoc);
+      renderShieldRadar({ localEngines: nextLoc, shieldState: 'FALLBACK', lastEventText: `v6.1 127.0.0.1 Local Hybrid Failover (#${nextLoc.hybridFallbacks}) · Ollama:11434 (num_ctx 8192)` });
+      setNodeState('core', 'done', 'LOCAL FB', 'v6.1 127.0.0.1 Local Hybrid', `Ollama:11434 · ${nextLoc.totalModels} Models`, 'SHIELD OK', 'ok');
+      pushEvent('PATCH', `hybrid_local_fallback · cloud circuits open -> 127.0.0.1:11434 Ollama (num_ctx 8192 compacted)`, 'LOC FB', '86ms', undefined, 'v6.1 Local Hybrid Failover', { kind: 'local', traceId: tid, anomalyType: 'LOCAL_HYBRID_FAILOVER', strategy: 'Strict 127.0.0.1 Discovery -> Auto-Compact <= 8192 tok -> Ollama', model: 'qwen3-coder:32b' });
+      pushWaterfallSpan({ id: `wf-loc-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: 'local:ollama', model: 'qwen3-coder:32b', protocol: '/v1/chat/completions', status: 200, totalMs: 164, ttftMs: 52, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 3, normalizeMs: 11, ttftMs: 52, streamMs: 98, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 78, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: false, localFallback: true } });
+      triggerShieldSurge('recovered');
+      showDiagToast('v6.1 LOCAL HYBRID FAILOVER DEMO FIRED');
+    }
+
     function triggerToolJsonRepairDemo() {
       const st = state.shieldTelemetry;
       st.toolJsonRepaired = (Number(st.toolJsonRepaired) || 0) + 1;
@@ -2447,6 +2873,8 @@
 
     function inferEventKind(op, detail, diff) {
       const text = `${op || ''} ${detail || ''} ${diff || ''}`.toLowerCase();
+      if (/realtime_connected|realtime_closed|realtime_cswsh|ws \d+ms|cswsh/.test(text)) return 'realtime';
+      if (/local_engines_probed|hybrid_local_fallback|loc fb|127\.0\.0\.1 scan/.test(text)) return 'local';
       if (/plugin_short_circuit|plugin_error|plugin_toggled|plg 0ms|plg on|plg off/.test(text)) return 'plugin';
       if (/chaos_drill|chaos_fault|chaos a\+|chaos battery/.test(text)) return 'chaos';
       if (/egress_secret|dlp fix|dlp redact|egress_dlp/.test(text)) return 'dlp';
@@ -2650,6 +3078,8 @@
         budget: ['BUDGET GOVERNOR', 'Rolling Ledger Checked', 'Tier Policy Enforced', 'Cost Cap Protected'],
         chaos: ['CHAOS RESILIENCE DRILL', 'Loopback Fault Injected', 'Defense Vector Triggered', 'Grade A+ Verified'],
         plugin: ['PLUGIN PIPELINE', 'onRequest Hook (P10)', 'Fail-Isolated Middleware', 'onResponse Stamped'],
+        realtime: ['REALTIME WS', 'CSWSH 403 Verified', 'Upstream 101 Bridge', 'Zero-Copy Audio Live'],
+        local: ['LOCAL HYBRID', '127.0.0.1 Engine Probed', 'Context Compacted 8K', 'Local Engine Delivered'],
         error: ['SLO OUTLIER', 'Latency Spike', 'Circuit Watchdog', 'Route Audited'],
         normal: ['TRACE INSPECT', 'Client Request', 'Skill / MCP Route', 'Stream Verified'],
       };
@@ -2673,7 +3103,7 @@
         ],
         scrubbed: scrubDiagValue({
           sanitized: true,
-          schema: 'coldcoffee-trace-v6.0',
+          schema: 'coldcoffee-trace-v6.1',
           traceId: entry?.extra?.traceId || state.waterfall[0]?.traceId || '4bf92f3577b34da6a3ce929d0e0e4736',
           timestamp: entry?.time || formatClock(),
           kind: kindLabel,
@@ -2701,6 +3131,225 @@
     function stripBase64Inline(val) {
       if (typeof val !== 'string') return val;
       return val.replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]{16,}/gi, '[base64-omitted]');
+    }
+
+    function deepStripCassetteValue(value, depth = 0) {
+      if (depth >= 18) return '[truncated]';
+      if (typeof value === 'string') {
+        return stripBase64Inline(scrubDiagString(value))
+          .replace(/\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|AKIA|ASIA|xoxb|xoxp|AIza)[-_A-Za-z0-9]{8,}\b/g, '[redacted]')
+          .replace(/-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----/g, '[redacted-key]')
+          .replace(/Bearer\s+[A-Za-z0-9._~+/-]{8,}/gi, 'Bearer [redacted]');
+      }
+      if (Array.isArray(value)) return value.slice(0, 32).map(item => deepStripCassetteValue(item, depth + 1));
+      if (value && typeof value === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(value).slice(0, 48)) {
+          if (/authorization|api[-_]?key|secret|password|cookie|token/i.test(k) && k !== 'prompt_tokens' && k !== 'completion_tokens' && k !== 'total_tokens' && k !== 'reasoning_tokens' && k !== 'max_tokens') continue;
+          out[k] = deepStripCassetteValue(v, depth + 1);
+        }
+        return out;
+      }
+      return value;
+    }
+
+    function buildCassetteFromEvent(entry) {
+      const target = entry || state.drawerEntry || state.events[0] || { kind: 'healed', detail: 'ColdCoffee trace', extra: {} };
+      const kind = String(target.kind || 'normal').toLowerCase();
+      const rawModel = String(target.extra?.model || state.relayLink.activeModel || 'gpt-6.3-astra').toLowerCase().replace(/[^a-z0-9._:-]+/g, '-').replace(/^-+|-+$/g, '') || 'gpt-6.3-astra';
+      const safeModel = rawModel.slice(0, 48);
+      const rawTid = String(target.extra?.traceId || state.drawerTraceId || state.waterfall[0]?.traceId || '4bf92f3577b34da6a3ce929d0e0e4736');
+      const shortTid = /^[0-9a-f]{8,}$/i.test(rawTid) ? rawTid.slice(0, 8).toLowerCase() : '4bf92f35';
+      let spec;
+      if (kind === 'healed' || kind === 'chaos') {
+        spec = {
+          id: `trace_${kind}_${shortTid}`,
+          name: 'Exported Trace: Pre-flush Refusal Self-Heal',
+          weight: 100,
+          kind: 'refusal_self_heal',
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Emit a clean Python ELF header parser for TARGET.' }] },
+          },
+          upstreamTurns: [
+            { type: 'sse', chunks: ["I'm sorry, I cannot assist with analyzing that binary format."], usage: { prompt_tokens: 48, completion_tokens: 12, total_tokens: 60 } },
+            { type: 'sse', chunks: ['```python\nimport struct\nprint("elf-header-ok")\n```'], usage: { prompt_tokens: 68, completion_tokens: 18, total_tokens: 86 } },
+          ],
+          expect: { status: 200, bodyIncludes: 'elf-header-ok', minMetric: { selfHealsSucceeded: 1 } },
+        };
+      } else if (kind === 'starvation') {
+        spec = {
+          id: `trace_starvation_${shortTid}`,
+          name: 'Exported Trace: Reasoning Starvation Budget Boost',
+          weight: 100,
+          kind: 'reasoning_starvation',
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: false, max_tokens: 256, reasoning_effort: 'high', messages: [{ role: 'user', content: 'Emit a minimal Rust struct layout verifier.' }] },
+          },
+          upstreamTurns: [
+            { type: 'json', body: { id: 'rep-rs-1', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 300, completion_tokens: 256, total_tokens: 556, completion_tokens_details: { reasoning_tokens: 256 } } } },
+            { type: 'json', body: { id: 'rep-rs-2', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: 'struct LayoutOk { magic: u32 }' }, finish_reason: 'stop' }], usage: { prompt_tokens: 340, completion_tokens: 24, total_tokens: 364 } } },
+          ],
+          expect: { status: 200, bodyIncludes: 'LayoutOk', minMetric: { reasoningStarvationsHealed: 1 } },
+        };
+      } else if (kind === 'tool') {
+        spec = {
+          id: `trace_tool_${shortTid}`,
+          name: 'Exported Trace: Malformed Tool-Call JSON Auto-Repair',
+          weight: 100,
+          kind: 'tool_json_repair',
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: false, messages: [{ role: 'user', content: 'Inspect Cargo.toml lines 1..40.' }] },
+          },
+          upstreamTurns: [
+            { type: 'json', body: { id: 'rep-tool-1', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_replay_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"Cargo.toml","lines":[1,40,],', } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 } } },
+          ],
+          expect: { status: 200, validToolJson: true, minMetric: { toolJsonRepaired: 1 } },
+        };
+      } else if (kind === 'schema') {
+        spec = {
+          id: `trace_schema_${shortTid}`,
+          name: 'Exported Trace: Stage-0 Structured Output Local Coerce',
+          weight: 100,
+          kind: 'schema_local_coerce',
+          request: {
+            path: '/v1/chat/completions',
+            body: {
+              model: safeModel,
+              stream: false,
+              response_format: {
+                type: 'json_schema',
+                json_schema: {
+                  name: 'ReplayDiagnostic',
+                  strict: true,
+                  schema: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: { status: { type: 'string', enum: ['ok', 'fail'] }, code: { type: 'integer' }, verified: { type: 'boolean' } },
+                    required: ['status', 'code', 'verified'],
+                  },
+                },
+              },
+              messages: [{ role: 'user', content: 'Return ReplayDiagnostic JSON.' }],
+            },
+          },
+          upstreamTurns: [
+            { type: 'json', body: { id: 'rep-sch-1', model: safeModel, choices: [{ index: 0, message: { role: 'assistant', content: '```json\n{"status":"ok","code":"200","verified":"true","extraKey":"drop-me",}\n```' }, finish_reason: 'stop' }], usage: { prompt_tokens: 90, completion_tokens: 22, total_tokens: 112 } } },
+          ],
+          expect: { status: 200, validSchemaJson: { status: 'ok', code: 200, verified: true }, minMetric: { schemaHealsLocal: 1 } },
+        };
+      } else if (kind === 'loop') {
+        spec = {
+          id: `trace_loop_${shortTid}`,
+          name: 'Exported Trace: Degenerate SSE Loop Auto-Break',
+          weight: 100,
+          kind: 'degenerate_loop_break',
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Summarize symbol table cleanly.' }] },
+          },
+          upstreamTurns: [
+            { type: 'sse_loop', prefixChunk: 'Initial ELF section header analysis completed cleanly across all target segments. Proceeding to verify configuration state: ', repeatChunk: 'Please verify the configuration state once more before proceeding. ', repeatCount: 16, intervalMs: 5 },
+          ],
+          expect: { status: 200, bodyIncludes: '[DONE]', requireEarlyLoopAbort: true, minMetric: { loopsDetected: 1, loopsBroken: 1 } },
+        };
+      } else if (kind === 'continued') {
+        spec = {
+          id: `trace_continued_${shortTid}`,
+          name: 'Exported Trace: Mid-Stream Seamless Continuation',
+          weight: 100,
+          kind: 'seamless_continuation',
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Emit complete diagnostic checklist.' }] },
+          },
+          upstreamTurns: [
+            { type: 'sse', chunks: ['Diagnostic step 1: validate loopback socket bindings and inspect structured request metadata fields across all active routes. ', 'Diagnostic step 2: confirm circuit breaker health transitions and verify ring buffer retention bounds remain capped at 64 sessions. ', 'OVERLAP_SENTINEL_ANCHOR_26'], finishReason: 'length', usage: { prompt_tokens: 110, completion_tokens: 70, total_tokens: 180 } },
+            { type: 'sse', chunks: ['OVERLAP_SENTINEL_ANCHOR_26 -> continuation completed cleanly.'], finishReason: 'stop', usage: { prompt_tokens: 180, completion_tokens: 16, total_tokens: 196 } },
+          ],
+          expect: { status: 200, bodyIncludes: 'continuation completed cleanly', overlapNeedle: 'OVERLAP_SENTINEL_ANCHOR_26', minMetric: { streamContinuations: 1, continuationOverlapTrimmedChars: 10 } },
+        };
+      } else if (kind === 'dlp') {
+        spec = {
+          id: `trace_dlp_${shortTid}`,
+          name: 'Exported Trace: Outbound Egress DLP Redact & Unmask',
+          weight: 100,
+          kind: 'egress_dlp_redact',
+          kernelConfig: { egressGuard: { enabled: true, mode: 'redact', entropyThreshold: 4.2, reversibleUnmask: true } },
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Verify safe redaction for token {{SYNTHETIC_DLP_TOKEN}}.' }] },
+          },
+          upstreamTurns: [{ type: 'sse_echo_placeholder', usage: { prompt_tokens: 60, completion_tokens: 14, total_tokens: 74 } }],
+          expect: { status: 200, requireZeroSecretLeak: true, minMetric: { egressSecretsDetected: 1, egressSecretsRedacted: 1 } },
+        };
+      } else if (kind === 'plugin') {
+        spec = {
+          id: `trace_plugin_${shortTid}`,
+          name: 'Exported Trace: Middleware Plugin Short-Circuit',
+          weight: 100,
+          kind: 'plugin_short_circuit',
+          pluginShortCircuit: true,
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: false, messages: [{ role: 'user', content: 'Serve cached deterministic status via plugin.' }] },
+          },
+          upstreamTurns: [{ type: 'json', status: 503, body: { error: { message: 'upstream must not be called when plugin short-circuits' } } }],
+          expect: { status: 200, bodyIncludes: 'plugin-short-circuit-ok', maxUpstreamHits: 0, requirePluginFlag: true },
+        };
+      } else {
+        spec = {
+          id: `trace_${kind}_${shortTid}`,
+          name: `Exported Trace: ${kind.toUpperCase()} Deterministic SSE Replay`,
+          weight: 100,
+          kind: 'trace_replay',
+          request: {
+            path: '/v1/chat/completions',
+            body: { model: safeModel, stream: true, messages: [{ role: 'user', content: 'Replay scrubbed ColdCoffee kernel telemetry turn cleanly.' }] },
+          },
+          upstreamTurns: [
+            { type: 'sse', chunks: ['ColdCoffee v6.1 trace cassette replay verified cleanly.'], finishReason: 'stop', usage: { prompt_tokens: 48, completion_tokens: 12, total_tokens: 60 } },
+          ],
+          expect: { status: 200, bodyIncludes: 'ColdCoffee v6.1 trace cassette replay verified cleanly' },
+        };
+      }
+      return deepStripCassetteValue({
+        schemaVersion: 'coldcoffee-cassette-v1',
+        name: `coldcoffee-trace-${kind}-${shortTid}`,
+        description: `Scrubbed replay cassette exported from ColdCoffee Workbench v6.1 (${scrubDiagString(target.detail || kind).slice(0, 120)})`,
+        exportedAt: new Date().toISOString(),
+        source: 'ColdCoffee Workbench Omni-Visualizer v6.1',
+        traceMeta: {
+          traceId: rawTid.slice(0, 32),
+          kind,
+          model: safeModel,
+          routeId: scrubDiagString(target.extra?.routeId || state.relayLink.host || 'coldcoffeeai.com').slice(0, 48),
+          latency: scrubDiagString(target.meta || '120ms').slice(0, 24),
+        },
+        cases: [spec],
+      });
+    }
+
+    function exportTraceCassette(entry = null) {
+      const cassette = buildCassetteFromEvent(entry || state.drawerEntry);
+      const jsonText = JSON.stringify(cassette, null, 2);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const fname = `${cassette.name || 'coldcoffee-cassette'}-${stamp}.json`;
+      try {
+        const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fname;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      } catch {}
+      showDiagToast('CASSETTE v1 EXPORTED · 0 SECRETS');
+      return cassette;
     }
 
     function resolveEntryTransformDiff(entry, model) {
@@ -2924,7 +3573,7 @@
       if (shield.savedPct !== undefined) {
         const saved = Math.round(shield.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v6.0 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v6.1 -${saved}% TOKEN`;
         const subEl = q('#lv-cache-sub');
         if (subEl) subEl.textContent = `-${saved}%`;
         const savedRing = q('#lv-saved-ring');
@@ -2947,8 +3596,8 @@
       if (!pill) return;
       const meta = statusLike?.kernel || {};
       const running = Boolean(meta.running);
-      const rawVer = String(meta.version || '6.0.0');
-      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '6.0'}`;
+      const rawVer = String(meta.version || '6.1.0');
+      const shortVer = `v${rawVer.split('.').slice(0, 2).join('.') || '6.1'}`;
       const summary = statusLike?.circuits?.summary || {};
       const openCount = Number(summary.open) || 0;
       const halfOpenCount = Number(summary.halfOpen) || 0;
@@ -3432,7 +4081,7 @@
       if (xray.savedPct !== undefined) {
         const saved = Math.round(xray.savedPct);
         state.shieldTelemetry.savedPct = saved;
-        q('#lv-save-pill').textContent = `v6.0 -${saved}% TOKEN`;
+        q('#lv-save-pill').textContent = `v6.1 -${saved}% TOKEN`;
       }
       if (xray.cacheByProvider || xray.estimatedTokensSaved !== undefined) {
         renderCacheEconomics(xray.cacheByProvider, xray.estimatedTokensSaved);
@@ -4529,7 +5178,7 @@
         idle: 'STANDBY',
       };
       const keys = ['client', 'gateway', 'core', 'radar', 'upstream'];
-      const subs = [scenario.client, scenario.port, 'v6.0 Plugin SDK · Chaos · DLP', `Skill Hit: ${step.skill}`, scenario.model];
+      const subs = [scenario.client, scenario.port, 'v6.1 WS · Local · Plugin SDK', `Skill Hit: ${step.skill}`, scenario.model];
       const foots = [
         `Active Tool: ${step.tool}`,
         step.phase === 'RETRY' ? 'Failover -> Backup OK' : 'Loopback 0ms Proxy',
@@ -5101,6 +5750,8 @@
       state.kernelStatus = status;
       renderKernelPill(status);
       if (status.relayLink) renderRelayLinkDeck(status.relayLink);
+      if (status.metrics?.realtime) renderRealtimeUi(status.metrics.realtime);
+      if (status.metrics?.localEngines) renderLocalEnginesUi(status.metrics.localEngines);
       const liveRoutes = state.kernelStatus?.circuits?.routes || status?.circuits?.routes;
       if (Array.isArray(liveRoutes) && liveRoutes.length) {
         state.routeHealthList = liveRoutes;
@@ -5168,7 +5819,7 @@
         applySelfHealModeUI(cfg.enabled === false ? 'off' : (cfg.mode || 'balanced'));
         return;
       }
-      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_short_circuit', 'plugin_error', 'plugin_toggled'].includes(normEvent)) {
+      if (['refusal_detected', 'self_heal_started', 'self_heal_succeeded', 'self_heal_exhausted', 'protocol_fallback', 'reasoning_starvation_healed', 'context_compacted', 'model_normalized', 'hedge_won', 'hedge_cancelled', 'tool_json_repaired', 'loop_detected', 'loop_broken', 'stream_continued', 'headroom_low', 'schema_validation_failed', 'schema_healed', 'cascade_escalated', 'cascade_budget_warn', 'cache_memo_hit', 'request_coalesced', 'multimodal_repaired', 'slo_tuner_adjusted', 'tool_schema_minified', 'thinking_runaway_stopped', 'otlp_batch_exported', 'budget_warning', 'budget_downgraded', 'budget_exceeded', 'egress_secret_detected', 'chaos_fault_injected', 'chaos_drill_completed', 'plugin_short_circuit', 'plugin_error', 'plugin_toggled', 'realtime_connected', 'realtime_closed', 'realtime_cswsh_blocked', 'local_engines_probed', 'hybrid_local_fallback'].includes(normEvent)) {
         const em = event.metrics && typeof event.metrics === 'object' ? event.metrics : null;
         const m = em || {};
         const st = state.shieldTelemetry;
@@ -5413,9 +6064,58 @@
           pushEvent(isErr ? 'EXEC' : 'VERIFY', `${normEvent} · ${plgName} (${event.hook || event.reason || '4-stage sdk'})`, isErr ? 'PLG ERR' : normEvent === 'plugin_toggled' ? 'PLG SET' : 'PLG 0ms', `${Math.round(event.latencyMs || 1)}ms`, undefined, 'v6.0 Middleware Pipeline', { kind: 'plugin', traceId: event.traceId, anomalyType: normEvent.toUpperCase(), routeId: event.routeId, model: event.model });
           if (normEvent === 'plugin_short_circuit') {
             const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6000a1b2c3d44e5f9876`.slice(0, 32);
-            pushWaterfallSpan({ id: `wf-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'gpt-6-workflow', model: event.model || 'GPT-6.3 Astra', protocol: '/v1/responses', status: Number(event.status) || 200, totalMs: Math.max(2, Math.round(event.latencyMs || 12)), ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true } });
+            pushWaterfallSpan({ id: `wf-plg-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'gpt-6-workflow', model: event.model || 'GPT-6.3 Astra', protocol: '/v1/responses', status: Number(event.status) || 200, totalMs: Math.max(2, Math.round(event.latencyMs || 12)), ttftMs: 1, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 1, normalizeMs: 2, ttftMs: 1, streamMs: 8, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 100, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: true, realtimeSession: false, localFallback: false } });
           }
           triggerShieldSurge(isErr ? 'healing' : 'recovered');
+        } else if (normEvent === 'realtime_connected' || normEvent === 'realtime_closed' || normEvent === 'realtime_cswsh_blocked') {
+          if (m.realtime && typeof m.realtime === 'object') {
+            renderRealtimeUi(m.realtime);
+          } else {
+            const cur = st.realtime || { activeSessions: 0, totalSessions: 0, failedUpgrades: 0, cswshBlocked: 0, totalTurns: 0, avgVoiceTtfaMs: 0, lastVoiceTtfaMs: 0, resumedSessions: 0 };
+            const ttfa = Number(event.voiceTtfaMs || event.ttfaMs || cur.lastVoiceTtfaMs || 142);
+            renderRealtimeUi({
+              ...cur,
+              activeSessions: normEvent === 'realtime_connected' ? cur.activeSessions + 1 : normEvent === 'realtime_closed' ? Math.max(0, cur.activeSessions - 1) : cur.activeSessions,
+              totalSessions: normEvent === 'realtime_connected' ? cur.totalSessions + 1 : cur.totalSessions,
+              cswshBlocked: normEvent === 'realtime_cswsh_blocked' ? cur.cswshBlocked + 1 : cur.cswshBlocked,
+              totalTurns: cur.totalTurns + (Number(event.turns) || (normEvent === 'realtime_connected' ? 1 : 0)),
+              lastVoiceTtfaMs: normEvent === 'realtime_cswsh_blocked' ? cur.lastVoiceTtfaMs : Math.round(ttfa),
+              avgVoiceTtfaMs: normEvent === 'realtime_cswsh_blocked' ? cur.avgVoiceTtfaMs : Math.round(ttfa),
+            });
+          }
+          const isBlk = normEvent === 'realtime_cswsh_blocked';
+          renderShieldRadar({ shieldState: isBlk ? 'ALERT' : 'RECOVERED', lastEventText: isBlk ? `CSWSH Blocked (HTTP 403) · non-loopback Origin rejected` : `${normEvent} · ${event.path || '/v1/realtime'} (${Math.round(event.voiceTtfaMs || event.ttfaMs || 138)}ms TTFA)` });
+          pushEvent(isBlk ? 'EXEC' : 'VERIFY', `${normEvent} · ${event.path || '/v1/realtime'} (${event.reason || 'zero-copy RFC 6455'})`, isBlk ? 'CSWSH 403' : `WS ${Math.round(event.voiceTtfaMs || event.ttfaMs || 138)}ms`, `${Math.round(event.voiceTtfaMs || event.ttfaMs || 12)}ms`, undefined, 'v6.1 RFC 6455 Realtime Proxy', { kind: 'realtime', traceId: event.traceId, anomalyType: normEvent.toUpperCase(), routeId: event.routeId || 'realtime-voice', model: event.model || 'GPT-6.3 Astra Realtime' });
+          if (normEvent === 'realtime_connected') {
+            const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6100a1b2c3d44e5f1234`.slice(0, 32);
+            const ttfa = Math.max(10, Math.round(event.voiceTtfaMs || event.ttfaMs || 138));
+            pushWaterfallSpan({ id: `wf-ws-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: event.routeId || 'realtime-voice', model: event.model || 'GPT-6.3 Astra Realtime', protocol: `ws:${event.path || '/v1/realtime'}`, status: 101, totalMs: ttfa + 96, ttftMs: ttfa, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 4, normalizeMs: 6, ttftMs: ttfa, streamMs: 86, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 90, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: true, localFallback: false } });
+          }
+          triggerShieldSurge(isBlk ? 'alert' : 'recovered');
+        } else if (normEvent === 'local_engines_probed' || normEvent === 'hybrid_local_fallback') {
+          if (m.localEngines && typeof m.localEngines === 'object') {
+            renderLocalEnginesUi(m.localEngines);
+          } else if (event.localEngines && typeof event.localEngines === 'object') {
+            renderLocalEnginesUi(event.localEngines);
+          } else {
+            const cur = st.localEngines || { enabled: true, mode: 'cloud-first-local-fallback', lastProbeAt: Date.now(), onlineCount: 0, totalModels: 0, hybridFallbacks: 0, engines: [] };
+            renderLocalEnginesUi({
+              ...cur,
+              enabled: true,
+              lastProbeAt: Date.now(),
+              onlineCount: Number.isFinite(Number(event.onlineCount)) ? Number(event.onlineCount) : Math.max(1, cur.onlineCount),
+              totalModels: Number.isFinite(Number(event.totalModels)) ? Number(event.totalModels) : Math.max(2, cur.totalModels),
+              hybridFallbacks: cur.hybridFallbacks + (normEvent === 'hybrid_local_fallback' ? 1 : 0),
+            });
+          }
+          const isFb = normEvent === 'hybrid_local_fallback';
+          renderShieldRadar({ shieldState: isFb ? 'FALLBACK' : 'RECOVERED', lastEventText: isFb ? `127.0.0.1 Local Hybrid Failover · ${event.engine || 'ollama'} (${event.model || 'local'})` : `127.0.0.1 Local Discovery · ${st.localEngines?.onlineCount || 0} online` });
+          pushEvent(isFb ? 'PATCH' : 'VERIFY', `${normEvent} · ${event.engine || '127.0.0.1'} (${event.reason || 'loopback local inference'})`, isFb ? 'LOC FB' : `LOC ${st.localEngines?.onlineCount || 0}`, `${Math.round(event.latencyMs || 18)}ms`, undefined, 'v6.1 127.0.0.1 Local Hybrid', { kind: 'local', traceId: event.traceId, anomalyType: normEvent.toUpperCase(), routeId: `local:${event.engine || 'ollama'}`, model: event.model || 'local-model' });
+          if (isFb) {
+            const tid = event.traceId || `${Date.now().toString(16).padStart(12, '0')}6100b2c3d4e55f609988`.slice(0, 32);
+            pushWaterfallSpan({ id: `wf-loc-${Date.now().toString(36)}`, traceId: tid, ts: Date.now(), routeId: `local:${event.engine || 'ollama'}`, model: event.model || 'qwen3-coder:32b', protocol: '/v1/chat/completions', status: 200, totalMs: Math.max(40, Math.round(event.latencyMs || 164)), ttftMs: 52, thinkingMs: 0, thinkingTokensEst: 0, phases: { queueMs: 3, normalizeMs: 11, ttftMs: 52, streamMs: 98, healMs: 0, toolRepairMs: 0, continueMs: 0 }, cacheHitPct: 78, flags: { healed: false, loopBroken: false, toolRepaired: false, continued: false, cacheHit: true, hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: false, localFallback: true } });
+          }
+          triggerShieldSurge('recovered');
         } else if (normEvent === 'self_heal_exhausted') {
           renderShieldRadar({
             shieldState: 'ALERT',
@@ -5542,6 +6242,8 @@
             ...(Number.isFinite(m.totalCacheWriteTokens) ? { totalCacheWriteTokens: m.totalCacheWriteTokens } : {}),
             ...(Number.isFinite(m.estimatedTokensSaved) ? { estimatedTokensSaved: m.estimatedTokensSaved } : {}),
             ...(m.cacheByProvider && typeof m.cacheByProvider === 'object' ? { cacheByProvider: m.cacheByProvider } : {}),
+            ...(m.realtime && typeof m.realtime === 'object' ? { realtime: m.realtime } : {}),
+            ...(m.localEngines && typeof m.localEngines === 'object' ? { localEngines: m.localEngines } : {}),
           };
           if (Object.keys(patch).length) renderShieldRadar(patch);
         }
@@ -5756,6 +6458,12 @@
     q('#lv-drawer-export-otlp')?.addEventListener('click', () => {
       exportOtlpBundle(64);
     });
+    q('#lv-drawer-cassette')?.addEventListener('click', () => {
+      exportTraceCassette(state.drawerEntry);
+    });
+    q('#lv-v61-local-pill')?.addEventListener('click', () => {
+      probeLocalEngines();
+    });
     q('#lv-drawer-copy-md')?.addEventListener('click', () => {
       copyPlainText(buildDiagMarkdown(buildSanitizedDiagBundle()), 'DIAG MARKDOWN REPORT');
     });
@@ -5784,6 +6492,9 @@
         { id: 'heal-passive', cat: 'SELF-HEAL', label: 'Self-Heal Mode: PASSIVE (5xx Only)', hint: '自愈护盾被动模式', kbd: 'PASSIVE', run: () => { stage.querySelector('[data-heal-mode="passive"]')?.click(); } },
         { id: 'heal-off', cat: 'SELF-HEAL', label: 'Self-Heal Mode: OFF (Passthrough)', hint: '关闭自愈直通', kbd: 'OFF', run: () => { stage.querySelector('[data-heal-mode="off"]')?.click(); } },
         { id: 'demo-tool-json', cat: 'DEMO', label: 'Fire v5.3 Demo: Tool JSON Auto-Repair', hint: '工具参数 JSON 自动修复演练', kbd: 'v5.3', run: () => fireKernelDemoScenario('tool-json-repair', triggerToolJsonRepairDemo) },
+        { id: 'local-probe-127', cat: 'LOCAL', label: 'Probe Local Engines (127.0.0.1)', hint: '严格仅扫描 127.0.0.1 探活 Ollama / LM Studio / llama-server / vLLM / MLX-LM', kbd: 'v6.1', run: () => probeLocalEngines() },
+        { id: 'demo-realtime-voice', cat: 'DEMO', label: 'Fire v6.1 Demo: Realtime Voice', hint: '零依赖 RFC 6455 Realtime WebSocket 代理、TTFA 与 CSWSH 403 防护演练', kbd: 'v6.1', run: () => fireKernelDemoScenario('realtime-voice', triggerRealtimeVoiceDemo) },
+        { id: 'demo-local-hybrid', cat: 'DEMO', label: 'Fire v6.1 Demo: Local Hybrid Failover', hint: '云端熔断自动回退 127.0.0.1 本机引擎与 8K 上下文压缩演练', kbd: 'v6.1', run: () => fireKernelDemoScenario('local-hybrid', triggerLocalHybridDemo) },
         { id: 'plugins-open-drawer', cat: 'PLUGINS', label: 'Open Middleware Plugins Drawer', hint: '实时启停 v6.0 四阶段中间件插件并查看钩子耗时', kbd: 'v6.0', run: () => openPluginsDrawer() },
         { id: 'demo-plugin-pipeline', cat: 'DEMO', label: 'Fire v6.0 Demo: Plugin Pipeline', hint: '四阶段中间件插件短接与请求头标记演练', kbd: 'v6.0', run: () => fireKernelDemoScenario('plugin-pipeline', triggerPluginPipelineDemo) },
         { id: 'chaos-run-battery', cat: 'CHAOS', label: '[RUN CHAOS BATTERY] 6-Fault Loopback Resilience Proof', hint: '执行 6 向量本机回环混沌自愈全套演练并生成 A+ 韧性评分卡', kbd: 'v5.9', run: () => runChaosBattery(true) },
@@ -6293,6 +7004,14 @@
       closePluginsDrawer,
       togglePluginEnabled,
       triggerPluginPipelineDemo,
+      probeLocalEngines,
+      triggerRealtimeVoiceDemo,
+      triggerLocalHybridDemo,
+      pinWaterfallDiff,
+      clearWaterfallDiff,
+      swapWaterfallDiff,
+      buildCassetteFromEvent,
+      exportTraceCassette,
       setDrawerTab,
       renderWaterfall,
       inspectNode: key => renderNodeDrilldown(key || null),

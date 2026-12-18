@@ -479,7 +479,7 @@ function sanitizeDiagnosticBundle(bundle = {}) {
   const clean = scrubDiagValue(bundle && typeof bundle === 'object' ? bundle : {});
   return {
     sanitized: true,
-    schema: 'coldcoffee-telemetry-v6.0',
+    schema: 'coldcoffee-telemetry-v6.1',
     exportedAt: new Date().toISOString(),
     ...clean,
     sanitized: true,
@@ -691,6 +691,57 @@ function normalizePlugins(raw) {
   };
 }
 
+function normalizeRealtime(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return {
+    activeSessions: Math.round(count(r.activeSessions)),
+    totalSessions: Math.round(count(r.totalSessions)),
+    failedUpgrades: Math.round(count(r.failedUpgrades)),
+    cswshBlocked: Math.round(count(r.cswshBlocked)),
+    totalTurns: Math.round(count(r.totalTurns)),
+    avgVoiceTtfaMs: Math.round(count(r.avgVoiceTtfaMs)),
+    lastVoiceTtfaMs: Math.round(count(r.lastVoiceTtfaMs)),
+    resumedSessions: Math.round(count(r.resumedSessions)),
+  };
+}
+
+function normalizeLocalEngines(raw) {
+  const l = raw && typeof raw === 'object' ? raw : {};
+  const rawMode = String(l.mode || 'cloud-first-local-fallback').trim().toLowerCase();
+  const mode = ['off', 'cloud-first-local-fallback', 'local-first-cloud-escalate'].includes(rawMode)
+    ? rawMode
+    : 'cloud-first-local-fallback';
+  const engines = list(l.engines).slice(0, 12).map((e, idx) => {
+    const models = list(e?.models).slice(0, 24).map(m => scrubDiagString(m).slice(0, 64)).filter(Boolean);
+    const status = String(e?.status || 'offline').trim().toLowerCase() === 'online' ? 'online' : 'offline';
+    const port = Math.min(65535, Math.max(0, Math.round(count(e?.port))));
+    return {
+      id: scrubDiagString(e?.id || `local-${idx + 1}`).slice(0, 32),
+      label: scrubDiagString(e?.label || e?.id || `Local ${idx + 1}`).slice(0, 48),
+      port,
+      status,
+      latencyMs: Math.round(count(e?.latencyMs)),
+      modelCount: Number.isFinite(Number(e?.modelCount)) ? Math.max(0, Math.round(Number(e.modelCount))) : models.length,
+      models,
+    };
+  });
+  const onlineCount = Number.isFinite(Number(l.onlineCount))
+    ? Math.max(0, Math.round(Number(l.onlineCount)))
+    : engines.filter(e => e.status === 'online').length;
+  const totalModels = Number.isFinite(Number(l.totalModels))
+    ? Math.max(0, Math.round(Number(l.totalModels)))
+    : engines.reduce((s, e) => s + (e.status === 'online' ? e.modelCount : 0), 0);
+  return {
+    enabled: Boolean(l.enabled),
+    mode,
+    lastProbeAt: Number.isFinite(Number(l.lastProbeAt)) ? Number(l.lastProbeAt) : null,
+    onlineCount,
+    totalModels,
+    hybridFallbacks: Math.round(count(l.hybridFallbacks)),
+    engines,
+  };
+}
+
 function waterfallView(rawWaterfall, routes = []) {
   const src = list(rawWaterfall);
   if (src.length) {
@@ -740,6 +791,8 @@ function waterfallView(rawWaterfall, routes = []) {
           budgetAction,
           chaosDrill: Boolean(f.chaosDrill),
           pluginShortCircuit: Boolean(f.pluginShortCircuit),
+          realtimeSession: Boolean(f.realtimeSession),
+          localFallback: Boolean(f.localFallback),
         },
         transformDiff: sanitizeTransformDiff(row?.transformDiff),
       };
@@ -765,7 +818,7 @@ function waterfallView(rawWaterfall, routes = []) {
       thinkingTokensEst: 0,
       phases: { queueMs: Math.round(count(r?.queued || 6)), normalizeMs: 4, ttftMs, streamMs, healMs: healed ? 28 : 0, toolRepairMs: 0, continueMs: 0 },
       cacheHitPct: cachePct,
-      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false },
+      flags: { healed, loopBroken: false, toolRepaired: false, continued: false, cacheHit: Boolean(cachePct && cachePct > 0), hedged: false, schemaHealed: false, escalated: false, memoHit: false, coalesced: false, mediaRepaired: false, thinkingRunaway: false, toolsMinified: false, dlpRedacted: false, budgetAction: null, chaosDrill: false, pluginShortCircuit: false, realtimeSession: false, localFallback: false },
       transformDiff: null,
     };
   });
@@ -792,7 +845,7 @@ function summarizeTelemetryHistory(history = [], sloThresholdMs = DEFAULT_SLO_P9
     const parsedTs = typeof item?.ts === 'string' ? Date.parse(item.ts) : Number(item?.ts);
     const rawKind = String(item?.kind || item?.outcome || '').trim().toLowerCase();
     const healEvents = Math.round(count(item?.healEvents));
-    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'thinking', 'minify', 'otlp', 'budget', 'dlp', 'chaos', 'plugin', 'error'].includes(rawKind)
+    const kind = ['normal', 'healed', 'fallback', 'compacted', 'hedged', 'tool', 'loop', 'continued', 'headroom', 'schema', 'cascade', 'memo', 'coalesced', 'media', 'slo', 'thinking', 'minify', 'otlp', 'budget', 'dlp', 'chaos', 'plugin', 'realtime', 'local', 'error'].includes(rawKind)
       ? rawKind
       : (healEvents > 0 ? 'healed' : 'normal');
     return {
@@ -959,6 +1012,8 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
   const egressRequestsBlocked = count(km?.egressRequestsBlocked);
   const chaos = normalizeChaos(km?.chaos);
   const plugins = normalizePlugins(km?.plugins);
+  const realtime = normalizeRealtime(km?.realtime);
+  const localEngines = normalizeLocalEngines(km?.localEngines);
   const waterfall = waterfallView(km?.waterfall || km?.omni?.waterfall, recent);
   const cacheByProvider = normalizeCacheByProvider(km?.cacheByProvider, recent);
   const aggPrompt = CACHE_PROVIDERS.reduce((s, [k]) => s + cacheByProvider[k].promptTokens, 0);
@@ -1049,6 +1104,13 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     pluginHookInvocations: plugins.hookInvocations,
     pluginShortCircuits: plugins.shortCircuits,
     pluginErrors: plugins.hookErrors,
+    realtimeActive: realtime.activeSessions,
+    realtimeTurns: realtime.totalTurns,
+    voiceTtfaMs: realtime.lastVoiceTtfaMs || realtime.avgVoiceTtfaMs,
+    cswshBlocked: realtime.cswshBlocked,
+    localEnginesOnline: localEngines.onlineCount,
+    localModelsCount: localEngines.totalModels,
+    hybridFallbacks: localEngines.hybridFallbacks,
     shieldState,
   };
   return {
@@ -1116,6 +1178,8 @@ function liveTelemetry(routes = [], kernelMetrics = null) {
     egressRequestsBlocked,
     chaos,
     plugins,
+    realtime,
+    localEngines,
     throughputHistory: histSummary.points,
     routeHealth: routeHealthView(km?.circuits),
     waterfall,

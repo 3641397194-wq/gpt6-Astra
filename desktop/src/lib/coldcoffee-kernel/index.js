@@ -188,6 +188,26 @@ const {
   groupRelayModels,
   ColdCoffeeRelayLink,
 } = require('./relay-link');
+const {
+  SUPPORTED_REALTIME_PATHS,
+  isSupportedRealtimePath,
+  computeWebSocketAccept,
+  validateRealtimeUpgradeHeaders,
+  stripInsecureSubprotocols,
+  createRfc6455FrameTap,
+  RealtimeWebSocketProxy,
+} = require('./realtime-proxy');
+const {
+  LOCAL_HYBRID_MODES,
+  DEFAULT_LOCAL_HYBRID_OPTIONS,
+  DEFAULT_LOCAL_ENGINE_SPECS,
+  normalizeLocalHybridOptions,
+  isStrictLocalDiscoveryTarget,
+  parseDiscoveredModels,
+  probeSingleLoopbackEngine,
+  preparePayloadForLocalFallback,
+  LocalInferenceDiscovery,
+} = require('./local-discovery');
 
 class ColdCoffeeKernel extends EventEmitter {
   constructor(options = {}) {
@@ -235,6 +255,9 @@ class ColdCoffeeKernel extends EventEmitter {
       hedging: options.hedging,
       plugins: options.plugins,
       disableBuiltinPlugins: Boolean(options.disableBuiltinPlugins),
+      localTargets: options.localTargets ?? options.localDiscoveryTargets ?? null,
+      localProbeTimeoutMs: options.localProbeTimeoutMs ?? 300,
+      realtimeConnectTimeoutMs: options.realtimeConnectTimeoutMs ?? 5000,
       now,
     });
     if (this.router._routes.length > 0) {
@@ -326,6 +349,14 @@ class ColdCoffeeKernel extends EventEmitter {
 
   setPlugin(patch = {}) {
     return this.router.setPlugin(patch);
+  }
+
+  getLocalEngines() {
+    return this.router.getLocalEngines();
+  }
+
+  async probeLocalEngines(options = {}) {
+    return this.router.probeLocalEngines(options);
   }
 
   exportOtlp(options = {}) {
@@ -491,6 +522,10 @@ module.exports = {
   DEFAULT_PLUGIN_TIMEOUT_MS,
   MIN_PLUGIN_TIMEOUT_MS,
   MAX_PLUGIN_TIMEOUT_MS,
+  SUPPORTED_REALTIME_PATHS,
+  LOCAL_HYBRID_MODES,
+  DEFAULT_LOCAL_HYBRID_OPTIONS,
+  DEFAULT_LOCAL_ENGINE_SPECS,
   STATES,
   FAILURE_CLASSES,
   DEFAULT_OPTIONS,
@@ -516,6 +551,8 @@ module.exports = {
   SessionBudgetGovernor,
   ChaosSimEngine,
   MiddlewarePipeline,
+  RealtimeWebSocketProxy,
+  LocalInferenceDiscovery,
   ProtocolRouter,
   ColdCoffeeRelayLink,
   OFFICIAL_RELAY_DOMAIN,
@@ -571,6 +608,16 @@ module.exports = {
   normalizePluginDefinition,
   sanitizePluginHeaders,
   createBuiltinPlugins,
+  isSupportedRealtimePath,
+  computeWebSocketAccept,
+  validateRealtimeUpgradeHeaders,
+  stripInsecureSubprotocols,
+  createRfc6455FrameTap,
+  normalizeLocalHybridOptions,
+  isStrictLocalDiscoveryTarget,
+  parseDiscoveredModels,
+  probeSingleLoopbackEngine,
+  preparePayloadForLocalFallback,
   resolveModelCapabilities,
   normalizeToolSchemaMinifier,
   normalizeReasoningGuard,
